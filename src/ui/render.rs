@@ -170,6 +170,37 @@ fn draw_parts_owned(f: &mut Frame, x: i32, y: i32, parts: &[(String, u32)]) -> i
 // Top bar, deck, tabs, status
 // ---------------------------------------------------------------------------
 
+/// Horizontal marquee offset in pixels for the top-bar title well. Titles that
+/// fit within `avail` pixels stay still; longer titles hold briefly, then
+/// scroll smoothly through the whole string with a short gap before looping.
+fn title_scroll_offset(text_w: i32, avail: i32, elapsed: f32) -> i32 {
+    if text_w <= avail {
+        return 0;
+    }
+    const SPEED: f32 = 22.0;
+    const HOLD: f32 = 1.4;
+    const GAP: f32 = 24.0;
+    let scroll_secs = (text_w as f32 + GAP) / SPEED;
+    let cycle = HOLD + scroll_secs;
+    let t = elapsed.rem_euclid(cycle);
+    if t < HOLD {
+        0
+    } else {
+        ((t - HOLD) * SPEED).min(text_w as f32 + GAP) as i32
+    }
+}
+
+/// Fixed top-bar prev/next song buttons (just before PLAY).
+const TOP_PREV_X: i32 = 348;
+const TOP_NEXT_X: i32 = 368;
+const TOP_NAV_W: i32 = 18;
+/// Carved inset title well in the top bar (glowing song title).
+const TOP_TITLE_X: i32 = 140;
+const TOP_TITLE_Y: i32 = 2;
+const TOP_TITLE_W: i32 = 206;
+const TOP_TITLE_H: i32 = 12;
+const TOP_TITLE_BG: u32 = 0x000018;
+
 fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     f.fill(0, 0, SCREEN_W as i32, TOP_H, PANEL_HEAD);
     f.hline(0, TOP_H - 1, SCREEN_W as i32, BLACK);
@@ -218,12 +249,60 @@ fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>
     } else {
         "untitled".to_string()
     };
-    name = take_chars(&name, 28);
-    f.text(144, 4, &name, LCYAN);
+    // Carved inset well: dark recessed field (bevel dark top/left, light
+    // bottom/right) with a glowing title. Long titles scroll as a marquee
+    // instead of being cut off.
+    f.fill(
+        TOP_TITLE_X,
+        TOP_TITLE_Y,
+        TOP_TITLE_W,
+        TOP_TITLE_H,
+        TOP_TITLE_BG,
+    );
+    f.hline(TOP_TITLE_X, TOP_TITLE_Y, TOP_TITLE_W, BLACK);
+    f.vline(TOP_TITLE_X, TOP_TITLE_Y, TOP_TITLE_H, BLACK);
+    f.hline(
+        TOP_TITLE_X,
+        TOP_TITLE_Y + TOP_TITLE_H - 1,
+        TOP_TITLE_W,
+        LBLUE,
+    );
+    f.vline(
+        TOP_TITLE_X + TOP_TITLE_W - 1,
+        TOP_TITLE_Y,
+        TOP_TITLE_H,
+        LBLUE,
+    );
+    f.set_clip(142, TOP_TITLE_Y + 1, TOP_TITLE_W - 4, TOP_TITLE_H - 2);
+    let name_w = name.chars().count() as i32 * 8;
+    let star_w = if module.modified { 8 } else { 0 };
+    let off = title_scroll_offset(
+        name_w + star_w,
+        200,
+        app.title_scroll_epoch.elapsed().as_secs_f32(),
+    );
+    let tx = 144 - off;
+    // Crisp yellow title matches the "Trak" logotype and yellow panel
+    // headings; the unsaved * is red so it still stands out.
+    f.text(tx, 4, &name, YELLOW);
     if module.modified {
-        f.text(144 + name.chars().count() as i32 * 8, 4, "*", YELLOW);
+        f.text(tx + name_w, 4, "*", LRED);
     }
-    spot(spots, 144, 0, 238, TOP_H, Action::SongInfo);
+    f.reset_clip();
+    spot(
+        spots,
+        TOP_TITLE_X,
+        TOP_TITLE_Y,
+        TOP_TITLE_W,
+        TOP_TITLE_H,
+        Action::SongList,
+    );
+    if matches!(app.song_folder_nav, Some((_, total)) if total > 1) {
+        f.button(TOP_PREV_X, 2, TOP_NAV_W, 12, "<", LGRAY, 0x000066, false);
+        spot(spots, TOP_PREV_X, 2, TOP_NAV_W, 12, Action::SongPrev);
+        f.button(TOP_NEXT_X, 2, TOP_NAV_W, 12, ">", LGRAY, 0x000066, false);
+        spot(spots, TOP_NEXT_X, 2, TOP_NAV_W, 12, Action::SongNext);
+    }
 
     let song_active = eng.playing && eng.mode == PlayMode::Song && !eng.paused;
     let pat_active = eng.playing && eng.mode == PlayMode::Pattern && !eng.paused;
@@ -439,12 +518,6 @@ fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
 
     // ---- Panel B: module + scope ---------------------------------------
     f.panel(224, DECK_Y, 208, DECK_H, "MODULE", YELLOW);
-    let mname = if module.name.is_empty() {
-        "(untitled)"
-    } else {
-        &module.name
-    };
-    f.text_lim(286, DECK_Y, mname, LCYAN, 17);
     let playing_song = eng.playing && matches!(eng.mode, PlayMode::Song | PlayMode::Jam);
     let disp_order = if playing_song {
         eng.song_pos
@@ -4538,7 +4611,7 @@ fn draw_help(f: &mut Frame) {
         ("Ctrl+O Open  Ctrl+S Save  Ctrl+N New", LGRAY),
         ("Ctrl+Shift+D Sound Lab  Ctrl+I WAV", LGRAY),
         ("Ctrl+Z/Y Undo/Redo  Ctrl+F Follow", LGRAY),
-        ("Ctrl+Up/Down Prev/next instrument", LGRAY),
+        ("Ctrl+PgUp/Dn Song  Ctrl+Up/Dn Inst", LGRAY),
         ("I Info  P Pause/Resume  Esc Stop", LGRAY),
         ("", BLACK),
         ("MOUSE", YELLOW),
@@ -4823,6 +4896,7 @@ fn draw_modal(f: &mut Frame, app: &App, eng: &Engine, dialog: &Dialog, spots: &m
         Dialog::SoundLab(state) => draw_sound_lab_modal(f, app, eng, state, spots),
         Dialog::WavExport => draw_wav_export_modal(f, app, spots),
         Dialog::LanePicker(state) => draw_lane_picker_modal(f, eng, state, spots),
+        Dialog::SongList(state) => draw_song_list_modal(f, state, spots),
         Dialog::SongInfo => draw_song_info_modal(f, app, eng, spots),
         Dialog::AudioMonitor => draw_audio_monitor_modal(f, eng, spots),
     }
@@ -5048,7 +5122,7 @@ fn draw_audio_monitor_modal(f: &mut Frame, eng: &Engine, spots: &mut Vec<Hotspot
 fn draw_song_info_modal(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
     let w = 600;
-    let h = 214;
+    let h = 236;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
     modal_frame(f, spots, x, y, w, h, "SONG INFO");
@@ -5105,6 +5179,15 @@ fn draw_song_info_modal(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
             LGRAY,
         );
     }
+    let folder_text = match (&module.path, app.song_folder_nav) {
+        (Some(_), Some((idx, total))) if total > 1 => {
+            format!("song {} of {}  (Ctrl+PgUp / Ctrl+PgDn)", idx + 1, total)
+        }
+        (Some(_), Some(_)) => "only song in this folder".to_string(),
+        (Some(_), None) => "folder unavailable".to_string(),
+        (None, _) => "(not saved yet)".to_string(),
+    };
+    row!("Folder", &folder_text, LGRAY);
     f.hline(label_x, ly + 2, w - 24, PANEL_LINE_DIM);
     ly += 10;
 
@@ -5176,16 +5259,124 @@ fn draw_song_info_modal(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
     );
 
     let by = y + h - 30;
+    let can_nav = matches!(app.song_folder_nav, Some((_, total)) if total > 1);
+    let (nav_fg, nav_bg) = if can_nav {
+        (WHITE, 0x000066)
+    } else {
+        (DGRAY, 0x000022)
+    };
+    for (label, bx, bw, action) in [
+        ("< PREV", x + 12, 58, Action::SongPrev),
+        ("NEXT >", x + 74, 58, Action::SongNext),
+    ] {
+        f.button(bx, by, bw, 16, label, nav_fg, nav_bg, false);
+        spot(spots, bx, by, bw, 16, action);
+    }
     let buttons: [(&str, i32, i32, Action); 3] = [
-        ("Rename Name", x + 12, 104, Action::SongInfoName),
-        ("Edit Author", x + 120, 100, Action::SongInfoTracker),
+        ("Rename Name", x + 150, 104, Action::SongInfoName),
+        ("Edit Author", x + 258, 100, Action::SongInfoTracker),
         ("Close", x + w - 76, 64, Action::SongInfoClose),
     ];
     for (label, bx, bw, action) in buttons {
         f.button(bx, by, bw, 16, label, WHITE, 0x000066, false);
         spot(spots, bx, by, bw, 16, action);
     }
-    let _ = app;
+}
+
+fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: &mut Vec<Hotspot>) {
+    let w = 520;
+    let h = 300;
+    let x = (SCREEN_W as i32 - w) / 2;
+    let y = (SCREEN_H as i32 - h) / 2;
+    modal_frame(f, spots, x, y, w, h, "SONGS IN FOLDER");
+    let total = state.entries.len();
+    let visible = SONG_LIST_VISIBLE;
+    let scroll = visible_scroll_offset(state.scroll, state.selected, total, visible);
+    let first = if total == 0 { 0 } else { scroll + 1 };
+    let last = (scroll + visible).min(total);
+    f.text_lim(
+        x + 10,
+        y + 22,
+        &format!(
+            "{}   -   {}-{} of {}   (click a song or Enter)",
+            state.dir.display(),
+            first,
+            last,
+            total
+        ),
+        LGRAY,
+        ((w - 20) / 8) as usize,
+    );
+    let lx = x + 10;
+    let ly = y + 36;
+    let lw = w - 20;
+    let lh = visible as i32 * SONG_LIST_ROW_H;
+    f.fill(lx, ly, lw, lh, 0x000008);
+    f.rect(lx, ly, lw, lh, PANEL_LINE_DIM);
+    for i in 0..visible {
+        let idx = scroll + i;
+        if idx >= total {
+            break;
+        }
+        let ry = ly + 1 + i as i32 * SONG_LIST_ROW_H;
+        let selected = idx == state.selected;
+        let current = state.current == Some(idx);
+        let bg = if selected { CURSOR_BG } else { 0x000008 };
+        f.fill(lx + 1, ry, lw - 2, SONG_LIST_ROW_H - 1, bg);
+        if current {
+            f.text(lx + 5, ry + 5, "*", if selected { YELLOW } else { LCYAN });
+        }
+        let col = if selected {
+            YELLOW
+        } else if current {
+            LCYAN
+        } else {
+            LGRAY
+        };
+        f.text_lim(
+            lx + 17,
+            ry + 5,
+            &state.names[idx],
+            col,
+            ((lw - 24) / 8) as usize,
+        );
+        spot(
+            spots,
+            lx,
+            ry,
+            lw - 2,
+            SONG_LIST_ROW_H,
+            Action::SongListOpen(idx),
+        );
+    }
+    f.text(
+        x + 10,
+        y + h - 22,
+        "Enter open  Up/Down  I info  Esc close",
+        0x6688AA,
+    );
+    f.button(
+        x + w - 162,
+        y + h - 28,
+        64,
+        16,
+        "INFO",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(spots, x + w - 162, y + h - 28, 64, 16, Action::SongListInfo);
+    f.button(
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        "CLOSE",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(spots, x + w - 92, y + h - 28, 80, 16, Action::SongListClose);
 }
 
 fn draw_lane_picker_modal(
@@ -6452,5 +6643,28 @@ pub fn source_format_label(module: &Module) -> &'static str {
             "Impulse Tracker IT (converted; saves as XM)"
         }
         _ => "New / unsaved LoomTrak module",
+    }
+}
+
+#[cfg(test)]
+mod title_marquee_tests {
+    use super::title_scroll_offset;
+
+    #[test]
+    fn marquee_holds_then_scrolls_full_title() {
+        // Titles that fit stay still at any elapsed time.
+        assert_eq!(title_scroll_offset(160, 200, 0.0), 0);
+        assert_eq!(title_scroll_offset(200, 200, 50.0), 0);
+        // Longer titles hold on the start, then scroll smoothly.
+        let w = 240; // 30 chars: wider than the 200 px title area
+        assert_eq!(title_scroll_offset(w, 200, 0.0), 0);
+        assert_eq!(title_scroll_offset(w, 200, 1.0), 0);
+        let off = title_scroll_offset(w, 200, 2.4); // 1 s into the scroll
+        assert!((20..=24).contains(&off), "offset {off}");
+        // The whole title eventually passes the left edge, then loops back.
+        let scroll_secs = (w as f32 + 24.0) / 22.0;
+        let end = title_scroll_offset(w, 200, 1.4 + scroll_secs - 0.01);
+        assert!(end >= w, "title scrolls fully past the left edge: {end}");
+        assert_eq!(title_scroll_offset(w, 200, 1.4 + scroll_secs), 0);
     }
 }

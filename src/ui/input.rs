@@ -965,6 +965,14 @@ impl App {
             return;
         }
         if ctrl {
+            if key == Key::PageUp {
+                self.song_step(-1);
+                return;
+            }
+            if key == Key::PageDown {
+                self.song_step(1);
+                return;
+            }
             if shift && key == Key::S {
                 self.stop_preview_if_active();
                 self.open_file_browser(FileMode::SaveProject);
@@ -2160,8 +2168,13 @@ impl App {
                 }
             }
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
+            Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::SongInfo => {
-                if matches!(key, Key::Escape | Key::Enter | Key::Space) {
+                if ctrl && key == Key::PageUp {
+                    self.song_step(-1);
+                } else if ctrl && key == Key::PageDown {
+                    self.song_step(1);
+                } else if matches!(key, Key::Escape | Key::Enter | Key::Space) {
                     self.dialog = None;
                 } else if key == Key::N {
                     self.open_rename_module();
@@ -2188,6 +2201,42 @@ impl App {
                 Key::M => self.lower_master_five(),
                 _ => {}
             },
+        }
+    }
+
+    fn handle_song_list_key(&mut self, key: Key) {
+        match key {
+            Key::Escape => self.execute_action(Action::SongListClose),
+            Key::Enter | Key::Space => {
+                let idx = match self.dialog.as_ref() {
+                    Some(Dialog::SongList(st)) => st.selected,
+                    _ => return,
+                };
+                self.open_song_list_entry(idx);
+            }
+            Key::I => self.open_song_info(),
+            Key::Up => self.song_list_move(-1),
+            Key::Down => self.song_list_move(1),
+            Key::PageUp => self.song_list_move(-(SONG_LIST_VISIBLE as i32)),
+            Key::PageDown => self.song_list_move(SONG_LIST_VISIBLE as i32),
+            Key::Home => {
+                if let Some(Dialog::SongList(st)) = self.dialog.as_mut() {
+                    st.selected = 0;
+                    st.scroll = 0;
+                }
+            }
+            Key::End => {
+                if let Some(Dialog::SongList(st)) = self.dialog.as_mut() {
+                    st.selected = st.entries.len().saturating_sub(1);
+                    st.scroll = visible_scroll_offset(
+                        st.scroll,
+                        st.selected,
+                        st.entries.len(),
+                        SONG_LIST_VISIBLE,
+                    );
+                }
+            }
+            _ => {}
         }
     }
 
@@ -3211,6 +3260,11 @@ impl App {
         if matches!(self.dialog, Some(Dialog::LanePicker(_))) {
             let delta = if sy > 0.0 { -1 } else { 1 };
             self.lane_picker_move(delta);
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::SongList(_))) {
+            let delta = if sy > 0.0 { -1 } else { 1 };
+            self.song_list_move(delta);
             return;
         }
         if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {

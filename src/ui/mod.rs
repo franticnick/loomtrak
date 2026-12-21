@@ -82,7 +82,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|audio|help)"
+                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|help)"
                             .into(),
                     );
                 }
@@ -157,13 +157,18 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.set_status(msg);
     } else if let Some(path) = &module_path {
         let name = app.lock().module.name.clone();
+        let folder = match app.song_folder_nav {
+            Some((idx, total)) if total > 1 => format!(" ({}/{} in folder)", idx + 1, total),
+            _ => String::new(),
+        };
         app.set_status(format!(
-            "Loaded {}",
+            "Loaded {}{}",
             if name.is_empty() {
                 path.display().to_string()
             } else {
                 name
-            }
+            },
+            folder
         ));
     } else {
         app.set_status("Welcome to LoomTrak - press F1 for help, F5 to play");
@@ -199,6 +204,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             }
             "prompt" => app.open_rename_module(),
             "info" | "songinfo" => app.open_song_info(),
+            "songlist" | "songs" => app.open_song_list(),
             "audio" | "audiomonitor" | "monitor" => app.open_audio_monitor(),
             "tools" | "patterntools" => {
                 app.screen = Screen::Pattern;

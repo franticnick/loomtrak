@@ -1128,12 +1128,12 @@ fn song_info_dialog_shows_metadata_and_edits_author_tracker() {
     assert!(app.dialog.is_none());
     assert_eq!(app.lock().module.name, "Info Song");
 
-    // Top-bar title click and Esc/Close dismiss the dialog.
-    assert!(click_spot(&mut app, Action::SongInfo));
+    // Top-bar title click (no path -> Song Info fallback) and Esc/Close dismiss.
+    assert!(click_spot(&mut app, Action::SongList));
     assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
-    assert!(click_spot(&mut app, Action::SongInfo));
+    assert!(click_spot(&mut app, Action::SongList));
     assert!(click_spot(&mut app, Action::SongInfoClose));
     assert!(app.dialog.is_none());
 }
@@ -5762,4 +5762,273 @@ fn open_dialog_lists_and_loads_s3m_and_it() {
     );
     app.quick_save();
     assert!(app.dialog.is_none());
+}
+
+fn write_test_xm(path: &std::path::Path, name: &str) {
+    let mut m = build_demo_song();
+    m.name = name.to_string();
+    loomtrak::save_module(path, &m).unwrap();
+}
+
+#[test]
+fn song_folder_navigation_cycles_wraps_and_prompts() {
+    let dir = temp_dir("folder_nav");
+    write_test_xm(&dir.join("b.xm"), "Song B");
+    write_test_xm(&dir.join("a.xm"), "Song A");
+    write_test_xm(&dir.join("c.xm"), "Song C");
+    std::fs::write(dir.join("notes.txt"), b"ignore").unwrap();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    write_test_xm(&dir.join("sub").join("d.xm"), "Song D");
+
+    let mut app = make_app(build_demo_song());
+    app.load_module_from(&dir.join("b.xm"));
+    assert_eq!(app.lock().module.name, "Song B");
+    assert_eq!(app.song_folder_nav, Some((1, 3)));
+    assert!(app.status_message().unwrap_or("").contains("2/3 in folder"));
+
+    // Wrap around: next -> C, next -> A, prev -> C.
+    app.execute_action(Action::SongNext);
+    assert_eq!(app.lock().module.name, "Song C");
+    assert_eq!(app.song_folder_nav, Some((2, 3)));
+    app.execute_action(Action::SongNext);
+    assert_eq!(app.lock().module.name, "Song A");
+    assert_eq!(app.song_folder_nav, Some((0, 3)));
+    app.execute_action(Action::SongPrev);
+    assert_eq!(app.lock().module.name, "Song C");
+
+    // Keyboard shortcuts work globally (Ctrl+PageUp/PageDown).
+    app.handle_keys(&[Key::PageDown], false, true);
+    assert_eq!(app.lock().module.name, "Song A");
+    app.handle_keys(&[Key::PageUp], false, true);
+    assert_eq!(app.lock().module.name, "Song C");
+
+    // Top-bar arrows exist with multiple songs and browse the folder.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SongPrev));
+    assert!(spots.iter().any(|h| h.action == Action::SongNext));
+    assert!(click_spot(&mut app, Action::SongNext));
+    assert_eq!(app.lock().module.name, "Song A");
+    assert!(click_spot(&mut app, Action::SongPrev));
+    assert_eq!(app.lock().module.name, "Song C");
+
+    // Unsaved changes prompt before switching; Enter confirms and loads next.
+    {
+        let mut eng = app.lock();
+        eng.module.modified = true;
+    }
+    app.execute_action(Action::SongNext);
+    assert!(matches!(app.dialog, Some(Dialog::Confirm { .. })));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.lock().module.name, "Song A");
+    assert!(app.dialog.is_none());
+
+    // A folder with one module has no arrows and reports no siblings.
+    let single = temp_dir("folder_nav_single");
+    write_test_xm(&single.join("only.xm"), "Only Song");
+    app.load_module_from(&single.join("only.xm"));
+    assert_eq!(app.song_folder_nav, Some((0, 1)));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(!spots.iter().any(|h| h.action == Action::SongPrev));
+    assert!(!spots.iter().any(|h| h.action == Action::SongNext));
+    app.execute_action(Action::SongNext);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("No other songs"));
+    assert_eq!(app.lock().module.name, "Only Song");
+}
+
+#[test]
+fn song_info_folder_row_and_prev_next_buttons() {
+    let dir = temp_dir("folder_nav_info");
+    write_test_xm(&dir.join("one.xm"), "First");
+    write_test_xm(&dir.join("two.xm"), "Second");
+    let mut app = make_app(build_demo_song());
+
+    // Without a loaded file, browsing is a friendly no-op.
+    app.execute_action(Action::SongNext);
+    assert!(app.status_message().unwrap_or("").contains("No song file"));
+
+    app.load_module_from(&dir.join("one.xm"));
+    app.execute_action(Action::SongInfo);
+    assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SongPrev));
+    assert!(spots.iter().any(|h| h.action == Action::SongNext));
+    assert!(click_spot(&mut app, Action::SongNext));
+    assert_eq!(app.lock().module.name, "Second");
+    assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
+
+    // Ctrl+PgUp/PgDn also work while Song Info is open.
+    app.handle_keys(&[Key::PageDown], false, true);
+    assert_eq!(app.lock().module.name, "First");
+    app.handle_keys(&[Key::PageUp], false, true);
+    assert_eq!(app.lock().module.name, "Second");
+}
+
+#[test]
+fn song_folder_navigation_autoplays_while_playing() {
+    let dir = temp_dir("folder_nav_play");
+    write_test_xm(&dir.join("a.xm"), "Player A");
+    write_test_xm(&dir.join("b.xm"), "Player B");
+    let mut app = make_app(build_demo_song());
+    app.load_module_from(&dir.join("a.xm"));
+
+    // Stopped -> next loads stopped.
+    app.execute_action(Action::SongNext);
+    assert_eq!(app.lock().module.name, "Player B");
+    assert!(!app.lock().playing);
+
+    // Playing a song -> next loads and plays the new song from order 0.
+    app.execute_action(Action::PlaySong);
+    assert!(app.lock().playing);
+    app.execute_action(Action::SongNext); // wraps to A
+    assert_eq!(app.lock().module.name, "Player A");
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert_eq!(eng.song_pos, 0);
+        assert_eq!(eng.row, 0);
+    }
+
+    // Pattern-loop mode is preserved, and the unsaved prompt still works.
+    app.execute_action(Action::PlayPattern);
+    assert_eq!(app.lock().mode, loomtrak::engine::PlayMode::Pattern);
+    {
+        let mut eng = app.lock();
+        eng.module.modified = true;
+    }
+    app.execute_action(Action::SongNext); // confirm first
+    assert!(matches!(app.dialog, Some(Dialog::Confirm { .. })));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.lock().module.name, "Player B");
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+    }
+
+    // Paused playback does not auto-play the next song.
+    app.execute_action(Action::PauseResume);
+    assert!(app.lock().paused);
+    app.execute_action(Action::SongNext); // wraps to A
+    assert_eq!(app.lock().module.name, "Player A");
+    assert!(!app.lock().playing);
+}
+
+#[test]
+fn song_title_opens_folder_song_list_and_loads_on_click() {
+    let dir = temp_dir("song_list");
+    write_test_xm(&dir.join("b.xm"), "List B");
+    write_test_xm(&dir.join("a.xm"), "List A");
+    write_test_xm(&dir.join("c.xm"), "List C");
+    std::fs::write(dir.join("readme.txt"), b"ignore").unwrap();
+    let mut app = make_app(build_demo_song());
+    app.load_module_from(&dir.join("a.xm"));
+
+    // Top-bar title hotspot opens the folder picker with the current song selected.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SongList));
+    assert!(click_spot(&mut app, Action::SongList));
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => {
+            assert_eq!(st.entries.len(), 3);
+            assert_eq!(
+                st.names,
+                vec!["a.xm".to_string(), "b.xm".to_string(), "c.xm".to_string()]
+            );
+            assert_eq!(st.current, Some(0));
+            assert_eq!(st.selected, 0);
+        }
+        other => panic!("expected song list, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SongListOpen(0)));
+    assert!(spots.iter().any(|h| h.action == Action::SongListOpen(1)));
+    assert!(spots.iter().any(|h| h.action == Action::SongListOpen(2)));
+    assert!(spots.iter().any(|h| h.action == Action::SongListInfo));
+    assert!(spots.iter().any(|h| h.action == Action::SongListClose));
+
+    // Click a row to load it immediately (dialog closes).
+    assert!(click_spot(&mut app, Action::SongListOpen(2)));
+    assert_eq!(app.lock().module.name, "List C");
+    assert!(app.dialog.is_none());
+    assert_eq!(app.song_folder_nav, Some((2, 3)));
+
+    // Keyboard: Up then Enter loads the previous row.
+    app.execute_action(Action::SongList);
+    app.handle_keys(&[Key::Up], false, false);
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => assert_eq!((st.selected, st.current), (1, Some(2))),
+        other => panic!("expected song list, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.lock().module.name, "List B");
+    assert!(app.dialog.is_none());
+
+    // Picker browsing keeps playing if music was playing.
+    app.execute_action(Action::PlaySong);
+    assert!(app.lock().playing);
+    app.execute_action(Action::SongList);
+    assert!(click_spot(&mut app, Action::SongListOpen(0)));
+    assert_eq!(app.lock().module.name, "List A");
+    assert!(app.lock().playing);
+    assert_eq!(app.lock().mode, loomtrak::engine::PlayMode::Song);
+
+    // Unsaved changes prompt before opening another-row selection.
+    {
+        let mut eng = app.lock();
+        eng.module.modified = true;
+    }
+    app.execute_action(Action::SongList);
+    assert!(click_spot(&mut app, Action::SongListOpen(1)));
+    assert!(matches!(app.dialog, Some(Dialog::Confirm { .. })));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.lock().module.name, "List B");
+    assert!(app.lock().playing);
+
+    // Clicking the loaded row just closes the picker (no reload, no prompt).
+    {
+        let mut eng = app.lock();
+        eng.module.modified = true;
+    }
+    app.execute_action(Action::SongList);
+    assert!(click_spot(&mut app, Action::SongListOpen(1)));
+    assert!(app.dialog.is_none());
+    assert_eq!(app.lock().module.name, "List B");
+    assert!(app.lock().module.modified);
+
+    // Song Info stays available from the picker (INFO button or I key).
+    app.execute_action(Action::SongList);
+    assert!(click_spot(&mut app, Action::SongListInfo));
+    assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
+    app.dialog = None;
+    app.execute_action(Action::SongList);
+    app.handle_keys(&[Key::I], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
+    app.dialog = None;
+
+    // Esc closes the picker; no-path modules fall back to Song Info.
+    app.execute_action(Action::SongList);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    let mut unsaved = make_app(Module::new(4));
+    assert!(click_spot(&mut unsaved, Action::SongList));
+    assert!(matches!(unsaved.dialog, Some(Dialog::SongInfo)));
 }

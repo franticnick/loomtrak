@@ -29,7 +29,7 @@ GUI OPTIONS:
     --screenshot FILE.ppm                 Render the initial screen to a binary PPM and exit
     --screen pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis
                                           Initial editor screen (for --screenshot)
-    --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|help
+    --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|help
                                           Open a dialog/help overlay immediately (handy with --screenshot)
     --mute-audio                          Do not open an audio device (useful for testing)
     --no-midi                             Do not connect MIDI input ports
@@ -42,6 +42,8 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     F9 Open module   F10 Save XM   F11 Export WAV   Ctrl+M Export MOD
     Ctrl+Shift+W export current pattern WAV   Ctrl+Shift+R rescan MIDI inputs (top bar PAT WAV / RESCAN)
     Ctrl+F toggles playback follow
+    Ctrl+PgUp/PgDn previous / next song in the current folder
+    Click the song title: folder song picker   I: Song Info
     Window: resizable 16:9; persistent sidebar has instruments, mixer (M/S/MSTR) and inspector.
     Pattern: channel bar below rows scrolls channels (drag/click/arrows, Shift+Tab prev).
     WAV export runs in the background with a progress dialog and Cancel (Esc).

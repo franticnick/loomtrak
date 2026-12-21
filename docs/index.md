@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.6.4</span>
+<span class="lt-pill">v0.6.5</span>
 </div>
 
 </div>

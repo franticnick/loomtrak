@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.6.4](https://img.shields.io/badge/version-0.6.4-informational.svg)](Cargo.toml)
-[![Tests: 162 passing](https://img.shields.io/badge/tests-162%20passing-brightgreen.svg)](#testing)
+[![Version 0.6.5](https://img.shields.io/badge/version-0.6.5-informational.svg)](Cargo.toml)
+[![Tests: 167 passing](https://img.shields.io/badge/tests-167%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -91,7 +91,7 @@ mode.
 
 | Step | What to do |
 |---|---|
-| 1 | Press **`F5`** to play the demo song — the Pattern view follows the playing order, pattern and row. |
+| 1 | Press **`F5`** to play the demo song — the Pattern view follows the playing order, pattern and row (scrolling pauses follow; **`Ctrl+F`** resumes it). |
 | 2 | Press **`P`** or the top-bar **`PAUSE`** button to freeze/resume playback in place. |
 | 3 | Press **`Ctrl+T`** to open **LoomTrak Academy**, 10 interactive lessons with **OPEN …** buttons that jump to the editor being discussed. |
 | 4 | Press **`F1`** (or the top-bar **`? HELP`** button) for visual contextual help on whatever is on screen; dialogs also have a **`?`** button. The **`MANUAL`** tab holds the full key reference, or open the written [User Guide](docs/USER_GUIDE.md). |
@@ -140,7 +140,7 @@ mode.
 - **Pattern editor** — 8 channels × 35 rows at a time (plus toolbar) with a horizontal channel
   scrollbar for up to 32 channels, piano-key entry, key-off, hex editing,
   edit/keyjazz modes (starts in safe JAZZ/audition; EDIT = step entry when stopped,
-  REC = live record while playing, with distinct toolbar/border indicators), subtle alternating channel-lane backgrounds, beat-row background bands every 4 rows (slightly stronger on every 16-row bar), per-channel VUs, global undo/redo, automatic centered playback follow that scrolls the pattern stream continuously in pixel steps (dimmed neighbouring patterns above/below keep song loops rotating seamlessly),
+  REC = live record while playing, with distinct toolbar/border indicators), subtle alternating channel-lane backgrounds, beat-row background bands every 4 rows (slightly stronger on every 16-row bar), per-channel VUs, global undo/redo, automatic centered playback follow that scrolls the pattern stream continuously in pixel steps (dimmed neighbouring patterns above/below keep song loops rotating seamlessly; `Ctrl+F` toggles follow, and scrolling the pattern or clicking an order pauses it until `Ctrl+F` re-enables it),
   block selection with mouse drag (auto-scrolls at grid edges), clicking a channel
   header for its whole track, or `Shift+Arrows`, plus copy/cut/paste, linear interpolation (`Ctrl+E`),
   transpose shortcuts, Renoise-style **edit step** (`Ctrl+1`–`9`/`0`,
@@ -211,6 +211,14 @@ mode.
   spectrum analyzer** (2048-point FFT, 30 Hz–18 kHz, falling peak caps), and a
   mid/side **stereo vectorscope** with a phase **correlation meter**. Click the
   deck's **SCOPE** box on any screen to flip it to a mini spectrum.
+- **Folder song browsing** — click the glowing song title to open the
+  **SONGS IN FOLDER** picker and click any row to load it; `Ctrl+PgUp` /
+  `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY**, or **< PREV** /
+  **NEXT >** in Song Info (`I`) step through every supported module/project in
+  the same folder (wraps around; position shown in Song Info and the status bar;
+  unsaved changes are confirmed first). If a song is playing when you step or
+  pick, the new song starts playing too (same Song/Pattern/Jam mode; paused or
+  stopped stays silent).
 - **Files & export** — load XM, 31-sample ProTracker MOD, Scream Tracker 3
   **S3M**, Impulse Tracker **IT** (including IT 2.14/2.15 compressed samples)
   and `.loomtrak` projects; S3M/IT are converted into the XM engine on load
@@ -313,7 +321,7 @@ picker, file dialogs and more).
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 162 tests: 93 unit + 69 UI integration
+cargo test                     # 167 tests: 94 unit + 73 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -371,7 +379,7 @@ GUI options (mainly for testing and documentation):
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
---dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | audio | help
+--dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | help
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
@@ -439,7 +447,7 @@ src/
     render.rs      All screen drawing (including sidebar/panels) and hotspots
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    69 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow, rendering
+  ui_tests.rs    73 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow, folder prev/next navigation and song list picker, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -473,7 +481,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 162 tests: 93 library unit tests + 69 UI integration tests
+cargo test          # 167 tests: 94 library unit tests + 73 UI integration tests
 cargo test --release
 cargo build --release
 ```
@@ -485,7 +493,8 @@ breaks/jumps, envelope and panning/volume behavior, ping-pong playback, pattern
 editing and block operations, playback follow, dual-engine toggle, FX Assist
 mapping and UI flow, instrument/sample editing, Live Jam, Arranger lanes and
 `.loomtrak` projects, pause/resume, Song Info, guided tutorial, contextual help
-topics/maps/dialog `?` navigation, visualizer FFT/scopes/spectrum, interactive
+topics/maps/dialog `?` navigation, visualizer FFT/scopes/spectrum, folder
+prev/next navigation, interactive
 scrollbars, background WAV export progress/cancel, aspect-fit mouse mapping for
 resized windows, every screen/dialog render, and application-icon decoding.
 

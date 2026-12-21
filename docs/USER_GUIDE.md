@@ -757,11 +757,14 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
   - Only pitch/period math and slide/vibrato scaling change. Timing, effects,
     envelopes, mixer, channels, Jam and pattern flow stay identical. Switch
     while stopped for clean A/B comparison.
-- **Song Info (`I` or click the song name):** name, author/tracker field,
-  format, source path/size, modified state, engine, channels, speed/BPM,
+- **Song Info (`I`):** name, author/tracker field, format, source path/size,
+  folder position, modified state, engine, channels, speed/BPM,
   patterns/orders, instruments/samples, arranger overrides and estimated
-  length. Buttons **Rename Name** and **Edit Author** (`N`/`T` shortcuts while
-  open). XM stores a 20-char module name and 20-char **tracker/author** string;
+  length. Buttons **< PREV** / **NEXT >** browse other songs in the same
+  folder; **Rename Name** and **Edit Author** (`N`/`T` shortcuts while open).
+  Clicking the glowing song title in the top bar opens the **SONGS IN FOLDER**
+  picker instead (its **INFO** button or `I` opens Song Info). XM stores a
+  20-char module name and 20-char **tracker/author** string;
   LoomTrak's `.loomtrak` projects keep both. MOD has only a 20-char title.
   For imported S3M/IT songs the Format row reads *Scream Tracker 3 S3M* or
   *Impulse Tracker IT*. `loomtrak info FILE` prints a terminal summary.
@@ -773,6 +776,17 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
 - **`F9` Open:** file browser lists `.xm`, `.mod`, `.s3m`, `.it` and
   `.loomtrak`. Enter or click opens; Backspace goes to parent; Tab switches
   list/filename in save dialogs.
+- **Previous / next song in the folder:** when the song has a file path, click
+  the glowing song title to open the **SONGS IN FOLDER** picker and click a row
+  (or press `Enter`) to load it — `*` marks the loaded song; `I` or **INFO**
+  opens Song Info. You can also use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>`
+  buttons just before **PLAY** in the top bar, or **< PREV** / **NEXT >** in
+  Song Info to step through every supported module/project in the same folder
+  (`.xm`, `.mod`, `.s3m`, `.it`, `.loomtrak`). Navigation wraps around; Song
+  Info shows `song 4 of 12` and the status bar shows the position after loading.
+  Unsaved changes are confirmed first. If a song is playing when you step or
+  pick, the new song starts playing too in the same mode (Song, Pattern loop or
+  Jam); a paused or stopped song stays silent.
 - **Opening S3M and IT songs:** Scream Tracker 3 and Impulse Tracker modules
   are converted into LoomTrak's XM engine as they load: notes, instruments,
   samples (including IT 2.14/2.15 compressed ones), envelopes, channel panning
@@ -821,7 +835,7 @@ loomtrak version                                      Show version
 ```
 
 GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis`,
-`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|audio|help`,
+`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|help`,
 `--mute-audio`, `--scale 1|2`.
 
 ---
@@ -911,6 +925,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+Shift+W` | Export the current pattern to WAV (`PAT WAV`) |
 | `Ctrl+Shift+R` | Rescan MIDI inputs (`RESCAN`) |
 | `Ctrl+F` | Toggle playback follow |
+| `Ctrl+PgUp`/`Ctrl+PgDn` | Previous / next song in the same folder |
 | `I` | Song Info |
 | `Esc` | Cancel / stop / back to Pattern |
 

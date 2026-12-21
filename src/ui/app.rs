@@ -356,6 +356,14 @@ pub enum Action {
     SongInfoName,
     SongInfoTracker,
     SongInfoClose,
+    SongPrev,
+    SongNext,
+    /// Open the folder song picker from the top-bar title.
+    SongList,
+    /// Open a song from the picker by row index.
+    SongListOpen(usize),
+    SongListInfo,
+    SongListClose,
     OpenTutorial,
     TutorialPrev,
     TutorialNext,
@@ -417,11 +425,15 @@ pub struct FileState {
 
 #[derive(Clone, Debug)]
 pub enum ConfirmAction {
-    OpenPath(PathBuf),
+    /// Open another module; `autoplay` keeps playback going (folder browsing).
+    OpenPath(PathBuf, bool),
     NewModule,
     DeleteSample,
     LoadStarterKit,
-    SaveOverwrite { path: PathBuf, mode: FileMode },
+    SaveOverwrite {
+        path: PathBuf,
+        mode: FileMode,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -461,6 +473,8 @@ pub enum Dialog {
     WavExport,
     /// Picker for changing one Song Arranger channel-lane source.
     LanePicker(LanePickerState),
+    /// Folder song picker opened by clicking the top-bar song title.
+    SongList(SongListState),
     /// Read-only song metadata overview with rename actions.
     SongInfo,
     /// Live audio diagnostics (DSP load, peak, limiter/clip counters) and
@@ -474,6 +488,20 @@ pub struct LanePickerState {
     pub ch: usize,
     pub selected: usize,
     pub scroll: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct SongListState {
+    /// Sorted supported module/project files in the current song's folder.
+    pub entries: Vec<PathBuf>,
+    /// Display names (file names) matching `entries`.
+    pub names: Vec<String>,
+    /// Index of the loaded song in `entries`, when it is still there.
+    pub current: Option<usize>,
+    pub selected: usize,
+    pub scroll: usize,
+    /// Folder shown in the picker header.
+    pub dir: PathBuf,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -871,6 +899,14 @@ pub struct App {
     pub vis: VisState,
     /// Deck master view shows the spectrum instead of the waveform.
     pub deck_spectrum: bool,
+
+    /// Position of the loaded song among supported modules in its folder
+    /// (0-based index, total count) for prev/next folder navigation.
+    pub song_folder_nav: Option<(usize, usize)>,
+
+    /// Start time of the top-bar title marquee animation (reset when a new
+    /// module is loaded so long titles start scrolling from the beginning).
+    pub title_scroll_epoch: Instant,
 }
 
 impl App {
@@ -978,8 +1014,11 @@ impl App {
             screenshot_path: None,
             vis: VisState::new(),
             deck_spectrum: false,
+            song_folder_nav: None,
+            title_scroll_epoch: Instant::now(),
         };
         app.clamp_all();
+        app.refresh_song_folder_nav();
         app
     }
 
@@ -2794,6 +2833,7 @@ impl App {
             self.set_status("Nothing to undo");
             return;
         };
+        self.title_scroll_epoch = Instant::now();
         match kind {
             UndoKind::Pattern(snap) => {
                 let __engine_arc = Arc::clone(&self.engine);
@@ -2834,6 +2874,7 @@ impl App {
             self.set_status("Nothing to redo");
             return;
         };
+        self.title_scroll_epoch = Instant::now();
         match kind {
             UndoKind::Pattern(snap) => {
                 let __engine_arc = Arc::clone(&self.engine);
@@ -4032,13 +4073,7 @@ impl App {
     fn file_matches_mode(mode: FileMode, name: &str) -> bool {
         let lower = name.to_ascii_lowercase();
         match mode {
-            FileMode::OpenModule => {
-                lower.ends_with(".xm")
-                    || lower.ends_with(".mod")
-                    || lower.ends_with(".s3m")
-                    || lower.ends_with(".it")
-                    || lower.ends_with(".loomtrak")
-            }
+            FileMode::OpenModule => is_module_filename(name),
             FileMode::SaveModule => lower.ends_with(".xm"),
             FileMode::SaveProject => lower.ends_with(".loomtrak"),
             FileMode::ExportWav | FileMode::ExportPatternWav | FileMode::ImportSample => {
@@ -4229,27 +4264,91 @@ impl App {
     }
 
     pub fn confirm_or_open_module(&mut self, path: PathBuf) {
+        self.confirm_or_open_module_opts(path, false);
+    }
+
+    fn confirm_or_open_module_opts(&mut self, path: PathBuf, autoplay: bool) {
         let modified = self.lock().module.modified;
         if modified {
             self.dialog = Some(Dialog::Confirm {
                 title: "Unsaved changes".into(),
                 message: "The current module has unsaved changes.\nDiscard them and open the selected file?".into(),
-                action: ConfirmAction::OpenPath(path),
+                action: ConfirmAction::OpenPath(path, autoplay),
             });
         } else {
-            self.load_module_from(&path);
+            self.load_module_from_opts(&path, autoplay);
         }
     }
 
+    /// Rescan the current song's folder and remember its position among the
+    /// supported module files there (None when the module has no path).
+    pub fn refresh_song_folder_nav(&mut self) {
+        let path = self.lock().module.path.clone();
+        self.song_folder_nav = path.and_then(|p| {
+            let files = sibling_module_files(&p);
+            let idx = sibling_module_position(&files, &p)?;
+            Some((idx, files.len()))
+        });
+    }
+
+    /// Load the previous/next supported module in the current song's folder
+    /// (wraps around; asks before discarding unsaved changes).
+    pub fn song_step(&mut self, delta: i32) {
+        let Some(path) = self.lock().module.path.clone() else {
+            self.set_status("No song file loaded - open a module to browse its folder");
+            return;
+        };
+        let files = sibling_module_files(&path);
+        let Some(pos) = sibling_module_position(&files, &path) else {
+            self.set_status("Current song file is not in its folder");
+            return;
+        };
+        if files.len() <= 1 {
+            self.set_status("No other songs in this folder");
+            return;
+        }
+        let n = files.len() as i32;
+        let next = (pos as i32 + delta).rem_euclid(n) as usize;
+        let autoplay = {
+            let eng = self.lock();
+            eng.playing && !eng.paused
+        };
+        self.confirm_or_open_module_opts(files[next].clone(), autoplay);
+    }
+
     pub fn load_module_from(&mut self, path: &Path) {
+        self.load_module_from_opts(path, false);
+    }
+
+    fn load_module_from_opts(&mut self, path: &Path, autoplay: bool) {
         match crate::load_module_with_notes(path) {
             Ok((module, import_notes)) => {
                 let name = module.name.clone();
+                let mut resumed = false;
                 {
                     let __engine_arc = Arc::clone(&self.engine);
                     let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    // Folder browsing keeps the music going: if the previous
+                    // song was actively playing, start the new one in the same
+                    // playback mode. Paused/stopped songs stay silent.
+                    let play_mode = if autoplay && eng.playing && !eng.paused {
+                        Some(eng.mode)
+                    } else {
+                        None
+                    };
                     eng.stop();
                     eng.set_module(module);
+                    if let Some(mode) = play_mode {
+                        match mode {
+                            PlayMode::Song => eng.play_song(0, 0),
+                            PlayMode::Pattern => {
+                                let pat = eng.module.pattern_for_order(0);
+                                eng.play_pattern(pat, 0);
+                            }
+                            PlayMode::Jam => eng.play_jam(0),
+                        }
+                        resumed = true;
+                    }
                 }
                 if let Some(parent) = path.parent() {
                     if !parent.as_os_str().is_empty() {
@@ -4277,18 +4376,31 @@ impl App {
                 self.selected_field = None;
                 self.num_edit = None;
                 self.clamp_all();
+                self.refresh_song_folder_nav();
+                self.title_scroll_epoch = Instant::now();
+                if resumed {
+                    self.clear_live_record_state();
+                    self.follow_playback = true;
+                }
+                let folder_suffix = match self.song_folder_nav {
+                    Some((idx, total)) if total > 1 => {
+                        format!(" ({}/{} in folder)", idx + 1, total)
+                    }
+                    _ => String::new(),
+                };
                 let shown = if name.is_empty() {
                     path.display().to_string()
                 } else {
                     name
                 };
                 if import_notes.is_empty() {
-                    self.set_status(format!("Loaded '{}'", shown));
+                    self.set_status(format!("Loaded '{}'{}", shown, folder_suffix));
                 } else {
                     self.set_status(format!(
-                        "Loaded '{}' (converted to XM; {} import note(s), see `loomtrak info`)",
+                        "Loaded '{}' (converted to XM; {} import note(s), see `loomtrak info`){}",
                         shown,
-                        import_notes.len()
+                        import_notes.len(),
+                        folder_suffix
                     ));
                 }
             }
@@ -4319,6 +4431,7 @@ impl App {
                                 self.last_dir = parent.to_path_buf();
                             }
                         }
+                        self.refresh_song_folder_nav();
                         self.set_status(format!("Saved project {}", path.display()));
                     }
                     Err(e) => {
@@ -4348,6 +4461,7 @@ impl App {
                                 self.last_dir = parent.to_path_buf();
                             }
                         }
+                        self.refresh_song_folder_nav();
                         if flattened {
                             self.set_status(format!(
                                 "Saved {} (arranger flattened to patterns; use Save Project to keep the matrix)",
@@ -5531,6 +5645,8 @@ impl App {
         self.wave_sel = None;
         self.env_point_sel = None;
         self.screen = Screen::Pattern;
+        self.song_folder_nav = None;
+        self.title_scroll_epoch = Instant::now();
         self.set_status("New empty 4-channel module");
     }
 
@@ -5559,7 +5675,78 @@ impl App {
     }
 
     pub fn open_song_info(&mut self) {
+        self.refresh_song_folder_nav();
         self.dialog = Some(Dialog::SongInfo);
+    }
+
+    /// Open the folder song picker (clicking the top-bar song title).
+    pub fn open_song_list(&mut self) {
+        let Some(path) = self.lock().module.path.clone() else {
+            // An unsaved module has no folder to browse; keep Song Info here.
+            self.open_song_info();
+            return;
+        };
+        let files = sibling_module_files(&path);
+        if files.is_empty() {
+            self.open_song_info();
+            return;
+        }
+        let pos = sibling_module_position(&files, &path);
+        let names = files
+            .iter()
+            .map(|p| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| p.display().to_string())
+            })
+            .collect();
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let selected = pos.unwrap_or(0);
+        let scroll = visible_scroll_offset(0, selected, files.len(), SONG_LIST_VISIBLE);
+        self.dialog = Some(Dialog::SongList(SongListState {
+            entries: files,
+            names,
+            current: pos,
+            selected,
+            scroll,
+            dir,
+        }));
+    }
+
+    /// Move the song list highlight; keeps the selected row visible.
+    pub fn song_list_move(&mut self, delta: i32) {
+        if let Some(Dialog::SongList(st)) = self.dialog.as_mut() {
+            let last = st.entries.len().saturating_sub(1) as i32;
+            st.selected = (st.selected as i32 + delta).clamp(0, last.max(0)) as usize;
+            st.scroll =
+                visible_scroll_offset(st.scroll, st.selected, st.entries.len(), SONG_LIST_VISIBLE);
+        }
+    }
+
+    /// Open a row from the folder song picker (keeps playing if music was
+    /// playing; asks before discarding unsaved changes).
+    pub fn open_song_list_entry(&mut self, idx: usize) {
+        let Some(Dialog::SongList(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let Some(path) = st.entries.get(idx).cloned() else {
+            return;
+        };
+        let is_current = st.current == Some(idx);
+        self.dialog = None;
+        if is_current {
+            self.set_status("That song is already loaded");
+            return;
+        }
+        let autoplay = {
+            let eng = self.lock();
+            eng.playing && !eng.paused
+        };
+        self.confirm_or_open_module_opts(path, autoplay);
     }
 
     pub fn open_audio_monitor(&mut self) {
@@ -6097,6 +6284,15 @@ impl App {
                 self.dialog = None;
                 self.set_status("Song info closed");
             }
+            Action::SongPrev => self.song_step(-1),
+            Action::SongNext => self.song_step(1),
+            Action::SongList => self.open_song_list(),
+            Action::SongListOpen(idx) => self.open_song_list_entry(idx),
+            Action::SongListInfo => self.open_song_info(),
+            Action::SongListClose => {
+                self.dialog = None;
+                self.set_status("Song list closed");
+            }
             Action::OpenTutorial => {
                 let total = tutorial::step_count();
                 if total > 0 {
@@ -6368,7 +6564,7 @@ impl App {
             return;
         };
         match action {
-            ConfirmAction::OpenPath(path) => self.load_module_from(&path),
+            ConfirmAction::OpenPath(path, autoplay) => self.load_module_from_opts(&path, autoplay),
             ConfirmAction::NewModule => self.new_module(),
             ConfirmAction::DeleteSample => self.delete_selected_sample(),
             ConfirmAction::LoadStarterKit => self.load_starter_kit(),
@@ -6430,4 +6626,58 @@ pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
 /// Create the default startup module (the built-in demo).
 pub fn startup_module() -> Module {
     build_demo_song()
+}
+
+/// Filename extensions LoomTrak can open (also used for folder navigation).
+pub fn is_module_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".xm")
+        || lower.ends_with(".mod")
+        || lower.ends_with(".s3m")
+        || lower.ends_with(".it")
+        || lower.ends_with(".loomtrak")
+}
+
+/// Sorted supported module/project files next to `path` (same folder, using
+/// the same case-insensitive filename order as the file browser).
+fn sibling_module_files(path: &Path) -> Vec<PathBuf> {
+    let Some(dir) = path.parent() else {
+        return Vec::new();
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(is_module_filename)
+        })
+        .collect();
+    files.sort_by(|a, b| {
+        let an = a
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let bn = b
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        an.cmp(&bn).then_with(|| a.cmp(b))
+    });
+    files
+}
+
+/// Index of `path` in a folder listing from [`sibling_module_files`].
+fn sibling_module_position(files: &[PathBuf], path: &Path) -> Option<usize> {
+    let name = path.file_name()?;
+    files.iter().position(|p| p.file_name() == Some(name))
 }

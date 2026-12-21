@@ -262,6 +262,9 @@ pub const ARR_ROW_H: i32 = 20;
 pub const ARR_VISIBLE: usize = 17;
 pub const LANE_PICKER_VISIBLE: usize = 12;
 pub const LANE_PICKER_ROW_H: i32 = 16;
+/// Folder song picker (opened from the top-bar song title).
+pub const SONG_LIST_VISIBLE: usize = 12;
+pub const SONG_LIST_ROW_H: i32 = 18;
 
 /// Clamp a list viewport offset so `selected` stays visible.
 pub fn visible_scroll_offset(

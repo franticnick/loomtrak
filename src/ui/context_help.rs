@@ -32,6 +32,7 @@ pub enum HelpTarget {
     WavExport,
     LanePicker,
     SongInfo,
+    SongList,
     AudioMonitor,
     Confirm,
     Prompt,
@@ -74,6 +75,7 @@ impl HelpTarget {
         HelpTarget::WavExport,
         HelpTarget::LanePicker,
         HelpTarget::SongInfo,
+        HelpTarget::SongList,
         HelpTarget::AudioMonitor,
         HelpTarget::Confirm,
         HelpTarget::Prompt,
@@ -113,6 +115,7 @@ impl HelpTarget {
             Dialog::SoundLab(_) => HelpTarget::SoundLab,
             Dialog::WavExport => HelpTarget::WavExport,
             Dialog::LanePicker(_) => HelpTarget::LanePicker,
+            Dialog::SongList(_) => HelpTarget::SongList,
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
         }
@@ -291,9 +294,9 @@ static PATTERN_ITEMS: &[HelpItem] = &[
 ];
 static PATTERN_KEYS: &[HelpKey] = &[
     k("F5/F6/F7/F8", "Play song/pattern/cursor/stop"),
-    k("Space", "EDIT (stopped entry) / JAZZ"),
-    k("Ctrl+R", "Arm live REC while playing"),
+    k("Space / Ctrl+R", "EDIT (stopped) / live REC"),
     k("P / Esc", "Pause-resume / stop"),
+    k("Ctrl+F", "Follow ON/OFF (scroll pauses)"),
     k("Arrows / Tab", "Move cell / channel"),
     k("Ctrl+1-9/0", "Edit step rows (0 = stay)"),
     k("Shift+Arrows", "Select block / drag mouse"),
@@ -821,6 +824,41 @@ static WAV_KEYS: &[HelpKey] = &[
     k("F11", "Start another export later"),
 ];
 
+static SONG_LIST_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.12,
+        "SONGS IN FOLDER HEADER + ?",
+        Tone::Header,
+    ),
+    b(0.00, 0.14, 1.00, 0.10, "FOLDER + POSITION", Tone::Accent),
+    b(
+        0.00,
+        0.25,
+        1.00,
+        0.57,
+        "SONG LIST (click = open)",
+        Tone::Panel,
+    ),
+    b(0.00, 0.85, 1.00, 0.12, "INFO / CLOSE", Tone::Header),
+];
+static SONG_LIST_ITEMS: &[HelpItem] = &[
+    i("Header", "Songs in Folder picker; opened by clicking the song title in the top bar (or F1 here); ? opens this help."),
+    i("Folder + position", "Current folder, visible row range and total supported modules/projects (.xm .mod .s3m .it .loomtrak)."),
+    i("Song list", "Sorted like the file browser; * marks the loaded song and the highlighted row is selected. Click a row or Enter opens it; keeps playing if music was playing."),
+    i("Footer actions", "INFO (I) opens Song Info for the loaded song; CLOSE (Esc) dismisses; Up/Down/PgUp/PgDn/Home/End move selection."),
+];
+static SONG_LIST_KEYS: &[HelpKey] = &[
+    k("Up / Down", "Move selection"),
+    k("PgUp / PgDn", "Page through songs"),
+    k("Enter / click", "Open selected song"),
+    k("I", "Song Info of loaded song"),
+    k("Esc", "Close list"),
+];
+static SONG_LIST_SUMMARY: &str = "Pick another supported song from the current folder. Opening a song asks before discarding unsaved changes and keeps playing if music is playing.";
+
 static LANE_BLOCKS: &[HelpBlock] = &[
     b(
         0.00,
@@ -886,19 +924,20 @@ static INFO_BLOCKS: &[HelpBlock] = &[
         0.84,
         1.00,
         0.16,
-        "RENAME NAME / EDIT AUTHOR / CLOSE",
+        "< PREV / NEXT > / RENAME / EDIT AUTHOR / CLOSE",
         Tone::Header,
     ),
 ];
 static INFO_ITEMS: &[HelpItem] = &[
-    i("Header", "SONG INFO overview and `?` help; opens with I or a click on the song name in the top bar."),
-    i("Identity", "Name, Author/Tracker, Format, Source path and file size/state. XM/MOD store 20-char name and tracker fields."),
+    i("Header", "SONG INFO overview and `?` help; opens with I (clicking the top-bar song title opens the folder song list)."),
+    i("Identity", "Name, Author/Tracker, Format, Source path, file size/state and Folder position. XM/MOD store 20-char name and tracker fields."),
     i("Music stats", "Engine, channels/ticks/BPM, patterns used/orders/restart, instruments/samples/overrides and estimated length."),
-    i("Footer actions", "Rename Name (N) and Edit Author (T) open text prompts; Close (Esc/Enter/Space) returns to the screen."),
+    i("Footer actions", "Prev (< > buttons before PLAY, Ctrl+PgUp/PgDn) browse songs in the folder (keeps playing if music was playing); Rename Name (N), Edit Author (T), Close (Esc/Enter/Space)."),
 ];
 static INFO_KEYS: &[HelpKey] = &[
     k("N", "Rename module"),
     k("T", "Edit author/tracker"),
+    k("Ctrl+PgUp/PgDn", "Prev / next song in folder"),
     k("Esc/Enter/Space", "Close Song Info"),
     k("I", "Open Song Info"),
 ];
@@ -1215,10 +1254,18 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             items: LANE_ITEMS,
             keys: LANE_KEYS,
         },
+        HelpTarget::SongList => HelpTopic {
+            title: "SONGS IN FOLDER",
+            tagline: "Quick song picker for this folder",
+            summary: SONG_LIST_SUMMARY,
+            blocks: SONG_LIST_BLOCKS,
+            items: SONG_LIST_ITEMS,
+            keys: SONG_LIST_KEYS,
+        },
         HelpTarget::SongInfo => HelpTopic {
             title: "SONG INFO",
             tagline: "Inspect metadata and song statistics",
-            summary: "Read song identity and format details, engine/timing, structure, content and estimated length; rename the module or edit the author/tracker field right here.",
+            summary: "Read song identity and format details, engine/timing, structure, content and length; step through songs in the same folder; rename the module or edit the author/tracker field.",
             blocks: INFO_BLOCKS,
             items: INFO_ITEMS,
             keys: INFO_KEYS,
