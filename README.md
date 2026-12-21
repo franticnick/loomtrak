@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.6.6](https://img.shields.io/badge/version-0.6.6-informational.svg)](Cargo.toml)
-[![Tests: 168 passing](https://img.shields.io/badge/tests-168%20passing-brightgreen.svg)](#testing)
+[![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-informational.svg)](Cargo.toml)
+[![Tests: 171 passing](https://img.shields.io/badge/tests-171%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -211,7 +211,7 @@ mode.
   spectrum analyzer** (2048-point FFT, 30 Hz–18 kHz, falling peak caps), and a
   mid/side **stereo vectorscope** with a phase **correlation meter**. Click the
   deck's **SCOPE** box on any screen to flip it to a mini spectrum.
-- **Folder song browsing** — click the glowing song title to open the
+- **Folder song browsing** — click the song title in the top bar to open the
   **SONGS IN FOLDER** picker and click any row to load it; `Ctrl+PgUp` /
   `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY**, or **< PREV** /
   **NEXT >** in Song Info (`I`) step through every supported module/project in
@@ -229,7 +229,8 @@ mode.
   and `.loomtrak` projects; S3M/IT are converted into the XM engine on load
   (effects, envelopes, sample maps and channel panning are translated; see
   [S3M and IT import](docs/REFERENCE.md#s3m-and-it-import) for what is
-  approximated) and save as XM — quick save never overwrites the original
+  approximated; conversion notes are listed in a **NOTES** dialog from Song
+  Info and by `loomtrak info`) and save as XM — quick save never overwrites the original
   `.s3m`/`.it`/`.mod`; save XM 1.04; export 4-channel ProTracker MOD; import WAV samples;
   export 16-bit stereo WAV in the background with a progress dialog, safe
   Cancel, atomic temp-file rename and the live master/channel/mute/solo mix.
@@ -269,9 +270,28 @@ mode.
 | Audio Monitor & Limiter: DSP load, held peak, limiter ceiling and counters | Song Info: format, engine, counts and estimated length |
 | ![Visualizer](assets/screenshots/visualizer.png) | ![Lane Source picker](assets/screenshots/lane-picker.png) |
 | Visualizer: channel scopes, 40-band spectrum and stereo vectorscope | Song Arranger lane source picker |
+| ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
+| Songs in Folder picker: click the top-bar title to switch songs in the same folder | Import Notes: S3M/IT conversion notes opened from Song Info |
 
-More screens are in [`assets/screenshots/`](assets/screenshots) (Lane Source
-picker, file dialogs and more).
+More screens are in [`assets/screenshots/`](assets/screenshots) (file dialogs
+and more).
+
+---
+
+## Community builds
+
+LoomTrak is MIT-licensed and welcomes forks and ports. One community fork by
+[ShAIWhisperer](https://github.com/ShAIWhisperer/loomtrak) takes it in a
+different direction while upstream LoomTrak stays a deliberately simple
+desktop tracker:
+
+- **WebAssembly browser player** — try LoomTrak in your browser at
+  [shaiwhisperer.github.io/loomtrak/play/](https://shaiwhisperer.github.io/loomtrak/play/)
+- **CRT display mode** — scanlines, curvature, glow and phosphor trails
+- **Master FX rack and chip synth instruments** — experimental branches in the fork
+
+The fork's **Visualizer** and **S3M/IT import loaders** were ported into
+upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-party-software)).
 
 ---
 
@@ -289,7 +309,7 @@ picker, file dialogs and more).
 | [Project & License](docs/PROJECT_AND_LICENSE.md) | MIT license, Terms of Use, dependency inventory, credits and contributing links. |
 | **In-app help & tutorial** | Press **`F1`** (or click **`?`** in any dialog) for the visual contextual overlay; **`MANUAL`** tab for the full key reference; **`Ctrl+T`** for the 10-lesson **LoomTrak Academy**. |
 | [Terms of Use](TERMS_OF_USE.md) | No-warranty / limitation-of-liability terms and user responsibilities. |
-| [Third-party notices](THIRD_PARTY.md) | Full dependency inventory (all 156 lockfile packages + the 41 in the Linux build), licenses, system libraries and references. |
+| [Third-party notices](THIRD_PARTY.md) | Full dependency inventory (all 194 lockfile packages + the 42 in the Linux build), licenses, system libraries and references. |
 | [License texts](THIRD_PARTY_LICENSES.md) | Verbatim license/notice files from the pinned third-party crates. |
 
 > **Documentation website:** [franticnick.github.io/loomtrak](https://franticnick.github.io/loomtrak/)
@@ -326,7 +346,7 @@ picker, file dialogs and more).
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 168 tests: 94 unit + 74 UI integration
+cargo test                     # 171 tests: 94 unit + 77 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -384,7 +404,7 @@ GUI options (mainly for testing and documentation):
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
---dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | help
+--dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
@@ -447,12 +467,16 @@ src/
     visualizer.rs  VIS screen: channel scopes, FFT spectrum and stereo vectorscope
     icon.rs        Embedded 16px/32px icon grids and X11 _NET_WM_ICON buffer
     layout.rs      Shared pixel geometry, envelope/waveform mapping, Jam grid constants
-    app.rs         Application state, dual-engine/file/Jam/pattern-block/Arranger/FX Assist/export operations
+    app.rs         App state, Action/Dialog enums, startup helpers and import-note wrapping
+    app/           Focused App operations: actions.rs, editing.rs, files.rs, samples.rs,
+                   playback.rs, arranger.rs, fx_assist_ops.rs, pattern_tools_ops.rs,
+                   sound_lab_ops.rs, undo.rs
     input.rs       Keyboard/mouse state machine, keyjazz, selection/drag handling, Jam keys, dialogs
-    render.rs      All screen drawing (including sidebar/panels) and hotspots
+    render/        Screen drawing and hotspots: mod.rs, top.rs, pattern.rs, instrument.rs,
+                   sample.rs, orders.rs, arranger.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    74 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow, folder prev/next navigation and song list picker, order double-click jumps, rendering
+  ui_tests.rs    77 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -486,7 +510,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 168 tests: 94 library unit tests + 74 UI integration tests
+cargo test          # 171 tests: 94 library unit tests + 77 UI integration tests
 cargo test --release
 cargo build --release
 ```

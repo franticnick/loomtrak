@@ -98,7 +98,8 @@ Actions Pages.
   spectrum, stereo vectorscope and deck SCOPE toggle, and the Scream Tracker 3
   / Impulse Tracker loaders, were ported from
   [ShAIWhisperer's LoomTrak fork](https://github.com/ShAIWhisperer/loomtrak)
-  (MIT), with thanks.
+  (MIT), with thanks. The fork also explores a CRT display mode, a WebAssembly
+  browser player and a Master FX rack; those features remain fork-only.
 - **Novation Launchkey Mini MK3** integration follows publicly documented MIDI
   behavior; LoomTrak is independent of Novation.
 - The built-in demo, **Starter Kit** (28 instruments) and **Sound Lab** samples

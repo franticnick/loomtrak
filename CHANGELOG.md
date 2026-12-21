@@ -1,0 +1,153 @@
+# Changelog
+
+Release notes published on GitHub are built from the matching `## vX.Y.Z`
+section below, combined with `.github/release-notes-template.md` (Downloads,
+Highlights and license footer).
+
+## v0.7.0 — 2026-12-21
+
+Polish and maintainability release; no playback or file-format compatibility changes.
+
+- S3M/IT conversion notes are now visible in the GUI: Song Info shows a
+  **NOTES (n)** button (when the import recorded lossy changes) that opens a
+  scrollable **IMPORT NOTES** dialog with keyboard, wheel and `?` help
+  support, and the CLI accepts `--dialog notes`. `loomtrak info` is unchanged.
+- Discoverability: browsing that pauses follow now reports `Follow paused -
+  dbl-click order jumps, Ctrl+F resumes`; the F1/MANUAL help screen and
+  Pattern/Orders contextual help point out the title folder picker and
+  double-click order play/jump.
+- README gains a **Community builds** section linking ShAIWhisperer's fork and
+  WebAssembly browser player (CRT mode, Master FX and chip synth remain
+  fork-only).
+- Internal code-shape cleanup: `src/ui/app.rs` and `src/ui/render.rs` were
+  split into focused submodules (actions, editing, files, samples, playback,
+  arranger, undo, pattern/instrument/sample/orders/dialogs/etc. renderers)
+  with no behavior change.
+- Release notes are generated from checked-in `CHANGELOG.md` plus
+  `.github/release-notes-template.md` instead of a shell heredoc, so backticks
+  and Markdown cannot trigger CI expansion failures and a missing section fails
+  the release job.
+- Added light regression smoke tests: deterministic golden pixel hashes for
+  stable screens/dialogs, and a deterministic offline-audio RMS/peak check.
+- Refreshed all documentation screenshots for the current UI, added Songs in
+  Folder and Import Notes screenshots, and updated Song Info/folder/S3M-IT docs.
+
+## v0.6.6 — 2026-12-21
+
+- Double-click an order in the deck ORDER list or the F12 Orders screen while
+  playback is running to switch to it immediately: Song jumps to that order
+  from row 0, Pattern loop switches to that order's pattern, and Jam launches
+  the slot. Single click still selects and pauses follow; stopped or paused
+  double-click only selects.
+- The jump re-enables centered follow and clears pending live-record state.
+- F1 Orders/Pattern help, MANUAL notes, README, User Guide, Reference and CLI
+  help updated.
+
+## v0.6.5 — 2026-12-21
+
+- Folder song browsing: click the carved yellow song title to open the
+  **Songs in Folder** picker (sorted supported modules/projects, `*` marks the
+  loaded song; click a row or press Enter to load, `I` or INFO opens Song
+  Info).
+- Fixed `<` / `>` buttons just before **PLAY**, `Ctrl+PgUp` / `Ctrl+PgDn`, and
+  the Song Info `< PREV` / `NEXT >` buttons step through supported songs in
+  the same folder with wrap-around; Song Info shows the folder position and
+  the status bar shows it after loading.
+- Stepping or picking keeps music playing in the same Song/Pattern/Jam mode
+  and asks before discarding unsaved changes.
+- Carved inset title well with crisp yellow title and red unsaved marker; long
+  titles scroll as a marquee instead of being cut; duplicate module name
+  removed from the deck header.
+- F1 Songs in Folder help topic, `--dialog songlist`, docs and CLI updates;
+  playback-follow help notes (scrolling pauses follow, `Ctrl+F` resumes).
+- Release workflow hardening: escaped heredoc backticks so release publishing
+  cannot be broken by Markdown code spans in release notes.
+
+## v0.6.4 — 2026-12-21
+
+- S3M and IT import: open Scream Tracker 3 (`.s3m`) and Impulse Tracker
+  (`.it`) modules by converting them into the XM engine on load — notes,
+  instruments, samples (including IT 2.14/2.15 compressed), envelopes, channel
+  panning and effects translated to XM; lossy conversions are listed as import
+  notes (GUI status bar + `loomtrak info`).
+- Quick save never overwrites imported `.mod`/`.s3m`/`.it` files; it offers
+  `<name>.xm` in the same folder instead.
+- Converters tolerate cut-off sample data and damaged compressed samples.
+- Ported from ShAIWhisperer's community fork (MIT), with thanks.
+
+## v0.6.3 — 2026-12-21
+
+- Visualizer (VIS tab, `Ctrl+K`): zero-crossing per-channel oscilloscopes
+  (click a scope to mute), 40-band LED FFT spectrum with peak hold, and a
+  mid/side stereo vectorscope with correlation meter.
+- Click the deck SCOPE box on any screen to flip it to a mini spectrum.
+- Contextual help topic, `--screen vis`, screenshot and docs.
+- Ported from ShAIWhisperer's community fork (MIT), with thanks.
+
+## v0.6.2 — 2026-12-20
+
+- Framed SAMPLE MAP cells (18×9 boxes at 20 px pitch, clearer selected/mapped
+  states).
+- Instrument envelope click/drag aligned with shared envelope ticks;
+  right-click deletes the hovered envelope point (undoable).
+- Playback follow and sidebar/mixer polish.
+
+## v0.6.1 — 2026-12-20
+
+- Full-row beat and bar background bands in the pattern editor (every 4/16
+  rows).
+
+## v0.6.0 — 2026-12-20
+
+- Centered, continuous pixel-smooth pattern follow with dimmed neighbouring
+  orders/patterns; soft playhead illumination and beat/bar row bands.
+- Eight-channel demo song, wider workspace (8 visible channels, wider cells).
+- Sidebar AUDIO strip + Audio Monitor & Limiter dialog (DSP load, peak,
+  limiter counters, ceiling presets and limiter bypass).
+- Alternating odd/even channel-lane backgrounds.
+
+## v0.5.0 — 2026-12-19
+
+- Clean transparent stereo-linked lookahead peak limiter replacing the
+  waveshaping soft limiter.
+- Smooth continuous playback follow, playhead illumination and pause/stop
+  snap polish.
+- Sample workflow: click/drag/MAP ALL sample map, instrument/sample workflow
+  buttons, live sample preview redesign.
+- Linux ARM64 / Raspberry Pi packages with `--scale 1` default on ARM64 Linux.
+
+## v0.4.3 — 2026-12-19
+
+- Global Undo/Redo history with action labels and UNDO/REDO buttons.
+- Mouse-drag block selection and channel-header track selection.
+
+## v0.4.2 — 2026-12-19
+
+- Live sample preview redesign and audio underrun fixes.
+
+## v0.4.1 — 2026-12-19
+
+- Scrollable 128-slot INSTRUMENTS sidebar list replacing the duplicate Orders
+  box.
+
+## v0.4.0 — 2026-12-19
+
+- Editing workflows (edit step, live REC, chords, Pattern Tools, copy scopes),
+  Novation Launchkey Mini MK3 integration, Sound Lab offline sample designer,
+  sidebar channel faders and master strip, contextual F1 visual help, guided
+  tutorial and documentation website.
+
+## v0.3.1 — 2026-12-18
+
+- Automatic MIDI keyboard input with preview, step/live record and sustain
+  pedal; low-latency audio buffer request with fallback.
+
+## v0.3.0 — 2026-12-18
+
+- Instrument envelopes and auto-vibrato applied to keyboard preview; piano-key
+  preview in Instrument/Sample editors and documentation.
+
+## v0.2.0 — 2026-12-18
+
+- Initial public release: dual-engine XM + ProTracker MOD tracker, pattern,
+  instrument and sample editors, XM/MOD/WAV export and CLI render/info/demo.

@@ -57,7 +57,8 @@ pause/resume, and **`F8`** to stop.
 ## 2. The screen at a glance
 
 - **Top bar:** LoomTrak logo, engine badge (`XM-LIN` / `PT-AMI`), song name
-  (click it or press `I` for Song Info), transport buttons **PLAY**, **PTN**,
+  (click the title to open the **Songs in Folder** picker; press `I` for Song
+  Info), transport buttons **PLAY**, **PTN**,
   **STOP**, **PAUSE/RESUME**, **REC**, transport state, **`RESCAN`** (reconnect
   MIDI inputs), **`PAT WAV`** (export the current pattern as WAV once) and the
   **`? HELP F1`** button (opens contextual visual help for the current screen).
@@ -765,12 +766,15 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
   patterns/orders, instruments/samples, arranger overrides and estimated
   length. Buttons **< PREV** / **NEXT >** browse other songs in the same
   folder; **Rename Name** and **Edit Author** (`N`/`T` shortcuts while open).
-  Clicking the glowing song title in the top bar opens the **SONGS IN FOLDER**
-  picker instead (its **INFO** button or `I` opens Song Info). XM stores a
-  20-char module name and 20-char **tracker/author** string;
+  Clicking the carved yellow song title in the top bar opens the **SONGS IN
+  FOLDER** picker instead (its **INFO** button or `I` opens Song Info). XM
+  stores a 20-char module name and 20-char **tracker/author** string;
   LoomTrak's `.loomtrak` projects keep both. MOD has only a 20-char title.
   For imported S3M/IT songs the Format row reads *Scream Tracker 3 S3M* or
-  *Impulse Tracker IT*. `loomtrak info FILE` prints a terminal summary.
+  *Impulse Tracker IT* and, when the conversion dropped or approximated
+  anything, a **NOTES (n)** button opens the **IMPORT NOTES** dialog with the
+  full list (scroll with arrows/PgUp/PgDn/wheel; Esc closes). `loomtrak info
+  FILE` prints the same summary in the terminal.
 
 ---
 
@@ -780,7 +784,7 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
   `.loomtrak`. Enter or click opens; Backspace goes to parent; Tab switches
   list/filename in save dialogs.
 - **Previous / next song in the folder:** when the song has a file path, click
-  the glowing song title to open the **SONGS IN FOLDER** picker and click a row
+  the song title in the top bar to open the **SONGS IN FOLDER** picker and click a row
   (or press `Enter`) to load it — `*` marks the loaded song; `I` or **INFO**
   opens Song Info. You can also use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>`
   buttons just before **PLAY** in the top bar, or **< PREV** / **NEXT >** in
@@ -794,8 +798,10 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
   are converted into LoomTrak's XM engine as they load: notes, instruments,
   samples (including IT 2.14/2.15 compressed ones), envelopes, channel panning
   and effects are translated to their closest XM equivalents. The status bar
-  says how many conversion notes were recorded; `loomtrak info song.it` lists
-  them (for example "panbrello (Yxy) is not supported and was dropped").
+  says how many conversion notes were recorded; open **Song Info** (`I`) and
+  click **NOTES (n)** to read them in the **IMPORT NOTES** dialog, or run
+  `loomtrak info song.it` to list them in the terminal (for example
+  "panbrello (Yxy) is not supported and was dropped").
   Adlib FM instruments, IT new-note actions, filters and pitch envelopes are
   not supported. See [S3M and IT import](REFERENCE.md#s3m-and-it-import) for
   the full conversion table and what is approximated.
@@ -838,7 +844,7 @@ loomtrak version                                      Show version
 ```
 
 GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis`,
-`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|help`,
+`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help`,
 `--mute-audio`, `--scale 1|2`.
 
 ---

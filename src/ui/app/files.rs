@@ -1,0 +1,842 @@
+//! `impl App` methods extracted from the monolithic app module.
+
+use super::*;
+
+impl App {
+    pub fn module_display_name(&self) -> String {
+        let __engine_arc = Arc::clone(&self.engine);
+        let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+        if eng.module.name.is_empty() {
+            "untitled".to_string()
+        } else {
+            eng.module.name.clone()
+        }
+    }
+
+    pub fn sanitize_filename(s: &str, default: &str, ext: &str) -> String {
+        let mut out: String = s
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '(' | ')') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        out = out.trim().replace(' ', "_");
+        if out.is_empty() {
+            out = default.to_string();
+        }
+        if !out.to_lowercase().ends_with(ext) {
+            out.push_str(ext);
+        }
+        out
+    }
+
+    pub fn default_save_name(&self) -> String {
+        let name = self.module_display_name();
+        Self::sanitize_filename(&name, "untitled", ".xm")
+    }
+
+    pub fn default_save_project_name(&self) -> String {
+        let name = self.module_display_name();
+        Self::sanitize_filename(&name, "untitled", ".loomtrak")
+    }
+
+    pub fn default_export_name(&self) -> String {
+        let name = self.module_display_name();
+        Self::sanitize_filename(&name, "song", ".wav")
+    }
+
+    pub fn default_export_pattern_name(&self) -> String {
+        let name = self.module_display_name();
+        let full = Self::sanitize_filename(&name, "song", ".wav");
+        let stem = full.strip_suffix(".wav").unwrap_or("song");
+        let pat = {
+            let eng = self.lock();
+            self.current_pattern_index(&eng.module)
+        };
+        format!("{stem}_P{pat:02X}.wav")
+    }
+
+    pub fn default_export_mod_name(&self) -> String {
+        let name = self.module_display_name();
+        Self::sanitize_filename(&name, "song", ".mod")
+    }
+
+    pub fn open_file_browser(&mut self, mode: FileMode) {
+        let dir = if self.last_dir.is_dir() {
+            self.last_dir.clone()
+        } else {
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+        };
+        let filename = match mode {
+            FileMode::SaveModule => self.default_save_name(),
+            FileMode::SaveProject => self.default_save_project_name(),
+            FileMode::ExportWav => self.default_export_name(),
+            FileMode::ExportPatternWav => self.default_export_pattern_name(),
+            FileMode::ExportMod => self.default_export_mod_name(),
+            _ => String::new(),
+        };
+        let mut state = FileState {
+            mode,
+            dir: dir.clone(),
+            entries: Vec::new(),
+            selected: 0,
+            scroll: 0,
+            filename,
+            filename_focus: matches!(
+                mode,
+                FileMode::SaveModule
+                    | FileMode::SaveProject
+                    | FileMode::ExportWav
+                    | FileMode::ExportPatternWav
+                    | FileMode::ExportMod
+            ),
+            error: None,
+        };
+        Self::refresh_file_entries(&mut state);
+        self.dialog = Some(Dialog::File(state));
+    }
+
+    pub(super) fn file_matches_mode(mode: FileMode, name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        match mode {
+            FileMode::OpenModule => is_module_filename(name),
+            FileMode::SaveModule => lower.ends_with(".xm"),
+            FileMode::SaveProject => lower.ends_with(".loomtrak"),
+            FileMode::ExportWav | FileMode::ExportPatternWav | FileMode::ImportSample => {
+                lower.ends_with(".wav")
+            }
+            FileMode::ExportMod => lower.ends_with(".mod"),
+        }
+    }
+
+    pub fn refresh_file_entries(state: &mut FileState) {
+        let mut entries = Vec::new();
+        if let Some(parent) = state.dir.parent() {
+            entries.push(FileEntry {
+                name: "..".into(),
+                path: parent.to_path_buf(),
+                is_dir: true,
+            });
+        }
+        let mut dirs: Vec<FileEntry> = Vec::new();
+        let mut files: Vec<FileEntry> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&state.dir) {
+            for e in rd.flatten() {
+                let path = e.path();
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let is_dir = path.is_dir();
+                if is_dir {
+                    dirs.push(FileEntry {
+                        name,
+                        path,
+                        is_dir: true,
+                    });
+                } else if Self::file_matches_mode(state.mode, &name)
+                    || state.mode == FileMode::SaveModule
+                        && name.to_ascii_lowercase().ends_with(".xm")
+                {
+                    files.push(FileEntry {
+                        name,
+                        path,
+                        is_dir: false,
+                    });
+                }
+            }
+        }
+        dirs.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        });
+        files.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        });
+        entries.extend(dirs);
+        entries.extend(files);
+        state.entries = entries;
+        state.selected = state.selected.min(state.entries.len().saturating_sub(1));
+        state.error = None;
+    }
+
+    pub fn file_cancel(&mut self) {
+        self.dialog = None;
+        self.set_status("Cancelled");
+    }
+
+    pub fn file_confirm(&mut self) {
+        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+            return;
+        };
+        match state.mode {
+            FileMode::SaveModule
+            | FileMode::SaveProject
+            | FileMode::ExportWav
+            | FileMode::ExportPatternWav
+            | FileMode::ExportMod => {
+                let fname = state.filename.trim().to_string();
+                if fname.is_empty() {
+                    state.error = Some("Enter a file name".into());
+                    return;
+                }
+                if fname.contains('/') || fname.contains('\\') || fname == "." || fname == ".." {
+                    state.error = Some("File name must not contain path separators".into());
+                    return;
+                }
+                let ext = match state.mode {
+                    FileMode::SaveModule => ".xm",
+                    FileMode::SaveProject => ".loomtrak",
+                    FileMode::ExportMod => ".mod",
+                    _ => ".wav",
+                };
+                let mut fname = fname;
+                if !fname.to_ascii_lowercase().ends_with(ext) {
+                    fname.push_str(ext);
+                }
+                let path = state.dir.join(&fname);
+                let mode = state.mode;
+                if path.exists() {
+                    self.dialog = Some(Dialog::Confirm {
+                        title: "Confirm overwrite".into(),
+                        message: format!("{} already exists.\nOverwrite it?", path.display()),
+                        action: ConfirmAction::SaveOverwrite { path, mode },
+                    });
+                } else {
+                    self.dialog = None;
+                    self.perform_save(path, mode);
+                }
+            }
+            FileMode::OpenModule | FileMode::ImportSample => {
+                if let Some(entry) = state.entries.get(state.selected).cloned() {
+                    if entry.is_dir {
+                        self.file_enter_dir(entry.path);
+                    } else {
+                        let path = entry.path.clone();
+                        let mode = state.mode;
+                        self.dialog = None;
+                        match mode {
+                            FileMode::OpenModule => self.confirm_or_open_module(path),
+                            FileMode::ImportSample => self.import_sample_from(path),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn file_enter_dir(&mut self, dir: PathBuf) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.dir = dir;
+            state.selected = 0;
+            state.scroll = 0;
+            Self::refresh_file_entries(state);
+        }
+    }
+
+    pub fn file_go_parent(&mut self) {
+        let parent = match self.dialog.as_ref() {
+            Some(Dialog::File(state)) => state.dir.parent().map(|p| p.to_path_buf()),
+            _ => None,
+        };
+        if let Some(p) = parent {
+            self.file_enter_dir(p);
+        }
+    }
+
+    pub fn file_click_entry(&mut self, idx: usize) {
+        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+            return;
+        };
+        let Some(entry) = state.entries.get(idx).cloned() else {
+            return;
+        };
+        state.selected = idx;
+        match state.mode {
+            FileMode::OpenModule | FileMode::ImportSample => {
+                if entry.is_dir {
+                    self.file_enter_dir(entry.path);
+                } else {
+                    let mode = state.mode;
+                    let path = entry.path.clone();
+                    self.dialog = None;
+                    match mode {
+                        FileMode::OpenModule => self.confirm_or_open_module(path),
+                        FileMode::ImportSample => self.import_sample_from(path),
+                        _ => {}
+                    }
+                }
+            }
+            FileMode::SaveModule
+            | FileMode::SaveProject
+            | FileMode::ExportWav
+            | FileMode::ExportPatternWav
+            | FileMode::ExportMod => {
+                if entry.is_dir {
+                    self.file_enter_dir(entry.path);
+                } else {
+                    if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                        state.filename = entry.name.clone();
+                        state.filename_focus = true;
+                        state.error = None;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn confirm_or_open_module(&mut self, path: PathBuf) {
+        self.confirm_or_open_module_opts(path, false);
+    }
+
+    pub(super) fn confirm_or_open_module_opts(&mut self, path: PathBuf, autoplay: bool) {
+        let modified = self.lock().module.modified;
+        if modified {
+            self.dialog = Some(Dialog::Confirm {
+                title: "Unsaved changes".into(),
+                message: "The current module has unsaved changes.\nDiscard them and open the selected file?".into(),
+                action: ConfirmAction::OpenPath(path, autoplay),
+            });
+        } else {
+            self.load_module_from_opts(&path, autoplay);
+        }
+    }
+
+    /// Rescan the current song's folder and remember its position among the
+    /// supported module files there (None when the module has no path).
+    pub fn refresh_song_folder_nav(&mut self) {
+        let path = self.lock().module.path.clone();
+        self.song_folder_nav = path.and_then(|p| {
+            let files = sibling_module_files(&p);
+            let idx = sibling_module_position(&files, &p)?;
+            Some((idx, files.len()))
+        });
+    }
+
+    /// Load the previous/next supported module in the current song's folder
+    /// (wraps around; asks before discarding unsaved changes).
+    pub fn song_step(&mut self, delta: i32) {
+        let Some(path) = self.lock().module.path.clone() else {
+            self.set_status("No song file loaded - open a module to browse its folder");
+            return;
+        };
+        let files = sibling_module_files(&path);
+        let Some(pos) = sibling_module_position(&files, &path) else {
+            self.set_status("Current song file is not in its folder");
+            return;
+        };
+        if files.len() <= 1 {
+            self.set_status("No other songs in this folder");
+            return;
+        }
+        let n = files.len() as i32;
+        let next = (pos as i32 + delta).rem_euclid(n) as usize;
+        let autoplay = {
+            let eng = self.lock();
+            eng.playing && !eng.paused
+        };
+        self.confirm_or_open_module_opts(files[next].clone(), autoplay);
+    }
+
+    pub fn load_module_from(&mut self, path: &Path) {
+        self.load_module_from_opts(path, false);
+    }
+
+    pub(super) fn load_module_from_opts(&mut self, path: &Path, autoplay: bool) {
+        match crate::load_module_with_notes(path) {
+            Ok((module, import_notes)) => {
+                let name = module.name.clone();
+                let mut resumed = false;
+                {
+                    let __engine_arc = Arc::clone(&self.engine);
+                    let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    // Folder browsing keeps the music going: if the previous
+                    // song was actively playing, start the new one in the same
+                    // playback mode. Paused/stopped songs stay silent.
+                    let play_mode = if autoplay && eng.playing && !eng.paused {
+                        Some(eng.mode)
+                    } else {
+                        None
+                    };
+                    eng.stop();
+                    eng.set_module(module);
+                    if let Some(mode) = play_mode {
+                        match mode {
+                            PlayMode::Song => eng.play_song(0, 0),
+                            PlayMode::Pattern => {
+                                let pat = eng.module.pattern_for_order(0);
+                                eng.play_pattern(pat, 0);
+                            }
+                            PlayMode::Jam => eng.play_jam(0),
+                        }
+                        resumed = true;
+                    }
+                }
+                if let Some(parent) = path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        self.last_dir = parent.to_path_buf();
+                    }
+                }
+                self.undo.clear();
+                self.redo.clear();
+                self.pattern_sel = None;
+                self.pattern_clip = None;
+                self.selected_order = 0;
+                self.order_scroll = 0;
+                self.deck_order_scroll = 0;
+                self.side_instr_scroll = 0;
+                self.cursor_row = 0;
+                self.cursor_channel = 0;
+                self.cursor_pos = 0;
+                self.scroll_row = 0;
+                self.scroll_channel = 0;
+                self.arr_scroll = 0;
+                self.selected_instrument = 1;
+                self.selected_sample = 0;
+                self.wave_sel = None;
+                self.env_point_sel = None;
+                self.selected_field = None;
+                self.num_edit = None;
+                self.clamp_all();
+                self.refresh_song_folder_nav();
+                self.title_scroll_epoch = Instant::now();
+                if resumed {
+                    self.clear_live_record_state();
+                    self.follow_playback = true;
+                }
+                let note_count = import_notes.len();
+                self.import_notes = import_notes;
+                let folder_suffix = match self.song_folder_nav {
+                    Some((idx, total)) if total > 1 => {
+                        format!(" ({}/{} in folder)", idx + 1, total)
+                    }
+                    _ => String::new(),
+                };
+                let shown = if name.is_empty() {
+                    path.display().to_string()
+                } else {
+                    name
+                };
+                if note_count == 0 {
+                    self.set_status(format!("Loaded '{}'{}", shown, folder_suffix));
+                } else {
+                    self.set_status(format!(
+                        "Loaded '{}' (converted; {} import note(s) - Song Info NOTES){}",
+                        shown, note_count, folder_suffix
+                    ));
+                }
+            }
+            Err(e) => {
+                self.dialog = Some(Dialog::Message {
+                    title: "Load failed".into(),
+                    lines: wrap_text(&format!("{e}"), 62),
+                    error: true,
+                });
+            }
+        }
+    }
+
+    pub fn perform_save(&mut self, path: PathBuf, mode: FileMode) {
+        match mode {
+            FileMode::SaveProject => {
+                let module = { self.lock().module.clone() };
+                let result = crate::project::write_project(&path, &module);
+                if result.is_ok() {
+                    let mut eng = self.lock();
+                    eng.module.path = Some(path.clone());
+                    eng.module.modified = false;
+                }
+                match result {
+                    Ok(()) => {
+                        if let Some(parent) = path.parent() {
+                            if !parent.as_os_str().is_empty() {
+                                self.last_dir = parent.to_path_buf();
+                            }
+                        }
+                        self.refresh_song_folder_nav();
+                        self.set_status(format!("Saved project {}", path.display()));
+                    }
+                    Err(e) => {
+                        self.dialog = Some(Dialog::Message {
+                            title: "Project save failed".into(),
+                            lines: wrap_text(&format!("{e}"), 62),
+                            error: true,
+                        });
+                    }
+                }
+            }
+            FileMode::SaveModule => {
+                let (module, flattened) = {
+                    let eng = self.lock();
+                    (eng.module.clone(), eng.module.has_arranger_overrides())
+                };
+                let result = save_module(&path, &module);
+                if result.is_ok() {
+                    let mut eng = self.lock();
+                    eng.module.path = Some(path.clone());
+                    eng.module.modified = false;
+                }
+                match result {
+                    Ok(()) => {
+                        if let Some(parent) = path.parent() {
+                            if !parent.as_os_str().is_empty() {
+                                self.last_dir = parent.to_path_buf();
+                            }
+                        }
+                        self.refresh_song_folder_nav();
+                        if flattened {
+                            self.set_status(format!(
+                                "Saved {} (arranger flattened to patterns; use Save Project to keep the matrix)",
+                                path.display()
+                            ));
+                        } else {
+                            self.set_status(format!("Saved {}", path.display()));
+                        }
+                    }
+                    Err(e) => {
+                        self.dialog = Some(Dialog::Message {
+                            title: "Save failed".into(),
+                            lines: wrap_text(&format!("{e}"), 62),
+                            error: true,
+                        });
+                    }
+                }
+            }
+            FileMode::ExportWav => self.start_wav_export(path),
+            FileMode::ExportPatternWav => self.start_pattern_wav_export(path),
+            FileMode::ExportMod => {
+                let module = { self.lock().module.clone() };
+                match crate::modfile::save_mod(&path, &module) {
+                    Ok(report) => {
+                        if let Some(parent) = path.parent() {
+                            if !parent.as_os_str().is_empty() {
+                                self.last_dir = parent.to_path_buf();
+                            }
+                        }
+                        let summary = format!(
+                            "Exported ProTracker MOD: {} ({} ch, {} patterns, {} samples, {} orders)",
+                            path.display(),
+                            report.channels_used,
+                            report.patterns_written,
+                            report.sample_slots,
+                            report.orders_written
+                        );
+                        if report.warnings.is_empty() {
+                            self.set_status(summary);
+                        } else {
+                            let mut lines = vec![summary, String::new()];
+                            for w in &report.warnings {
+                                lines.extend(wrap_text(&format!("- {w}"), 60));
+                            }
+                            self.dialog = Some(Dialog::Message {
+                                title: "MOD exported with changes".into(),
+                                lines,
+                                error: false,
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        self.dialog = Some(Dialog::Message {
+                            title: "MOD export failed".into(),
+                            lines: wrap_text(&format!("{e}"), 62),
+                            error: true,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn quick_save(&mut self) {
+        let path = self.lock().module.path.clone();
+        if let Some(path) = path
+            .as_ref()
+            .filter(|p| !crate::path_is_native_save_format(p))
+        {
+            // Imported MOD/S3M/IT: never write XM data under the original
+            // file name and extension. Offer "Save XM" with <stem>.xm instead.
+            self.open_file_browser(FileMode::SaveModule);
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default();
+            if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+                    state.dir = parent.to_path_buf();
+                    Self::refresh_file_entries(state);
+                }
+                state.filename = Self::sanitize_filename(&stem, "untitled", ".xm");
+            }
+            self.set_status("Imported module: choose a file name to save it as XM");
+            return;
+        }
+        if let Some(path) = path {
+            let mode = if path
+                .extension()
+                .map(|e| e.eq_ignore_ascii_case("loomtrak"))
+                .unwrap_or(false)
+            {
+                FileMode::SaveProject
+            } else {
+                FileMode::SaveModule
+            };
+            self.perform_save(path, mode);
+        } else {
+            self.open_file_browser(FileMode::SaveModule);
+        }
+    }
+
+    pub fn new_module(&mut self) {
+        let module = Module::new(4);
+        {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            eng.stop();
+            eng.set_module(module);
+        }
+        self.undo.clear();
+        self.redo.clear();
+        self.pattern_sel = None;
+        self.pattern_clip = None;
+        self.selected_order = 0;
+        self.order_scroll = 0;
+        self.deck_order_scroll = 0;
+        self.side_instr_scroll = 0;
+        self.cursor_row = 0;
+        self.cursor_channel = 0;
+        self.cursor_pos = 0;
+        self.scroll_row = 0;
+        self.scroll_channel = 0;
+        self.arr_scroll = 0;
+        self.selected_instrument = 1;
+        self.selected_sample = 0;
+        self.wave_sel = None;
+        self.env_point_sel = None;
+        self.screen = Screen::Pattern;
+        self.song_folder_nav = None;
+        self.title_scroll_epoch = Instant::now();
+        self.import_notes.clear();
+        self.set_status("New empty 4-channel module");
+    }
+
+    pub fn open_rename_module(&mut self) {
+        let value = self.lock().module.name.clone();
+        self.dialog = Some(Dialog::Prompt {
+            title: "Module name".into(),
+            value,
+            action: PromptAction::RenameModule,
+            max_len: 20,
+            help: "Enter = accept   Esc = cancel".into(),
+        });
+    }
+
+    pub fn open_rename_tracker(&mut self) {
+        let value = self.lock().module.tracker.clone();
+        self.dialog = Some(Dialog::Prompt {
+            title: "Author / Tracker (XM tracker field)".into(),
+            value,
+            action: PromptAction::RenameTracker,
+            max_len: 20,
+            help: "20 chars - stored in XM tracker field / projects   Enter=OK  Esc=cancel".into(),
+        });
+    }
+
+    pub fn open_song_info(&mut self) {
+        self.refresh_song_folder_nav();
+        self.dialog = Some(Dialog::SongInfo);
+    }
+
+    /// Open the S3M/IT conversion-notes dialog (Song Info -> NOTES).
+    pub fn open_import_notes(&mut self) {
+        if self.import_notes.is_empty() {
+            self.set_status("No S3M/IT import notes for this module");
+            return;
+        }
+        self.dialog = Some(Dialog::ImportNotes(ImportNotesState {
+            notes: self.import_notes.clone(),
+            scroll: 0,
+        }));
+    }
+
+    /// Open the folder song picker (clicking the top-bar song title).
+    pub fn open_song_list(&mut self) {
+        let Some(path) = self.lock().module.path.clone() else {
+            // An unsaved module has no folder to browse; keep Song Info here.
+            self.open_song_info();
+            return;
+        };
+        let files = sibling_module_files(&path);
+        if files.is_empty() {
+            self.open_song_info();
+            return;
+        }
+        let pos = sibling_module_position(&files, &path);
+        let names = files
+            .iter()
+            .map(|p| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| p.display().to_string())
+            })
+            .collect();
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let selected = pos.unwrap_or(0);
+        let scroll = visible_scroll_offset(0, selected, files.len(), SONG_LIST_VISIBLE);
+        self.dialog = Some(Dialog::SongList(SongListState {
+            entries: files,
+            names,
+            current: pos,
+            selected,
+            scroll,
+            dir,
+        }));
+    }
+
+    /// Move the song list highlight; keeps the selected row visible.
+    pub fn song_list_move(&mut self, delta: i32) {
+        if let Some(Dialog::SongList(st)) = self.dialog.as_mut() {
+            let last = st.entries.len().saturating_sub(1) as i32;
+            st.selected = (st.selected as i32 + delta).clamp(0, last.max(0)) as usize;
+            st.scroll =
+                visible_scroll_offset(st.scroll, st.selected, st.entries.len(), SONG_LIST_VISIBLE);
+        }
+    }
+
+    /// Open a row from the folder song picker (keeps playing if music was
+    /// playing; asks before discarding unsaved changes).
+    pub fn open_song_list_entry(&mut self, idx: usize) {
+        let Some(Dialog::SongList(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let Some(path) = st.entries.get(idx).cloned() else {
+            return;
+        };
+        let is_current = st.current == Some(idx);
+        self.dialog = None;
+        if is_current {
+            self.set_status("That song is already loaded");
+            return;
+        }
+        let autoplay = {
+            let eng = self.lock();
+            eng.playing && !eng.paused
+        };
+        self.confirm_or_open_module_opts(path, autoplay);
+    }
+
+    pub fn open_rename_instrument(&mut self) {
+        let n = self.selected_instrument;
+        let value = self
+            .lock()
+            .module
+            .instruments
+            .get((n - 1) as usize)
+            .map(|i| i.name.clone())
+            .unwrap_or_default();
+        self.dialog = Some(Dialog::Prompt {
+            title: format!("Instrument {:02X} name", n),
+            value,
+            action: PromptAction::RenameInstrument(n),
+            max_len: 22,
+            help: "Enter = accept   Esc = cancel".into(),
+        });
+    }
+
+    pub fn open_rename_sample(&mut self) {
+        let n = self.selected_instrument;
+        let si = self.selected_sample;
+        let value = self
+            .lock()
+            .module
+            .instruments
+            .get((n - 1) as usize)
+            .and_then(|i| i.samples.get(si))
+            .map(|s| s.name.clone())
+            .unwrap_or_default();
+        self.dialog = Some(Dialog::Prompt {
+            title: format!("Sample name (instrument {:02X}, sample {})", n, si + 1),
+            value,
+            action: PromptAction::RenameSample(n, si),
+            max_len: 22,
+            help: "Enter = accept   Esc = cancel".into(),
+        });
+    }
+
+    pub fn commit_prompt(&mut self) {
+        let Some(Dialog::Prompt { value, action, .. }) = self.dialog.take() else {
+            return;
+        };
+        let trimmed = value.trim().to_string();
+        let undo_label = match &action {
+            PromptAction::RenameModule => "rename module",
+            PromptAction::RenameTracker => "rename author",
+            PromptAction::RenameInstrument(_) => "rename instrument",
+            PromptAction::RenameSample(..) => "rename sample",
+        };
+        let __engine_arc = Arc::clone(&self.engine);
+        let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+        let before = eng.module.clone();
+        let mut changed = false;
+        match action {
+            PromptAction::RenameModule => {
+                let new_name: String = trimmed.chars().take(20).collect();
+                if eng.module.name != new_name {
+                    eng.module.name = new_name;
+                    changed = true;
+                }
+            }
+            PromptAction::RenameTracker => {
+                let new_tracker = if trimmed.is_empty() {
+                    format!("LoomTrak {}", env!("CARGO_PKG_VERSION"))
+                } else {
+                    trimmed.chars().take(20).collect()
+                };
+                if eng.module.tracker != new_tracker {
+                    eng.module.tracker = new_tracker;
+                    changed = true;
+                }
+            }
+            PromptAction::RenameInstrument(n) => {
+                if let Some(ins) = eng.module.instruments.get_mut((n - 1) as usize) {
+                    let new_name: String = trimmed.chars().take(22).collect();
+                    if ins.name != new_name {
+                        ins.name = new_name;
+                        changed = true;
+                    }
+                }
+            }
+            PromptAction::RenameSample(n, si) => {
+                if let Some(ins) = eng.module.instruments.get_mut((n - 1) as usize) {
+                    if let Some(s) = ins.samples.get_mut(si) {
+                        let new_name: String = trimmed.chars().take(22).collect();
+                        if s.name != new_name {
+                            s.name = new_name;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if changed {
+            eng.module.modified = true;
+        }
+        drop(eng);
+        if changed {
+            self.record_module_undo_labeled(before, undo_label);
+        }
+        self.set_status("Renamed");
+    }
+}

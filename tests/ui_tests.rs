@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use loomtrak::demo::build_demo_song;
-use loomtrak::engine::{Engine, LIMITER_CEILING_PRESETS, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME};
+use loomtrak::engine::{
+    render_module, Engine, LIMITER_CEILING_PRESETS, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME,
+};
 use loomtrak::midi::{MidiEvent, MidiInputEvent, MidiPortKind};
 use loomtrak::model::*;
 use loomtrak::ui::app::*;
@@ -5657,7 +5659,7 @@ fn visualizer_scopes_mute_and_spectrum_reacts_to_playback() {
 }
 
 /// A minimal hand-assembled S3M: one 32-frame unsigned sample, one pattern
-/// with a C-4 on channel 1 (left) and orders [0, end].
+/// with a C-4 on channel 1 (left), a dropped Z00 effect and orders [0, end].
 fn tiny_s3m() -> Vec<u8> {
     let mut d = vec![0u8; 0x110];
     d[..4].copy_from_slice(b"Tiny");
@@ -5687,7 +5689,8 @@ fn tiny_s3m() -> Vec<u8> {
     d[h + 0x20..h + 0x22].copy_from_slice(&8363u16.to_le_bytes());
     d[h + 0x30..h + 0x34].copy_from_slice(b"Saw!");
     d[h + 0x4C..h + 0x50].copy_from_slice(b"SCRS");
-    let mut pat = vec![0x20, 0x40, 0x01, 0x00];
+    // Channel 0, row 0: note 0x40 (C-4), instrument 1, Z00 (dropped -> note).
+    let mut pat = vec![0xA0, 0x40, 0x01, 26, 0x00, 0x00];
     pat.extend(std::iter::repeat_n(0u8, 63));
     d[0xC0..0xC2].copy_from_slice(&((pat.len() + 2) as u16).to_le_bytes());
     d[0xC2..0xC2 + pat.len()].copy_from_slice(&pat);
@@ -6052,6 +6055,7 @@ fn order_double_click_jumps_playback_while_playing() {
     assert!(click_spot(&mut app, Action::OrderSelect(2)));
     assert_eq!(app.selected_order, 2);
     assert!(!app.follow_playback);
+    assert!(app.status_message().unwrap_or("").contains("dbl-click"));
     assert_eq!(app.lock().song_pos, 0);
     assert!(click_spot(&mut app, Action::OrderSelect(2)));
     assert!(app.follow_playback);
@@ -6110,4 +6114,230 @@ fn order_double_click_jumps_playback_while_playing() {
     assert!(app.lock().paused);
     assert_eq!(app.lock().song_pos, 0);
     assert_eq!(app.selected_order, 1);
+}
+
+#[test]
+fn song_info_import_notes_dialog_shows_s3m_conversion_notes() {
+    let dir = temp_dir("import_notes");
+    std::fs::write(dir.join("tiny.s3m"), tiny_s3m()).unwrap();
+    let mut app = make_app(build_demo_song());
+    app.load_module_from(&dir.join("tiny.s3m"));
+    assert!(
+        !app.import_notes.is_empty(),
+        "S3M import should keep conversion notes"
+    );
+    assert!(app.status_message().unwrap_or("").contains("import note"));
+    assert!(render::source_format_label(&app.lock().module).contains("S3M"));
+
+    // Use a long wrapped note so the dialog has something to scroll.
+    app.import_notes = vec![
+        "Adlib instrument kept as a named placeholder".to_string(),
+        format!("Long conversion note: {}.", "detail ".repeat(1000).trim()),
+    ];
+
+    app.execute_action(Action::SongInfo);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SongInfoNotes));
+    assert!(click_spot(&mut app, Action::SongInfoNotes));
+    match &app.dialog {
+        Some(Dialog::ImportNotes(st)) => {
+            assert_eq!(st.notes.len(), 2);
+            assert_eq!(st.scroll, 0);
+        }
+        other => panic!("expected import notes dialog, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::ImportNotesClose));
+    assert!(spots.iter().any(|h| h.action == Action::OpenContextHelp));
+
+    // Keyboard scrolling, Home clamp, mouse wheel and Esc close.
+    app.handle_keys(&[Key::PageDown], false, false);
+    let after_page = match &app.dialog {
+        Some(Dialog::ImportNotes(st)) => st.scroll,
+        _ => panic!("expected import notes dialog"),
+    };
+    assert!(after_page > 0);
+    app.handle_keys(&[Key::Down], false, false);
+    match &app.dialog {
+        Some(Dialog::ImportNotes(st)) => assert_eq!(st.scroll, after_page + 1),
+        _ => panic!("expected import notes dialog"),
+    }
+    app.handle_keys(&[Key::Home], false, false);
+    match &app.dialog {
+        Some(Dialog::ImportNotes(st)) => assert_eq!(st.scroll, 0),
+        _ => panic!("expected import notes dialog"),
+    }
+    app.handle_mouse(480, 270, false, false, Some((0.0, -1.0)));
+    match &app.dialog {
+        Some(Dialog::ImportNotes(st)) => assert!(st.scroll > 0),
+        _ => panic!("expected import notes dialog"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+
+    // Native files without conversion notes show no NOTES button in Song Info.
+    app.import_notes.clear();
+    app.execute_action(Action::SongInfo);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(!spots.iter().any(|h| h.action == Action::SongInfoNotes));
+}
+
+fn fnv1a_frame(px: &[u32]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &p in px {
+        for b in p.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+fn stable_frame_hash(app: &mut App) -> u64 {
+    let (first, _) = {
+        let eng = app.lock();
+        render::render(app, &eng)
+    };
+    let (second, _) = {
+        let eng = app.lock();
+        render::render(app, &eng)
+    };
+    assert_eq!(
+        first.px, second.px,
+        "UI render must be deterministic for a fixed state"
+    );
+    fnv1a_frame(&first.px)
+}
+
+/// Golden pixel hashes for stable screens/dialogs. When a UI change is
+/// intentional, update the expected table after visually checking the diff.
+#[test]
+fn visual_regression_golden_pixel_hashes() {
+    let mut app = make_app(build_demo_song());
+    let mut actual: Vec<(&str, u64)> = Vec::new();
+    for (name, scr) in [
+        ("pattern", Screen::Pattern),
+        ("instrument", Screen::Instrument),
+        ("sample", Screen::Sample),
+        ("orders", Screen::Orders),
+        ("arranger", Screen::Arranger),
+        ("jam", Screen::Jam),
+        ("help", Screen::Help),
+        ("tutorial", Screen::Tutorial),
+        ("visualizer", Screen::Visualizer),
+    ] {
+        app.screen = scr;
+        app.dialog = None;
+        app.context_help = None;
+        actual.push((name, stable_frame_hash(&mut app)));
+    }
+
+    app.screen = Screen::Pattern;
+    app.dialog = Some(Dialog::SongInfo);
+    actual.push(("dialog_song_info", stable_frame_hash(&mut app)));
+
+    app.import_notes = vec![
+        "Adlib instrument kept as a named placeholder".to_string(),
+        "pattern break to a row beyond 63 became a break to row 0".to_string(),
+    ];
+    app.execute_action(Action::SongInfoNotes);
+    actual.push(("dialog_import_notes", stable_frame_hash(&mut app)));
+
+    app.dialog = None;
+    app.import_notes.clear();
+    app.open_context_help();
+    actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
+
+    let expected: &[(&str, u64)] = &[
+        ("pattern", 0x34f7_cdd7_2731_a5dc),
+        ("instrument", 0xc784_d3e5_ac89_05e4),
+        ("sample", 0x359d_3143_ad90_e432),
+        ("orders", 0x29c0_2855_8c73_6439),
+        ("arranger", 0x9cd3_7866_c8b5_9f78),
+        ("jam", 0xe4e3_0f3a_14da_32ec),
+        ("help", 0x87c7_557e_1f97_f6d6),
+        ("tutorial", 0xced6_682d_d069_85bd),
+        ("visualizer", 0xa617_1bf1_e48a_21d0),
+        ("dialog_song_info", 0x4851_8a03_30fc_674d),
+        ("dialog_import_notes", 0xd57b_a079_a440_210b),
+        ("context_help_pattern", 0xb075_6512_5187_515c),
+    ];
+    assert_eq!(actual.len(), expected.len());
+    let mut wrong = Vec::new();
+    for ((name, got), (_, want)) in actual.iter().zip(expected.iter()) {
+        if got != want {
+            wrong.push(format!("        (\"{name}\", 0x{got:016x}),"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "visual golden pixel hashes changed (verify the UI diff, then update):\n{}",
+        wrong.join("\n")
+    );
+}
+
+/// Light offline-audio smoke check: deterministic render plus a tolerant
+/// RMS/peak signature that catches gross DSP regressions across platforms.
+#[test]
+fn audio_render_regression_smoke() {
+    let demo = build_demo_song();
+    let first = render_module(&demo, 44100, 2.0);
+    let second = render_module(&demo, 44100, 2.0);
+    assert_eq!(first, second, "offline audio render must be deterministic");
+    assert_eq!(first.len() % 2, 0, "render must contain stereo pairs");
+    let frames = first.len() / 2;
+    assert!(
+        frames > 44100,
+        "expected more than one second of audio, got {frames} frames"
+    );
+    let mut sum_sq = 0.0f64;
+    let mut peak = 0.0f32;
+    let mut nonzero = 0usize;
+    let mut stereo_diff = 0.0f64;
+    for pair in first.chunks_exact(2) {
+        for &s in pair {
+            assert!(s.is_finite(), "render produced a non-finite sample");
+            let a = s.abs();
+            if a > 1e-6 {
+                nonzero += 1;
+            }
+            peak = peak.max(a);
+            sum_sq += (s as f64) * (s as f64);
+        }
+        let d = (pair[0] - pair[1]) as f64;
+        stereo_diff += d * d;
+    }
+    let rms = (sum_sq / first.len() as f64).sqrt();
+    assert!(
+        nonzero > first.len() / 4,
+        "render is mostly silent ({nonzero} non-zero samples)"
+    );
+    assert!(
+        (0.2..=1.0).contains(&peak),
+        "demo audio peak out of range: {peak}"
+    );
+    assert!(
+        (0.02..=0.5).contains(&rms),
+        "demo audio RMS out of range: {rms}"
+    );
+    assert!(stereo_diff > 0.0, "demo render should have stereo content");
+    const GOLDEN_RMS: f64 = 0.2346;
+    const GOLDEN_PEAK: f32 = 0.9800;
+    assert!(
+        (rms - GOLDEN_RMS).abs() < 0.005,
+        "demo audio RMS drifted: {rms:.4} (expected ~{GOLDEN_RMS})"
+    );
+    assert!(
+        (peak - GOLDEN_PEAK).abs() < 0.005,
+        "demo audio peak drifted: {peak:.4} (expected ~{GOLDEN_PEAK})"
+    );
 }

@@ -82,7 +82,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|help)"
+                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help)"
                             .into(),
                     );
                 }
@@ -106,9 +106,13 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     }
 
     let mut startup_message: Option<String> = None;
+    let mut startup_import_notes: Vec<String> = Vec::new();
     let module: Module = if let Some(path) = &module_path {
-        match crate::load_module(path) {
-            Ok(m) => m,
+        match crate::load_module_with_notes(path) {
+            Ok((m, notes)) => {
+                startup_import_notes = notes;
+                m
+            }
             Err(e) => {
                 let msg = format!(
                     "Could not load {}: {e}. Loaded built-in demo instead.",
@@ -150,6 +154,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         audio_label.clone(),
         module_path.as_deref(),
     );
+    app.import_notes = startup_import_notes;
     if let Some(scr) = screen_override {
         app.screen = scr;
     }
@@ -161,13 +166,22 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             Some((idx, total)) if total > 1 => format!(" ({}/{} in folder)", idx + 1, total),
             _ => String::new(),
         };
+        let notes = if app.import_notes.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " ({} import note(s) - Song Info NOTES)",
+                app.import_notes.len()
+            )
+        };
         app.set_status(format!(
-            "Loaded {}{}",
+            "Loaded {}{}{}",
             if name.is_empty() {
                 path.display().to_string()
             } else {
                 name
             },
+            notes,
             folder
         ));
     } else {
@@ -206,6 +220,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             "info" | "songinfo" => app.open_song_info(),
             "songlist" | "songs" => app.open_song_list(),
             "audio" | "audiomonitor" | "monitor" => app.open_audio_monitor(),
+            "notes" | "importnotes" => app.open_import_notes(),
             "tools" | "patterntools" => {
                 app.screen = Screen::Pattern;
                 app.open_pattern_tools();

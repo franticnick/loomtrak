@@ -33,6 +33,7 @@ pub enum HelpTarget {
     LanePicker,
     SongInfo,
     SongList,
+    ImportNotes,
     AudioMonitor,
     Confirm,
     Prompt,
@@ -76,6 +77,7 @@ impl HelpTarget {
         HelpTarget::LanePicker,
         HelpTarget::SongInfo,
         HelpTarget::SongList,
+        HelpTarget::ImportNotes,
         HelpTarget::AudioMonitor,
         HelpTarget::Confirm,
         HelpTarget::Prompt,
@@ -116,6 +118,7 @@ impl HelpTarget {
             Dialog::WavExport => HelpTarget::WavExport,
             Dialog::LanePicker(_) => HelpTarget::LanePicker,
             Dialog::SongList(_) => HelpTarget::SongList,
+            Dialog::ImportNotes(_) => HelpTarget::ImportNotes,
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
         }
@@ -282,14 +285,14 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.90, 0.715, 0.10, "STATUS BAR", Tone::Status),
 ];
 static PATTERN_ITEMS: &[HelpItem] = &[
-    i("Top bar / transport", "F5-F8 transport, P pause, REC; RESCAN reopens MIDI, PAT WAV exports this pattern; ? HELP opens overlay."),
+    i("Top bar / transport", "F5-F8 transport, P pause, REC; RESCAN MIDI, PAT WAV export; ? HELP overlay; title click = folder song picker."),
     i("Deck", "Current instrument/sample, waveform and deck order list; pattern, speed, BPM, global volume, engine and scope. Double-click an order while playing to jump there."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, F12 Orders, MATRIX arranger, JAM clip launcher."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream (dimmed neighbours above/below) through a soft red playhead band that lights rows/notes as they pass. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO; header click selects track; bar scrolls channels."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click or wheel selects one (author messages live here)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
-    i("Inspector", "Live state, selection, clipboard, follow and tools, plus always-visible UNDO/REDO buttons with counts."),
+    i("Inspector", "Live state, selection, clipboard, follow, tools and UNDO/REDO buttons with counts."),
     i("Status bar", "Hints/messages on the left; octave, channel, instrument, edit step, EDIT/REC and copy scope on the right."),
 ];
 static PATTERN_KEYS: &[HelpKey] = &[
@@ -431,7 +434,7 @@ static ORDERS_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static ORDERS_ITEMS: &[HelpItem] = &[
-    i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck summary; F12 opens this Orders screen."),
+    i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck summary; F12 opens this Orders screen. Click the song title for the folder song picker."),
     i("Order list", "Slots show order, pattern, rows, events; * selected, > playing. Click/wheel; double-click while playing jumps (Song), loops the pattern (Pattern) or launches (Jam)."),
     i("Name", "Song name and Rename Module button. XM/MOD store 20 chars; .loomtrak projects keep the full name."),
     i("Timing & engine", "Channels/Speed/BPM/Restart steppers; click the engine button (or top badge) to switch XM linear / PT Amiga."),
@@ -859,6 +862,31 @@ static SONG_LIST_KEYS: &[HelpKey] = &[
 ];
 static SONG_LIST_SUMMARY: &str = "Pick another supported song from the current folder. Opening a song asks before discarding unsaved changes and keeps playing if music is playing.";
 
+static IMPORT_NOTES_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.12,
+        "IMPORT NOTES HEADER + ?",
+        Tone::Header,
+    ),
+    b(0.00, 0.14, 1.00, 0.68, "CONVERSION NOTES LIST", Tone::Panel),
+    b(0.00, 0.84, 1.00, 0.12, "SCROLL / CLOSE", Tone::Header),
+];
+static IMPORT_NOTES_ITEMS: &[HelpItem] = &[
+    i("Header", "Why some S3M/IT features were changed or dropped while converting the module to XM."),
+    i("Notes list", "Each line is one lossy conversion recorded by the loader (effects, envelopes, panning, channels, samples). Up/Down/PgUp/PgDn/wheel scroll."),
+    i("Footer", "Esc, Enter, Space or CLOSE dismisses. Notes also print via loomtrak info FILE."),
+];
+static IMPORT_NOTES_KEYS: &[HelpKey] = &[
+    k("Up / Down", "Scroll one line"),
+    k("PgUp / PgDn", "Scroll one page"),
+    k("Home / End", "First / last page"),
+    k("Esc / Enter", "Close notes"),
+];
+static IMPORT_NOTES_SUMMARY: &str = "Lists the lossy conversions recorded when the current S3M or IT module was imported, so you know what changed before editing or saving as XM.";
+
 static LANE_BLOCKS: &[HelpBlock] = &[
     b(
         0.00,
@@ -924,7 +952,7 @@ static INFO_BLOCKS: &[HelpBlock] = &[
         0.84,
         1.00,
         0.16,
-        "< PREV / NEXT > / RENAME / EDIT AUTHOR / CLOSE",
+        "< PREV / NEXT > / NOTES / RENAME / EDIT AUTHOR / CLOSE",
         Tone::Header,
     ),
 ];
@@ -932,7 +960,7 @@ static INFO_ITEMS: &[HelpItem] = &[
     i("Header", "SONG INFO overview and `?` help; opens with I (clicking the top-bar song title opens the folder song list)."),
     i("Identity", "Name, Author/Tracker, Format, Source path, file size/state and Folder position. XM/MOD store 20-char name and tracker fields."),
     i("Music stats", "Engine, channels/ticks/BPM, patterns used/orders/restart, instruments/samples/overrides and estimated length."),
-    i("Footer actions", "Prev (< > buttons before PLAY, Ctrl+PgUp/PgDn) browse songs in the folder (keeps playing if music was playing); Rename Name (N), Edit Author (T), Close (Esc/Enter/Space)."),
+    i("Footer actions", "Prev/Next (top-bar < > buttons, Ctrl+PgUp/PgDn) browse songs in the folder; NOTES shows S3M/IT import notes; Rename Name (N), Edit Author (T), Close (Esc/Enter/Space)."),
 ];
 static INFO_KEYS: &[HelpKey] = &[
     k("N", "Rename module"),
@@ -1253,6 +1281,14 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             blocks: LANE_BLOCKS,
             items: LANE_ITEMS,
             keys: LANE_KEYS,
+        },
+        HelpTarget::ImportNotes => HelpTopic {
+            title: "IMPORT NOTES",
+            tagline: "What changed during S3M/IT import",
+            summary: IMPORT_NOTES_SUMMARY,
+            blocks: IMPORT_NOTES_BLOCKS,
+            items: IMPORT_NOTES_ITEMS,
+            keys: IMPORT_NOTES_KEYS,
         },
         HelpTarget::SongList => HelpTopic {
             title: "SONGS IN FOLDER",

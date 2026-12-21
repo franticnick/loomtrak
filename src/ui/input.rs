@@ -2064,7 +2064,7 @@ impl App {
             Key::Up | Key::Down => {
                 if self.lock().playing && self.follow_playback {
                     self.follow_playback = false;
-                    self.set_status("Playback follow paused (Ctrl+F to resume)");
+                    self.set_status(FOLLOW_PAUSED_HINT);
                 }
                 let next = if key == Key::Up {
                     if self.selected_order > 0 {
@@ -2169,6 +2169,7 @@ impl App {
             }
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
+            Dialog::ImportNotes(_) => self.handle_import_notes_key(key),
             Dialog::SongInfo => {
                 if ctrl && key == Key::PageUp {
                     self.song_step(-1);
@@ -2201,6 +2202,33 @@ impl App {
                 Key::M => self.lower_master_five(),
                 _ => {}
             },
+        }
+    }
+
+    fn handle_import_notes_key(&mut self, key: Key) {
+        match key {
+            Key::Escape | Key::Enter | Key::Space => {
+                self.execute_action(Action::ImportNotesClose);
+            }
+            _ => {
+                if let Some(Dialog::ImportNotes(st)) = self.dialog.as_mut() {
+                    let total = import_notes_lines(&st.notes, IMPORT_NOTES_WRAP).len();
+                    let max_scroll = total.saturating_sub(IMPORT_NOTES_VISIBLE);
+                    match key {
+                        Key::Up => st.scroll = st.scroll.saturating_sub(1),
+                        Key::Down => st.scroll = (st.scroll + 1).min(max_scroll),
+                        Key::PageUp => {
+                            st.scroll = st.scroll.saturating_sub(IMPORT_NOTES_VISIBLE);
+                        }
+                        Key::PageDown => {
+                            st.scroll = (st.scroll + IMPORT_NOTES_VISIBLE).min(max_scroll);
+                        }
+                        Key::Home => st.scroll = 0,
+                        Key::End => st.scroll = max_scroll,
+                        _ => {}
+                    }
+                }
+            }
         }
     }
 
@@ -3267,6 +3295,13 @@ impl App {
             self.song_list_move(delta);
             return;
         }
+        if let Some(Dialog::ImportNotes(st)) = self.dialog.as_mut() {
+            let total = import_notes_lines(&st.notes, IMPORT_NOTES_WRAP).len();
+            let max_scroll = total.saturating_sub(IMPORT_NOTES_VISIBLE);
+            let delta = if sy > 0.0 { -2 } else { 2 };
+            st.scroll = (st.scroll as i32 + delta).clamp(0, max_scroll as i32) as usize;
+            return;
+        }
         if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
             let nctl = st.step_count();
             if nctl > 0 {
@@ -3292,7 +3327,7 @@ impl App {
             if len > 0 {
                 if self.lock().playing && self.follow_playback {
                     self.follow_playback = false;
-                    self.set_status("Playback follow paused (Ctrl+F to resume)");
+                    self.set_status(FOLLOW_PAUSED_HINT);
                 }
                 let n = (self.selected_order as i32 + dir).clamp(0, len as i32 - 1) as usize;
                 self.select_order(n);
@@ -3364,7 +3399,7 @@ impl App {
                 }
                 if self.lock().playing && self.follow_playback {
                     self.follow_playback = false;
-                    self.set_status("Playback follow paused (Ctrl+F to resume)");
+                    self.set_status(FOLLOW_PAUSED_HINT);
                 }
                 let step = 3 * dir;
                 let max_scroll = rows.saturating_sub(PAT_VISIBLE_ROWS);
@@ -3377,7 +3412,7 @@ impl App {
                 if len > 0 {
                     if self.lock().playing && self.follow_playback {
                         self.follow_playback = false;
-                        self.set_status("Playback follow paused (Ctrl+F to resume)");
+                        self.set_status(FOLLOW_PAUSED_HINT);
                     }
                     let n =
                         (self.selected_order as i32 + 3 * dir).clamp(0, len as i32 - 1) as usize;

@@ -1,0 +1,613 @@
+//! Rendering helpers extracted from the monolithic render module.
+
+use super::*;
+
+const PLAY_GLOW_COLOR: u32 = 0xFFF0B8;
+
+const PLAY_ROW_NUMBER_GLOW: f32 = 0.65;
+
+pub(super) fn adjacent_color(ch: char, color: u32) -> u32 {
+    if color == DGRAY {
+        if ch == ' ' {
+            BLACK
+        } else {
+            0x253446
+        }
+    } else {
+        mix_rgb(mix_rgb(color, BLACK, 0.55), 0x3A4E64, 0.28)
+    }
+}
+
+pub(super) fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let ch = |shift: u32| -> u32 {
+        let ca = ((a >> shift) & 0xff) as f32;
+        let cb = ((b >> shift) & 0xff) as f32;
+        (ca + (cb - ca) * t).round() as u32
+    };
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+const LANE_EVEN_TINT: u32 = 0x6A8CAE;
+
+const LANE_EVEN_AMOUNT: f32 = 0.14;
+
+const CURSOR_ROW_BG: u32 = 0x001A40;
+
+const BEAT_ROW_BG: u32 = 0x0D1A24;
+
+const BAR_ROW_BG: u32 = 0x152A38;
+
+const ADJ_BEAT_ROW_BG: u32 = 0x08121A;
+
+const ADJ_BAR_ROW_BG: u32 = 0x0E1D28;
+
+pub(super) fn pattern_row_bg(adjacent: bool, row: usize, is_cursor_row: bool) -> u32 {
+    if is_cursor_row {
+        CURSOR_ROW_BG
+    } else if adjacent {
+        if row % 16 == 0 {
+            ADJ_BAR_ROW_BG
+        } else if row % 4 == 0 {
+            ADJ_BEAT_ROW_BG
+        } else {
+            BLACK
+        }
+    } else if row % 16 == 0 {
+        BAR_ROW_BG
+    } else if row % 4 == 0 {
+        BEAT_ROW_BG
+    } else {
+        BLACK
+    }
+}
+
+pub(super) fn pattern_lane_bg(base: u32, ch: usize) -> u32 {
+    if ch % 2 == 0 {
+        base
+    } else {
+        mix_rgb(base, LANE_EVEN_TINT, LANE_EVEN_AMOUNT)
+    }
+}
+
+pub(super) fn fill_pattern_lane_stripes(
+    f: &mut Frame,
+    scroll_channel: usize,
+    total_channels: usize,
+    y: i32,
+    h: i32,
+    base: u32,
+) {
+    if h <= 0 {
+        return;
+    }
+    let visible = total_channels
+        .saturating_sub(scroll_channel)
+        .min(PAT_VISIBLE_CHANNELS);
+    for slot in 0..visible {
+        let ch = scroll_channel + slot;
+        let col = pattern_lane_bg(base, ch);
+        if col != base {
+            let x0 = PAT_GUTTER + slot as i32 * PAT_CELL_W;
+            f.fill(x0, y, PAT_CELL_W - 2, h, col);
+        }
+    }
+}
+
+pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
+    let module = &eng.module;
+    // Header strip.
+    f.fill(0, PAT_HEADER_Y, MAIN_W, PAT_HEADER_H, 0x00002A);
+    f.hline(0, PAT_HEADER_Y + PAT_HEADER_H - 1, MAIN_W, PANEL_LINE);
+    f.text(0, PAT_HEADER_Y + 1, "ROW", LBLUE);
+    let ch_count = module.channels.min(PAT_VISIBLE_CHANNELS);
+    for slot in 0..ch_count {
+        let ch = app.scroll_channel + slot;
+        if ch >= module.channels {
+            break;
+        }
+        let x = PAT_GUTTER + slot as i32 * PAT_CELL_W;
+        let active = ch == app.cursor_channel;
+        f.text(
+            x + 3,
+            PAT_HEADER_Y + 1,
+            &format!("CH{:02}", ch + 1),
+            if active { YELLOW } else { LBLUE },
+        );
+        let header_slot = app
+            .selected_order
+            .min(module.orders.len().saturating_sub(1));
+        let lane = module.lane_ref(header_slot, ch);
+        if !matches!(lane, LaneRef::Primary) {
+            let (label, col) = match lane {
+                LaneRef::Off => ("OFF".to_string(), LRED),
+                LaneRef::Pattern(p) => (format!("P{:02X}", p), YELLOW),
+                LaneRef::Primary => (String::new(), LGRAY),
+            };
+            f.text(x + 44, PAT_HEADER_Y + 1, &label, col);
+        } else if eng.mute.get(ch).copied().unwrap_or(false) {
+            f.text(x + 44, PAT_HEADER_Y + 1, "MUTE", RED);
+        } else {
+            let level = if eng.playing {
+                eng.vu_l[ch].max(eng.vu_r[ch])
+            } else {
+                0.0
+            };
+            for j in 0..5 {
+                let on = level * 5.0 > j as f32 + 0.05;
+                let c = if on {
+                    if j >= 4 {
+                        LRED
+                    } else if j >= 3 {
+                        YELLOW
+                    } else {
+                        LGREEN
+                    }
+                } else {
+                    0x224466
+                };
+                f.text(
+                    x + 40 + j * 7,
+                    PAT_HEADER_Y + 1,
+                    if on { "█" } else { "░" },
+                    c,
+                );
+            }
+        }
+    }
+    let pat_idx = app.current_pattern_index(module);
+    let Some(pat) = module.pattern_at(pat_idx) else {
+        f.text_center(MAIN_W / 2, 240, "Empty pattern", DGRAY);
+        draw_pattern_toolbar(f, app, spots);
+        draw_pattern_channel_bar(f, app, module);
+        return;
+    };
+    let rows = pat.rows;
+    let playing_here = eng.playing && eng.pattern_index == pat_idx;
+    let sel_bounds = app.pattern_sel.map(|s| s.bounds());
+
+    // Centered smooth follow: the active row stays centered while the pattern
+    // stream (including neighboring orders/patterns, drawn dimmed) rotates
+    // continuously through the playhead band.
+    let centered_follow = playing_here && app.follow_playback;
+    let progress = if eng.paused { 0.0 } else { eng.row_progress() };
+    let (view_top, row_px) = if centered_follow {
+        crate::ui::layout::centered_scroll_origin(eng.row, progress)
+    } else {
+        (app.scroll_row as i32, 0)
+    };
+    let play_band_y = if playing_here {
+        let play_pos = eng.row as f32 + progress;
+        let scroll_f = view_top as f32 + row_px as f32 / PAT_ROW_H as f32;
+        Some(PAT_ROWS_Y + ((play_pos - scroll_f) * PAT_ROW_H as f32).round() as i32)
+    } else {
+        None
+    };
+    let (prev_pat_idx, next_pat_idx) = if centered_follow {
+        match eng.mode {
+            PlayMode::Pattern | PlayMode::Jam => (Some(pat_idx), Some(pat_idx)),
+            PlayMode::Song => {
+                let orders = &module.orders;
+                if orders.is_empty() {
+                    (None, None)
+                } else {
+                    let len = orders.len();
+                    let pos = eng.song_pos.min(len - 1);
+                    let restart = (module.restart_pos as usize).min(len - 1);
+                    let prev_pos = if pos > 0 {
+                        Some(pos - 1)
+                    } else if restart == 0 {
+                        Some(len - 1)
+                    } else {
+                        None
+                    };
+                    let next_pos = if pos + 1 < len {
+                        Some(pos + 1)
+                    } else {
+                        Some(restart)
+                    };
+                    let resolve = |op: Option<usize>| {
+                        op.and_then(|p| {
+                            let pi = orders[p] as usize;
+                            module.pattern_at(pi).filter(|p| p.rows > 0).map(|_| pi)
+                        })
+                    };
+                    (resolve(prev_pos), resolve(next_pos))
+                }
+            }
+        }
+    } else {
+        (None, None)
+    };
+    let band_active = play_band_y.is_some();
+    let draw_rows = PAT_VISIBLE_ROWS + usize::from(row_px > 0);
+    f.set_clip(0, PAT_ROWS_Y, MAIN_W, PAT_VISIBLE_ROWS as i32 * PAT_ROW_H);
+
+    for vis in 0..draw_rows {
+        let gidx = view_top + vis as i32;
+        let (src_pat_idx, row, adjacent) = if gidx >= 0 && (gidx as usize) < rows {
+            (pat_idx, gidx as usize, false)
+        } else if gidx < 0 {
+            let Some(pp_idx) = prev_pat_idx else {
+                continue;
+            };
+            let Some(pp) = module.pattern_at(pp_idx) else {
+                continue;
+            };
+            if pp.rows == 0 {
+                continue;
+            }
+            (pp_idx, gidx.rem_euclid(pp.rows as i32) as usize, true)
+        } else {
+            let Some(np_idx) = next_pat_idx else {
+                continue;
+            };
+            let Some(np) = module.pattern_at(np_idx) else {
+                continue;
+            };
+            if np.rows == 0 {
+                continue;
+            }
+            let rel = gidx - rows as i32;
+            (np_idx, rel.rem_euclid(np.rows as i32) as usize, true)
+        };
+        let Some(src_pat) = module.pattern_at(src_pat_idx) else {
+            continue;
+        };
+        let y = PAT_ROWS_Y + vis as i32 * PAT_ROW_H - row_px;
+        let is_cursor_row = !adjacent && row == app.cursor_row;
+        let row_bg = pattern_row_bg(adjacent, row, is_cursor_row);
+        if is_cursor_row {
+            f.fill(0, y, MAIN_W, PAT_ROW_H, row_bg);
+            f.fill(0, y, PAT_GUTTER, PAT_ROW_H, BLACK);
+        } else if row_bg != BLACK {
+            f.fill(0, y, MAIN_W, PAT_ROW_H, row_bg);
+        }
+        fill_pattern_lane_stripes(f, app.scroll_channel, module.channels, y, PAT_ROW_H, row_bg);
+        let mut row_glow = 0.0f32;
+        if let Some(band_y) = play_band_y {
+            let oy0 = y.max(band_y);
+            let oy1 = (y + PAT_ROW_H).min(band_y + PAT_ROW_H);
+            if oy1 > oy0 {
+                f.fill(0, oy0, MAIN_W, oy1 - oy0, PLAY_ROW_BG);
+                fill_pattern_lane_stripes(
+                    f,
+                    app.scroll_channel,
+                    module.channels,
+                    oy0,
+                    oy1 - oy0,
+                    PLAY_ROW_BG,
+                );
+                // Smooth illumination: as a row passes through the playhead
+                // band it brightens gradually instead of switching abruptly.
+                row_glow = (oy1 - oy0) as f32 / PAT_ROW_H as f32;
+            }
+        }
+        let base_col = if adjacent {
+            if row == 0 || row % 16 == 0 {
+                0x4E6278
+            } else if row % 4 == 0 {
+                0x3E5064
+            } else {
+                0x334253
+            }
+        } else if row == 0 || row % 16 == 0 {
+            YELLOW
+        } else if row % 4 == 0 {
+            LGRAY
+        } else {
+            DGRAY
+        };
+        let paused_line = playing_here && eng.paused && !adjacent && row == eng.row;
+        let stopped_selected = !eng.playing && !adjacent && row == app.cursor_row;
+        let row_col = if paused_line || stopped_selected {
+            YELLOW
+        } else if row_glow > 0.0 {
+            mix_rgb(base_col, YELLOW, row_glow.sqrt() * PLAY_ROW_NUMBER_GLOW)
+        } else {
+            base_col
+        };
+        f.text(0, y + 1, &format!("{:03X}", row), row_col);
+
+        for slot in 0..PAT_VISIBLE_CHANNELS {
+            let ch = app.scroll_channel + slot;
+            if ch >= module.channels {
+                break;
+            }
+            let x0 = PAT_GUTTER + slot as i32 * PAT_CELL_W;
+            let cell = src_pat.get(row, ch, module.channels);
+            if !adjacent {
+                if let Some((r0, r1, c0, c1)) = sel_bounds {
+                    if row >= r0 && row <= r1 && ch >= c0 && ch <= c1 {
+                        f.fill(x0 - 1, y, 82, PAT_ROW_H, 0x0D2B55);
+                    }
+                }
+            }
+            let mut chars = [' '; 10];
+            let mut colors = [DGRAY; 10];
+            // Note (cols 0..3)
+            let nl = note_label(cell.note);
+            for i in 0..3 {
+                chars[i] = nl[i];
+            }
+            let ncol = if cell.note == 0 {
+                DGRAY
+            } else if cell.note == NOTE_OFF {
+                LRED
+            } else {
+                WHITE
+            };
+            for c in colors.iter_mut().take(3) {
+                *c = ncol;
+            }
+            // Instrument (cols 3..5)
+            let il = cell.instrument_label();
+            chars[3] = il[0];
+            chars[4] = il[1];
+            let icol = if cell.instrument == 0 { DGRAY } else { YELLOW };
+            colors[3] = icol;
+            colors[4] = icol;
+            // Volume (cols 5..7)
+            let vl = cell.volume_label();
+            chars[5] = vl[0];
+            chars[6] = vl[1];
+            let vcol = if cell.volume == 0 { DGRAY } else { LCYAN };
+            colors[5] = vcol;
+            colors[6] = vcol;
+            // Effect + param (cols 7..10)
+            if cell.has_effect() {
+                let el = cell.effect_label();
+                chars[7] = el[0];
+                chars[8] = el[1];
+                chars[9] = el[2];
+                colors[7] = LMAGENTA;
+                colors[8] = LGRAY;
+                colors[9] = LGRAY;
+            } else {
+                chars[7] = '.';
+                chars[8] = '.';
+                chars[9] = '.';
+                colors[7] = DGRAY;
+                colors[8] = DGRAY;
+                colors[9] = DGRAY;
+            }
+
+            let cursor_col = if !adjacent && row == app.cursor_row && ch == app.cursor_channel {
+                Some(match app.cursor_pos {
+                    0 => 0,
+                    1 => 3,
+                    2 => 4,
+                    3 => 5,
+                    4 => 6,
+                    5 => 7,
+                    6 => 8,
+                    _ => 9,
+                })
+            } else {
+                None
+            };
+
+            for c in 0..10 {
+                let highlighted = match cursor_col {
+                    Some(0) if app.cursor_pos == 0 => c < 3,
+                    Some(cc) => c == cc,
+                    None => false,
+                };
+                let content = chars[c] != ' ' && (colors[c] != DGRAY || highlighted);
+                let mut fg = if highlighted {
+                    if chars[c] == '.' {
+                        LGRAY
+                    } else {
+                        YELLOW
+                    }
+                } else {
+                    colors[c]
+                };
+                if adjacent {
+                    fg = adjacent_color(chars[c], fg);
+                    if band_active && content && row_glow > 0.0 {
+                        let lit = row_glow.sqrt() * 0.8;
+                        fg = mix_rgb(fg, PLAY_GLOW_COLOR, lit);
+                    }
+                } else if band_active && content {
+                    // During playback, unplayed row text is dimmed 20% so the
+                    // playhead-lit rows stand out more. As a row passes through
+                    // the band it transitions smoothly from dimmed to warm-lit.
+                    let lit = if row_glow > 0.0 {
+                        row_glow.sqrt() * 0.9
+                    } else {
+                        0.0
+                    };
+                    if !highlighted {
+                        fg = mix_rgb(fg, BLACK, 0.2 * (1.0 - lit));
+                    }
+                    if lit > 0.0 {
+                        fg = mix_rgb(fg, PLAY_GLOW_COLOR, lit);
+                    }
+                }
+                let bg = if highlighted { Some(CURSOR_BG) } else { None };
+                f.glyph(x0 + c as i32 * 8, y + 1, chars[c], fg, bg, 1);
+            }
+        }
+    }
+    f.reset_clip();
+
+    let border_col = if app.live_record {
+        Some(LRED)
+    } else if app.edit_mode {
+        Some(0xCC8800)
+    } else {
+        None
+    };
+    if let Some(col) = border_col {
+        f.rect(
+            0,
+            PAT_ROWS_Y - 1,
+            MAIN_W,
+            PAT_VISIBLE_ROWS as i32 * PAT_ROW_H + 2,
+            col,
+        );
+    }
+
+    // Row scrollbar on the right edge; click/drag is handled by input.
+    f.scrollbar_v(
+        PATTERN_ROWS_SCROLL_X,
+        PAT_ROWS_Y,
+        PATTERN_ROWS_SCROLL_W,
+        PATTERN_ROWS_SCROLL_H,
+        rows,
+        PAT_VISIBLE_ROWS,
+        app.scroll_row,
+    );
+    draw_pattern_toolbar(f, app, spots);
+    draw_pattern_channel_bar(f, app, module);
+}
+
+pub(super) fn pat_toolbar_button(
+    f: &mut Frame,
+    spots: &mut Vec<Hotspot>,
+    x: i32,
+    w: i32,
+    label: &str,
+    active: bool,
+    tint: u8,
+    action: Action,
+) {
+    let (bg, border, fg) = if active {
+        match tint {
+            1 => (0x660000, LRED, LRED),
+            2 => (0x553300, 0xCC8800, YELLOW),
+            _ => (CURSOR_BG, YELLOW, WHITE),
+        }
+    } else if tint == 3 {
+        (0x000014, 0x182838, DGRAY)
+    } else {
+        (0x000044, PANEL_LINE_DIM, LGRAY)
+    };
+    let y = PAT_TOOLBAR_Y;
+    f.fill(x, y, w, PAT_TOOLBAR_H, bg);
+    f.rect(x, y, w, PAT_TOOLBAR_H, border);
+    let tw = label.chars().count() as i32 * 8;
+    if tw <= w - 2 {
+        f.text(x + (w - tw) / 2, y + 1, label, fg);
+    }
+    spot(spots, x, y, w, PAT_TOOLBAR_H, action);
+}
+
+pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {
+    let y = PAT_TOOLBAR_Y;
+    f.fill(0, y, MAIN_W, PAT_TOOLBAR_H, 0x000014);
+    f.hline(0, y, MAIN_W, PANEL_LINE_DIM);
+    let mut x = 2;
+    pat_toolbar_button(f, spots, x, 46, "TOOLS", false, 0, Action::OpenPatternTools);
+    x += 48;
+    f.text(x, y + 1, "STEP", LBLUE);
+    x += 34;
+    pat_toolbar_button(f, spots, x, 12, "-", false, 0, Action::EditStepDec);
+    x += 13;
+    f.fill(x, y + 1, 18, PAT_TOOLBAR_H - 2, BLACK);
+    f.rect(x, y + 1, 18, PAT_TOOLBAR_H - 2, PANEL_LINE_DIM);
+    let step_txt = format!("{:>2}", app.edit_step);
+    f.text(x + 1, y + 1, &step_txt, YELLOW);
+    x += 19;
+    pat_toolbar_button(f, spots, x, 12, "+", false, 0, Action::EditStepInc);
+    x += 14;
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        42,
+        "WRAP",
+        app.pattern_wrap_next,
+        0,
+        Action::TogglePatternWrap,
+    );
+    x += 44;
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        36,
+        "REC",
+        app.live_record,
+        1,
+        Action::ToggleRecord,
+    );
+    x += 38;
+    let cp_label = format!("CP:{}", app.copy_scope.short_label());
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        62,
+        &cp_label,
+        app.copy_scope != CopyScope::All,
+        0,
+        Action::CycleCopyScope,
+    );
+    x += 64;
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        44,
+        "CHORD",
+        app.chord_mode,
+        0,
+        Action::ToggleChordMode,
+    );
+    x += 46;
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        62,
+        app.chord_name(),
+        app.chord_mode,
+        0,
+        Action::CycleChordType,
+    );
+    x += 66;
+    let edit_label = if app.edit_mode { "EDIT ON" } else { "EDIT OFF" };
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        68,
+        edit_label,
+        app.edit_mode,
+        2,
+        Action::ToggleEditMode,
+    );
+    x += 70;
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        38,
+        "UNDO",
+        false,
+        if app.can_undo() { 0 } else { 3 },
+        Action::Undo,
+    );
+    x += 40;
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        38,
+        "REDO",
+        false,
+        if app.can_redo() { 0 } else { 3 },
+        Action::Redo,
+    );
+    x += 40;
+    let sel_txt = match app.pattern_sel {
+        Some(sel) => {
+            let (r0, r1, c0, c1) = sel.bounds();
+            format!("SEL {}x{}", r1 - r0 + 1, c1 - c0 + 1)
+        }
+        None => "SEL --".to_string(),
+    };
+    f.text(x + 4, y + 1, &sel_txt, DGRAY);
+}

@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.6.6</span>
+<span class="lt-pill">v0.7.0</span>
 </div>
 
 </div>
@@ -220,6 +220,8 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | **Audio Monitor & Limiter** — live DSP/peak meters, ceiling and limiter counters | **LoomTrak Academy** — 10 interactive lessons from welcome to export |
 | ![Visualizer](assets/screenshots/visualizer.png) | ![Lane Source picker](assets/screenshots/lane-picker.png) |
 | **Visualizer** — per-channel scopes, 40-band spectrum and stereo vectorscope | **Arranger lane picker** — reuse a channel column from another pattern |
+| ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
+| **Songs in Folder** — click the top-bar title to switch songs in the folder | **Import Notes** — S3M/IT conversion notes opened from Song Info |
 
 ---
 

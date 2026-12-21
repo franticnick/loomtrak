@@ -29,7 +29,7 @@ GUI OPTIONS:
     --screenshot FILE.ppm                 Render the initial screen to a binary PPM and exit
     --screen pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis
                                           Initial editor screen (for --screenshot)
-    --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|help
+    --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help
                                           Open a dialog/help overlay immediately (handy with --screenshot)
     --mute-audio                          Do not open an audio device (useful for testing)
     --no-midi                             Do not connect MIDI input ports

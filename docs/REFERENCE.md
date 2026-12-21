@@ -49,7 +49,7 @@ GUI options (mainly for testing and documentation):
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
---dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | help
+--dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
@@ -286,7 +286,7 @@ the visual context help overlay. It stays on top of the current screen/dialog
 
 Dialog topics cover File (open/save/project/WAV export/MOD export/import),
 FX Assist, Pattern Tools, Sound Lab, WAV export progress, Lane Source picker,
-Song Info, Confirm, Prompt and Message dialogs. `--dialog help` opens the
+Song Info, Import Notes, Confirm, Prompt and Message dialogs. `--dialog help` opens the
 overlay for the selected `--screen` in headless screenshots.
 
 ### Song info and author metadata
@@ -298,7 +298,9 @@ shows the module name, author/tracker field, format (`.xm`, `.mod`, `.s3m`,
 engine, channel count, speed/BPM, pattern/order counts, used instruments and
 samples, arranger lane overrides and estimated song length. **Rename Name**
 edits the 20-character module title; **Edit Author** edits the 20-character
-tracker/author string.
+tracker/author string. For converted S3M/IT modules with lossy conversions a
+**NOTES (n)** button opens the scrollable **Import Notes** dialog (also
+reachable with `--dialog notes`).
 
 When the loaded song has a file path, the **Folder** row shows its position
 among the supported modules/projects in the same folder (for example
@@ -312,6 +314,8 @@ discarding unsaved changes. If the current song is actively playing, the newly
 loaded song starts playing too in the same mode (Song from order 0, Pattern
 loop, or Jam); if the previous song was paused or stopped, the new one loads
 silent.
+
+![Songs in Folder picker](../assets/screenshots/song-list.png)
 
 XM has no dedicated author field: it stores a 20-character module name and a
 20-character tracker string, and many XM authors put their name in the tracker
@@ -914,12 +918,15 @@ project). Quick save (`Ctrl+S`) never writes XM data over the original
 `.s3m`/`.it`/`.mod` file: it opens *Save XM* with `<name>.xm` in the same
 folder instead. Song Info shows the source format (*Scream Tracker 3 S3M* /
 *Impulse Tracker IT*), the Author/Tracker field reads `S3M import` / `IT
-import`, and `loomtrak info` prints a list of **import notes** describing every
+import`, a **NOTES (n)** button opens the in-app **IMPORT NOTES** dialog, and
+`loomtrak info` prints the same list of **import notes** describing every
 lossy conversion that was made. Like other players, LoomTrak keeps a song
 whose sample data is cut off by the end of the file (the sample is shortened)
 or whose compressed sample is damaged (that sample is left silent); both are
 listed as import notes. Files with broken headers or pattern data are rejected
 with an error.
+
+![Import Notes dialog](../assets/screenshots/import-notes.png)
 
 ### What is read
 
@@ -1021,7 +1028,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (168 tests)
+cargo test                 # library unit tests + UI integration tests (171 tests)
 cargo build --release
 ```
 
@@ -1042,7 +1049,7 @@ engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
-apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, pause/resume freezing and resume state, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
+apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,
 flattening/dedupe/pattern-limit errors, lane picker/To Pat UI flow and project
 shortcuts, background WAV export progress/cancellation and streaming header

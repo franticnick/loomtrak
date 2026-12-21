@@ -1,0 +1,600 @@
+//! `impl App` methods extracted from the monolithic app module.
+
+use super::*;
+
+impl App {
+    pub fn execute_action(&mut self, action: Action) {
+        match action {
+            Action::Tab(s) => {
+                if s != self.screen && (self.sample_preview_active || self.preview_active) {
+                    self.lock().stop_preview();
+                    self.sample_preview_active = false;
+                    self.preview_active = false;
+                    self.preview_note = None;
+                    self.midi_preview_owned = false;
+                }
+                self.screen = s;
+                self.num_edit = None;
+                self.selected_field = None;
+                self.pattern_sel = None;
+                self.pattern_drag_active = false;
+                self.pattern_drag_moved = false;
+                self.map_drag_active = false;
+                self.map_drag_moved = false;
+                self.map_drag_changed = false;
+                self.map_drag_before = None;
+                if s == Screen::Jam {
+                    self.sync_jam_page_to_focus();
+                }
+            }
+            Action::DeckScopeToggle => {
+                self.deck_spectrum = !self.deck_spectrum;
+                self.set_status(if self.deck_spectrum {
+                    "Deck view: SPECTRUM (click again for the waveform scope)"
+                } else {
+                    "Deck view: SCOPE waveform (click again for the spectrum)"
+                });
+            }
+            Action::PlaySong => {
+                self.clear_live_record_state();
+                self.follow_playback = true;
+                let (order, _) = {
+                    let __engine_arc = Arc::clone(&self.engine);
+                    let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    eng.stop();
+                    let len = eng.module.orders.len().max(1);
+                    let start = 0.min(len - 1);
+                    eng.play_song(start, 0);
+                    (start, 0)
+                };
+                self.selected_order = order;
+                self.set_status("Playing song");
+            }
+            Action::PlayPattern => {
+                self.clear_live_record_state();
+                self.follow_playback = true;
+                let pat = {
+                    let __engine_arc = Arc::clone(&self.engine);
+                    let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    eng.stop();
+                    let pat = eng.module.pattern_for_order(
+                        self.selected_order
+                            .min(eng.module.orders.len().saturating_sub(1)),
+                    );
+                    eng.play_pattern(pat, 0);
+                    pat
+                };
+                self.set_status(format!("Playing pattern {:02X}", pat));
+            }
+            Action::PlayFromCursor => {
+                self.clear_live_record_state();
+                self.follow_playback = true;
+                let (order, row) = (self.selected_order, self.cursor_row);
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                eng.stop();
+                eng.play_song(order, row);
+                drop(eng);
+                self.set_status(format!("Playing from order {:02X}, row {:02X}", order, row));
+            }
+            Action::PauseResume => self.toggle_pause(),
+            Action::ToggleRecord => self.toggle_live_record(),
+            Action::Undo => {
+                self.do_undo();
+                self.clamp_all();
+            }
+            Action::Redo => {
+                self.do_redo();
+                self.clamp_all();
+            }
+            Action::ToggleSamplePreview => self.toggle_sample_preview(),
+            Action::ToggleEditMode => self.toggle_edit_mode(),
+            Action::EditStepDec => self.adjust_edit_step(-1),
+            Action::EditStepInc => self.adjust_edit_step(1),
+            Action::TogglePatternWrap => self.toggle_pattern_wrap(),
+            Action::CycleCopyScope => self.cycle_copy_scope(),
+            Action::ToggleChordMode => self.toggle_chord_mode(),
+            Action::CycleChordType => self.cycle_chord_type(),
+            Action::OpenPatternTools => self.open_pattern_tools(),
+            Action::OpenSoundLab => self.open_sound_lab(),
+            Action::OpenAudioMonitor => self.open_audio_monitor(),
+            Action::AudioToggleLimiter => self.toggle_audio_limiter(),
+            Action::AudioSetCeiling(idx) => self.set_audio_limiter_ceiling(idx),
+            Action::AudioResetCounters => self.reset_audio_counters(),
+            Action::AudioLowerMaster => self.lower_master_five(),
+            Action::AudioClose => {
+                self.dialog = None;
+                self.set_status("Audio monitor closed");
+            }
+            Action::SoundLabSelectPreset(idx) => self.sound_lab_select_preset(idx),
+            Action::SoundLabStep(param, delta) => self.sound_lab_step(param, delta),
+            Action::SoundLabPreview => self.sound_lab_preview(),
+            Action::SoundLabReseed => self.sound_lab_reseed(),
+            Action::SoundLabAdd => self.sound_lab_apply(false),
+            Action::SoundLabReplace => self.sound_lab_apply(true),
+            Action::SoundLabCancel => {
+                self.sound_lab_stop_preview();
+                self.dialog = None;
+                self.set_status("Sound Lab closed");
+            }
+            Action::PatternToolSelect(idx) => self.pattern_tools_select(idx),
+            Action::PatternToolStep(param, delta) => self.pattern_tools_step(param, delta),
+            Action::PatternToolApply => self.pattern_tools_apply(),
+            Action::PatternToolCancel => {
+                self.dialog = None;
+                self.set_status("Pattern Tools closed");
+            }
+            Action::Stop => {
+                self.lock().stop();
+                self.clear_live_record_state();
+                self.preview_active = false;
+                self.sample_preview_active = false;
+                self.preview_note = None;
+                self.midi_preview_owned = false;
+                self.set_status("Stopped");
+            }
+            Action::InstrPrev => {
+                let n = if self.selected_instrument <= 1 {
+                    MAX_INSTRUMENTS as u8
+                } else {
+                    self.selected_instrument - 1
+                };
+                self.select_instrument(n);
+            }
+            Action::InstrNext => {
+                let n = if self.selected_instrument as usize >= MAX_INSTRUMENTS {
+                    1
+                } else {
+                    self.selected_instrument + 1
+                };
+                self.select_instrument(n);
+            }
+            Action::SamplePrev => {
+                let count = self
+                    .lock()
+                    .module
+                    .instruments
+                    .get((self.selected_instrument - 1) as usize)
+                    .map(|i| i.samples.len())
+                    .unwrap_or(0);
+                if count > 0 {
+                    let n = if self.selected_sample == 0 {
+                        count - 1
+                    } else {
+                        self.selected_sample - 1
+                    };
+                    self.select_sample(n);
+                }
+            }
+            Action::SampleNext => {
+                let count = self
+                    .lock()
+                    .module
+                    .instruments
+                    .get((self.selected_instrument - 1) as usize)
+                    .map(|i| i.samples.len())
+                    .unwrap_or(0);
+                if count > 0 {
+                    let n = (self.selected_sample + 1) % count;
+                    self.select_sample(n);
+                }
+            }
+            Action::OrderSelect(order) => {
+                let now = Instant::now();
+                let double = self.last_order_click.take().is_some_and(|(o, t)| {
+                    o == order && now.duration_since(t) <= Duration::from_millis(400)
+                });
+                let running = {
+                    let eng = self.lock();
+                    eng.playing && !eng.paused
+                };
+                if double && running {
+                    self.jump_to_order(order);
+                    return;
+                }
+                if running {
+                    self.last_order_click = Some((order, now));
+                }
+                if self.lock().playing && self.follow_playback {
+                    self.follow_playback = false;
+                    self.set_status(FOLLOW_PAUSED_HINT);
+                }
+                self.select_order(order);
+            }
+            Action::InstrumentSelect(idx) => {
+                let n = (idx.min(MAX_INSTRUMENTS - 1) + 1) as u8;
+                self.select_instrument(n);
+            }
+            Action::OpenContextHelp => self.open_context_help(),
+            Action::ContextHelpPrev => self.cycle_context_help(-1),
+            Action::ContextHelpNext => self.cycle_context_help(1),
+            Action::ContextHelpClose => self.close_context_help(),
+            Action::ContextHelpFull => {
+                self.context_help = None;
+                self.dialog = None;
+                self.screen = Screen::Help;
+                self.set_status("Manual - press F1 or ? for contextual help on any screen");
+            }
+            Action::ContextHelpTour => {
+                self.context_help = None;
+                self.dialog = None;
+                self.execute_action(Action::OpenTutorial);
+            }
+            Action::MixerMasterStep(delta) => {
+                let cur = self.lock().master_volume as i32;
+                let next = (cur + delta).clamp(0, MAX_MASTER_VOLUME as i32) as u8;
+                self.set_master_volume(next);
+            }
+            Action::MixerMasterReset => self.set_master_volume(DEFAULT_MASTER_VOLUME),
+            Action::MixerVolumeReset(ch) => {
+                self.set_channel_mix_volume(ch, DEFAULT_CHANNEL_VOLUME);
+            }
+            Action::ChannelMute(ch) | Action::MixerMute(ch) => {
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                if ch < eng.module.channels.min(MAX_CHANNELS) {
+                    eng.mute[ch] = !eng.mute[ch];
+                    let muted = eng.mute[ch];
+                    drop(eng);
+                    self.set_status(if muted {
+                        format!("Channel {} muted", ch + 1)
+                    } else {
+                        format!("Channel {} unmuted", ch + 1)
+                    });
+                }
+            }
+            Action::ChannelSolo(ch) | Action::MixerSolo(ch) => {
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                if ch < eng.module.channels.min(MAX_CHANNELS) {
+                    eng.solo[ch] = !eng.solo[ch];
+                    let solo = eng.solo[ch];
+                    drop(eng);
+                    self.set_status(if solo {
+                        format!("Channel {} soloed", ch + 1)
+                    } else {
+                        format!("Channel {} un-soloed", ch + 1)
+                    });
+                }
+            }
+            Action::FxAssistSelect(idx) => {
+                if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
+                    st.select_def(idx);
+                }
+                if idx < fx_assist::defs().len() {
+                    self.fx_assist_last_def = Some(idx);
+                }
+            }
+            Action::FxAssistSetControl(control, value) => {
+                if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
+                    st.set_control(control, value);
+                }
+            }
+            Action::FxAssistStep(control, delta) => {
+                if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
+                    st.step_control(control, delta);
+                }
+            }
+            Action::FxAssistSetParam(value) => {
+                if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
+                    st.set_param_raw(value);
+                }
+            }
+            Action::FxAssistApply => self.fx_assist_apply(),
+            Action::FxAssistApplyNext => self.fx_assist_apply_next(),
+            Action::FxAssistClear => self.fx_assist_clear(),
+            Action::FxAssistCancel => {
+                self.dialog = None;
+                self.fx_drag = None;
+                self.set_status("FX Assist closed");
+            }
+            Action::WavExportCancel => self.cancel_wav_export(),
+            Action::ArrangerPickLane => self.open_lane_picker(),
+            Action::ArrangerClearLane => self.arranger_clear_lane(),
+            Action::ArrangerOffLane => self.arranger_off_lane(),
+            Action::ArrangerMaterializeSlot => self.arranger_materialize_slot(),
+            Action::LanePickChoose(choice) => self.lane_picker_apply(choice),
+            Action::LanePickCancel => {
+                self.dialog = None;
+                self.set_status("Lane picker closed");
+            }
+            Action::SongInfo => self.open_song_info(),
+            Action::SongInfoName => self.open_rename_module(),
+            Action::SongInfoTracker => self.open_rename_tracker(),
+            Action::SongInfoClose => {
+                self.dialog = None;
+                self.set_status("Song info closed");
+            }
+            Action::SongInfoNotes => self.open_import_notes(),
+            Action::ImportNotesClose => {
+                self.dialog = None;
+                self.set_status("Import notes closed");
+            }
+            Action::SongPrev => self.song_step(-1),
+            Action::SongNext => self.song_step(1),
+            Action::SongList => self.open_song_list(),
+            Action::SongListOpen(idx) => self.open_song_list_entry(idx),
+            Action::SongListInfo => self.open_song_info(),
+            Action::SongListClose => {
+                self.dialog = None;
+                self.set_status("Song list closed");
+            }
+            Action::OpenTutorial => {
+                let total = tutorial::step_count();
+                if total > 0 {
+                    self.tutorial_step = self.tutorial_step.min(total - 1);
+                }
+                self.screen = Screen::Tutorial;
+                self.set_status("Guided tutorial - Left/Right lessons, Enter next, Esc exit");
+            }
+            Action::TutorialPrev => {
+                self.tutorial_step = self.tutorial_step.saturating_sub(1);
+            }
+            Action::TutorialNext => {
+                let total = tutorial::step_count();
+                if total == 0 {
+                    return;
+                }
+                if self.tutorial_step + 1 < total {
+                    self.tutorial_step += 1;
+                } else {
+                    self.screen = Screen::Pattern;
+                    self.set_status("Tutorial complete - happy tracking! Press Ctrl+T to reopen.");
+                }
+            }
+            Action::TutorialOpenTarget => {
+                let total = tutorial::step_count();
+                if total == 0 {
+                    return;
+                }
+                let step = self.tutorial_step.min(total - 1);
+                if let Some(target) = tutorial::STEPS[step].target {
+                    self.screen = target;
+                    self.set_status("Opened from tutorial - press Ctrl+T to return to the tour");
+                }
+            }
+            Action::TutorialExit => {
+                self.screen = Screen::Pattern;
+                self.set_status("Tutorial closed - press Ctrl+T to reopen");
+            }
+            Action::SaveProject => self.open_file_browser(FileMode::SaveProject),
+            Action::OrderAdd => self.add_order(),
+            Action::OrderRemove => self.remove_order(),
+            Action::OrderMoveUp => self.move_order(-1),
+            Action::OrderMoveDown => self.move_order(1),
+            Action::OrderPatternDec => self.change_order_pattern(-1),
+            Action::OrderPatternInc => self.change_order_pattern(1),
+            Action::NewPattern => self.add_new_pattern(),
+            Action::ChanDec => self.adjust_song_param("channels", -1),
+            Action::ChanInc => self.adjust_song_param("channels", 1),
+            Action::SpeedDec => self.adjust_song_param("speed", -1),
+            Action::SpeedInc => self.adjust_song_param("speed", 1),
+            Action::BpmDec => self.adjust_song_param("bpm", -1),
+            Action::BpmInc => self.adjust_song_param("bpm", 1),
+            Action::RestartDec => self.adjust_song_param("restart", -1),
+            Action::RestartInc => self.adjust_song_param("restart", 1),
+            Action::RowsDec => self.adjust_song_param("rows", -4),
+            Action::RowsInc => self.adjust_song_param("rows", 4),
+            Action::ToggleLinear => self.toggle_linear(),
+            Action::RenameModule => self.open_rename_module(),
+            Action::RenameInstrument => self.open_rename_instrument(),
+            Action::RenameSample => self.open_rename_sample(),
+            Action::EnvSelect(kind) => {
+                self.env_edit = kind;
+                self.env_point_sel = None;
+            }
+            Action::EnvToggle(kind, flag) => self.env_toggle_flag(kind, flag),
+            Action::NumFieldSelect(field) => {
+                self.selected_field = Some(field);
+                self.num_edit_undo_pushed = false;
+                self.num_edit = Some(NumEditState {
+                    field,
+                    buffer: [' '; 8],
+                    len: 0,
+                });
+            }
+            Action::VibTypeCycle => {
+                let ins_idx = (self.selected_instrument - 1) as usize;
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                let before = eng.module.clone();
+                let mut changed = false;
+                if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
+                    ins.vibrato.kind = (ins.vibrato.kind + 1) & 3;
+                    eng.module.modified = true;
+                    changed = true;
+                }
+                drop(eng);
+                if changed {
+                    self.record_module_undo_labeled(before, "vibrato type");
+                }
+            }
+            Action::SampleSelect(i) => self.select_sample(i),
+            Action::SampleImport => {
+                self.screen = Screen::Instrument;
+                self.open_file_browser(FileMode::ImportSample);
+            }
+            Action::SampleNew => self.new_blank_sample(),
+            Action::SampleDuplicate => self.duplicate_sample(),
+            Action::SampleMapAll => self.sample_map_assign_all(),
+            Action::NewInstrument => self.new_instrument(),
+            Action::DuplicateInstrument => self.duplicate_instrument(),
+            Action::MoveSampleNewInstrument => self.move_sample_to_new_instrument(),
+            Action::LoadStarterKit => self.request_load_starter_kit(),
+            Action::SampleDelete => {
+                let has_sample = {
+                    let __engine_arc = Arc::clone(&self.engine);
+                    let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    eng.module
+                        .instruments
+                        .get((self.selected_instrument - 1) as usize)
+                        .map(|i| self.selected_sample < i.samples.len())
+                        .unwrap_or(false)
+                };
+                if has_sample {
+                    self.dialog = Some(Dialog::Confirm {
+                        title: "Delete sample".into(),
+                        message: "Delete the selected sample from this instrument?".into(),
+                        action: ConfirmAction::DeleteSample,
+                    });
+                }
+            }
+            Action::SampleLoopCycle => {
+                let ins_idx = (self.selected_instrument - 1) as usize;
+                let smp_idx = self.selected_sample;
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                let before = eng.module.clone();
+                let mut changed = false;
+                if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
+                    if let Some(s) = ins.samples.get_mut(smp_idx) {
+                        let len = s.data.len() as u32;
+                        let old_type = s.loop_type;
+                        s.loop_type = match s.loop_type {
+                            LoopType::None => {
+                                if s.loop_length < 2 && len >= 2 {
+                                    s.loop_start = 0;
+                                    s.loop_length = len;
+                                }
+                                if s.loop_length >= 2 {
+                                    LoopType::Forward
+                                } else {
+                                    LoopType::None
+                                }
+                            }
+                            LoopType::Forward => {
+                                if s.loop_length >= 2 {
+                                    LoopType::PingPong
+                                } else {
+                                    LoopType::None
+                                }
+                            }
+                            LoopType::PingPong => {
+                                s.loop_start = 0;
+                                s.loop_length = 0;
+                                LoopType::None
+                            }
+                        };
+                        if s.loop_type == LoopType::None {
+                            s.loop_start = 0;
+                            s.loop_length = 0;
+                        }
+                        if s.loop_type != old_type {
+                            eng.module.modified = true;
+                            changed = true;
+                        }
+                    }
+                }
+                drop(eng);
+                if changed {
+                    self.record_module_undo_labeled(before, "sample loop type");
+                }
+            }
+            Action::SampleBitsCycle => {
+                let ins_idx = (self.selected_instrument - 1) as usize;
+                let smp_idx = self.selected_sample;
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                let before = eng.module.clone();
+                let mut changed = false;
+                if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
+                    if let Some(s) = ins.samples.get_mut(smp_idx) {
+                        s.bits = if s.bits == 8 { 16 } else { 8 };
+                        eng.module.modified = true;
+                        changed = true;
+                    }
+                }
+                drop(eng);
+                if changed {
+                    self.record_module_undo_labeled(before, "sample bit depth");
+                }
+            }
+            Action::SampleNormalize => self.sample_op(SampleOp::Normalize),
+            Action::SampleReverse => self.sample_op(SampleOp::Reverse),
+            Action::SampleCrop => self.sample_op(SampleOp::Crop),
+            Action::SampleSilence => self.sample_op(SampleOp::Silence),
+            Action::SampleFadeIn => self.sample_op(SampleOp::FadeIn),
+            Action::SampleFadeOut => self.sample_op(SampleOp::FadeOut),
+            Action::SampleAmpUp => self.sample_op(SampleOp::AmpUp),
+            Action::SampleAmpDown => self.sample_op(SampleOp::AmpDown),
+            Action::SampleLoopSel => self.sample_op(SampleOp::LoopSel),
+            Action::SampleLoopOff => self.sample_op(SampleOp::LoopOff),
+            Action::SampleClearSel => self.sample_op(SampleOp::ClearSel),
+            Action::ExportMod => self.open_file_browser(FileMode::ExportMod),
+            Action::ExportWav => self.open_file_browser(FileMode::ExportWav),
+            Action::ExportPatternWav => self.open_file_browser(FileMode::ExportPatternWav),
+            Action::RescanMidi => {
+                self.midi_rescan_requested = true;
+                self.set_status("Rescanning MIDI inputs...");
+            }
+            Action::JamClip(order) => self.jam_clip(order, false),
+            Action::JamLaunch(order) => self.jam_clip(order, true),
+            Action::JamPlaySelected => {
+                let order = self.selected_order;
+                self.jam_clip(order, true);
+            }
+            Action::JamPagePrev => self.jam_change_page(-1),
+            Action::JamPageNext => self.jam_change_page(1),
+            Action::JamScaleCycle => {
+                self.jam_scale = (self.jam_scale + 1) % JAM_SCALES.len();
+                self.set_status(format!("Jam scale: {}", JAM_SCALES[self.jam_scale].0));
+            }
+            Action::JamRootCycle => {
+                self.jam_root = (self.jam_root + 1) % 12;
+                self.set_status(format!(
+                    "Jam root: {}",
+                    JAM_ROOT_NAMES[self.jam_root as usize]
+                ));
+            }
+            Action::JamScaleLockToggle => {
+                self.jam_scale_lock = !self.jam_scale_lock;
+                self.set_status(if self.jam_scale_lock {
+                    "Jam scale lock ON"
+                } else {
+                    "Jam scale lock OFF"
+                });
+            }
+            Action::FileEntry(i) => self.file_click_entry(i),
+            Action::FileUp => self.file_go_parent(),
+            Action::FileConfirm => self.file_confirm(),
+            Action::FileCancel => self.file_cancel(),
+            Action::FileFocusFilename => {
+                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                    state.filename_focus = true;
+                    state.error = None;
+                }
+            }
+            Action::FileFocusList => {
+                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                    state.filename_focus = false;
+                }
+            }
+            Action::ConfirmYes => self.confirm_yes(),
+            Action::ConfirmNo => {
+                self.dialog = None;
+                self.set_status("Cancelled");
+            }
+            Action::PromptOk => self.commit_prompt(),
+            Action::PromptCancel => {
+                self.dialog = None;
+                self.num_edit = None;
+            }
+            Action::DialogOk => {
+                self.dialog = None;
+            }
+        }
+    }
+
+    pub fn confirm_yes(&mut self) {
+        let Some(Dialog::Confirm { action, .. }) = self.dialog.take() else {
+            return;
+        };
+        match action {
+            ConfirmAction::OpenPath(path, autoplay) => self.load_module_from_opts(&path, autoplay),
+            ConfirmAction::NewModule => self.new_module(),
+            ConfirmAction::DeleteSample => self.delete_selected_sample(),
+            ConfirmAction::LoadStarterKit => self.load_starter_kit(),
+            ConfirmAction::SaveOverwrite { path, mode } => self.perform_save(path, mode),
+        }
+    }
+}

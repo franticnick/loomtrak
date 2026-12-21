@@ -265,6 +265,9 @@ pub const LANE_PICKER_ROW_H: i32 = 16;
 /// Folder song picker (opened from the top-bar song title).
 pub const SONG_LIST_VISIBLE: usize = 12;
 pub const SONG_LIST_ROW_H: i32 = 18;
+/// Import notes dialog (S3M/IT conversion notes).
+pub const IMPORT_NOTES_WRAP: usize = 74;
+pub const IMPORT_NOTES_VISIBLE: usize = 22;
 
 /// Clamp a list viewport offset so `selected` stays visible.
 pub fn visible_scroll_offset(
