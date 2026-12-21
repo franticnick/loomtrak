@@ -85,7 +85,7 @@ playback, VU meters and scopes continue in a silent clock-driven mode.
 ## GUI options
 
 ```text
-loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.loomtrak]
+loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
 ```
 
 | Option | Description |
@@ -118,9 +118,9 @@ strip, Mixer and Inspector visible on every screen.
 ## CLI commands
 
 ```text
-loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.loomtrak]   Open GUI
+loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]   Open GUI
 loomtrak render <FILE> [-o OUT.wav] [--rate HZ] [--duration SECS]
-loomtrak info <FILE>                                  Print module metadata
+loomtrak info <FILE>                                  Print module metadata (+ S3M/IT import notes)
 loomtrak export-mod <FILE> [-o OUT.mod]               Export 4-channel MOD
 loomtrak demo [OUT.xm]                                Write built-in demo XM
 loomtrak samplepack [DIR]                             Export Starter Kit WAVs + starter.xm
@@ -225,13 +225,14 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 139 tests: 71 library unit + 68 UI integration
+cargo test               # 162 tests: 93 library unit + 69 UI integration
 cargo test --release
 cargo build --release
 ```
 
-The suite covers XM/MOD/WAV parsers and round-trips, pattern machinery
-(loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
+The suite covers XM/MOD/WAV parsers and round-trips, S3M/IT import (synthetic
+modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
+machinery (loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
 playback, pattern editing and block operations, playback follow, dual-engine
 toggle, FX Assist mapping and UI flow, instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided

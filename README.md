@@ -7,13 +7,14 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.6.3](https://img.shields.io/badge/version-0.6.3-informational.svg)](Cargo.toml)
-[![Tests: 139 passing](https://img.shields.io/badge/tests-139%20passing-brightgreen.svg)](#testing)
+[![Version 0.6.4](https://img.shields.io/badge/version-0.6.4-informational.svg)](Cargo.toml)
+[![Tests: 162 passing](https://img.shields.io/badge/tests-162%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
 workflows into one friendly, FullHD-oriented, VGA-style desktop tracker. It
-plays XM and MOD modules in real time, lets you compose and edit patterns,
+plays XM and MOD modules in real time (and opens Scream Tracker 3 **S3M** and
+Impulse Tracker **IT** modules by converting them), lets you compose and edit patterns,
 instruments and samples, arranges songs with a non-destructive per-channel
 **Pattern Matrix**, launches clips in **Live Jam**, and exports to XM, MOD and
 WAV — all in a native binary with a small, permissive dependency set.
@@ -76,6 +77,8 @@ module directly:
 ```bash
 ./target/release/loomtrak song.xm
 ./target/release/loomtrak song.mod
+./target/release/loomtrak song.s3m      # Scream Tracker 3, converted on load
+./target/release/loomtrak song.it       # Impulse Tracker, converted on load
 ./target/release/loomtrak project.loomtrak
 ```
 
@@ -208,8 +211,13 @@ mode.
   spectrum analyzer** (2048-point FFT, 30 Hz–18 kHz, falling peak caps), and a
   mid/side **stereo vectorscope** with a phase **correlation meter**. Click the
   deck's **SCOPE** box on any screen to flip it to a mini spectrum.
-- **Files & export** — load XM, 31-sample ProTracker MOD and `.loomtrak`
-  projects; save XM 1.04; export 4-channel ProTracker MOD; import WAV samples;
+- **Files & export** — load XM, 31-sample ProTracker MOD, Scream Tracker 3
+  **S3M**, Impulse Tracker **IT** (including IT 2.14/2.15 compressed samples)
+  and `.loomtrak` projects; S3M/IT are converted into the XM engine on load
+  (effects, envelopes, sample maps and channel panning are translated; see
+  [S3M and IT import](docs/REFERENCE.md#s3m-and-it-import) for what is
+  approximated) and save as XM — quick save never overwrites the original
+  `.s3m`/`.it`/`.mod`; save XM 1.04; export 4-channel ProTracker MOD; import WAV samples;
   export 16-bit stereo WAV in the background with a progress dialog, safe
   Cancel, atomic temp-file rename and the live master/channel/mute/solo mix.
   Built-in file browser, overwrite
@@ -305,7 +313,7 @@ picker, file dialogs and more).
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 139 tests: 71 unit + 68 UI integration
+cargo test                     # 162 tests: 93 unit + 69 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -345,11 +353,12 @@ PNG/ICO/SVG files are generated from the canonical `.txt` grids.
 ## Command line
 
 ```text
-loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.loomtrak]
+loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
                                              Open the tracker GUI (optionally with a module/project)
 loomtrak render <FILE> [-o OUT.wav] [--rate HZ] [--duration SECS]
                                              Render a module to 16-bit stereo WAV
 loomtrak info <FILE>                         Print module, pattern and instrument details
+                                             (plus S3M/IT import notes)
 loomtrak export-mod <FILE> [-o OUT.mod]      Export a module as 4-channel ProTracker MOD
 loomtrak demo [OUT.xm]                       Write the built-in "Neon Circuit" as XM
 loomtrak samplepack [DIR]                    Export Starter Kit WAV samples + starter.xm
@@ -403,6 +412,8 @@ src/
   model.rs       Module, Pattern, Cell, Instrument, Sample, Envelope, XM effect IDs
   xm.rs          XM 1.04 parser and writer (packed patterns, envelopes, 8/16-bit delta samples)
   modfile.rs     ProTracker-style 31-sample MOD loader and 4-channel MOD exporter
+  s3m.rs         Scream Tracker 3 S3M loader + S3M/IT effect conversion shared with it.rs
+  it.rs          Impulse Tracker IT loader (instruments, envelopes, IT2.14/2.15 decompression)
   project.rs     Native .loomtrak project container (embedded XM + arranger lanes)
   wav.rs         RIFF/WAVE reader (PCM 8/16/24/32, float32, mono/stereo), 16-bit writer and streaming writer
   wavexport.rs   Background WAV song export thread with progress, cancellation and safe rename
@@ -428,7 +439,7 @@ src/
     render.rs      All screen drawing (including sidebar/panels) and hotspots
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    68 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, rendering
+  ui_tests.rs    69 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -462,12 +473,14 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 139 tests: 71 library unit tests + 68 UI integration tests
+cargo test          # 162 tests: 93 library unit tests + 69 UI integration tests
 cargo test --release
 cargo build --release
 ```
 
-The suite covers XM/MOD/WAV parsing and round-trips, pattern loops/delays/
+The suite covers XM/MOD/WAV parsing and round-trips, S3M/IT import (synthetic
+modules, IT2.14/2.15 decompression known-answer vectors and compressor round
+trips, truncated/corrupt-file robustness), pattern loops/delays/
 breaks/jumps, envelope and panning/volume behavior, ping-pong playback, pattern
 editing and block operations, playback follow, dual-engine toggle, FX Assist
 mapping and UI flow, instrument/sample editing, Live Jam, Arranger lanes and
@@ -494,7 +507,9 @@ python3 tools/update-third-party-licenses.py
 
 LoomTrak is a from-scratch tracker, not a cycle-exact reproduction of the 1990s
 binaries. It loads and saves XM, loads/exports classic 31-sample ProTracker
-MODs, and stores native `.loomtrak` projects with arranger-lane data. It does
+MODs, opens S3M and IT modules by converting them to the XM engine (Adlib/OPL
+instruments, IT new-note actions, filters and pitch envelopes are not
+supported), and stores native `.loomtrak` projects with arranger-lane data. It does
 not implement 15-sample Soundtracker MODs, Startrekker FLT8 split patterns,
 ADPCM/OXM compressed XM samples, XM stereo samples, or XI instruments. MOD
 export is explicitly loss-aware and prints a conversion report. See
@@ -539,7 +554,8 @@ Issues, bug reports and pull requests are welcome on
   [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). No GPL/LGPL/AGPL code is
   required or copied by this repository's build.
 - **Community credits:** the **Visualizer** (VIS tab: channel scopes, 40-band
-  FFT spectrum, stereo vectorscope and deck SCOPE toggle) was ported from
+  FFT spectrum, stereo vectorscope and deck SCOPE toggle) and the **S3M/IT
+  import loaders** were ported from
   [ShAIWhisperer's LoomTrak fork](https://github.com/ShAIWhisperer/loomtrak)
   (MIT) — thank you!
 - **Name & independence:** LoomTrak is an independent project and is not

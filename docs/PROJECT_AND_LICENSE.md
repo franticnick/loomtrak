@@ -94,8 +94,9 @@ Actions Pages.
   copy scopes and the matrix itself, without copying its DSP/phrase engine.
 - **Bitwig Studio** inspired the contextual visual help overlay (`F1` / `?`)
   that explains the current screen or dialog with an annotated map.
-- **Visualizer (VIS tab)** — the channel scopes, 40-band FFT spectrum, stereo
-  vectorscope and deck SCOPE toggle were ported from
+- **Visualizer (VIS tab) and S3M/IT import** — the channel scopes, 40-band FFT
+  spectrum, stereo vectorscope and deck SCOPE toggle, and the Scream Tracker 3
+  / Impulse Tracker loaders, were ported from
   [ShAIWhisperer's LoomTrak fork](https://github.com/ShAIWhisperer/loomtrak)
   (MIT), with thanks.
 - **Novation Launchkey Mini MK3** integration follows publicly documented MIDI
