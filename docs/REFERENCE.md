@@ -50,6 +50,8 @@ GUI options (mainly for testing and documentation):
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
 --dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
+--theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
+                         royal-blue | graphite-orange | steel-teal | lagoon
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
@@ -106,7 +108,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 
 | Key | Action |
 |---|---|
-| `F1` | Toggle contextual visual help for the current screen or dialog (top-bar `? HELP F1` and dialog `?` buttons do the same) |
+| `F1` | Toggle contextual visual help for the current screen or dialog (top-bar `? F1` and dialog `?` buttons do the same) |
 | `F2` / `F3` / `F4` / `F12` | Pattern editor / Instrument editor / Sample editor / Orders & song settings |
 | `Ctrl+J` or the `JAM` tab | Live Jam clip launcher |
 | `Ctrl+K` or the `VIS` tab | Visualizer: per-channel scopes (click = mute), 40-band spectrum analyzer, stereo vectorscope/correlation; click the deck `SCOPE` box to flip it to a mini spectrum |
@@ -114,6 +116,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `P` or `Pause`, or top-bar `PAUSE`/`RESUME` | Pause / resume playback in place (position, row, tick, envelopes and sample offsets freeze; audio goes silent until resumed) |
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
 | Click the song title in the top bar | Open the **Songs in Folder** picker: sorted supported modules/projects in the current folder; click a row or press Enter to load it (same auto-play/unsaved rules as folder stepping); its **INFO** button or `I` opens Song Info |
+| `Ctrl+Shift+T` | Cycle the colour theme preset (also the top-bar **THEME** button before `? F1`); status bar shows the name |
 | `F9` / `F10` / `F11` | Open module / Save module as XM / Export song to WAV |
 | `Ctrl+Shift+W` or top-bar `PAT WAV` | Export only the current pattern to WAV once |
 | `Ctrl+Shift+R` or top-bar `RESCAN` | Close and reopen all MIDI inputs (re-applies Launchkey DAW setup) |
@@ -265,7 +268,7 @@ auditioning, exporting safely, and a full key reference), see
 
 ### Contextual help (`F1`, `?` buttons, `MANUAL`)
 
-Press **`F1`** on any main screen, click the top-bar **`? HELP F1`** button, or
+Press **`F1`** on any main screen, click the top-bar **`? F1`** button, or
 press **`F1`** / click the **`?`** button in the top-right of any dialog to open
 the visual context help overlay. It stays on top of the current screen/dialog
 (dialog state is preserved), dims the background, and shows:
@@ -790,6 +793,44 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 
 ![Live Jam clip launcher](../assets/screenshots/jam.png)
 
+## Colour themes
+
+LoomTrak ships eight built-in palette presets. The default **Classic VGA**
+bypasses remapping entirely, so its pixels, screenshots and golden hashes are
+unchanged. The other eight presets apply a fast 5-bit colour-LUT remap to the
+rendered frame while preserving relative brightness and keeping functional
+accents (EDIT yellow/amber, REC red, limiter/VU colours) distinguishable.
+
+| Preset | `--theme` slug | Notes |
+|---|---|---|
+| Classic VGA | `classic-vga` | Default original LoomTrak palette (aliases `vga`, `classic`, `default`) |
+| Green Phosphor | `green-phosphor` | Green monochrome-style ramp, warm yellow accent and red warnings (alias `green`) |
+| Amber Phosphor | `amber-phosphor` | Amber ramp, cream accents and red warnings (alias `amber`) |
+| Cobalt | `cobalt` | Bright saturated blue/cyan palette (aliases `blue`, `brightblue`) |
+| Royal Blue | `royal-blue` | Brighter royal-blue palette (aliases `royal`, `royalblue`) |
+| Graphite Orange | `graphite-orange` | Dark slate/grey with orange highlights (aliases `graphite`, `orange`) |
+| Steel Teal | `steel-teal` | Slate-blue panels with cyan/green accents (aliases `steel`, `teal`) |
+| Lagoon | `lagoon` | Teal-blue panels with aqua/green highlights (aliases `aqua`) |
+
+- Cycle from any screen with `Ctrl+Shift+T` or click the top-bar **THEME**
+  button just before `? F1`; the status bar shows the new preset name. Interactive changes are
+  persisted immediately to a per-user config file (Linux
+  `$XDG_CONFIG_HOME/loomtrak/theme` or `~/.config/loomtrak/theme`, macOS
+  `~/Library/Application Support/loomtrak/theme`, Windows
+  `%APPDATA%\loomtrak\theme`) and restored at the next interactive launch.
+- `--theme NAME` selects a preset for the current launch (GUI or
+  `--screenshot`); headless screenshots ignore the saved preference unless
+  `--theme` is passed, so documentation renders stay deterministic.
+- **Original palettes:** these presets are original colour interpretations with
+  neutral descriptive names. No logos, icons, fonts, artwork or UI layouts are
+  copied; LoomTrak is independent of any classic hardware or tracker rights
+  holders. See [Project & License](PROJECT_AND_LICENSE.md).
+
+![LoomTrak colour theme presets](../assets/screenshots/themes.png)
+
+*Eight presets — top row: Classic VGA, Green Phosphor, Amber Phosphor, Cobalt;
+bottom row: Royal Blue, Graphite Orange, Steel Teal, Lagoon.*
+
 ## Supported effects
 
 | Effect | Meaning |
@@ -1028,7 +1069,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (171 tests)
+cargo test                 # library unit tests + UI integration tests (173 tests)
 cargo build --release
 ```
 
@@ -1049,7 +1090,7 @@ engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
-apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
+apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,
 flattening/dedupe/pattern-limit errors, lane picker/To Pat UI flow and project
 shortcuts, background WAV export progress/cancellation and streaming header

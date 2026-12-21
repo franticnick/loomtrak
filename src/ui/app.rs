@@ -21,6 +21,7 @@ use super::fx_assist::{self, FxAssistState};
 use super::layout::*;
 use super::pattern_tools::{ParamKind, PatternToolsState, ToolKind};
 use super::sound_lab::SoundLabState;
+use super::theme::Theme;
 use super::tutorial;
 use super::visualizer::VisState;
 
@@ -229,6 +230,8 @@ pub enum Action {
     Tab(Screen),
     /// Toggle the deck's master SCOPE between waveform and spectrum.
     DeckScopeToggle,
+    /// Cycle to the next built-in colour theme preset.
+    ThemeCycle,
     PlaySong,
     PlayPattern,
     PlayFromCursor,
@@ -775,6 +778,10 @@ pub struct App {
     pub dialog: Option<Dialog>,
     pub hotspots: Vec<Hotspot>,
     pub quit: bool,
+    /// Colour palette preset remapped over the rendered frame.
+    pub theme: Theme,
+    /// When set, theme changes are saved to this per-user preference file.
+    pub theme_config_path: Option<PathBuf>,
 
     // Pattern editor
     pub cursor_row: usize,
@@ -958,6 +965,8 @@ impl App {
             dialog: None,
             hotspots: Vec::new(),
             quit: false,
+            theme: Theme::ClassicVga,
+            theme_config_path: None,
             cursor_row: 0,
             cursor_channel: 0,
             cursor_pos: 0,
@@ -1061,6 +1070,15 @@ impl App {
 
     pub fn set_status(&mut self, msg: impl Into<String>) {
         self.status = Some((msg.into(), Instant::now()));
+    }
+
+    /// Advance to the next built-in colour theme preset.
+    pub fn cycle_theme(&mut self) {
+        self.theme = self.theme.next();
+        if let Some(path) = &self.theme_config_path {
+            let _ = super::theme::save_to_path(path, self.theme);
+        }
+        self.set_status(format!("Theme: {}", self.theme.name()));
     }
 
     /// Advance the spectrum analyzer once per UI frame.

@@ -26,6 +26,7 @@ use loomtrak::ui::layout::{
     SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
 };
 use loomtrak::ui::render;
+use loomtrak::ui::theme::{self, Theme};
 use loomtrak::ui::tutorial;
 use minifb::Key;
 
@@ -4089,7 +4090,7 @@ fn context_help_follows_screen_and_preserves_dialog() {
         assert!(app.context_help.is_none());
     }
 
-    // The top-bar ? HELP button opens contextual help too.
+    // The top-bar ? F1 button opens contextual help too.
     app.screen = Screen::Pattern;
     app.dialog = None;
     app.context_help = None;
@@ -6258,18 +6259,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0x34f7_cdd7_2731_a5dc),
-        ("instrument", 0xc784_d3e5_ac89_05e4),
-        ("sample", 0x359d_3143_ad90_e432),
-        ("orders", 0x29c0_2855_8c73_6439),
-        ("arranger", 0x9cd3_7866_c8b5_9f78),
-        ("jam", 0xe4e3_0f3a_14da_32ec),
-        ("help", 0x87c7_557e_1f97_f6d6),
-        ("tutorial", 0xced6_682d_d069_85bd),
-        ("visualizer", 0xa617_1bf1_e48a_21d0),
-        ("dialog_song_info", 0x4851_8a03_30fc_674d),
-        ("dialog_import_notes", 0xd57b_a079_a440_210b),
-        ("context_help_pattern", 0xb075_6512_5187_515c),
+        ("pattern", 0xe1ef_2e47_5840_625b),
+        ("instrument", 0x82f0_c01c_2f90_52fb),
+        ("sample", 0xe4d3_40c5_1c9e_735d),
+        ("orders", 0x6688_d818_d3be_25a2),
+        ("arranger", 0xb9d2_d39f_22cc_6d63),
+        ("jam", 0xbadd_f378_3a67_dcff),
+        ("help", 0xe267_2faa_0af7_0709),
+        ("tutorial", 0x3ad2_97d7_ede3_9a5a),
+        ("visualizer", 0x2d59_c94d_58cf_c21f),
+        ("dialog_song_info", 0xe68a_029e_8093_b713),
+        ("dialog_import_notes", 0x71bd_8316_896b_63b9),
+        ("context_help_pattern", 0xd3b2_d05e_f6be_e6e6),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -6340,4 +6341,125 @@ fn audio_render_regression_smoke() {
         (peak - GOLDEN_PEAK).abs() < 0.005,
         "demo audio peak drifted: {peak:.4} (expected ~{GOLDEN_PEAK})"
     );
+}
+
+#[test]
+fn theme_presets_parse_cycle_and_map() {
+    let all = Theme::all();
+    assert_eq!(all.len(), 8);
+    assert_eq!(all[0], Theme::ClassicVga);
+    for (i, t) in all.iter().copied().enumerate() {
+        assert_eq!(t.index(), i);
+        assert_eq!(Theme::parse(t.slug()), Some(t));
+        assert_eq!(t.next(), all[(i + 1) % all.len()]);
+        assert_eq!(t.prev(), all[(i + all.len() - 1) % all.len()]);
+        assert!(!t.name().is_empty());
+        assert_eq!(t.is_default(), t == Theme::ClassicVga);
+        if t != Theme::ClassicVga {
+            let mapped = t.map_color(0x55AAAA);
+            assert_ne!(mapped, 0x55AAAA, "{} should remap colours", t.slug());
+            assert_eq!(mapped, t.map_color(0x55AAAA), "mapping must be stable");
+            assert_ne!(mapped, 0, "{} mapped a colour to black", t.slug());
+            assert_ne!(t.map_color(0x000044), 0x000044);
+        }
+    }
+    for (alias, want) in [
+        ("VGA", Theme::ClassicVga),
+        ("classic", Theme::ClassicVga),
+        ("green", Theme::GreenPhosphor),
+        ("Amber Phosphor", Theme::AmberPhosphor),
+        ("Cobalt", Theme::Cobalt),
+        ("Royal Blue", Theme::RoyalBlue),
+        ("Graphite Orange", Theme::GraphiteOrange),
+        ("Steel Teal", Theme::SteelTeal),
+        ("Lagoon", Theme::Lagoon),
+    ] {
+        assert_eq!(Theme::parse(alias), Some(want), "alias {alias}");
+    }
+    assert_eq!(Theme::parse("not-a-theme"), None);
+    assert_eq!(Theme::ClassicVga.map_color(0x123456), 0x123456);
+}
+
+#[test]
+fn theme_cycle_hotkey_manual_button_and_render() {
+    let dir = temp_dir("theme_cfg");
+    let cfg = dir.join("nested").join("theme");
+    assert_eq!(theme::load_from_path(&cfg), None);
+    let mut app = make_app(build_demo_song());
+    app.theme_config_path = Some(cfg.clone());
+    let mut plain = make_app(build_demo_song());
+    assert_eq!(app.theme, Theme::ClassicVga);
+    let (classic_frame, _) = {
+        let eng = plain.lock();
+        render::render(&plain, &eng)
+    };
+
+    app.execute_action(Action::ThemeCycle);
+    assert_eq!(app.theme, Theme::GreenPhosphor);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Green Phosphor"));
+
+    // Ctrl+Shift+T advances themes; plain Ctrl+T still opens the tutorial.
+    app.handle_keys(&[Key::T], true, true);
+    assert_eq!(app.theme, Theme::AmberPhosphor);
+    app.handle_keys(&[Key::T], false, true);
+    assert_eq!(app.theme, Theme::AmberPhosphor);
+    assert_eq!(app.screen, Screen::Tutorial);
+
+    // The top bar exposes a clickable THEME button before ? F1.
+    app.screen = Screen::Pattern;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    assert!(app.hotspots.iter().any(|h| h.action == Action::ThemeCycle));
+    assert!(click_spot(&mut app, Action::ThemeCycle));
+    assert_eq!(app.theme, Theme::Cobalt);
+    assert_eq!(
+        theme::load_from_path(&cfg),
+        Some(Theme::Cobalt),
+        "interactive theme change should persist for the next launch"
+    );
+
+    // Config files tolerate surrounding whitespace and reject unknown slugs.
+    std::fs::write(&cfg, "  lagoon\n").unwrap();
+    assert_eq!(theme::load_from_path(&cfg), Some(Theme::Lagoon));
+    std::fs::write(&cfg, "not-a-theme").unwrap();
+    assert_eq!(theme::load_from_path(&cfg), None);
+    assert!(theme::save_to_path(&cfg, Theme::SteelTeal).is_ok());
+    assert_eq!(theme::load_from_path(&cfg), Some(Theme::SteelTeal));
+
+    // Every preset renders deterministically and produces a distinct palette;
+    // Classic VGA stays pixel-identical to the unthemed renderer.
+    app.screen = Screen::Pattern;
+    app.dialog = None;
+    app.context_help = None;
+    app.status = None;
+    let mut seen = std::collections::HashSet::new();
+    for t in Theme::all().iter().copied() {
+        app.theme = t;
+        let (a, _) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        let (b, _) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        assert_eq!(a.px, b.px, "theme {} render not deterministic", t.slug());
+        assert!(a.px.iter().any(|&p| p != 0));
+        assert!(
+            seen.insert(fnv1a_frame(&a.px)),
+            "theme {} is indistinguishable from another preset",
+            t.slug()
+        );
+        if t == Theme::ClassicVga {
+            assert_eq!(a.px, classic_frame.px);
+        } else {
+            assert_ne!(a.px, classic_frame.px);
+        }
+    }
 }

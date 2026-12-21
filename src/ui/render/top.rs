@@ -182,8 +182,10 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     spot(spots, 740, 2, 54, 12, Action::RescanMidi);
     f.button(798, 2, 60, 12, "PAT WAV", LGRAY, 0x000044, false);
     spot(spots, 798, 2, 60, 12, Action::ExportPatternWav);
-    f.button(862, 2, 90, 12, "? HELP  F1", LGRAY, 0x000044, false);
-    spot(spots, 862, 2, 90, 12, Action::OpenContextHelp);
+    f.button(860, 2, 44, 12, "THEME", LGRAY, 0x000044, false);
+    spot(spots, 860, 2, 44, 12, Action::ThemeCycle);
+    f.button(908, 2, 44, 12, "? F1", LGRAY, 0x000044, false);
+    spot(spots, 908, 2, 44, 12, Action::OpenContextHelp);
 }
 
 pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {

@@ -69,6 +69,7 @@ pub fn render(app: &App, eng: &Engine) -> (Frame, Vec<Hotspot>) {
         spots.clear();
         context_help::draw(&mut f, app, help, &mut spots);
     }
+    app.theme.apply_frame(&mut f.px);
     (f, spots)
 }
 

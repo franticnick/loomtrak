@@ -33,6 +33,7 @@ and ProTracker MOD modules, written in Rust.
 - Non-destructive Song Arranger / Pattern Matrix and native `.loomtrak` projects
 - Live Jam clip launcher, pause/resume, Song Info, guided tutorial
 - Visualizer: channel scopes, 40-band spectrum and stereo vectorscope
+- Eight built-in colour themes (Classic VGA default, Green/Amber Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal, Lagoon)
 - S3M and IT import (converted to the XM engine on load), with in-app conversion notes in Song Info
 - Folder song browsing: Songs in Folder picker, `<` / `>` buttons, auto-play and marquee title
 - Double-click an order while playing to jump (Song), loop its pattern (Pattern) or launch it (Jam)

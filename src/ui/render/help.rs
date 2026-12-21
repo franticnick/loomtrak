@@ -10,7 +10,7 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("F5 Play song  F6 Pattern  F7 Cursor", LGRAY),
         ("F8 Stop  F12 Orders  Ctrl+J Live Jam", LGRAY),
         ("F9 Open F10 Save F11 WAV Ctrl+T Tour", LGRAY),
-        ("Ctrl+M Export ProTracker MOD", LGRAY),
+        ("Ctrl+Shift+T Theme  Ctrl+M MOD export", LGRAY),
         ("Ctrl+O Open  Ctrl+S Save  Ctrl+N New", LGRAY),
         ("Ctrl+Shift+D Sound Lab  Ctrl+I WAV", LGRAY),
         ("Ctrl+Z/Y Undo/Redo  Ctrl+F Follow", LGRAY),

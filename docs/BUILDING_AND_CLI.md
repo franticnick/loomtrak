@@ -93,6 +93,7 @@ loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
 | `--screenshot FILE.ppm` | Render the initial screen (or open dialog) to a binary PPM and exit; needs no display |
 | `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `jam`, `help`, `tutorial`, `vis` |
 | `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio`, `notes`, `help` |
+| `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
 | `--mute-audio` | Do not open an audio device (testing/headless) |
 | `--no-midi` | Do not connect MIDI input ports |
 | `--scale 1\|2` | Initial window scale: `1` = 960×540, `2` = 1920×1080 (default 2; default **1 on Linux ARM64**); the window is freely resizable with aspect-fit scaling |
@@ -225,7 +226,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 171 tests: 94 library unit + 77 UI integration
+cargo test               # 173 tests: 94 library unit + 79 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -238,8 +239,8 @@ toggle, FX Assist mapping and UI flow, instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided
 tutorial, contextual help topics/maps/dialog `?`/navigation, visualizer FFT/
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
-import notes dialog, golden-pixel and deterministic-audio regression smoke
-checks, interactive
+import notes dialog, colour theme presets/cycle/MANUAL button/palette remap,
+golden-pixel and deterministic-audio regression smoke checks, interactive
 scrollbars, mixer volume/master scaling and fader drag/reset, Launchkey
 mapping/LED feedback, background WAV export progress/cancel, aspect-fit mouse
 mapping, single-pattern WAV export, sample-map paint/MAP ALL, instrument/sample
@@ -306,6 +307,11 @@ $BIN --screenshot "$OUT/import-notes.ppm" --dialog notes song.s3m
 # Convert to 960x540 palette PNGs:
 for f in "$OUT"/*.ppm; do convert "$f" "$OUT/$(basename "${f%.ppm}").png"; done
 ```
+
+Theme previews can be rendered with `--theme NAME --screen pattern` (for
+example `./target/release/loomtrak --theme amber-phosphor --screenshot
+amber.ppm --screen pattern`). `assets/screenshots/themes.png` is a 4×2
+contact sheet of the eight presets in `--theme` order.
 
 Live states (`playing.png`, an active `audio-monitor.png` and `wav-export.png`)
 are captured with the app in playback or WAV-export state (for example by

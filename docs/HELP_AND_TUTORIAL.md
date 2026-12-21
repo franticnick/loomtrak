@@ -10,7 +10,7 @@ right where you need it:
 
 | Layer | Open it with | Best for |
 |---|---|---|
-| **Contextual visual help** | `F1`, top-bar `? HELP F1`, or **`?`** in any dialog | Understanding the exact screen or dialog in front of you |
+| **Contextual visual help** | `F1`, top-bar `? F1`, or **`?`** in any dialog | Understanding the exact screen or dialog in front of you |
 | **MANUAL tab** | Click `MANUAL` in the tab bar | A permanent full-screen key and effect cheat sheet |
 | **LoomTrak Academy** | `Ctrl+T` | A guided, 10-lesson interactive tour |
 
@@ -21,7 +21,7 @@ right where you need it:
 ![Contextual help overlay on the Pattern screen](../assets/screenshots/context-help.png)
 
 Press **`F1`** on any of the 8 main screens, click the top-bar
-**`? HELP F1`** button, or press **`F1`** / click the **`?`** button in the
+**`? F1`** button, or press **`F1`** / click the **`?`** button in the
 top-right of **any dialog**. A Bitwig-inspired overlay opens on top of the
 current screen/dialog without changing anything underneath.
 
@@ -45,7 +45,7 @@ current screen/dialog without changing anything underneath.
 
 | Action | Keys / controls |
 |---|---|
-| Open help for the current screen | `F1`, top-bar `? HELP F1` |
+| Open help for the current screen | `F1`, top-bar `? F1` |
 | Open help for the current dialog | `F1` while the dialog is open, or click its **`?`** button |
 | Next / previous topic | `Right`/`Down`/`PgDn` or `NEXT >`; `Left`/`Up`/`PgUp` or `< PREV`; mouse wheel |
 | Close help and return | `Esc` or `F1` (or `CLOSE [F1]`) |
@@ -105,7 +105,9 @@ It collects:
   shortcuts;
 - Piano key mapping and volume-column commands;
 - Effect letters and parameter examples;
-- Window/resize, sidebar, engine/export and file/CLI reminders.
+- Window/resize, sidebar, engine/export and file/CLI reminders;
+- The top-bar **THEME** button (and `Ctrl+Shift+T` anywhere) cycles the eight
+  built-in colour palette presets.
 
 `F1` on the MANUAL screen explains the MANUAL screen itself with the
 contextual overlay, and `Ctrl+T` opens the tutorial from there.

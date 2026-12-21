@@ -285,7 +285,7 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.90, 0.715, 0.10, "STATUS BAR", Tone::Status),
 ];
 static PATTERN_ITEMS: &[HelpItem] = &[
-    i("Top bar / transport", "F5-F8 transport, P pause, REC; RESCAN MIDI, PAT WAV export; ? HELP overlay; title click = folder song picker."),
+    i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME palettes; ? F1 help; title click = folder songs."),
     i("Deck", "Current instrument/sample, waveform and deck order list; pattern, speed, BPM, global volume, engine and scope. Double-click an order while playing to jump there."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, F12 Orders, MATRIX arranger, JAM clip launcher."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream (dimmed neighbours above/below) through a soft red playhead band that lights rows/notes as they pass. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track."),
@@ -578,7 +578,7 @@ static HELP_ITEMS: &[HelpItem] = &[
     i("Left columns", "Global keys, mouse/window tips, Mixer/MSTR, block tips and engine/export notes; scroll down for more sections."),
     i("Right columns", "Pattern editor keys, piano mapping, volume-column commands, effect letters, Live Jam and sample operations."),
     i("Sidebar", "Instruments, Mixer and Inspector remain visible on the manual screen; contextual help overlays above it."),
-    i("Status bar", "Hints and messages. Press F1 or `? HELP` on any screen/dialog for the visual contextual guide."),
+    i("Status bar", "Hints and messages. Press F1 or `? F1` on any screen/dialog for the visual contextual guide."),
 ];
 static HELP_KEYS: &[HelpKey] = &[
     k("F1", "Contextual visual help"),
@@ -641,14 +641,7 @@ static TUTORIAL_KEYS: &[HelpKey] = &[
 // ---------------------------------------------------------------------------
 
 static FILE_BLOCKS: &[HelpBlock] = &[
-    b(
-        0.00,
-        0.00,
-        1.00,
-        0.12,
-        "MODAL HEADER + ? HELP",
-        Tone::Header,
-    ),
+    b(0.00, 0.00, 1.00, 0.12, "MODAL HEADER + ?", Tone::Header),
     b(0.00, 0.14, 1.00, 0.10, "CURRENT DIRECTORY", Tone::Accent),
     b(0.00, 0.26, 0.90, 0.40, "FILE LIST + SCROLLBAR", Tone::Panel),
     b(0.00, 0.68, 0.75, 0.11, "FILENAME FIELD", Tone::Panel),

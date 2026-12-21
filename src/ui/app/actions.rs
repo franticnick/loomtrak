@@ -27,6 +27,7 @@ impl App {
                     self.sync_jam_page_to_focus();
                 }
             }
+            Action::ThemeCycle => self.cycle_theme(),
             Action::DeckScopeToggle => {
                 self.deck_spectrum = !self.deck_spectrum;
                 self.set_status(if self.deck_spectrum {

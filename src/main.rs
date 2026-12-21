@@ -31,6 +31,9 @@ GUI OPTIONS:
                                           Initial editor screen (for --screenshot)
     --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help
                                           Open a dialog/help overlay immediately (handy with --screenshot)
+    --theme NAME                          Palette preset for this launch: classic-vga, green-phosphor,
+                                          amber-phosphor, cobalt, royal-blue, graphite-orange,
+                                          steel-teal, lagoon (interactive theme changes are remembered)
     --mute-audio                          Do not open an audio device (useful for testing)
     --no-midi                             Do not connect MIDI input ports
     --scale 1|2                           Initial window scale (default 2; default 1 on ARM64 Linux; freely resizable)
@@ -41,6 +44,7 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     F5 Play song   F6 Play pattern   F7 Play from cursor   F8 Stop   P Pause/Resume
     F9 Open module   F10 Save XM   F11 Export WAV   Ctrl+M Export MOD
     Ctrl+Shift+W export current pattern WAV   Ctrl+Shift+R rescan MIDI inputs (top bar PAT WAV / RESCAN)
+    Ctrl+Shift+T cycles colour themes (or click THEME in the top bar; saved for next launch)
     Ctrl+F toggles playback follow
     Ctrl+PgUp/PgDn previous / next song in the current folder
     Click the song title: folder song picker   I: Song Info

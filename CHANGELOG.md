@@ -4,6 +4,28 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.8.0 — 2026-12-21
+
+- Added **8 built-in colour theme presets** with neutral descriptive names,
+  defaulting to the unchanged Classic VGA look: Classic VGA, Green Phosphor,
+  Amber Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal and Lagoon.
+- Cycle themes with **`Ctrl+Shift+T`** or the top-bar **THEME** button just
+  before **`? F1`**; the status bar reports the new preset. Interactive changes are
+  persisted automatically to a small per-user config file and restored on the
+  next launch; `--theme NAME` selects a preset for the current launch (GUI or
+  `--screenshot`), with aliases such as `green`, `amber`, `cobalt`, `royal`,
+  `graphite`, `steel` and `lagoon`. Headless screenshots ignore the
+  saved preference unless `--theme` is supplied.
+- Themes are applied as a fast palette remap over the rendered frame; default
+  Classic VGA remains pixel-identical so existing screenshots and golden hashes
+  do not change. Functional accents (EDIT amber/yellow, REC red, limiter/VU
+  colours) remain distinguishable in every preset.
+- Theme presets are original palette interpretations; no logos, fonts, artwork
+  or UI layouts are copied, and LoomTrak remains independent of any classic
+  hardware or tracker rights holders.
+- Added theme parsing/cycle/mapping/render tests, refreshed the MANUAL
+  screenshot and updated README/User Guide/Reference/CLI docs.
+
 ## v0.7.0 — 2026-12-21
 
 Polish and maintainability release; no playback or file-format compatibility changes.

@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-informational.svg)](Cargo.toml)
-[![Tests: 171 passing](https://img.shields.io/badge/tests-171%20passing-brightgreen.svg)](#testing)
+[![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
+[![Tests: 173 passing](https://img.shields.io/badge/tests-173%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -94,9 +94,9 @@ mode.
 | 1 | Press **`F5`** to play the demo song — the Pattern view follows the playing order, pattern and row (scrolling pauses follow; **`Ctrl+F`** resumes it). |
 | 2 | Press **`P`** or the top-bar **`PAUSE`** button to freeze/resume playback in place. |
 | 3 | Press **`Ctrl+T`** to open **LoomTrak Academy**, 10 interactive lessons with **OPEN …** buttons that jump to the editor being discussed. |
-| 4 | Press **`F1`** (or the top-bar **`? HELP`** button) for visual contextual help on whatever is on screen; dialogs also have a **`?`** button. The **`MANUAL`** tab holds the full key reference, or open the written [User Guide](docs/USER_GUIDE.md). |
+| 4 | Press **`F1`** (or the top-bar **`? F1`** button) for visual contextual help on whatever is on screen; dialogs also have a **`?`** button. The **`MANUAL`** tab holds the full key reference, or open the written [User Guide](docs/USER_GUIDE.md). |
 | 5 | Press **`F2`** for Pattern, **`Space`** for edit mode, and **`Enter`** on a cell to open **FX Assist** — pick effects and tweak values without memorizing hex. |
-| 6 | Explore **`F12` Orders**, the **`MATRIX`** Song Arranger (`Ctrl+Shift+M`), and **`JAM`** (`Ctrl+J`). |
+| 6 | Explore **`F12` Orders**, the **`MATRIX`** Song Arranger (`Ctrl+Shift+M`), and **`JAM`** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the eight colour palettes. |
 | 7 | Press **`F10`** to save XM, **`F11`** to export WAV (with a progress dialog and Cancel), **`Ctrl+Shift+S`** to save a native `.loomtrak` project, or **`Ctrl+M`** to export a 4-channel ProTracker MOD. |
 
 ---
@@ -128,7 +128,7 @@ mode.
   Limiter** dialog with limiter ON/OFF, ceiling presets (-0.2/-1/-3/-6 dBFS),
   manual `MSTR -5%` and counter reset, and a
   context **Inspector** visible on every screen, including always-visible **UNDO/REDO** buttons with history counts. Every scrollbar supports
-  click-to-jump, thumb dragging and mouse wheel. A top-bar **`? HELP F1`**
+  click-to-jump, thumb dragging and mouse wheel. A top-bar **`? F1`**
   button opens contextual help from anywhere.
 - **Contextual visual help (`F1` / `?`)** — Bitwig-inspired overlay that
   explains exactly what is on screen: an annotated schematic with numbered
@@ -211,6 +211,14 @@ mode.
   spectrum analyzer** (2048-point FFT, 30 Hz–18 kHz, falling peak caps), and a
   mid/side **stereo vectorscope** with a phase **correlation meter**. Click the
   deck's **SCOPE** box on any screen to flip it to a mini spectrum.
+- **Colour themes** — 8 built-in palette presets: **Classic VGA** (default,
+  unchanged), **Green Phosphor**, **Amber Phosphor**, **Cobalt**, **Royal
+  Blue**, **Graphite Orange**, **Steel Teal** and **Lagoon**. Cycle
+  with `Ctrl+Shift+T` or the top-bar **THEME** button; interactive
+  changes are saved and restored on the next launch, or start with
+  `--theme NAME` for a single launch. Presets are original palette interpretations with
+  neutral names — no logos, fonts, artwork or UI layouts are copied, and
+  LoomTrak is independent of any classic hardware or tracker rights holders.
 - **Folder song browsing** — click the song title in the top bar to open the
   **SONGS IN FOLDER** picker and click any row to load it; `Ctrl+PgUp` /
   `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY**, or **< PREV** /
@@ -272,6 +280,12 @@ mode.
 | Visualizer: channel scopes, 40-band spectrum and stereo vectorscope | Song Arranger lane source picker |
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | Songs in Folder picker: click the top-bar title to switch songs in the same folder | Import Notes: S3M/IT conversion notes opened from Song Info |
+
+**Eight built-in colour themes** (top row: Classic VGA, Green Phosphor, Amber
+Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,
+Lagoon):
+
+![LoomTrak colour theme presets](assets/screenshots/themes.png)
 
 More screens are in [`assets/screenshots/`](assets/screenshots) (file dialogs
 and more).
@@ -346,7 +360,7 @@ upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 171 tests: 94 unit + 77 UI integration
+cargo test                     # 173 tests: 94 unit + 79 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -405,6 +419,8 @@ GUI options (mainly for testing and documentation):
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
 --dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
+--theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
+                         royal-blue | graphite-orange | steel-teal | lagoon
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
@@ -464,6 +480,7 @@ src/
     fx_assist.rs   Effect catalog, semantic parameter fields, presets and modal geometry
     pattern_tools.rs Pattern Tools definitions (fill/reverse/fade/echo/log interp) and dialog state
     sound_lab.rs   Sound Lab preset/parameter dialog state
+    theme.rs       Built-in colour theme presets and palette-remap LUT
     visualizer.rs  VIS screen: channel scopes, FFT spectrum and stereo vectorscope
     icon.rs        Embedded 16px/32px icon grids and X11 _NET_WM_ICON buffer
     layout.rs      Shared pixel geometry, envelope/waveform mapping, Jam grid constants
@@ -476,7 +493,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    77 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    79 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/MANUAL button/remap, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -510,7 +527,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 171 tests: 94 library unit tests + 77 UI integration tests
+cargo test          # 173 tests: 94 library unit tests + 79 UI integration tests
 cargo test --release
 cargo build --release
 ```
@@ -522,8 +539,9 @@ breaks/jumps, envelope and panning/volume behavior, ping-pong playback, pattern
 editing and block operations, playback follow, dual-engine toggle, FX Assist
 mapping and UI flow, instrument/sample editing, Live Jam, Arranger lanes and
 `.loomtrak` projects, pause/resume, Song Info, guided tutorial, contextual help
-topics/maps/dialog `?` navigation, visualizer FFT/scopes/spectrum, folder
-prev/next navigation, interactive
+topics/maps/dialog `?` navigation, visualizer FFT/scopes/spectrum, colour
+theme presets/parsing/cycle/MANUAL button/palette remap, folder prev/next
+navigation, interactive
 scrollbars, background WAV export progress/cancel, aspect-fit mouse mapping for
 resized windows, every screen/dialog render, and application-icon decoding.
 

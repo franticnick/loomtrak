@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.7.0</span>
+<span class="lt-pill">v0.8.0</span>
 </div>
 
 </div>
@@ -107,6 +107,17 @@ discoverable.
 
     [:octicons-arrow-right-24: Mixer & engine](USER_GUIDE.md#9-mixer-engine-and-song-info)
 
+-   :material-palette:{ .lg .middle } __Eight colour themes (`Ctrl+Shift+T`)__
+
+    ---
+
+    Switch palettes with the top-bar **THEME** button, **`Ctrl+Shift+T`**, or
+    `--theme NAME`: Classic VGA (default), Green/Amber Phosphor, Cobalt, Royal
+    Blue, Graphite Orange, Steel Teal and Lagoon. Interactive choices persist
+    for the next launch; the default stays pixel-identical.
+
+    [:octicons-arrow-right-24: Colour themes](REFERENCE.md#colour-themes)
+
 -   :material-chart-line:{ .lg .middle } __Visualizer (`Ctrl+K`)__
 
     ---
@@ -182,9 +193,9 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | 1 | Press **`F5`** to play the built-in *Neon Circuit* demo. |
 | 2 | Press **`P`** to pause/resume in place; **`F8`** stops. |
 | 3 | Press **`Ctrl+T`** for the 10-lesson **LoomTrak Academy** tour. |
-| 4 | Press **`F1`** (or top-bar **`? HELP`**) for visual help on the current screen, or **`?`** in any dialog. |
+| 4 | Press **`F1`** (or top-bar **`? F1`**) for visual help on the current screen, or **`?`** in any dialog. |
 | 5 | Press **`F2`**, **`Space`** for EDIT, then **`Enter`** on a cell for **FX Assist**. |
-| 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`). |
+| 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the eight colour palettes. |
 | 7 | **`F10`** saves XM, **`F11`** exports WAV, **`Ctrl+Shift+S`** saves `.loomtrak`, **`Ctrl+M`** exports MOD. |
 
 ---
@@ -222,6 +233,12 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | **Visualizer** — per-channel scopes, 40-band spectrum and stereo vectorscope | **Arranger lane picker** — reuse a channel column from another pattern |
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | **Songs in Folder** — click the top-bar title to switch songs in the folder | **Import Notes** — S3M/IT conversion notes opened from Song Info |
+
+**Eight built-in colour themes** — top row: Classic VGA, Green Phosphor, Amber
+Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,
+Lagoon:
+
+![LoomTrak colour theme presets](assets/screenshots/themes.png)
 
 ---
 

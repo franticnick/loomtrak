@@ -100,6 +100,12 @@ Actions Pages.
   [ShAIWhisperer's LoomTrak fork](https://github.com/ShAIWhisperer/loomtrak)
   (MIT), with thanks. The fork also explores a CRT display mode, a WebAssembly
   browser player and a Master FX rack; those features remain fork-only.
+- **Colour themes** — the eight palette presets use neutral descriptive names
+  and are original colour interpretations of classic display/tracker styles
+  (phosphor monitors, saturated blues, slate/teal palettes). No logos,
+  icons, fonts, artwork, ROM assets or UI layouts are copied. LoomTrak is
+  independent of and not affiliated with or endorsed by any classic hardware or
+  tracker rights holders.
 - **Novation Launchkey Mini MK3** integration follows publicly documented MIDI
   behavior; LoomTrak is independent of Novation.
 - The built-in demo, **Starter Kit** (28 instruments) and **Sound Lab** samples

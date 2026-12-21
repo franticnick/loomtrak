@@ -6,7 +6,7 @@ arranging and exporting a song.
 
 There are four ways to learn:
 
-- **Contextual visual help:** press **`F1`** (or the top-bar **`? HELP`**
+- **Contextual visual help:** press **`F1`** (or the top-bar **`? F1`**
   button) on any screen, or click **`?`** in any dialog / press **`F1`** while
   a dialog is open. The overlay explains every region of what is in front of
   you with an annotated map and numbered guide.
@@ -61,7 +61,7 @@ pause/resume, and **`F8`** to stop.
   Info), transport buttons **PLAY**, **PTN**,
   **STOP**, **PAUSE/RESUME**, **REC**, transport state, **`RESCAN`** (reconnect
   MIDI inputs), **`PAT WAV`** (export the current pattern as WAV once) and the
-  **`? HELP F1`** button (opens contextual visual help for the current screen).
+  **`? F1`** button (opens contextual visual help for the current screen).
 - **Deck (top strip):**
   - *Instrument panel*: selected instrument/sample, volume/finetune/panning,
     fadeout/vibrato summary and sample waveform preview.
@@ -109,7 +109,7 @@ Pattern/Arranger channel bars additionally have `<`/`>` arrow buttons.
 LoomTrak's help is modelled on Bitwig's contextual popups: it explains the
 screen or dialog you are looking at instead of dumping a generic key list.
 
-- **Open:** press **`F1`** on any screen, click the top-bar **`? HELP F1`**
+- **Open:** press **`F1`** on any screen, click the top-bar **`? F1`**
   button, or press **`F1`** / click the **`?`** button in the top-right of any
   dialog. Every dialog has this **`?`** button; the help overlay preserves the
   dialog and its unsaved input underneath.
@@ -712,6 +712,42 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
 
 ---
 
+## 8c. Colour themes (`Ctrl+Shift+T` / THEME)
+
+LoomTrak includes eight built-in palette presets:
+
+| Preset | `--theme` value | Character |
+|---|---|---|
+| **Classic VGA** (default) | `classic-vga` | Original LoomTrak VGA look, unchanged |
+| **Green Phosphor** | `green-phosphor` | Green CRT-style ramp with warm accents |
+| **Amber Phosphor** | `amber-phosphor` | Amber CRT-style ramp with red warnings |
+| **Cobalt** | `cobalt` | Bright saturated blue/cyan palette |
+| **Royal Blue** | `royal-blue` | Brighter royal-blue palette |
+| **Graphite Orange** | `graphite-orange` | Dark slate/grey with orange highlights |
+| **Steel Teal** | `steel-teal` | Slate panels with cyan/green accents |
+| **Lagoon** | `lagoon` | Teal-blue panels with aqua/green highlights |
+
+- Press **`Ctrl+Shift+T`** on any screen (or click the top-bar **THEME**
+  button just before **`? F1`**) to cycle presets; the status bar shows the new
+  theme name.
+- Interactive selection is **remembered for the next launch** automatically
+  (saved on change to a small per-user config file: Linux
+  `$XDG_CONFIG_HOME/loomtrak/theme` or `~/.config/loomtrak/theme`, macOS
+  `~/Library/Application Support/loomtrak/theme`, Windows
+  `%APPDATA%\loomtrak\theme`). Headless `--screenshot` runs ignore the saved
+  preset unless `--theme` is given, keeping docs renders deterministic.
+- Start with a specific preset for one launch using `--theme NAME` (for
+  example `loomtrak --theme amber-phosphor`); cycling afterwards saves the new
+  choice as usual.
+- **Classic VGA** remains pixel-identical to the default renderer; the other
+  presets remap every rendered colour while keeping functional accents (EDIT
+  yellow/amber, REC red, limiter/VU colours) distinct.
+- These presets are **original palette interpretations** with neutral colour
+  names; no logos, fonts, artwork or UI layouts are copied, and LoomTrak is
+  independent of any classic hardware or tracker rights holders.
+
+---
+
 ## 9. Mixer, engine and Song Info
 
 - Sidebar **MIXER** and deck **CHANNELS** page through 10-channel banks with
@@ -845,7 +881,7 @@ loomtrak version                                      Show version
 
 GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis`,
 `--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help`,
-`--mute-audio`, `--scale 1|2`.
+`--theme NAME`, `--mute-audio`, `--scale 1|2`.
 
 ---
 
@@ -925,6 +961,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+T` | Guided tutorial (LoomTrak Academy) |
 | `Ctrl+J` | Live Jam |
 | `Ctrl+K` | Visualizer (channel scopes, spectrum, vectorscope) |
+| `Ctrl+Shift+T` | Cycle colour theme preset (also top-bar THEME button) |
 | `Ctrl+Shift+M` | Song Arranger / Matrix |
 | `Ctrl+Shift+S` | Save native `.loomtrak` project |
 | `Ctrl+M` | Export ProTracker MOD |

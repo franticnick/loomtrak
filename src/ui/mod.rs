@@ -10,6 +10,7 @@ pub mod layout;
 pub mod pattern_tools;
 pub mod render;
 pub mod sound_lab;
+pub mod theme;
 pub mod tutorial;
 pub mod visualizer;
 
@@ -35,6 +36,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let mut mute_midi = false;
     let mut module_path: Option<PathBuf> = None;
     let mut dialog_override: Option<String> = None;
+    let mut theme_override: Option<theme::Theme> = None;
     // ARM64 Linux (e.g. Raspberry Pi OS) defaults to the 960x540 window to
     // reduce software-scaling load; pass --scale 2 on a FullHD display.
     let mut initial_scale = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
@@ -88,8 +90,23 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 }
                 dialog_override = Some(args[i].clone());
             }
+            "--theme" => {
+                i += 1;
+                if i >= args.len() {
+                    let names: Vec<&str> = theme::Theme::all().iter().map(|t| t.slug()).collect();
+                    return Err(format!("--theme needs a value ({})", names.join(", ")));
+                }
+                theme_override = Some(theme::Theme::parse(&args[i]).ok_or_else(|| {
+                    let names: Vec<&str> = theme::Theme::all().iter().map(|t| t.slug()).collect();
+                    format!(
+                        "unknown --theme value '{}' (use: {})",
+                        args[i],
+                        names.join(", ")
+                    )
+                })?);
+            }
             "--help" | "-h" => {
-                println!("usage: loomtrak [--screenshot FILE.ppm] [--screen NAME] [--dialog NAME] [--mute-audio] [--no-midi] [--scale 1|2] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]");
+                println!("usage: loomtrak [--screenshot FILE.ppm] [--screen NAME] [--dialog NAME] [--theme NAME] [--mute-audio] [--no-midi] [--scale 1|2] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]");
                 return Ok(());
             }
             other if other.starts_with('-') => {
@@ -155,6 +172,20 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         module_path.as_deref(),
     );
     app.import_notes = startup_import_notes;
+    if let Some(theme) = theme_override {
+        app.theme = theme;
+    }
+    if screenshot.is_none() {
+        // Interactive runs remember the last preset selected in the app.
+        // Headless screenshots stay deterministic (Classic VGA unless
+        // --theme is passed) and never touch the preference file.
+        app.theme_config_path = theme::config_path();
+        if theme_override.is_none() {
+            if let Some(saved) = theme::load_saved() {
+                app.theme = saved;
+            }
+        }
+    }
     if let Some(scr) = screen_override {
         app.screen = scr;
     }

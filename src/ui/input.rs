@@ -995,7 +995,11 @@ impl App {
                 return;
             }
             if key == Key::T {
-                self.execute_action(Action::OpenTutorial);
+                if shift {
+                    self.execute_action(Action::ThemeCycle);
+                } else {
+                    self.execute_action(Action::OpenTutorial);
+                }
                 return;
             }
             if shift && key == Key::W {
