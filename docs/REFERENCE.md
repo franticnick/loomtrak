@@ -123,6 +123,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / Redo any module edit (pattern, instrument, sample, arranger, orders, song settings); visible UNDO/REDO buttons live in the sidebar Inspector and Pattern toolbar |
 | `Ctrl+F` | Toggle pattern-view follow during playback |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next supported module or project in the same folder (wraps around; the `<` / `>` buttons just before PLAY in the top bar and the Song Info `< PREV` / `NEXT >` buttons do the same; asks before discarding unsaved changes) |
+| Double-click an order (while playing) | Jump playback to it immediately: Song starts that order at row 0, Pattern loop switches to its pattern, Jam launches the slot; single click still selects and pauses follow |
 | `Ctrl+R` | Arm / disarm live recording (`REC`); top-bar/toolbar `REC` buttons also toggle it |
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode (spread notes across channels) / cycle chord type |
 | `Ctrl+P` | Open Pattern Tools (on the Pattern screen) |
@@ -1020,7 +1021,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (167 tests)
+cargo test                 # library unit tests + UI integration tests (168 tests)
 cargo build --release
 ```
 

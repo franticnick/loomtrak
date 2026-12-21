@@ -283,7 +283,7 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
 ];
 static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8 transport, P pause, REC; RESCAN reopens MIDI, PAT WAV exports this pattern; ? HELP opens overlay."),
-    i("Deck", "Current instrument/sample, waveform and deck order list; pattern, speed, BPM, global volume, engine and scope."),
+    i("Deck", "Current instrument/sample, waveform and deck order list; pattern, speed, BPM, global volume, engine and scope. Double-click an order while playing to jump there."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, F12 Orders, MATRIX arranger, JAM clip launcher."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream (dimmed neighbours above/below) through a soft red playhead band that lights rows/notes as they pass. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO; header click selects track; bar scrolls channels."),
@@ -432,7 +432,7 @@ static ORDERS_BLOCKS: &[HelpBlock] = &[
 ];
 static ORDERS_ITEMS: &[HelpItem] = &[
     i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck summary; F12 opens this Orders screen."),
-    i("Order list", "Each slot shows order, pattern, rows and event count. * selected, > playing; click or wheel; scrollbar pages."),
+    i("Order list", "Slots show order, pattern, rows, events; * selected, > playing. Click/wheel; double-click while playing jumps (Song), loops the pattern (Pattern) or launches (Jam)."),
     i("Name", "Song name and Rename Module button. XM/MOD store 20 chars; .loomtrak projects keep the full name."),
     i("Timing & engine", "Channels/Speed/BPM/Restart steppers; click the engine button (or top badge) to switch XM linear / PT Amiga."),
     i("Order actions", "+Ord / -Ord add or remove slots; Up/Down reorder; New creates a pattern; Exp MOD / Exp WAV open exporters."),

@@ -907,6 +907,9 @@ pub struct App {
     /// Start time of the top-bar title marquee animation (reset when a new
     /// module is loaded so long titles start scrolling from the beginning).
     pub title_scroll_epoch: Instant,
+
+    /// Last order-row click (order index, timestamp) for double-click jumps.
+    last_order_click: Option<(usize, Instant)>,
 }
 
 impl App {
@@ -1016,6 +1019,7 @@ impl App {
             deck_spectrum: false,
             song_folder_nav: None,
             title_scroll_epoch: Instant::now(),
+            last_order_click: None,
         };
         app.clamp_all();
         app.refresh_song_folder_nav();
@@ -2610,6 +2614,35 @@ impl App {
         self.env_point_sel = None;
         self.selected_field = None;
         self.num_edit = None;
+    }
+
+    /// Jump playback immediately to an order (double-click while playing).
+    /// Song mode starts at that order's row 0, Pattern loop switches to that
+    /// order's pattern, and Jam launches the slot.
+    pub fn jump_to_order(&mut self, order: usize) {
+        self.clear_live_record_state();
+        self.follow_playback = true;
+        let (order, msg) = {
+            let arc = Arc::clone(&self.engine);
+            let mut eng = arc.lock().unwrap_or_else(|p| p.into_inner());
+            let order = order.min(eng.module.orders.len().saturating_sub(1));
+            let pat = eng.module.pattern_for_order(order);
+            let mode = eng.mode;
+            eng.stop();
+            match mode {
+                PlayMode::Pattern => eng.play_pattern(pat, 0),
+                PlayMode::Jam => eng.play_jam(order),
+                PlayMode::Song => eng.play_song(order, 0),
+            }
+            let msg = match mode {
+                PlayMode::Pattern => format!("Looping pattern {:02X} (order {:02X})", pat, order),
+                PlayMode::Jam => format!("Jam: playing order {:02X} (pattern {:02X})", order, pat),
+                PlayMode::Song => format!("Jumped to order {:02X} (pattern {:02X})", order, pat),
+            };
+            (order, msg)
+        };
+        self.select_order(order);
+        self.set_status(msg);
     }
 
     pub fn select_order(&mut self, order: usize) {
@@ -6166,19 +6199,26 @@ impl App {
                 }
             }
             Action::OrderSelect(order) => {
+                let now = Instant::now();
+                let double = self.last_order_click.take().is_some_and(|(o, t)| {
+                    o == order && now.duration_since(t) <= Duration::from_millis(400)
+                });
+                let running = {
+                    let eng = self.lock();
+                    eng.playing && !eng.paused
+                };
+                if double && running {
+                    self.jump_to_order(order);
+                    return;
+                }
+                if running {
+                    self.last_order_click = Some((order, now));
+                }
                 if self.lock().playing && self.follow_playback {
                     self.follow_playback = false;
                     self.set_status("Playback follow paused (Ctrl+F to resume)");
                 }
                 self.select_order(order);
-                if self.screen == Screen::Pattern {
-                    let pat = {
-                        let __engine_arc = Arc::clone(&self.engine);
-                        let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-                        eng.module.pattern_for_order(self.selected_order)
-                    };
-                    let _ = pat;
-                }
             }
             Action::InstrumentSelect(idx) => {
                 let n = (idx.min(MAX_INSTRUMENTS - 1) + 1) as u8;

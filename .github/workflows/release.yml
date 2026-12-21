@@ -415,6 +415,7 @@ jobs:
 
           ## What's new
 
+          - **Double-click an order to jump:** while playback is running, double-click an order in the deck ORDER list or the F12 Orders screen to switch playback to it immediately — Song jumps to that order from row 0, Pattern loop switches to that order's pattern, and Jam launches the slot (single click still selects and pauses follow; stopped double-click only selects).
           - **Folder song browsing and glowing title well:** click the carved yellow song title in the top bar to open a **Songs in Folder** picker (sorted supported modules/projects with the loaded song marked \`*\`; click a row or press Enter to load, or \`I\` for Song Info). Fixed \`<\` / \`>\` buttons just before **PLAY**, \`Ctrl+PgUp\` / \`Ctrl+PgDn\`, and the Song Info \`< PREV\` / \`NEXT >\` buttons step through the folder with wrap-around; Song Info shows the folder position, long titles scroll as a marquee instead of being cut, and the duplicate module name was removed from the deck header. Stepping or picking keeps music playing (same Song/Pattern/Jam mode) and asks before discarding unsaved changes.
           - **Playback-follow docs:** F1 Pattern help and README now explain that scrolling pauses playback follow and \`Ctrl+F\` re-enables it.
           - **S3M and IT import:** opens Scream Tracker 3 (\`.s3m\`) and Impulse Tracker (\`.it\`) modules by converting them into the XM engine on load — notes, instruments, samples (including IT 2.14/2.15 compressed ones), envelopes, channel panning and effects are translated to their closest XM equivalents, and every lossy conversion is listed as an import note (GUI status bar + \`loomtrak info\`). Quick save never overwrites the original \`.mod\`/\`.s3m\`/\`.it\`; it offers \`<name>.xm\` in the same folder instead. Ported from ShAIWhisperer's community fork (MIT) — thank you!
@@ -458,6 +459,7 @@ jobs:
           - Visualizer: channel scopes, 40-band spectrum and stereo vectorscope
           - S3M and IT import (converted to the XM engine on load)
           - Folder song browsing: Songs in Folder picker, < / > buttons, auto-play and marquee title
+          - Double-click an order while playing to jump (Song), loop its pattern (Pattern) or launch it (Jam)
           - XM/MOD/WAV export (WAV export with background progress and cancel)
 
           See \`README.md\`, \`docs/USER_GUIDE.md\`, and \`docs/REFERENCE.md\` for usage,

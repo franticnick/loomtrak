@@ -4620,7 +4620,7 @@ fn draw_help(f: &mut Frame) {
         ("Channel header: click selects, Shift mutes.", LGRAY),
         ("Channels panel: wheel pages; click mutes,", LGRAY),
         ("Shift+click solos.", LGRAY),
-        ("Orders list: click selects an order.", LGRAY),
+        ("Orders: click select, dbl-click play.", LGRAY),
         ("Jam: click=queue, Shift+click=launch.", LGRAY),
         ("", BLACK),
         ("ENGINE & EXPORT", YELLOW),

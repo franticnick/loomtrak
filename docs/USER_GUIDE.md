@@ -621,6 +621,9 @@ snapshot.
 - Left list of orders: click/Up/Down/PgUp/PgDn/Home/End selects. `Insert` adds
   an order copying the current one; `Delete` removes it; `Ctrl+Up/Down` moves
   it. `Left`/`Right` assigns the previous/next pattern to the selected order.
+  While playing, **double-click an order** (here or in the deck ORDER list) to
+  jump playback to it immediately: Song starts that order at row 0, Pattern
+  loop switches to that order's pattern, and Jam launches the slot.
 - Song Settings: `Name` + **Rename Module**, `Channels`, `Speed`, `BPM`,
   `Restart order`, `Engine` toggle, order actions (`+Ord`, `-Ord`, `Up`,
   `Down`, `New`, `Exp MOD`, `Exp WAV`), `Order pattern` and `Pattern rows`

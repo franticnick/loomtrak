@@ -6032,3 +6032,82 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     assert!(click_spot(&mut unsaved, Action::SongList));
     assert!(matches!(unsaved.dialog, Some(Dialog::SongInfo)));
 }
+
+#[test]
+fn order_double_click_jumps_playback_while_playing() {
+    let mut app = make_app(build_demo_song());
+    let orders = app.lock().module.orders.len();
+    assert!(orders >= 3);
+
+    // Stopped: double-click only selects (no playback starts).
+    app.execute_action(Action::OrderSelect(2));
+    app.execute_action(Action::OrderSelect(2));
+    assert_eq!(app.selected_order, 2);
+    assert!(!app.lock().playing);
+
+    // Song mode: single click selects + pauses follow; second click jumps.
+    // Use real hotspot clicks here to exercise the mouse path.
+    app.execute_action(Action::PlaySong);
+    assert!(app.lock().playing);
+    assert!(click_spot(&mut app, Action::OrderSelect(2)));
+    assert_eq!(app.selected_order, 2);
+    assert!(!app.follow_playback);
+    assert_eq!(app.lock().song_pos, 0);
+    assert!(click_spot(&mut app, Action::OrderSelect(2)));
+    assert!(app.follow_playback);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert_eq!(eng.song_pos, 2);
+        assert_eq!(eng.row, 0);
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Jumped to order 02"));
+
+    // Pattern loop mode: double-click switches the looped pattern.
+    app.execute_action(Action::PlayPattern);
+    assert_eq!(app.lock().mode, loomtrak::engine::PlayMode::Pattern);
+    let want_pat = app.lock().module.pattern_for_order(1);
+    app.execute_action(Action::OrderSelect(1));
+    app.execute_action(Action::OrderSelect(1));
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.pattern_index, want_pat);
+        assert_eq!(eng.row, 0);
+    }
+    assert_eq!(app.selected_order, 1);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Looping pattern"));
+
+    // Jam mode: double-click launches that slot.
+    {
+        let arc = std::sync::Arc::clone(&app.engine);
+        let mut eng = arc.lock().unwrap();
+        eng.play_jam(0);
+    }
+    app.execute_action(Action::OrderSelect(2));
+    app.execute_action(Action::OrderSelect(2));
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Jam);
+        assert_eq!(eng.song_pos, 2);
+    }
+
+    // Paused playback: double-click selects but does not jump.
+    app.execute_action(Action::PlaySong);
+    app.execute_action(Action::PauseResume);
+    assert!(app.lock().paused);
+    app.execute_action(Action::OrderSelect(1));
+    app.execute_action(Action::OrderSelect(1));
+    assert!(app.lock().paused);
+    assert_eq!(app.lock().song_pos, 0);
+    assert_eq!(app.selected_order, 1);
+}
