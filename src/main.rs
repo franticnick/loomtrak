@@ -56,6 +56,7 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              Shift+Arrows or mouse drag=select block (drag edges auto-scroll; click CH header=track),
              Ctrl+C/X/V=copy/cut/paste, Ctrl+A=select all, Ctrl+E=interpolate,
              Ctrl+Shift+Up/Down=transpose, piano keys enter notes, arrows move the cursor.
+             PLAY SEL button or right-click in the grid loop-previews the selected rows/channels.
     F3:      SAMPLE MAP click=cycle, drag=paint, MAP ALL; New Ins/Dup Ins/Dup Smp/To New Ins.
     Global:  I Song Info (name, author/tracker, format, counts, duration).
              Ctrl+T opens the 10-lesson Guided Tutorial (LoomTrak Academy).

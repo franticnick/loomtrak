@@ -172,6 +172,47 @@ impl App {
         }
     }
 
+    /// Loop-preview the selected pattern block, filtering audio to the
+    /// selected channel range. Started from the toolbar PLAY SEL button or a
+    /// right-click in the pattern grid.
+    pub fn play_selection_preview(&mut self) {
+        let Some(sel) = self.pattern_sel else {
+            self.set_status("Drag-select a pattern block, then right-click or PLAY SEL");
+            return;
+        };
+        self.clear_live_record_state();
+        let info = {
+            let eng = self.lock();
+            let pat_idx = self.current_pattern_index(&eng.module);
+            let rows = eng.module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(0);
+            let channels = eng.module.channels.max(1);
+            let (r0, r1, c0, c1) = sel.bounds();
+            if rows == 0 {
+                None
+            } else {
+                let r1 = r1.min(rows - 1);
+                let c1 = c1.min(channels - 1);
+                (r0 <= r1 && c0 <= c1).then_some((pat_idx, r0, r1, c0, c1))
+            }
+        };
+        let Some((pat_idx, r0, r1, c0, c1)) = info else {
+            self.set_status("Selection is outside the pattern");
+            return;
+        };
+        {
+            let mut eng = self.lock();
+            eng.stop();
+            eng.play_selection_preview(pat_idx, r0, r1 + 1, c0, c1 + 1);
+        }
+        self.set_status(format!(
+            "Selection preview (loop): rows {:02X}-{:02X}, CH{:02X}-CH{:02X} - F8 stops",
+            r0,
+            r1,
+            c0 + 1,
+            c1 + 1
+        ));
+    }
+
     /// Copy the selected block (or the current cell when nothing is selected)
     /// to the pattern clipboard; if `cut`, clear the source cells.
     pub fn pattern_copy(&mut self, cut: bool) {

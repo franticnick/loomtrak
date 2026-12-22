@@ -2710,18 +2710,29 @@ impl App {
 
     /// Handle the right mouse button. On the Instrument screen a right click
     /// on an envelope point deletes it (undoable), mirroring Delete without
-    /// needing a prior selection.
+    /// needing a prior selection. In the Pattern grid it plays the selected
+    /// block (or hints how to select one).
     pub fn handle_mouse_right(&mut self, x: i32, y: i32, down: bool) {
         let clicked = down && !self.mouse_prev_right_down;
         self.mouse_prev_right_down = down;
-        if !clicked
-            || self.context_help.is_some()
-            || self.dialog.is_some()
-            || self.screen != Screen::Instrument
-        {
+        if !clicked || self.context_help.is_some() || self.dialog.is_some() {
             return;
         }
-        self.delete_env_point_at(x, y);
+        match self.screen {
+            Screen::Instrument => self.delete_env_point_at(x, y),
+            Screen::Pattern => {
+                if self.in_pattern_grid(x, y) {
+                    if self.pattern_sel.is_some() {
+                        self.play_selection_preview();
+                    } else {
+                        self.set_status(
+                            "Drag-select a pattern block, then right-click to play selection",
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn delete_env_point_at(&mut self, x: i32, y: i32) {

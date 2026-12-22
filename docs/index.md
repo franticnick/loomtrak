@@ -67,7 +67,8 @@ discoverable.
     (`Ctrl+1`–`9`), insert/delete row, mouse-drag block selection (with edge
     auto-scroll and channel-header track selection), whole-track copy/paste with
     copy scopes, Pattern Tools, pattern wrap, chord mode, global undo/redo and
-    **FX Assist** to edit without memorizing hex. Group contiguous channels into
+    **FX Assist** to edit without memorizing hex; select a block and click
+    **PLAY SEL** or right-click to loop-preview just those rows/channels. Group contiguous channels into
     collapsible lanes with `Ctrl+G` and organize instruments into collapsible
     sidebar groups (both saved in `.loomtrak` projects).
 

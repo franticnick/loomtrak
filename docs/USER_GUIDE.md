@@ -252,7 +252,7 @@ The clickable strip directly under the pattern rows exposes the main editing
 modes without remembering every shortcut:
 
 ```
-[TOOLS] STEP [-] 1 [+] [WRAP] [REC] [CP:ALL] [CHORD] [MAJOR] SEL 4x2
+[TOOLS] STEP [-] 1 [+] [WRAP] [REC] [CP:ALL] [CHORD] [MAJOR] [PLAY SEL] SEL 4x2
 ```
 
 - **`TOOLS`** opens Pattern Tools (`Ctrl+P`).
@@ -264,7 +264,9 @@ modes without remembering every shortcut:
 - **`CP:`** cycles the copy scope (`Ctrl+Shift+F`).
 - **`CHORD`** toggles chord mode (`Ctrl+H`); the adjacent button cycles the
   chord type (`Ctrl+Shift+H`).
-- **`SEL`** shows the current selection size (or `SEL --`).
+- **`PLAY SEL`** or **right-click inside the pattern grid** loop-previews only
+  the selected rows and channels (other channels are filtered from the audio;
+  `F8`/STOP ends it). **`SEL`** shows the current selection size (or `SEL --`).
 
 ### Pattern Tools (`Ctrl+P`)
 

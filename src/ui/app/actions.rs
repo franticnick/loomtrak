@@ -103,6 +103,7 @@ impl App {
                 };
                 self.set_status(format!("Playing pattern {:02X}", pat));
             }
+            Action::PlaySelection => self.play_selection_preview(),
             Action::PlayFromCursor => {
                 if self.screen == Screen::Grid && self.lock().module.grid.is_some() {
                     self.play_grid_preview();

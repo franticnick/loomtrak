@@ -290,6 +290,7 @@ pub enum Action {
     PlaySong,
     PlayPattern,
     PlayFromCursor,
+    PlaySelection,
     Stop,
     PauseResume,
     ToggleRecord,

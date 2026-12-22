@@ -562,6 +562,8 @@ pub struct Engine {
     pub stop_at_end: bool,
     /// GRID preview: only channels owned by the GRID device are audible.
     pub preview_grid_only: bool,
+    /// Selection preview: only channels in this half-open range are audible.
+    pub preview_channels: Option<(usize, usize)>,
     /// Optional inclusive-start / exclusive-end row loop range for previews.
     pub loop_rows: Option<(usize, usize)>,
     pub finished: bool,
@@ -641,6 +643,7 @@ impl Engine {
             queued_jam_order: None,
             stop_at_end: false,
             preview_grid_only: false,
+            preview_channels: None,
             loop_rows: None,
             finished: false,
             song_pos: 0,
@@ -887,6 +890,7 @@ impl Engine {
         self.paused = false;
         self.queued_jam_order = None;
         self.preview_grid_only = false;
+        self.preview_channels = None;
         self.loop_rows = None;
         self.vu_l = [0.0; MAX_CHANNELS];
         self.vu_r = [0.0; MAX_CHANNELS];
@@ -910,6 +914,26 @@ impl Engine {
     pub fn play_grid_preview(&mut self, pattern: usize, row_start: usize, row_end: usize) {
         self.play_pattern(pattern, row_start);
         self.preview_grid_only = true;
+        self.preview_channels = None;
+        self.loop_rows = Some((row_start, row_end.max(row_start.saturating_add(1))));
+    }
+
+    /// Loop a selected row/channel block of one pattern; only channels in
+    /// `channel_start..channel_end` are audible.
+    pub fn play_selection_preview(
+        &mut self,
+        pattern: usize,
+        row_start: usize,
+        row_end: usize,
+        channel_start: usize,
+        channel_end: usize,
+    ) {
+        self.play_pattern(pattern, row_start);
+        self.preview_grid_only = false;
+        self.preview_channels = Some((
+            channel_start,
+            channel_end.max(channel_start.saturating_add(1)),
+        ));
         self.loop_rows = Some((row_start, row_end.max(row_start.saturating_add(1))));
     }
 
@@ -990,6 +1014,7 @@ impl Engine {
         self.limiter.reset();
         self.queued_jam_order = None;
         self.preview_grid_only = false;
+        self.preview_channels = None;
         self.loop_rows = None;
         self.preview = None;
         self.raw_preview = None;
@@ -2474,10 +2499,15 @@ impl Engine {
             None
         };
 
+        let preview_range = if self.preview_grid_only {
+            grid_range
+        } else {
+            self.preview_channels
+        };
         for i in 0..ch_count {
             self.vis.set_channel(i, 0.0);
-            let audible = if self.preview_grid_only {
-                grid_range.is_some_and(|(a, b)| i >= a && i < b) && !self.mute[i]
+            let audible = if self.preview_grid_only || self.preview_channels.is_some() {
+                preview_range.is_some_and(|(a, b)| i >= a && i < b) && !self.mute[i]
             } else {
                 !self.mute[i] && (!any_solo || self.solo[i])
             };

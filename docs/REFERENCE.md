@@ -363,6 +363,7 @@ applies to subsequently triggered notes and pattern effects.
 | `Shift+Delete` | Delete the cursor row in the current channel (EDIT mode; shifts up) |
 | Arrow keys | Move row and cell cursor; Left/Right walks every digit |
 | Mouse drag in grid | Select a rectangular block (press, drag across rows/channels, release; drag above/below edges to auto-scroll; `Shift+click` extends) |
+| `PLAY SEL` / right-click in grid | Loop-preview only the selected rows/channels (other channels filtered; `F8`/STOP ends) |
 | Click channel header (`CHxx`) | Select the whole channel track (all rows); Shift+click still toggles mute |
 | `Shift+Up/Down`, `Shift+PgUp/PgDn`, `Shift+Home/End` | Extend block selection by rows |
 | `Shift+Left/Right` | Extend block selection by channel |
@@ -418,7 +419,8 @@ last row). Both are undoable with `Ctrl+Z`.
 
 **Pattern toolbar:** the clickable strip under the rows shows `TOOLS`, edit
 `STEP -/+`, `WRAP`, `REC`, `CP:` copy scope, `CHORD` + chord type, `EDIT`,
-`UNDO`/`REDO` and the current selection size. Each button triggers the same
+`UNDO`/`REDO`, `PLAY SEL` (loop-preview the selected rows/channels) and the
+current selection size. Each button triggers the same
 action as its shortcut. The sidebar Inspector also shows global Undo/Redo
 buttons with history counts on every screen.
 
@@ -1172,7 +1174,7 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID device setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel selection with occupied-channel/group overwrite, vertical row/column step/page editing, column append/remove limits, column instrument picker remapping and `.loomtrak` GRID persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID device setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel selection with occupied-channel/group overwrite, vertical row/column step/page editing, column append/remove limits, column instrument picker remapping and `.loomtrak` GRID persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,

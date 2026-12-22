@@ -6399,7 +6399,7 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xbdb9_c34f_c41e_da68),
+        ("pattern", 0xc579_90e3_0734_ad9c),
         ("instrument", 0x7a13_7d63_ab5b_986c),
         ("sample", 0x2a20_047d_c382_7d7e),
         ("orders", 0xf738_4493_1b4c_8d31),
@@ -6408,9 +6408,9 @@ fn visual_regression_golden_pixel_hashes() {
         ("help", 0xc410_3535_34e4_1466),
         ("tutorial", 0x5aaa_9a8e_ee53_f269),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0x563a_e12d_6d48_7e65),
-        ("dialog_import_notes", 0x65c4_8343_a65f_18d4),
-        ("context_help_pattern", 0x6289_1fe5_1073_47db),
+        ("dialog_song_info", 0xeea0_60ef_ac64_7e5d),
+        ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
+        ("context_help_pattern", 0xd6e9_0404_cb66_be11),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -7163,6 +7163,95 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
         assert!(!eng.preview_grid_only);
         assert_eq!(eng.loop_rows, None);
     }
+    app.execute_action(Action::Stop);
+
+    // Pattern selection preview: rows 0..=1, CH01 only, looped; right-click in
+    // the pattern grid plays the current block.
+    {
+        let mut eng = app.lock();
+        let chs = eng.module.channels;
+        eng.module.patterns[0].set(
+            0,
+            1,
+            chs,
+            Cell {
+                note: 49,
+                instrument: 2,
+                ..Cell::default()
+            },
+        );
+        eng.module.patterns[0].set(
+            1,
+            0,
+            chs,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+    }
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 0,
+        anchor_ch: 0,
+        row: 1,
+        ch: 0,
+    });
+    let rx = PAT_GUTTER + 5;
+    let ry = PAT_ROWS_Y + 5;
+    app.handle_mouse_right(rx, ry, true);
+    app.handle_mouse_right(rx, ry, false);
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.preview_channels, Some((0, 1)));
+        assert_eq!(eng.loop_rows, Some((0, 2)));
+        assert_eq!(eng.pattern_index, 0);
+        assert_eq!(eng.row, 0);
+        let mut buf = vec![0.0f32; 2048 * 2];
+        eng.render(&mut buf);
+        assert!(
+            eng.vu_l[0] > 0.01,
+            "selected channel should be audible: {}",
+            eng.vu_l[0]
+        );
+        assert_eq!(
+            eng.vu_l[1], 0.0,
+            "unselected channel must be silent in selection preview"
+        );
+        let mut long = vec![0.0f32; 100_000 * 2];
+        eng.render(&mut long);
+        assert!(eng.playing);
+        assert!(
+            eng.row < 2,
+            "selection preview escaped row loop: row {}",
+            eng.row
+        );
+    }
+    app.execute_action(Action::Stop);
+    {
+        let eng = app.lock();
+        assert!(!eng.playing);
+        assert_eq!(eng.preview_channels, None);
+        assert_eq!(eng.loop_rows, None);
+    }
+    // Toolbar PLAY SEL button restarts the same selection preview.
+    assert!(click_spot(&mut app, Action::PlaySelection));
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.preview_channels, Some((0, 1)));
+        assert_eq!(eng.loop_rows, Some((0, 2)));
+    }
+    app.execute_action(Action::Stop);
+    // Right-click with no selection gives a hint instead of playing.
+    app.pattern_sel = None;
+    app.handle_mouse_right(rx, ry, true);
+    app.handle_mouse_right(rx, ry, false);
+    assert!(!app.lock().playing);
+    assert!(app.status_message().unwrap_or("").contains("Drag-select"));
 }
 
 #[test]

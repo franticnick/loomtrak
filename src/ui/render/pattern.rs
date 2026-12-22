@@ -854,6 +854,18 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         Action::Redo,
     );
     x += 40;
+    let has_sel = app.pattern_sel.is_some();
+    pat_toolbar_button(
+        f,
+        spots,
+        x,
+        68,
+        "PLAY SEL",
+        false,
+        if has_sel { 0 } else { 3 },
+        Action::PlaySelection,
+    );
+    let sel_x = x + 72;
     let sel_txt = match app.pattern_sel {
         Some(sel) => {
             let (r0, r1, c0, c1) = sel.bounds();
@@ -861,5 +873,6 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         }
         None => "SEL --".to_string(),
     };
-    f.text(x + 4, y + 1, &sel_txt, DGRAY);
+    let max_chars = ((MAIN_W - sel_x - 2) / 8).max(1) as usize;
+    f.text_lim(sel_x, y + 1, &sel_txt, DGRAY, max_chars);
 }

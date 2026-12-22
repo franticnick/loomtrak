@@ -32,6 +32,13 @@ Highlights and license footer).
   other channels and song/order playback stay silent; STOP/F8 clears the
   preview filter and normal playback on other screens is unchanged. Added a UI
   test (suite now 199 total: 110 library + 89 UI).
+- **Pattern selection playback:** drag-select a block in the Pattern editor
+  (or use `Shift+Arrows`) and click the new **PLAY SEL** toolbar button or
+  right-click inside the pattern grid to loop-preview only the selected rows
+  and channels. Channels outside the selection are filtered from the audio
+  (mute still applies), `F8`/STOP ends the preview, and normal playback from
+  other screens/actions clears the filter. Added assertions to the existing
+  preview UI test (suite remains 202: 111 library + 91 UI).
 - **GRID tab shortcut:** the GRID tab now shows **`S-F5 GRID`** and opens with
   **`Shift+F5`** (the existing `Ctrl+Shift+B` still works). Top-bar tabs use
   compact padding so all function-key labels fit beside the live screen info;
