@@ -318,10 +318,12 @@ impl App {
     }
 
     pub fn sample_op(&mut self, op: SampleOp) {
-        let ins_idx = (self.selected_instrument - 1) as usize;
+        let ins_num = self.current_instrument_number();
+        let ins_idx = (ins_num - 1) as usize;
         let smp_idx = self.selected_sample;
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+        let was_previewing = eng.preview_sample_pos(ins_num, smp_idx).is_some();
         let undo_label = match op {
             SampleOp::Normalize => "normalize sample",
             SampleOp::Reverse => "reverse sample",
@@ -491,6 +493,10 @@ impl App {
         if changed {
             if let Some(before) = before {
                 self.record_module_undo_labeled(before, undo_label);
+            }
+            if was_previewing {
+                let note = self.preview_note.unwrap_or(49);
+                self.lock().preview_sample_on(ins_num, smp_idx, note);
             }
         }
         if !msg.is_empty() {

@@ -707,8 +707,11 @@ you can see them on first launch.
 
 - Drag in the waveform body to select a range; the selection lane shows
   `start..end (frames)`.
-- Press `Space` to start/stop previewing the selected sample at C-4; the waveform
-  body shows a moving playhead while it sounds (piano keys preview it too).
+- Press **`PLAY [Space]`** in the Sample header or **`Space`** to start/stop
+  previewing the selected sample at C-4; the waveform body shows a moving
+  playhead while it sounds. Piano keys audition the selected sample at different
+  pitches. Applying an edit while previewing restarts the preview from the
+  beginning of the edited sample so you hear the result immediately.
 - Drag in the top **loop lane** to set loop start/length directly (forward
   loop); handles show the loop.
 - Operations: `Norm`, `Reverse`, `Crop` (to selection), `Silence`, `FadeIn`,

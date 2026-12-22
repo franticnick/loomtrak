@@ -235,7 +235,9 @@ mode.
   a sample cell in the F3 sample list or an instrument row in the sidebar
   **INSTRUMENTS** panel selects and previews its audio from the start (clicking
   another switches, clicking the same item again restarts). `F4` shows the same
-  live playhead on its waveform editor.
+  live playhead on its waveform editor and has a header **PLAY/STOP [Space]**
+  button; piano keys audition the selected sample, and edits restart an active
+  preview so the result is heard from the start.
 - **MIDI keyboard input** — USB/MIDI keyboards are detected automatically at
   startup (all available input ports); top-bar **RESCAN** (or `Ctrl+Shift+R`)
   reconnects devices plugged in later without restarting. Notes preview the selected instrument or

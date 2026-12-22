@@ -401,7 +401,7 @@ static SAMPLE_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static SAMPLE_ITEMS: &[HelpItem] = &[
-    i("Sample header", "Sound Lab opens the sample designer; Starter Kit loads 28 sounds; Name, < >, Import WAV, New and Delete."),
+    i("Sample header", "PLAY/STOP [Space] previews; Sound Lab, Starter Kit, Name, < >, Import WAV, New, Delete."),
     i("Waveform & lanes", "Top lane sets loop range by dragging; middle lane shows selection; drag waveform to select. Delete clears."),
     i("Edit operations", "Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/-, LoopSel and LoopOff act on the selection."),
     i("Sample parameters", "Name, Volume, Finetune, Panning, Relative Note, Loop mode and 8/16-bit Bits. Click a field and type digits."),

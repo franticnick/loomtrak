@@ -687,9 +687,11 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 - Numeric fields for volume, finetune, panning, rel. note, loop start and loop
   length work like the instrument-editor fields.
 - With no field selected, piano keys preview the currently selected sample
-  directly (rather than following the instrument's sample map); `Space`
-  starts/stops a C-4 preview of the selected sample. The waveform body draws a
-  moving playhead while the sample sounds.
+  directly (rather than following the instrument's sample map); the header
+  **`PLAY [Space]`/`STOP [Space]`** button (or `Space`) starts/stops a C-4
+  preview of the selected sample. The waveform body draws a moving playhead
+  while the sample sounds, and destructive edits restart an active preview so
+  the edited result is auditioned from the start.
 
 ### GRID device (`Shift+F5` / `Ctrl+Shift+B` / `GRID` tab)
 

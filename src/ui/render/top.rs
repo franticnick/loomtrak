@@ -774,7 +774,9 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
     let default_hint = match app.screen {
         Screen::Pattern => "Enter FX  Space Edit  Ctrl+1-9 Step  Ctrl+R Rec  Ins=Line",
         Screen::Instrument => "Piano keys/Space preview. Starter Kit / Sound Lab.",
-        Screen::Sample => "Piano keys/Space preview. Drag wave=select; top lane=loop.",
+        Screen::Sample => {
+            "Space/PLAY previews. Piano keys audition. Drag wave=select; top lane=loop."
+        }
         Screen::Orders => "Up/Dn order  L/R pattern  Ins/Del add/rm  dbl-click play",
         Screen::Arranger => "Enter pick  Del prim  O off  Ins +slot  U new pat  Ctrl+Del -slot",
         Screen::Jam => "Space play/stop  Enter launch  Click=queue  Shift+click=now",

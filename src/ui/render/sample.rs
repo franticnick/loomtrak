@@ -27,6 +27,24 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         LBLUE,
         32,
     );
+    let previewing = eng
+        .preview_sample_pos(ins_num, app.selected_sample)
+        .is_some();
+    f.button(
+        374,
+        145,
+        100,
+        14,
+        if previewing {
+            "STOP [Space]"
+        } else {
+            "PLAY [Space]"
+        },
+        LGRAY,
+        0x000066,
+        previewing,
+    );
+    spot(spots, 374, 145, 100, 14, Action::ToggleSamplePreview);
     let starter_x = MAIN_W - 8 - 112;
     let sound_lab_x = starter_x - 6 - 76;
     f.button(

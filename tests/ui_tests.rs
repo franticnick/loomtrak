@@ -4483,6 +4483,31 @@ fn instrument_sample_preview_toggle_playhead_and_space() {
     assert!(app.sample_preview_active);
     app.handle_keys(&[Key::Space], false, false);
     assert!(!app.sample_preview_active);
+
+    // The F4 header PLAY [Space] button starts/stops preview, and an active
+    // preview restarts after a destructive sample edit.
+    assert!(click_spot(&mut app, Action::ToggleSamplePreview));
+    assert!(app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_some());
+    let before = app.lock().module.instruments[0].samples[0].data.clone();
+    app.execute_action(Action::SampleReverse);
+    {
+        let eng = app.lock();
+        let after = &eng.module.instruments[0].samples[0].data;
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after[0], before[before.len() - 1]);
+        assert!(
+            eng.preview_sample_pos(1, 0).is_some(),
+            "active preview should restart after an edit"
+        );
+    }
+    assert!(app.sample_preview_active);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Reversed sample"));
+    assert!(click_spot(&mut app, Action::ToggleSamplePreview));
+    assert!(!app.sample_preview_active);
 }
 
 #[test]
@@ -6401,7 +6426,7 @@ fn visual_regression_golden_pixel_hashes() {
     let expected: &[(&str, u64)] = &[
         ("pattern", 0xc579_90e3_0734_ad9c),
         ("instrument", 0x7a13_7d63_ab5b_986c),
-        ("sample", 0x2a20_047d_c382_7d7e),
+        ("sample", 0x65d4_d272_ac90_7b0b),
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x7ff6_7964_5b6d_6e80),

@@ -32,6 +32,13 @@ Highlights and license footer).
   other channels and song/order playback stay silent; STOP/F8 clears the
   preview filter and normal playback on other screens is unchanged. Added a UI
   test (suite now 199 total: 110 library + 89 UI).
+- **F4 sample preview button and edit auditioning:** the Sample editor header
+  now shows a **PLAY [Space] / STOP [Space]** button (same as `Space` or piano
+  keys) for the selected sample with the live waveform playhead. Applying a
+  destructive sample operation while a preview is active restarts the preview
+  from the start so the edited result is heard immediately. Updated hints,
+  contextual help and docs; covered in the existing sample-preview UI test
+  (suite stays 202: 111 library + 91 UI).
 - **GRID full-pattern preview on the GRID screen:** `F5`/top-bar `PLAY` keeps
   the grid-only current-page loop, while `F6`/top-bar `PTN` and a new **PLAY
   PAT** button in the GRID controls play the full current pattern with all
