@@ -435,6 +435,12 @@ mixer buses.
   channels; collapsed groups show only the header (`> NAME`) and hide their
   channels. Clicking the header selects the group; clicking the arrow toggles
   collapse/expand.
+- **Visuals & activity:** groups cycle accent colours (cyan, green, magenta,
+  amber). Expanded member headers get a matching tint and left stripe, member
+  lanes are subtly tinted, and accent rails bracket the group's edges. The
+  group lane has a segmented LED meter track; while the song plays it lights
+  with the aggregate level of the group's unmuted members and gently brightens
+  the lane and header.
 - **When a group header is selected:** `Enter`/`Space` toggles collapse/expand,
   `R` opens the rename prompt, `Delete`/`Backspace` ungroups (the channels and
   their pattern data stay), and `Esc` clears the selection. `Ctrl+Shift+G`

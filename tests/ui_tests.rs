@@ -12,7 +12,7 @@ use loomtrak::midi::{MidiEvent, MidiInputEvent, MidiPortKind};
 use loomtrak::model::*;
 use loomtrak::ui::app::*;
 use loomtrak::ui::context_help::{ContextHelpState, HelpTarget};
-use loomtrak::ui::fb::{SCREEN_H, SCREEN_W};
+use loomtrak::ui::fb::{LGREEN, LRED, SCREEN_H, SCREEN_W, YELLOW};
 use loomtrak::ui::fx_assist;
 use loomtrak::ui::layout::{
     ARR_CELL_W, ARR_GUTTER, ARR_ROWS_Y, ARR_ROW_H, DECK_ORDER_SCROLL_H, DECK_ORDER_SCROLL_X,
@@ -20,7 +20,7 @@ use loomtrak::ui::layout::{
     LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y, LANE_PICKER_VISIBLE,
     ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE, PATTERN_ROWS_SCROLL_H,
     PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W,
-    PAT_CH_TRACK_X, PAT_GUTTER, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_ROWS,
+    PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_ROWS,
     SIDEBAR_INSTRUMENTS_SCROLL_H, SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y,
     SIDEBAR_INSTRUMENTS_VISIBLE, SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y,
     SIDEBAR_MIX_ROW_H, SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
@@ -6641,6 +6641,82 @@ fn channel_groups_create_select_collapse_rename_remove_and_undo() {
     app.handle_keys(&[Key::G], true, true);
     assert!(app.lock().module.channel_groups[0].collapsed);
     assert_eq!(app.cursor_channel, 4);
+}
+
+#[test]
+fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
+    let mut m = Module::new(8);
+    m.patterns[0] = Pattern::new(8, 8);
+    m.channel_groups = vec![ChannelGroup {
+        name: "DRUMS".into(),
+        start: 0,
+        count: 2,
+        collapsed: false,
+    }];
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    let px = |frame: &loomtrak::ui::fb::Frame, x: i32, y: i32| {
+        frame.px[y as usize * SCREEN_W + x as usize]
+    };
+    let slot_x = |slot: i32| PAT_GUTTER + slot * PAT_CELL_W;
+
+    // Stopped: expanded members have tinted channel headers and accent rails
+    // bracketing the group, while ungrouped headers and inner gaps do not.
+    let stopped = {
+        let eng = app.lock();
+        render::render(&app, &eng).0
+    };
+    let header_y = PAT_HEADER_Y + 2;
+    let member_header = px(&stopped, slot_x(1) + 78, header_y);
+    let ungrouped_header = px(&stopped, slot_x(3) + 78, header_y);
+    assert_ne!(
+        member_header, ungrouped_header,
+        "grouped channel header should be visually marked"
+    );
+    let row_y = PAT_ROWS_Y + 21;
+    let left_rail = px(&stopped, slot_x(1) - 2, row_y);
+    let inner_gap = px(&stopped, slot_x(1) + PAT_CELL_W - 2, row_y);
+    assert_ne!(
+        left_rail, inner_gap,
+        "group boundary rail should differ from an internal member gap"
+    );
+
+    // Playing: aggregate group level lights the LED ladder in the group lane.
+    {
+        let mut eng = app.lock();
+        eng.playing = true;
+        eng.vu_l[0] = 0.90;
+        eng.vu_r[0] = 0.50;
+    }
+    let playing = {
+        let eng = app.lock();
+        render::render(&app, &eng).0
+    };
+    let count_color = |frame: &loomtrak::ui::fb::Frame, x0: i32, want: u32| -> usize {
+        let mut n = 0;
+        for y in PAT_ROWS_Y..PAT_ROWS_Y + PAT_VISIBLE_ROWS as i32 * 10 {
+            for x in x0..x0 + PAT_CELL_W - 2 {
+                if px(frame, x, y) == want {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    let gx = slot_x(0);
+    assert_eq!(count_color(&stopped, gx, LGREEN), 0);
+    assert!(
+        count_color(&playing, gx, LGREEN) > 0,
+        "meter should light green"
+    );
+    assert!(
+        count_color(&playing, gx, YELLOW) > 0,
+        "meter should reach yellow"
+    );
+    assert!(
+        count_color(&playing, gx, LRED) > 0,
+        "meter should reach red at 90%"
+    );
 }
 
 #[test]

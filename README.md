@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 178 passing](https://img.shields.io/badge/tests-178%20passing-brightgreen.svg)](#testing)
+[![Tests: 179 passing](https://img.shields.io/badge/tests-179%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -161,8 +161,10 @@ mode.
   a channel) and press `Ctrl+G`; click a group header to select it and click its
   arrow (or `Ctrl+Shift+G`, or `Enter`/`Space` when selected) to collapse/expand;
   `R` renames and `Del` ungroups. Collapsed channels are hidden and cannot be
-  edited; navigation skips them. Groups are non-destructive metadata stored only
-  in `.loomtrak` projects (ignored by XM/MOD export) — no extra channels or
+  edited; navigation skips them. Expanded members are marked with the group's
+  accent tint, header stripe and bracket rails, and the group lane shows a live
+  aggregate LED meter while playing. Groups are non-destructive metadata stored
+  only in `.loomtrak` projects (ignored by XM/MOD export) — no extra channels or
   mixer controls.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
@@ -370,7 +372,7 @@ upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 178 tests: 96 unit + 82 UI integration
+cargo test                     # 179 tests: 96 unit + 83 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -537,7 +539,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 178 tests: 96 library unit tests + 82 UI integration tests
+cargo test          # 179 tests: 96 library unit tests + 83 UI integration tests
 cargo test --release
 cargo build --release
 ```

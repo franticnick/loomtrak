@@ -70,6 +70,31 @@ pub(super) fn pattern_lane_bg(base: u32, ch: usize) -> u32 {
     }
 }
 
+const GROUP_ACCENTS: [u32; 4] = [LCYAN, LGREEN, LMAGENTA, 0xFFAA55];
+
+pub(super) fn group_accent(gi: usize) -> u32 {
+    GROUP_ACCENTS[gi % GROUP_ACCENTS.len()]
+}
+
+fn group_activity_levels(eng: &Engine, module: &Module) -> Vec<f32> {
+    let mut levels = vec![0.0f32; module.channel_groups.len()];
+    if !eng.playing {
+        return levels;
+    }
+    for (gi, g) in module.channel_groups.iter().enumerate() {
+        let end = g.start.saturating_add(g.count).min(module.channels);
+        let mut level = 0.0f32;
+        for ch in g.start..end {
+            if eng.is_muted_by_user(ch) {
+                continue;
+            }
+            level = level.max(eng.vu_l[ch].max(eng.vu_r[ch]));
+        }
+        levels[gi] = level.clamp(0.0, 1.0);
+    }
+    levels
+}
+
 pub(super) fn fill_pattern_lane_stripes(
     f: &mut Frame,
     lanes: &[PatternLane],
@@ -77,6 +102,8 @@ pub(super) fn fill_pattern_lane_stripes(
     y: i32,
     h: i32,
     base: u32,
+    module: &Module,
+    group_levels: &[f32],
 ) {
     if h <= 0 {
         return;
@@ -86,8 +113,20 @@ pub(super) fn fill_pattern_lane_stripes(
             break;
         };
         let col = match lane {
-            PatternLane::Channel(ch) => pattern_lane_bg(base, *ch),
-            PatternLane::Group(_) => mix_rgb(base, 0x14243C, 0.55),
+            PatternLane::Channel(ch) => {
+                let mut col = pattern_lane_bg(base, *ch);
+                if let Some(gi) = module.channel_group_at(*ch) {
+                    if module.channel_groups.get(gi).is_some_and(|g| !g.collapsed) {
+                        col = mix_rgb(col, group_accent(gi), 0.07);
+                    }
+                }
+                col
+            }
+            PatternLane::Group(gi) => {
+                let lvl = group_levels.get(*gi).copied().unwrap_or(0.0);
+                let accent = group_accent(*gi);
+                mix_rgb(base, accent, 0.12 + lvl * 0.14)
+            }
         };
         if col != base {
             let x0 = PAT_GUTTER + slot as i32 * PAT_CELL_W;
@@ -96,8 +135,93 @@ pub(super) fn fill_pattern_lane_stripes(
     }
 }
 
+/// Draw the thin accent rails that bracket every expanded group's member
+/// channels, so a grouped span stays visibly connected across rows.
+fn draw_group_member_rails(
+    f: &mut Frame,
+    module: &Module,
+    lanes: &[PatternLane],
+    scroll_lane: usize,
+    y: i32,
+    h: i32,
+) {
+    if h <= 0 {
+        return;
+    }
+    for slot in 0..PAT_VISIBLE_CHANNELS {
+        let lane_idx = scroll_lane + slot;
+        let Some(PatternLane::Channel(ch)) = lanes.get(lane_idx).copied() else {
+            continue;
+        };
+        let Some(gi) = module.channel_group_at(ch) else {
+            continue;
+        };
+        let Some(group) = module.channel_groups.get(gi) else {
+            continue;
+        };
+        if group.collapsed {
+            continue;
+        }
+        let x0 = PAT_GUTTER + slot as i32 * PAT_CELL_W;
+        let rail = mix_rgb(group_accent(gi), BLACK, 0.35);
+        if ch == group.start && slot > 0 {
+            f.fill(x0 - 2, y, 2, h, rail);
+        }
+        let last_ch = group.start.saturating_add(group.count).saturating_sub(1);
+        if ch == last_ch && slot + 1 < PAT_VISIBLE_CHANNELS && lanes.get(lane_idx + 1).is_some() {
+            f.fill(x0 + PAT_CELL_W - 2, y, 2, h, rail);
+        }
+    }
+}
+
+/// Fixed LED ladder in each group lane showing the aggregate level of that
+/// group's unmuted member channels. Unlit segments remain as a quiet tinted
+/// track so the lane still reads as a meter when stopped.
+fn draw_group_lane_meters(
+    f: &mut Frame,
+    module: &Module,
+    lanes: &[PatternLane],
+    scroll_lane: usize,
+    group_levels: &[f32],
+) {
+    const SEG_H: i32 = 4;
+    const SEG_PITCH: i32 = 6;
+    let rows_h = PAT_VISIBLE_ROWS as i32 * PAT_ROW_H;
+    let top = PAT_ROWS_Y + 4;
+    let segs = ((rows_h - 8) / SEG_PITCH).max(1);
+    for slot in 0..PAT_VISIBLE_CHANNELS {
+        let Some(PatternLane::Group(gi)) = lanes.get(scroll_lane + slot).copied() else {
+            continue;
+        };
+        let Some(_group) = module.channel_groups.get(gi) else {
+            continue;
+        };
+        let accent = group_accent(gi);
+        let level = group_levels.get(gi).copied().unwrap_or(0.0);
+        let lit = (level * segs as f32).round() as i32;
+        let x = PAT_GUTTER + slot as i32 * PAT_CELL_W + PAT_CELL_W - 14;
+        for s in 0..segs {
+            let y = top + (segs - 1 - s) * SEG_PITCH;
+            let frac = s as f32 / segs as f32;
+            let col = if s < lit {
+                if frac > 0.80 {
+                    LRED
+                } else if frac > 0.55 {
+                    YELLOW
+                } else {
+                    LGREEN
+                }
+            } else {
+                mix_rgb(0x081420, accent, 0.10)
+            };
+            f.fill(x, y, 6, SEG_H, col);
+        }
+    }
+}
+
 pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
+    let group_levels = group_activity_levels(eng, module);
     // Header strip.
     f.fill(0, PAT_HEADER_Y, MAIN_W, PAT_HEADER_H, 0x00002A);
     f.hline(0, PAT_HEADER_Y + PAT_HEADER_H - 1, MAIN_W, PANEL_LINE);
@@ -111,6 +235,25 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         let x = PAT_GUTTER + slot as i32 * PAT_CELL_W;
         match lane {
             PatternLane::Channel(ch) => {
+                if let Some(gi) = module.channel_group_at(ch) {
+                    if module.channel_groups.get(gi).is_some_and(|g| !g.collapsed) {
+                        let accent = group_accent(gi);
+                        f.fill(
+                            x,
+                            PAT_HEADER_Y,
+                            PAT_CELL_W - 2,
+                            PAT_HEADER_H - 1,
+                            mix_rgb(0x00002A, accent, 0.20),
+                        );
+                        f.fill(
+                            x,
+                            PAT_HEADER_Y,
+                            2,
+                            PAT_HEADER_H - 1,
+                            mix_rgb(accent, BLACK, 0.25),
+                        );
+                    }
+                }
                 let active = ch == app.cursor_channel;
                 f.text(
                     x + 3,
@@ -164,13 +307,16 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                     continue;
                 };
                 let selected = app.selected_group == Some(gi);
-                let bg = if selected {
+                let accent = group_accent(gi);
+                let lvl = group_levels.get(gi).copied().unwrap_or(0.0);
+                let base_bg = if selected {
                     0x1B2A55
                 } else if group.collapsed {
                     0x0A1424
                 } else {
                     0x0E1C33
                 };
+                let bg = mix_rgb(base_bg, accent, 0.10 + lvl * 0.20);
                 f.fill(x, PAT_HEADER_Y, PAT_CELL_W - 2, PAT_HEADER_H, bg);
                 f.rect(
                     x,
@@ -179,17 +325,22 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                     PAT_HEADER_H,
                     if selected {
                         YELLOW
-                    } else if group.collapsed {
-                        0x3A5A8A
                     } else {
-                        0x25426B
+                        mix_rgb(accent, BLACK, 0.45)
                     },
                 );
+                let arrow_col = if selected {
+                    YELLOW
+                } else if group.collapsed {
+                    mix_rgb(accent, BLACK, 0.30)
+                } else {
+                    accent
+                };
                 f.text(
                     x + 2,
                     PAT_HEADER_Y + 1,
                     if group.collapsed { ">" } else { "v" },
-                    if selected { YELLOW } else { LCYAN },
+                    arrow_col,
                 );
                 f.text_lim(
                     x + 12,
@@ -217,6 +368,14 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             }
         }
     }
+    draw_group_member_rails(
+        f,
+        module,
+        &lanes,
+        app.scroll_channel,
+        PAT_HEADER_Y,
+        PAT_HEADER_H,
+    );
     let pat_idx = app.current_pattern_index(module);
     let Some(pat) = module.pattern_at(pat_idx) else {
         f.text_center(MAIN_W / 2, 240, "Empty pattern", DGRAY);
@@ -325,7 +484,16 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         } else if row_bg != BLACK {
             f.fill(0, y, MAIN_W, PAT_ROW_H, row_bg);
         }
-        fill_pattern_lane_stripes(f, &lanes, app.scroll_channel, y, PAT_ROW_H, row_bg);
+        fill_pattern_lane_stripes(
+            f,
+            &lanes,
+            app.scroll_channel,
+            y,
+            PAT_ROW_H,
+            row_bg,
+            module,
+            &group_levels,
+        );
         let mut row_glow = 0.0f32;
         if let Some(band_y) = play_band_y {
             let oy0 = y.max(band_y);
@@ -339,6 +507,8 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                     oy0,
                     oy1 - oy0,
                     PLAY_ROW_BG,
+                    module,
+                    &group_levels,
                 );
                 // Smooth illumination: as a row passes through the playhead
                 // band it brightens gradually instead of switching abruptly.
@@ -379,11 +549,8 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             let ch = match lane {
                 PatternLane::Channel(ch) => ch,
                 PatternLane::Group(gi) => {
-                    let col = module
-                        .channel_groups
-                        .get(gi)
-                        .map(|g| if g.collapsed { 0x3A5A8A } else { 0x25426B })
-                        .unwrap_or(PANEL_LINE_DIM);
+                    let lvl = group_levels.get(gi).copied().unwrap_or(0.0);
+                    let col = mix_rgb(group_accent(gi), BLACK, 0.58 - lvl * 0.25);
                     f.vline(x0, y, PAT_ROW_H, col);
                     continue;
                 }
@@ -506,6 +673,15 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             }
         }
     }
+    draw_group_lane_meters(f, module, &lanes, app.scroll_channel, &group_levels);
+    draw_group_member_rails(
+        f,
+        module,
+        &lanes,
+        app.scroll_channel,
+        PAT_ROWS_Y,
+        PAT_VISIBLE_ROWS as i32 * PAT_ROW_H,
+    );
     f.reset_clip();
 
     let border_col = if app.live_record {

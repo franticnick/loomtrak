@@ -10,8 +10,7 @@ Highlights and license footer).
   `-` (remove selected order), `N` (create a new pattern and insert an order
   for it), and `P-`/`P+` (assign the previous/next pattern to the selected
   order), reusing the existing F12 actions and status/undo behavior. Pattern
-  screen help and docs updated; added a UI test (suite now 178 total: 96
-  library + 82 UI).
+  screen help and docs updated; added a UI test.
 - Generic, non-destructive **Pattern-editor channel groups** (feature branch):
   - `Ctrl+G` groups the selected contiguous channel range (or cursor channel);
     group header lanes show `v`/`>` arrows. Click a header to select it, click
@@ -21,11 +20,17 @@ Highlights and license footer).
   - Collapsed groups hide their member channels, which are neither drawn nor
     editable; cursor/navigation skips them and the horizontal bar scrolls lanes
     (`LN` label). No group mixer controls in this first version.
+  - Expanded groups are visually marked: per-group accent colours tint member
+    headers (with a left stripe), lanes and bracket rails; the group lane has a
+    segmented LED activity meter driven by the aggregate level of its unmuted
+    member channels while playing, with subtle header/lane brightening. Stopped
+    tracks show only a dim tinted meter track.
   - Groups are stored in `.loomtrak` projects as a trailing `GRPS` chunk
     (names, ranges, collapsed state); XM/MOD export ignores them. Existing
     project files remain compatible and default `Classic VGA` rendering without
     groups is pixel-identical.
-  - Added model/project/UI tests and docs.
+  - Added model/project/UI tests (suite now 179 total: 96 library + 83 UI) and
+    docs.
 
 ## v0.8.0 — 2026-12-21
 
