@@ -150,6 +150,26 @@ impl App {
         }
     }
 
+    /// Click a sidebar instrument-group header: single click selects it; a
+    /// second click within 400 ms opens the rename prompt directly from the
+    /// INSTRUMENTS list (works from every screen, no F3 switch required).
+    pub fn click_instrument_group_header(&mut self, idx: usize) {
+        let now = Instant::now();
+        let double = self
+            .last_instrument_group_click
+            .take()
+            .is_some_and(|(gi, t)| {
+                gi == idx && now.duration_since(t) <= Duration::from_millis(400)
+            });
+        if double {
+            self.select_instrument_group(idx);
+            self.open_rename_instrument_group();
+            return;
+        }
+        self.last_instrument_group_click = Some((idx, now));
+        self.select_instrument_group(idx);
+    }
+
     pub fn select_instrument_group(&mut self, idx: usize) {
         let info = {
             let eng = self.lock();
@@ -167,12 +187,12 @@ impl App {
         self.selected_group = None;
         self.ensure_instrument_scroll();
         let keys = if self.screen == Screen::Instrument {
-            "Enter fold/expand, R rename, Del ungroup"
+            "dbl-click/R rename, Enter fold, Del ungroup"
         } else {
-            "click arrow to fold; F3 for Enter/R/Del"
+            "dbl-click rename; arrow folds; F3 for keys"
         };
         self.set_status(format!(
-            "Group '{}' I{:02X}-I{:02X} ({}) - {}",
+            "Group '{}' I{:02X}-I{:02X} ({}): {}",
             name,
             start + 1,
             start + count,

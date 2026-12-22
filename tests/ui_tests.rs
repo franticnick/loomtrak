@@ -7712,6 +7712,57 @@ fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
 }
 
 #[test]
+fn instrument_group_header_double_click_renames_from_any_screen() {
+    let mut app = make_app(Module::new(8));
+    app.screen = Screen::Instrument;
+    app.select_instrument(2);
+    app.extend_instrument_selection(3);
+    app.handle_keys(&[Key::G], false, true);
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
+    assert_eq!(app.lock().module.instrument_groups[0].name, "GROUP 1");
+
+    // Double-click works directly from the sidebar on the Pattern screen,
+    // without switching to F3 or using the R shortcut.
+    app.screen = Screen::Pattern;
+    app.dialog = None;
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    assert_eq!(app.selected_instrument_group, Some(0));
+    assert!(app.dialog.is_none());
+    assert!(app.status_message().unwrap_or("").contains("dbl-click"));
+
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    if let Some(Dialog::Prompt { value, action, .. }) = app.dialog.as_mut() {
+        match action {
+            PromptAction::RenameInstrumentGroup(i) => assert_eq!(*i, 0),
+            _ => panic!("expected rename instrument group prompt"),
+        }
+        *value = "DRUMS".into();
+    } else {
+        panic!("expected rename prompt from header double-click");
+    }
+    app.commit_prompt();
+    assert_eq!(app.lock().module.instrument_groups[0].name, "DRUMS");
+    app.do_undo();
+    assert_eq!(app.lock().module.instrument_groups[0].name, "GROUP 1");
+    app.do_redo();
+    assert_eq!(app.lock().module.instrument_groups[0].name, "DRUMS");
+
+    // Double-clicking the collapse arrow only toggles; it never renames.
+    let before = app.lock().module.instrument_groups[0].collapsed;
+    assert!(click_spot(&mut app, Action::InstrumentGroupToggle(0)));
+    assert_eq!(app.lock().module.instrument_groups[0].collapsed, !before);
+    assert!(click_spot(&mut app, Action::InstrumentGroupToggle(0)));
+    assert_eq!(app.lock().module.instrument_groups[0].collapsed, before);
+    assert!(app.dialog.is_none());
+
+    // Clicking another sidebar row clears the pending double-click state.
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    assert!(click_spot(&mut app, Action::InstrumentSelect(5)));
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    assert!(app.dialog.is_none());
+}
+
+#[test]
 fn collapsed_all_channels_blocks_editing_and_groups_persist_in_projects() {
     let mut app = make_app(Module::new(4));
     app.screen = Screen::Pattern;

@@ -623,9 +623,11 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   author messages easy to read. Shift-click rows to select a range, then
   `Ctrl+G` on `F3` (or with a sidebar range selected anywhere) creates a
   named collapsible instrument group; click a header to select it and click its
-  arrow or use `Ctrl+Shift+G` to toggle. With a header selected on the
-  Instrument screen (`F3`), `Enter`/`Space` toggles, `R` renames and `Del`
-  ungroups (other screens keep their own Space/Delete/R key behavior). Groups
+  arrow or use `Ctrl+Shift+G` to toggle. Double-click a group header to rename
+  it directly from the INSTRUMENTS list on any screen (no `F3` switch needed).
+  With a header selected on the Instrument screen (`F3`), `Enter`/`Space`
+  toggles, `R` also renames and `Del` ungroups (other screens keep their own
+  Space/Delete/R key behavior). Groups
   use a trailing `IGRP` chunk in `.loomtrak` projects and are
   ignored by XM/MOD export. The panel header also has **+** and **-** buttons:
   **+** opens the **Add Instrument** chooser — **new blank** (first empty
@@ -1181,7 +1183,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (204 tests)
+cargo test                 # library unit tests + UI integration tests (205 tests)
 cargo build --release
 ```
 

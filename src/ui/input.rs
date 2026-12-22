@@ -2837,6 +2837,8 @@ impl App {
                     self.mouse_prev_down = down;
                     return;
                 }
+            } else {
+                self.last_instrument_group_click = None;
             }
         }
 

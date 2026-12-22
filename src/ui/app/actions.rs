@@ -4,6 +4,9 @@ use super::*;
 
 impl App {
     pub fn execute_action(&mut self, action: Action) {
+        if !matches!(&action, Action::InstrumentGroupSelect(_)) {
+            self.last_instrument_group_click = None;
+        }
         match action {
             Action::Tab(s) => {
                 if s != self.screen && (self.sample_preview_active || self.preview_active) {
@@ -36,7 +39,7 @@ impl App {
             Action::GroupRenameSelected => self.open_rename_group(),
             Action::InstrumentExtend(idx) => self.extend_instrument_selection(idx),
             Action::InstrumentGroupCreate => self.create_instrument_group(),
-            Action::InstrumentGroupSelect(idx) => self.select_instrument_group(idx),
+            Action::InstrumentGroupSelect(idx) => self.click_instrument_group_header(idx),
             Action::InstrumentGroupToggle(idx) => self.toggle_instrument_group(idx),
             Action::InstrumentGroupToggleSelected => self.toggle_current_instrument_group(),
             Action::InstrumentGroupRemoveSelected => self.remove_selected_instrument_group(),

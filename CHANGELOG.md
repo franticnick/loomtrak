@@ -47,8 +47,9 @@ Highlights and license footer).
   are undoable, collapse is view state, and XM/MOD export ignores groups.
 - **Sidebar instrument groups (`.loomtrak` `IGRP` chunk):** collapsible groups
   of contiguous instrument slots created from a Shift-click range with `Ctrl+G`
-  on F3 (range priority on other screens), with rename/toggle/ungroup,
-  accent-tinted headers/rows, lane numbering (`INSTRUMENTS LN …`), and
+  on F3 (range priority on other screens), with toggle/ungroup and direct
+  rename by double-clicking a group header in the INSTRUMENTS list from any
+  screen, accent-tinted headers/rows, lane numbering (`INSTRUMENTS LN …`), and
   collapsed-member skipping in `Ctrl+Up/Down` and sidebar wheel browsing. The
   Neon Circuit demo ships with expanded `DRUMS` (01–04), `SYNTH` (05–07) and
   `ACCENTS` (08–09) groups; groups are independent of channels and ignored by
@@ -97,7 +98,7 @@ Highlights and license footer).
 - **Docs, help and tests:** updated contextual F1 help, MANUAL hints, tutorial
   text, CLI help, README, User Guide, Reference and docs site; refreshed all
   screenshots and added GRID setup/editor, channel/instrument groups, Add
-  Instrument and song dialog screenshots. Suite: **204 tests (112 library + 92
+  Instrument and song dialog screenshots. Suite: **205 tests (112 library + 93
   UI)**.
 
 ## v0.8.0 — 2026-12-21

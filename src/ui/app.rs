@@ -1053,6 +1053,10 @@ pub struct App {
     /// Last order-row click (order index, timestamp) for double-click jumps.
     last_order_click: Option<(usize, Instant)>,
 
+    /// Last instrument-group header click (group index, timestamp) for
+    /// double-click renaming directly from the sidebar INSTRUMENTS list.
+    pub(super) last_instrument_group_click: Option<(usize, Instant)>,
+
     /// Lossy conversion notes recorded while importing the loaded S3M/IT
     /// module (readable from Song Info -> NOTES).
     pub import_notes: Vec<String>,
@@ -1176,6 +1180,7 @@ impl App {
             song_folder_nav: None,
             title_scroll_epoch: Instant::now(),
             last_order_click: None,
+            last_instrument_group_click: None,
             import_notes: Vec::new(),
         };
         app.clamp_all();

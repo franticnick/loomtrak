@@ -698,11 +698,12 @@ you can see them on first launch.
   ungroup first.
 - **Header rows:** expanded groups show `v NAME` plus their hex slot range;
   collapsed groups show only `> NAME`. Click a header to select it, or click the
-  arrow area to toggle collapse/expand. With a header selected on the Instrument
-  screen (`F3`), `Enter`/`Space` toggles, `R` renames and
-  `Delete`/`Backspace` ungroups; other screens keep their own Space/Delete/R
-  editing keys. `Ctrl+Shift+G` toggles the selected group or the group at the
-  selected instrument from any screen; `Esc` clears selection.
+  arrow area to toggle collapse/expand. **Double-click the header name to rename
+  the group directly from the INSTRUMENTS list on any screen.** With a header
+  selected on the Instrument screen (`F3`), `Enter`/`Space` toggles, `R` also
+  renames, and `Delete`/`Backspace` ungroups; other screens keep their own
+  Space/Delete/R editing keys. `Ctrl+Shift+G` toggles the selected group or the
+  group at the selected instrument from any screen; `Esc` clears selection.
 - **Visuals & navigation:** group headers and expanded member rows use a
   cycling accent colour and left stripe; expanded member rows are subtly
   tinted. Collapsed members are hidden and `Ctrl+Up/Down` plus sidebar wheel
