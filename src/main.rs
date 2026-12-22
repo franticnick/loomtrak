@@ -47,7 +47,7 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     Ctrl+Shift+T cycles colour themes (or click THEME in the top bar; saved for next launch)
     Ctrl+F toggles playback follow
     Ctrl+PgUp/PgDn previous / next song in the current folder
-    Click the song title: song actions + folder picker (New/Save/Save As/Project/Export)   I: Song Info
+    Click the song title: song actions + folder picker (Open/New/Save/Save As/Project/Export)   I: Song Info
     Orders: double-click while playing to jump (Song), loop (Pattern) or launch (Jam)
     Window: resizable 16:9; persistent sidebar has instruments (+/- add/remove), mixer (M/S/MSTR) and inspector.
     Pattern: channel bar below rows scrolls channels (drag/click/arrows, Shift+Tab prev).

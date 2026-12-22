@@ -719,7 +719,11 @@ impl App {
             } else {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
             };
-            (Vec::new(), None, 0, 0, dir)
+            // Unsaved songs can still load other songs from the last folder.
+            let files = module_files_in_dir(&dir);
+            let selected = 0;
+            let scroll = visible_scroll_offset(0, selected, files.len(), SONG_LIST_VISIBLE);
+            (files, None, selected, scroll, dir)
         };
         let names = files
             .iter()

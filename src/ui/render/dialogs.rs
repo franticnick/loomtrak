@@ -531,7 +531,7 @@ pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: 
     let last = (scroll + visible).min(total);
     let header = if total == 0 {
         format!(
-            "{}   -   no folder songs   (use SAVE / SAVE AS)",
+            "{}   -   no songs in folder   (use OPEN... [O])",
             state.dir.display()
         )
     } else {
@@ -548,10 +548,10 @@ pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: 
     // Song file actions, available even before the module has a saved path.
     let mut ax = x + 10;
     for (label, action) in [
+        ("OPEN... [O]", Action::SongListOpenFile),
         ("NEW SONG [N]", Action::SongListNew),
         ("SAVE [S]", Action::SongListSave),
         ("SAVE AS XM [A]", Action::SongListSaveAs),
-        ("SAVE PROJECT [P]", Action::SongListSaveProject),
     ] {
         let bw = label.chars().count() as i32 * 8 + 8;
         f.button(ax, y + 38, bw, 16, label, WHITE, 0x000066, false);
@@ -560,6 +560,7 @@ pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: 
     }
     let mut ax = x + 10;
     for (label, action) in [
+        ("SAVE PROJECT [P]", Action::SongListSaveProject),
         ("EXPORT WAV [W]", Action::SongListExportWav),
         ("EXPORT MOD [M]", Action::SongListExportMod),
         ("PAT WAV [T]", Action::SongListExportPatternWav),
@@ -580,7 +581,7 @@ pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: 
         f.text_lim(
             lx + 12,
             ly + lh / 2 - 4,
-            "No folder songs - use SAVE, SAVE AS or NEW.",
+            "No songs in this folder - use OPEN... [O].",
             DGRAY,
             ((lw - 24) / 8) as usize,
         );

@@ -446,6 +446,8 @@ pub enum Action {
     SongListOpen(usize),
     SongListInfo,
     SongListClose,
+    /// Browse for any supported module/project from the song/title dialog.
+    SongListOpenFile,
     /// Start a new empty module from the song/title dialog.
     SongListNew,
     /// Quick-save the current module/path from the song/title dialog.
@@ -1547,15 +1549,7 @@ pub fn is_module_filename(name: &str) -> bool {
 
 /// Sorted supported module/project files next to `path` (same folder, using
 /// the same case-insensitive filename order as the file browser).
-fn sibling_module_files(path: &Path) -> Vec<PathBuf> {
-    let Some(dir) = path.parent() else {
-        return Vec::new();
-    };
-    let dir = if dir.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        dir
-    };
+fn module_files_in_dir(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -1581,6 +1575,18 @@ fn sibling_module_files(path: &Path) -> Vec<PathBuf> {
         an.cmp(&bn).then_with(|| a.cmp(b))
     });
     files
+}
+
+fn sibling_module_files(path: &Path) -> Vec<PathBuf> {
+    let Some(dir) = path.parent() else {
+        return Vec::new();
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    module_files_in_dir(dir)
 }
 
 /// Index of `path` in a folder listing from [`sibling_module_files`].

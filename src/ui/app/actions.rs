@@ -344,6 +344,10 @@ impl App {
                 self.dialog = None;
                 self.set_status("Song list closed");
             }
+            Action::SongListOpenFile => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::OpenModule);
+            }
             Action::SongListNew => self.request_new_module(),
             Action::SongListSave => {
                 self.dialog = None;

@@ -6205,6 +6205,7 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     assert!(spots.iter().any(|h| h.action == Action::SongListInfo));
     assert!(spots.iter().any(|h| h.action == Action::SongListClose));
     for action in [
+        Action::SongListOpenFile,
         Action::SongListNew,
         Action::SongListSave,
         Action::SongListSaveAs,
@@ -6283,6 +6284,15 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
 
+    // OPEN... browses for any supported module/project.
+    assert!(click_spot(&mut app, Action::SongList));
+    assert!(click_spot(&mut app, Action::SongListOpenFile));
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::File(st)) if st.mode == FileMode::OpenModule
+    ));
+    app.handle_keys(&[Key::Escape], false, false);
+
     // Song actions: SAVE quick-saves the current path and closes the dialog.
     app.lock().module.modified = true;
     assert!(click_spot(&mut app, Action::SongList));
@@ -6339,12 +6349,14 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     app.handle_keys(&[Key::Escape], false, false);
     assert_eq!(app.lock().module.name, "List B");
 
-    // Unsaved modules open the same dialog with a save hint and no file rows.
+    // Unsaved modules keep loading options: the last folder's song list plus
+    // OPEN... for browsing any module/project.
     let mut unsaved = make_app(Module::new(4));
+    unsaved.last_dir = dir.clone();
     assert!(click_spot(&mut unsaved, Action::SongList));
     match &unsaved.dialog {
         Some(Dialog::SongList(st)) => {
-            assert!(st.entries.is_empty());
+            assert_eq!(st.entries.len(), 3);
             assert!(st.current.is_none());
         }
         other => panic!("expected song dialog for unsaved module, got {other:?}"),
@@ -6354,6 +6366,8 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
         render::render(&unsaved, &eng)
     };
     for action in [
+        Action::SongListOpen(0),
+        Action::SongListOpenFile,
         Action::SongListNew,
         Action::SongListSave,
         Action::SongListSaveAs,
@@ -6364,7 +6378,14 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     ] {
         assert!(spots.iter().any(|h| h.action == action));
     }
+    assert!(click_spot(&mut unsaved, Action::SongListOpenFile));
+    assert!(matches!(
+        &unsaved.dialog,
+        Some(Dialog::File(st)) if st.mode == FileMode::OpenModule
+    ));
+    unsaved.handle_keys(&[Key::Escape], false, false);
     // SAVE on an unsaved module opens the Save XM browser with a default name.
+    assert!(click_spot(&mut unsaved, Action::SongList));
     assert!(click_spot(&mut unsaved, Action::SongListSave));
     match &unsaved.dialog {
         Some(Dialog::File(st)) => {

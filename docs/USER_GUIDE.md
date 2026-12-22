@@ -1031,16 +1031,18 @@ LoomTrak includes eight built-in palette presets:
   list/filename in save dialogs.
 - **Song dialog & previous / next song in the folder:** click the song title in
   the top bar to open the **SONG / SONGS IN FOLDER** dialog. It works for
-  unsaved songs too and provides **NEW SONG** (`N`, confirms discarding
-  unsaved edits), **SAVE** (`S`, quick-saves to the current path/format or opens
-  Save XM), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`, `.loomtrak`),
-  **EXPORT WAV** (`W`), **EXPORT MOD** (`M`) and **PAT WAV** (`T`), alongside
-  the folder list: when the song has a saved path, click a row (or press
-  `Enter`) to load it — `*` marks the loaded song; `I` or **INFO** opens Song
-  Info. You can also use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>` buttons just
-  before **PLAY** in the top bar, or **< PREV** / **NEXT >** in Song Info to
-  step through every supported module/project in the same folder (`.xm`,
-  `.mod`, `.s3m`, `.it`, `.loomtrak`). Navigation wraps around; Song Info shows
+  unsaved songs too and provides **OPEN...** (`O`, browse any supported
+  module/project), **NEW SONG** (`N`, confirms discarding unsaved edits),
+  **SAVE** (`S`, quick-saves to the current path/format or opens Save XM),
+  **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`, `.loomtrak`), **EXPORT WAV**
+  (`W`), **EXPORT MOD** (`M`) and **PAT WAV** (`T`), alongside the folder list:
+  when the song has a saved path click a row (or press `Enter`) to load it —
+  unsaved songs still list supported songs from the last folder; `*` marks the
+  loaded song; `I` or **INFO** opens Song Info. You can also use `Ctrl+PgUp` /
+  `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY** in the top bar, or
+  **< PREV** / **NEXT >** in Song Info to step through every supported
+  module/project in the same folder (`.xm`, `.mod`, `.s3m`, `.it`, `.loomtrak`).
+  Navigation wraps around; Song Info shows
   `song 4 of 12` and the status bar shows the position after loading. Unsaved
   changes are confirmed first. If a song is playing when you step or pick, the
   new song starts playing too in the same mode (Song, Pattern loop or Jam); a

@@ -280,14 +280,15 @@ mode.
   LoomTrak is independent of any classic hardware or tracker rights holders.
 - **Song dialog & folder browsing** — click the song title in the top bar to
   open the **SONG / SONGS IN FOLDER** dialog (also for unsaved songs) with
-  **NEW SONG**, **SAVE**, **SAVE AS XM**, **SAVE PROJECT**, **EXPORT WAV**,
-  **EXPORT MOD** and **PAT WAV** actions plus the folder song picker: click any
-  row to load it, or use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>` buttons just
-  before **PLAY**, or **< PREV** / **NEXT >** in Song Info (`I`) to step
-  through every supported module/project in the same folder (wraps around;
-  position shown in Song Info and the status bar; unsaved changes are confirmed
-  first). If a song is playing when you step or pick, the new song starts
-  playing too (same Song/Pattern/Jam mode; paused or stopped stays silent).
+  **OPEN...**, **NEW SONG**, **SAVE**, **SAVE AS XM**, **SAVE PROJECT**,
+  **EXPORT WAV**, **EXPORT MOD** and **PAT WAV** actions plus the folder song
+  picker: click any row to load it (unsaved songs list the last folder), or use
+  `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY**, or
+  **< PREV** / **NEXT >** in Song Info (`I`) to step through every supported
+  module/project in the same folder (wraps around; position shown in Song Info
+  and the status bar; unsaved changes are confirmed first). If a song is playing
+  when you step or pick, the new song starts playing too (same Song/Pattern/Jam
+  mode; paused or stopped stays silent).
 - **Instant order jumps** — while playing, double-click an order in the deck
   ORDER list or the F12 Orders screen to switch playback immediately: Song
   jumps to that order from row 0, Pattern loop switches to that order's

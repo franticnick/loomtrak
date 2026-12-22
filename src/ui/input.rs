@@ -2382,6 +2382,7 @@ impl App {
                 self.open_song_list_entry(idx);
             }
             Key::I => self.open_song_info(),
+            Key::O => self.execute_action(Action::SongListOpenFile),
             Key::N => self.execute_action(Action::SongListNew),
             Key::S => self.execute_action(Action::SongListSave),
             Key::A => self.execute_action(Action::SongListSaveAs),

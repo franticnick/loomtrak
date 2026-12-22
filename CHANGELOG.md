@@ -9,11 +9,13 @@ Highlights and license footer).
 - **Song title dialog actions:** clicking the top-bar song title now opens the
   **SONG / SONGS IN FOLDER** dialog for saved and unsaved modules alike (an
   unsaved module shows a save hint instead of falling back to Song Info) and
-  adds **NEW SONG** (`N`, confirms unsaved edits), **SAVE** (`S`, quick-save),
-  **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`),
-  **EXPORT MOD** (`M`) and **PAT WAV** (`T`) buttons beside the folder song
-  list, INFO and CLOSE. Updated contextual help, CLI help, README/docs and UI
-  tests (suite stays 204: 112 library + 92 UI).
+  adds **OPEN...** (`O`, browse any module/project), **NEW SONG** (`N`, confirms
+  unsaved edits), **SAVE** (`S`, quick-save), **SAVE AS XM** (`A`),
+  **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`) and
+  **PAT WAV** (`T`) buttons beside the folder song list, INFO and CLOSE. For
+  unsaved modules the folder list still shows supported songs in the last folder
+  (and OPEN... is always available). Updated contextual help, CLI help,
+  README/docs and UI tests (suite stays 204: 112 library + 92 UI).
 - **Review fixes:** sidebar instrument-group header shortcuts (`Enter`/`Space`/
   `R`/`Del`) are now scoped to the Instrument screen so a selected header cannot
   hijack Pattern/Sample editing keys; F4/deck sample arrows keep auditioning
