@@ -87,9 +87,10 @@ pause/resume, and **`F8`** to stop.
     read instrument-name messages and credits embedded in XM/MOD modules (MOD
     sample names appear as instrument names too). Clicking an instrument row
     selects it and previews its C-4 mapped sample (or first non-empty sample);
-    clicking another switches, clicking it again restarts. Shift-click a row
-    range to prepare an instrument group silently (`Ctrl+G` on F3; see
-    **Instrument groups** below). The panel header has tiny **+** and **-**
+    clicking another switches preview, while double-clicking an instrument row
+    opens the rename prompt directly from the list (on any screen; undoable).
+    Shift-click a row range to prepare an instrument group silently (`Ctrl+G`
+    on F3; see **Instrument groups** below). The panel header has tiny **+** and **-**
     buttons: **+** opens the **Add Instrument** chooser (new blank slot,
     import WAV as a new instrument, Starter Kit, or one of the five built-in
     drum kits as instruments + sidebar group), while **-** clears the selected
@@ -558,10 +559,10 @@ snapshot.
 - 128 instrument slots (displayed in hex `01`–`80`); `Ctrl+Up/Down`, the
   `<` / `>` buttons, or clicking/wheeling the sidebar **INSTRUMENTS** list
   change instrument; clicking a sidebar instrument row selects it and previews
-  its C-4 mapped sample (or first non-empty sample), while clicking it again
-  restarts the audition. `Rename` sets the instrument name. The sidebar list
-  shows instrument names (falling back to the first sample name) and sample
-  counts.
+  its C-4 mapped sample (or first non-empty sample), while double-clicking the
+  row renames the instrument directly from the list. `Rename` also sets the
+  instrument name. The sidebar list shows instrument names (falling back to the
+  first sample name) and sample counts.
 - **Preview:** with no numeric field active, play the piano keys
   (`Z S X D C V G B H N J M` / `Q 2 W 3 E R 5 T 6 Y 7 U`, octave with `[`/`]`)
   to audition the selected instrument. Volume/panning envelopes and

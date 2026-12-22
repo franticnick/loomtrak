@@ -7,6 +7,9 @@ impl App {
         if !matches!(&action, Action::InstrumentGroupSelect(_)) {
             self.last_instrument_group_click = None;
         }
+        if !matches!(&action, Action::InstrumentSelect(_)) {
+            self.last_instrument_click = None;
+        }
         match action {
             Action::Tab(s) => {
                 if s != self.screen && (self.sample_preview_active || self.preview_active) {
@@ -227,12 +230,7 @@ impl App {
                 }
                 self.select_order(order);
             }
-            Action::InstrumentSelect(idx) => {
-                let n = (idx.min(MAX_INSTRUMENTS - 1) + 1) as u8;
-                self.selected_group = None;
-                self.select_instrument(n);
-                self.preview_current_instrument();
-            }
+            Action::InstrumentSelect(idx) => self.click_instrument_row(idx),
             Action::OpenContextHelp => self.open_context_help(),
             Action::ContextHelpPrev => self.cycle_context_help(-1),
             Action::ContextHelpNext => self.cycle_context_help(1),

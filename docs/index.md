@@ -109,8 +109,9 @@ discoverable.
     preview. The 28-instrument Starter Kit provides drums, basses, leads, pads
     and FX — all procedural.
     The sidebar **INSTRUMENTS** list shows all 128 slots with names and sample
-    counts (click to preview), collapsible instrument groups and **+**/**-**
-    Add/Remove Instrument buttons including the five drum-kit choosers.
+    counts (click to preview, double-click to rename), collapsible instrument
+    groups and **+**/**-** Add/Remove Instrument buttons including the five
+    drum-kit choosers.
 
     [:octicons-arrow-right-24: Instruments & samples](USER_GUIDE.md#6-instruments-f3-and-samples-f4)
 

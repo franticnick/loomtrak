@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.9.0](https://img.shields.io/badge/version-0.9.0-informational.svg)](Cargo.toml)
-[![Tests: 205 passing](https://img.shields.io/badge/tests-205%20passing-brightgreen.svg)](#testing)
+[![Tests: 206 passing](https://img.shields.io/badge/tests-206%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -119,7 +119,8 @@ mode.
 - **FullHD-ready resizable VGA UI** — a 960×540 logical 16:9 canvas that opens
   at 1920×1080 and scales with aspect-fit letterboxing to any window size. A
   persistent right sidebar keeps a scrollable **INSTRUMENTS** list (all 128
-  slots with names and sample counts, click/wheel to select, plus header **+**/**-**
+  slots with names and sample counts, click/wheel to select, double-click an
+  instrument or group header to rename it, plus header **+**/**-**
   buttons — **+** opens an Add Instrument chooser (new blank slot, import WAV as
   new instrument, Starter Kit, or five built-in drum kits as instruments/groups)
   and **-** clears the selected instrument — handy for reading module-author
@@ -431,7 +432,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 205 tests: 112 unit + 93 UI integration
+cargo test                     # 206 tests: 112 unit + 94 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -566,7 +567,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    93 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    94 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -600,7 +601,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 205 tests: 112 library unit tests + 93 UI integration tests
+cargo test          # 206 tests: 112 library unit tests + 94 UI integration tests
 cargo test --release
 cargo build --release
 ```

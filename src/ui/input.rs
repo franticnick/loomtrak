@@ -2839,6 +2839,7 @@ impl App {
                 }
             } else {
                 self.last_instrument_group_click = None;
+                self.last_instrument_click = None;
             }
         }
 

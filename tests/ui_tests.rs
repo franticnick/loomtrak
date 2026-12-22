@@ -4658,6 +4658,75 @@ fn sidebar_instrument_click_previews_instrument_sample() {
 }
 
 #[test]
+fn sidebar_instrument_double_click_renames_from_any_screen() {
+    let mut m = Module::new(8);
+    m.instruments[0].name = "Kick".into();
+    m.instruments[0].samples.push(Sample {
+        name: "K".into(),
+        data: vec![0.1; 64],
+        ..Sample::default()
+    });
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+
+    // Single click selects and previews; double-click opens the rename prompt.
+    assert!(click_spot(&mut app, Action::InstrumentSelect(0)));
+    assert_eq!(app.selected_instrument, 1);
+    assert!(app.sample_preview_active);
+    assert!(app.dialog.is_none());
+    assert!(click_spot(&mut app, Action::InstrumentSelect(0)));
+    if let Some(Dialog::Prompt {
+        title,
+        value,
+        action,
+        ..
+    }) = app.dialog.as_ref()
+    {
+        assert_eq!(title, "Instrument 01 name");
+        assert_eq!(value.as_str(), "Kick");
+        match action {
+            PromptAction::RenameInstrument(n) => assert_eq!(*n, 1),
+            _ => panic!("expected rename instrument prompt"),
+        }
+    } else {
+        panic!("expected rename prompt from instrument double-click");
+    }
+    if let Some(Dialog::Prompt { value, .. }) = app.dialog.as_mut() {
+        *value = "Kick Drum".into();
+    }
+    app.commit_prompt();
+    assert_eq!(app.lock().module.instruments[0].name, "Kick Drum");
+    app.do_undo();
+    assert_eq!(app.lock().module.instruments[0].name, "Kick");
+    app.do_redo();
+    assert_eq!(app.lock().module.instruments[0].name, "Kick Drum");
+
+    // Double-click works on other screens too, targeting the clicked row.
+    app.screen = Screen::Instrument;
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::InstrumentSelect(1)));
+    assert!(click_spot(&mut app, Action::InstrumentSelect(1)));
+    if let Some(Dialog::Prompt { action, .. }) = app.dialog.as_ref() {
+        match action {
+            PromptAction::RenameInstrument(n) => assert_eq!(*n, 2),
+            _ => panic!("expected rename instrument prompt for slot 02"),
+        }
+    } else {
+        panic!("expected rename prompt for instrument 02");
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.lock().module.instruments[1].name, "");
+
+    // Clicking another row between clicks clears the double-click state.
+    app.screen = Screen::Pattern;
+    assert!(click_spot(&mut app, Action::InstrumentSelect(0)));
+    assert!(click_spot(&mut app, Action::InstrumentSelect(1)));
+    assert!(click_spot(&mut app, Action::InstrumentSelect(0)));
+    assert!(app.dialog.is_none());
+}
+
+#[test]
 fn global_undo_redo_buttons_and_mixed_pattern_module_history() {
     let mut m = build_demo_song();
     let mut alt = m.instruments[0].samples[0].clone();

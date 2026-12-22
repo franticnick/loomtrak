@@ -62,8 +62,10 @@ Highlights and license footer).
   channels/GRID; duplicate names get a ` 2` suffix). **-** clears the selected
   instrument after confirmation (samples/map/envelopes; pattern notes stay)
   and is undoable. Clicking a sidebar instrument row selects and previews its
-  C-4 mapped sample (or first non-empty); clicking a sample cell in F3 also
-  previews/restarts it, while Shift-click range selection stays silent.
+  C-4 mapped sample (or first non-empty) and double-clicking the row renames
+  the instrument directly from the list (undoable; any screen); clicking a
+  sample cell in F3 also previews/restarts it, while Shift-click range selection
+  stays silent.
 - **Pattern selection playback:** drag-select a Pattern block (or use
   `Shift+Arrows`) and click **PLAY SEL** or right-click inside the grid to
   loop-preview only the selected rows/channels; channels outside the selection
@@ -98,7 +100,7 @@ Highlights and license footer).
 - **Docs, help and tests:** updated contextual F1 help, MANUAL hints, tutorial
   text, CLI help, README, User Guide, Reference and docs site; refreshed all
   screenshots and added GRID setup/editor, channel/instrument groups, Add
-  Instrument and song dialog screenshots. Suite: **205 tests (112 library + 93
+  Instrument and song dialog screenshots. Suite: **206 tests (112 library + 94
   UI)**.
 
 ## v0.8.0 — 2026-12-21

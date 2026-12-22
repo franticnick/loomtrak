@@ -54,8 +54,29 @@ impl App {
         }
     }
 
+    /// Click a sidebar instrument row: single click selects and previews the
+    /// instrument; a second click within 400 ms opens the rename prompt
+    /// directly from the INSTRUMENTS list (works from every screen).
+    pub fn click_instrument_row(&mut self, idx: usize) {
+        let n = (idx.min(MAX_INSTRUMENTS - 1) + 1) as u8;
+        let now = Instant::now();
+        let double = self
+            .last_instrument_click
+            .take()
+            .is_some_and(|(i, t)| i == idx && now.duration_since(t) <= Duration::from_millis(400));
+        self.selected_group = None;
+        if double {
+            self.select_instrument(n);
+            self.open_rename_instrument();
+            return;
+        }
+        self.last_instrument_click = Some((idx, now));
+        self.select_instrument(n);
+        self.preview_current_instrument();
+    }
+
     /// Select and audition the current instrument's C-4 mapped sample (or its
-    /// first non-empty sample). Used by double-clicking a sidebar instrument.
+    /// first non-empty sample). Used by clicking a sidebar instrument or sample.
     pub fn preview_current_instrument(&mut self) {
         let ins = self.current_instrument_number();
         let sample_idx = {
