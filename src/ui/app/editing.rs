@@ -3,6 +3,69 @@
 use super::*;
 
 impl App {
+    /// Start (or restart) one-shot/looped audition of the currently selected
+    /// sample at C-4. Used by double-clicking a sample in the F3 sample list.
+    pub fn start_sample_preview(&mut self) {
+        let ins = self.current_instrument_number();
+        let sample_idx = self.selected_sample;
+        let has_sample = {
+            let eng = self.lock();
+            eng.module
+                .instrument(ins)
+                .and_then(|i| i.samples.get(sample_idx))
+                .map(|s| !s.data.is_empty())
+                .unwrap_or(false)
+        };
+        if !has_sample {
+            self.set_status("No sample to preview");
+            return;
+        }
+        let started = {
+            let mut eng = self.lock();
+            eng.stop_preview();
+            eng.preview_sample_on(ins, sample_idx, 49);
+            eng.preview_sample_pos(ins, sample_idx).is_some()
+        };
+        if started {
+            self.sample_preview_active = true;
+            self.preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
+            self.midi_keys_down.clear();
+            self.midi_sustained.clear();
+            self.set_status("Sample preview playing - PLAY/Space stops");
+        }
+    }
+
+    /// Select and audition the current instrument's C-4 mapped sample (or its
+    /// first non-empty sample). Used by double-clicking a sidebar instrument.
+    pub fn preview_current_instrument(&mut self) {
+        let ins = self.current_instrument_number();
+        let sample_idx = {
+            let eng = self.lock();
+            eng.module.instrument(ins).and_then(|ins_data| {
+                let nonempty = |s: usize| {
+                    ins_data
+                        .samples
+                        .get(s)
+                        .is_some_and(|smp| !smp.data.is_empty())
+                };
+                ins_data
+                    .sample_for_note(49)
+                    .filter(|&s| nonempty(s))
+                    .or_else(|| nonempty(self.selected_sample).then_some(self.selected_sample))
+                    .or_else(|| ins_data.samples.iter().position(|smp| !smp.data.is_empty()))
+            })
+        };
+        if let Some(idx) = sample_idx {
+            self.select_sample(idx);
+            self.start_sample_preview();
+        } else {
+            self.set_status("No sample to preview");
+        }
+    }
+
     /// Toggle one-shot/looped audition of the currently selected sample at
     /// C-4 (used by the F3 sample preview PLAY button, waveform click and
     /// Space on F3/F4). The live playhead reads the engine preview position.
@@ -23,33 +86,7 @@ impl App {
             self.set_status("Sample preview stopped");
             return;
         }
-        let has_sample = {
-            let eng = self.lock();
-            eng.module
-                .instrument(ins)
-                .and_then(|i| i.samples.get(sample_idx))
-                .map(|s| !s.data.is_empty())
-                .unwrap_or(false)
-        };
-        if !has_sample {
-            self.set_status("No sample to preview");
-            return;
-        }
-        let started = {
-            let mut eng = self.lock();
-            eng.preview_sample_on(ins, sample_idx, 49);
-            eng.preview_sample_pos(ins, sample_idx).is_some()
-        };
-        if started {
-            self.sample_preview_active = true;
-            self.preview_active = false;
-            self.preview_note = None;
-            self.midi_preview_owned = false;
-            self.midi_active_note = None;
-            self.midi_keys_down.clear();
-            self.midi_sustained.clear();
-            self.set_status("Sample preview playing - PLAY/Space stops");
-        }
+        self.start_sample_preview();
     }
 
     pub fn begin_pattern_selection(&mut self) {

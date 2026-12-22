@@ -6,6 +6,13 @@ Highlights and license footer).
 
 ## Unreleased
 
+- **Double-click preview** for audio: in the Instrument (`F3`) window,
+  double-clicking a sample cell selects it and starts/restarts its C-4
+  audition; in the sidebar **INSTRUMENTS** list, double-clicking an instrument
+  row selects it and previews its C-4 mapped sample (or first non-empty
+  sample). Single click still only selects, Space/PLAY remains toggle, and
+  double-clicking another sample/instrument switches the preview. Updated
+  docs/help and added UI tests (suite now 184 total: 98 library + 86 UI).
 - Sidebar **instrument groups** (`.loomtrak`): named, collapsible groups of
   contiguous instrument slots in the INSTRUMENTS list. Shift-click rows to
   select a range and press `Ctrl+G` on the Instrument screen (or with a sidebar
@@ -20,7 +27,7 @@ Highlights and license footer).
   of channel groups. The built-in **Neon Circuit** demo now ships with three
   expanded groups — `DRUMS` (01–04), `SYNTH` (05–07) and `ACCENTS` (08–09) — so
   grouping is visible immediately on launch. Updated docs and Instrument F1
-  help; added project/UI tests (suite now 182 total: 98 library + 84 UI).
+  help; added project/UI tests.
 - Deck **ORDER** panel quick controls: tiny footer buttons `+` (add order),
   `-` (remove selected order), `N` (create a new pattern and insert an order
   for it), and `P-`/`P+` (assign the previous/next pattern to the selected

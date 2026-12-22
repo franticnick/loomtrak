@@ -327,15 +327,15 @@ static INSTRUMENT_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static INSTRUMENT_ITEMS: &[HelpItem] = &[
-    i("Top bar / deck / tabs", "Transport, tabs and deck summary. F1 opens this overlay; F3 is Instrument, F4 is Sample."),
+    i("Top bar / deck / tabs", "Transport, tabs, deck summary; F1 help; F3 Instrument, F4 Sample."),
     i("Instrument header", "Instrument number/name + Rename; VOL/PAN pick which envelope is edited; ON/SUS/LOOP toggle flags."),
     i("Envelope graph", "Click to add a point (max 12), drag to move, click to select; Delete or right-click deletes. S marks sustain."),
     i("Fields & vibrato", "SUS/LPS/LPE/fadeout numeric fields; VIB waveform, sweep, depth, rate. Click a field to type digits."),
-    i("Sample map", "96-note map: click cycles one cell, drag paints the selected sample, MAP ALL assigns every note. Yellow = selected sample."),
-    i("Sample list & actions", "Up to 16 samples: select, Import WAV/New/Delete/Name; New Ins, Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
+    i("Sample map", "96-note map: click cycles, drag paints selected sample, MAP ALL assigns all. Yellow = selected sample."),
+    i("Sample list & actions", "16 samples: click select, dbl-click preview; Import/New/Delete/Name; New/Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
     i("Sample properties", "Selected sample volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
-    i("Sidebar", "Instruments (Shift+click range, Ctrl+G group), Mixer faders/MSTR and Inspector; help sits above."),
+    i("Sidebar", "Instruments (dbl-click preview, Shift+click range, Ctrl+G group), Mixer/MSTR, Inspector."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[
