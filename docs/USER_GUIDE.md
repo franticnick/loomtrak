@@ -644,7 +644,9 @@ snapshot.
 Generic, non-destructive **instrument groups** organize contiguous instrument
 slots in the sidebar (for example a `DRUMKIT` or `LEADS` group). They are view
 metadata only — instruments, samples and channels are unchanged — and XM/MOD
-export ignores them.
+export ignores them. The built-in **Neon Circuit** demo ships with three
+expanded groups — `DRUMS` (01–04), `SYNTH` (05–07) and `ACCENTS` (08–09) — so
+you can see them on first launch.
 
 - **Create:** Shift-click an instrument row to extend a contiguous range from
   the selected anchor (for example select 02, Shift-click 04 → 02–04), then

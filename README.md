@@ -173,6 +173,8 @@ mode.
   arrow, `Ctrl+Shift+G` or `Enter`/`Space`; `R` renames and `Del` ungroups.
   Collapsed members are hidden and navigation skips them. Stored as an `IGRP`
   chunk in `.loomtrak`; independent of channels and ignored by XM/MOD export.
+  The built-in Neon Circuit demo starts with `DRUMS`, `SYNTH` and `ACCENTS`
+  groups expanded so the feature is visible immediately.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
   chips, presets, mouse wheel or keyboard, and see the resulting hex byte and

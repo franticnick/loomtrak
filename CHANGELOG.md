@@ -17,8 +17,10 @@ Highlights and license footer).
   `INSTRUMENTS LN …` lane numbering while grouped. Stored as a trailing `IGRP`
   chunk in `.loomtrak` projects (ignored by XM/MOD export); create/remove/rename
   are undoable and collapse is view state. Instrument groups remain independent
-  of channel groups. Updated docs and Instrument F1 help; added project/UI tests
-  (suite now 182 total: 98 library + 84 UI).
+  of channel groups. The built-in **Neon Circuit** demo now ships with three
+  expanded groups — `DRUMS` (01–04), `SYNTH` (05–07) and `ACCENTS` (08–09) — so
+  grouping is visible immediately on launch. Updated docs and Instrument F1
+  help; added project/UI tests (suite now 182 total: 98 library + 84 UI).
 - Deck **ORDER** panel quick controls: tiny footer buttons `+` (add order),
   `-` (remove selected order), `N` (create a new pattern and insert an order
   for it), and `P-`/`P+` (assign the previous/next pattern to the selected

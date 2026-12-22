@@ -6300,18 +6300,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xcaee_4832_6a78_5168),
-        ("instrument", 0x2b2b_4e0a_d05a_e238),
-        ("sample", 0xa493_061a_2fc8_2c5e),
-        ("orders", 0xd5f5_ef57_8b1c_872d),
-        ("arranger", 0x1246_a8aa_ded4_dae4),
-        ("jam", 0xd2ed_81c5_2739_68f8),
-        ("help", 0x6fb5_f760_efa6_4d72),
-        ("tutorial", 0xa832_b7d1_4fdd_8789),
-        ("visualizer", 0x325b_cf29_2580_0054),
-        ("dialog_song_info", 0xba9f_7472_7f2a_0de1),
-        ("dialog_import_notes", 0x71bd_8316_896b_63b9),
-        ("context_help_pattern", 0x2a93_e914_71f1_eab4),
+        ("pattern", 0x3d2a_8a3e_ddb3_4ca3),
+        ("instrument", 0xb3d7_48ca_7332_b80f),
+        ("sample", 0x23ca_6245_3a22_1cb1),
+        ("orders", 0x10f4_2ebb_3aae_b0de),
+        ("arranger", 0x0aa5_b93d_041f_e7bf),
+        ("jam", 0x7472_fb4e_3901_775f),
+        ("help", 0x89cb_5f18_1375_63d5),
+        ("tutorial", 0x9bf6_fd9a_49a8_e466),
+        ("visualizer", 0x9f43_ef67_041b_4227),
+        ("dialog_song_info", 0xc2f9_b6fa_37f8_f423),
+        ("dialog_import_notes", 0x2b2b_b32e_aee9_92e8),
+        ("context_help_pattern", 0x2a5d_e08b_4b3a_f990),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();

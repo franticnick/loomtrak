@@ -322,6 +322,28 @@ pub fn build_demo_song() -> Module {
         // All 96 notes default to the instrument's first sample.
         ins.sample_map = [0; 96];
     }
+    // Ship the demo with expanded sidebar instrument groups so the feature is
+    // immediately visible on first launch.
+    m.instrument_groups = vec![
+        InstrumentGroup {
+            name: "DRUMS".into(),
+            start: 0,
+            count: 4,
+            collapsed: false,
+        },
+        InstrumentGroup {
+            name: "SYNTH".into(),
+            start: 4,
+            count: 3,
+            collapsed: false,
+        },
+        InstrumentGroup {
+            name: "ACCENTS".into(),
+            start: 7,
+            count: 2,
+            collapsed: false,
+        },
+    ];
 
     // ---- Patterns -------------------------------------------------------
     // 0 = intro, 1 = main A, 2 = breakdown, 3 = finale.
@@ -677,6 +699,35 @@ mod tests {
         assert!(m.instruments[0].has_samples());
         assert!(m.instruments[4].samples[0].has_valid_loop());
         assert!(m.instruments[8].has_samples(), "eighth lane needs Chime");
+        assert_eq!(m.instrument_groups.len(), 3);
+        assert_eq!(m.instrument_groups[0].name, "DRUMS");
+        assert_eq!(
+            (m.instrument_groups[0].start, m.instrument_groups[0].count),
+            (0, 4)
+        );
+        assert_eq!(m.instrument_groups[1].name, "SYNTH");
+        assert_eq!(
+            (m.instrument_groups[1].start, m.instrument_groups[1].count),
+            (4, 3)
+        );
+        assert_eq!(m.instrument_groups[2].name, "ACCENTS");
+        assert_eq!(
+            (m.instrument_groups[2].start, m.instrument_groups[2].count),
+            (7, 2)
+        );
+        let lanes = m.instrument_lanes();
+        assert_eq!(lanes.len(), MAX_INSTRUMENTS + 3);
+        assert_eq!(lanes[0], InstrumentLane::Group(0));
+        assert_eq!(lanes[1], InstrumentLane::Instrument(0));
+        assert_eq!(lanes[4], InstrumentLane::Instrument(3));
+        assert_eq!(lanes[5], InstrumentLane::Group(1));
+        assert_eq!(lanes[9], InstrumentLane::Group(2));
+        assert_eq!(lanes[11], InstrumentLane::Instrument(8));
+        assert_eq!(
+            &m.visible_instruments()[..9],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+            "demo groups start expanded with all nine instruments visible"
+        );
         // All eight lanes should visibly carry notes in the startup viewport.
         let startup_rows = 35.min(m.patterns[0].rows);
         for ch in 0..8 {
