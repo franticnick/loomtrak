@@ -719,7 +719,17 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 | `GRID CHANNELS` `<`/`>` / `Left`/`Right` (setup) | Choose the target start channel; `AUTO` / `Home` resets to append after the last channel |
 | Click setup group | Create GRID from that sidebar instrument group at the target start channel (overwrites occupied channels; creates matching channel group) |
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/channel group/GRID |
-| Click a step / `Space` / `Enter` | Toggle a C-4 note + column instrument in the current pattern |
+| Click a step / `Space` / `Enter` | Toggle a hit (column root note + instrument) in the current pattern |
+| Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (keeps velocity) |
+| `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
+| `-` / `=` | Velocity level 1..8 of cursor step (or all lit steps in the selection) |
+| **ROOT** button | Latch the selected column's default/root note; next piano key sets it (`Esc` cancels) |
+| `Ctrl+E` | Open the generator dialog (EUCLIDEAN / RANDOM FILL) for selection or current column × page |
+| `Ctrl+Up` / `Ctrl+Down` | Rotate target block up/earlier or down/later (cyclic) |
+| `F` | Flip target block vertically (reverse time) |
+| `O` | Invert on/off steps in target block |
+| `Ctrl+Left` / `Ctrl+Right` | Mirror target block column order left/right |
+| `Ctrl+D` | Duplicate target block to next 16-step page and select it |
 | `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (page-local columns x steps) |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` at cursor) |
 | Left click after copying | Paste the copied block anchored at the clicked cell (selection follows the pasted block; click again to stamp) |
@@ -764,20 +774,53 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   (all channels, no row/channel filter) so GRID is previewed together with the
   rest of the pattern; `F7` plays the song from the cursor.
 - **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Toggling
-  writes/clears an ordinary `C-4` note + the column instrument on the column's
-  channel (existing unrelated effects are preserved; steps belonging to another
-  instrument are left alone when turning off). All step edits are undoable.
+  writes/clears an ordinary note + the column instrument on the column's channel
+  (new hits use the column root note, `C-4` by default; existing unrelated
+  effects are preserved; steps belonging to another instrument are left alone
+  when turning off). All step edits are undoable.
+- **Velocity:** each hit has a level 1..8 stored in the XM volume column
+  (`0x10 + level*8`; level 8 is implicit `0` so default hits stay clean).
+  `-`/`=` adjust the cursor step or every lit step in the selected block by one
+  level. Bar width in each cell reflects the level; pitched cells also draw
+  their note name. Velocity exports to XM as a volume column and converts to
+  `Cxx` in MOD export when the effect column is free.
+- **Notes & root notes:** piano keys write an absolute note (current octave,
+  `[`/`]` changes it) into the cursor step and turn it on, preserving existing
+  grid velocity/effect. `GridDevice::notes` stores one root/default note per
+  column (`C-4` default), set by the **ROOT** latch (`GridColumnRoot` action,
+  next piano key, Esc cancels); existing hits keep their own notes. Root notes
+  persist in the trailing `GRID` project chunk (appended only when non-default;
+  older projects decode as C-4). Toggling a pitched step off and on again uses
+  the column root note.
 - **Beat selection & clipboard:** `Shift`+drag (or `Shift`+arrows) selects a
-  page-local block without toggling steps. `Ctrl+C`/`Ctrl+X` store the on/off
-  step pattern (`GridClip`) and optionally clear the source hits as one pattern
-  undo step; `Ctrl+V` pastes at the cursor, and a plain left click on another
-  cell pastes anchored there (the selection moves to the pasted block so clicks
-  keep stamping). On steps write `C-4` + the destination column's instrument
-  (preserving destination effects); off steps clear matching destination hits
-  inside the block and leave unrelated events alone. Paste clips to the current
-  16-step page and last column and records a single `GRID paste` undo step when
-  cells change. `Esc` clears the selection first, the clipboard persists, and
-  changing pages/tabs/grids clears the selection.
+  page-local block without toggling steps. `Ctrl+C`/`Ctrl+X` store the step
+  data (`GridClip`: on/off, note, velocity level) and optionally clear the
+  source hits as one pattern undo step; `Ctrl+V` pastes at the cursor, and a
+  plain left click on another cell pastes anchored there (the selection moves
+  to the pasted block so clicks keep stamping). On steps write the copied note
+  and velocity level plus the destination column's instrument (preserving
+  destination effects); off steps clear matching destination hits inside the
+  block and leave unrelated events alone. Paste clips to the current 16-step
+  page and last column and records a single `GRID paste` undo step when cells
+  change. `Esc` clears the selection first, the clipboard persists, and changing
+  pages/tabs/grids clears the selection.
+- **Rhythm tools:** operations target the selected block, or the current column
+  × valid page steps when there is no selection (`Ctrl+D` duplicates to the next
+  page only). `Ctrl+Up`/`Ctrl+Down` call `rotate_area` (±1 step cyclic);
+  `F` calls `flip_area`; `O` calls `invert_area`; `Ctrl+Left`/`Ctrl+Right` call
+  `mirror_columns_area` (requires 2+ columns); `Ctrl+D` calls
+  `copy_area_to_page` and switches to the next page with the pasted block
+  selected. Each operation snapshots one pattern for undo, skips foreign
+  pattern events, writes new hits with the column root note at full velocity,
+  and reports its cell-count change in the status bar.
+- **Generator dialog (`Ctrl+E`):** `GridGenState` captures the target pattern,
+  page, columns and step bounds when opened. Fields are selected with
+  `Up`/`Down`/`Tab` and adjusted with `Left`/`Right`, `-`/`=`, `[`/`]`, or
+  clickable `-`/`+` hotspots; `Enter`/APPLY runs it and `Esc` cancels.
+  EUCLIDEAN uses `euclid_pattern(pulses, cycle, rotate)` tiled across target
+  steps per column (`(j * pulses) mod cycle < pulses`, rotated later by
+  `rotate`); RANDOM FILL lights each target cell with probability `density/8`
+  using a seeded xorshift generator. One pattern undo step when cells change.
 - **Column instruments:** the picker lists all 128 slots; applying a new
   instrument remaps existing hits on that column's channel to the new instrument
   and updates the GRID column without altering sidebar instrument groups.
@@ -789,8 +832,9 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   ShAIWhisperer's LoomTrak fork (MIT); generated instruments use free contiguous
   slots and are grouped in the sidebar under the kit name.
 - **Persistence/export:** `.loomtrak` stores the GRID device in a trailing `GRID`
-  chunk (`GRPS`, `IGRP`, `GRID`); XM/MOD export keeps the resulting channels and
-  notes and drops the device binding. `--screen grid` opens the screen headlessly.
+  chunk (`GRPS`, `IGRP`, `GRID`) with optional appended per-column root notes;
+  XM/MOD export keeps the resulting channels, notes and velocity columns and
+  drops the device binding. `--screen grid` opens the screen headlessly.
 
 ### Orders & song settings (`F12`)
 
@@ -1199,7 +1243,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (208 tests)
+cargo test                 # library unit tests + UI integration tests (217 tests)
 cargo build --release
 ```
 

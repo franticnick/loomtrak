@@ -4,6 +4,30 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## Unreleased
+
+- **GRID expression:** every GRID hit now carries a per-step **velocity** level
+  1–8 stored in the XM volume column (`0x10 + level*8`; full is implicit, no
+  volume byte) and rendered as cell bar width. `-`/`=` lower/raise the cursor
+  step or every lit step in the selection, and copy/cut/paste carries notes and
+  velocities. **Piano keys** write real notes into the cursor step (`[`/`]`
+  changes octave; pitched cells show their note name), and the **ROOT** button
+  latches a per-column default/root note (persisted in the `.loomtrak` `GRID`
+  chunk; older projects load C-4 roots). All values stay ordinary pattern data
+  and export to XM/MOD normally.
+- **GRID rhythm tools:** `Ctrl+E` opens a generator dialog with **EUCLIDEAN**
+  (pulses/cycle/rotate, tiled per column) and **RANDOM FILL** (density 1/8–8/8)
+  modes. Direct shortcuts target the selection or current column × page:
+  `Ctrl+Up`/`Ctrl+Down` rotate in time, `F` flips time, `O` inverts on/off,
+  `Ctrl+Left`/`Ctrl+Right` mirror columns, and `Ctrl+D` duplicates the block to
+  the next page and selects it. Every operation skips foreign pattern events and
+  is one undo step.
+- **Docs, help and tests:** GRID footer hints, contextual F1 help, User Guide,
+  Reference, README, docs site and credits updated. Added six library unit
+  tests and three UI integration tests covering velocity/notes/root latching,
+  generator dialog flows, transforms, duplication and undo. Suite: **217 tests
+  (118 library + 99 UI)**.
+
 ## v0.9.1 — 2026-12-22
 
 - **GRID beat copy/paste:** `Shift`+drag (or `Shift`+arrows) selects a

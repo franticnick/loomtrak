@@ -360,11 +360,11 @@ impl App {
             for r in r0..=r1 {
                 let mut row = Vec::with_capacity(c1 - c0 + 1);
                 for c in c0..=c1 {
-                    let on = crate::grid::read_step(&eng.module, pat_idx, c, page, r);
-                    if on {
+                    let data = crate::grid::read_step_data(&eng.module, pat_idx, c, page, r);
+                    if data.on {
                         on_count += 1;
                     }
-                    row.push(on);
+                    row.push(data);
                 }
                 cells.push(row);
             }
@@ -383,9 +383,16 @@ impl App {
                 let mut cleared = 0usize;
                 for r in r0..=r1 {
                     for c in c0..=c1 {
-                        let on = crate::grid::read_step(&eng.module, pat_idx, c, page, r);
-                        if on
-                            && crate::grid::write_step(&mut eng.module, pat_idx, c, page, r, false)
+                        let data = crate::grid::read_step_data(&eng.module, pat_idx, c, page, r);
+                        if data.on
+                            && crate::grid::write_step_data(
+                                &mut eng.module,
+                                pat_idx,
+                                c,
+                                page,
+                                r,
+                                crate::grid::GridStepData::default(),
+                            )
                         {
                             cleared += 1;
                         }
@@ -446,7 +453,7 @@ impl App {
             self.set_status("That step is past the end of the pattern");
             return;
         }
-        let clip_on: usize = clip.cells.iter().flatten().filter(|&&on| on).count();
+        let clip_on: usize = clip.cells.iter().flatten().filter(|c| c.on).count();
         let (before, changed, pasted, end_col, end_step) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
@@ -463,13 +470,20 @@ impl App {
                     if dst_col >= total_cols {
                         break;
                     }
-                    let on = clip
+                    let data = clip
                         .cells
                         .get(dr)
                         .and_then(|row| row.get(dc))
                         .copied()
-                        .unwrap_or(false);
-                    crate::grid::write_step(&mut eng.module, pat_idx, dst_col, page, dst_step, on);
+                        .unwrap_or_default();
+                    crate::grid::write_step_data(
+                        &mut eng.module,
+                        pat_idx,
+                        dst_col,
+                        page,
+                        dst_step,
+                        data,
+                    );
                     end_col = end_col.max(dst_col);
                     end_step = end_step.max(dst_step);
                     pasted += 1;
@@ -642,6 +656,7 @@ impl App {
             .unwrap_or(0);
         self.grid_col = column;
         self.grid_ensure_col_scroll(column, total);
+        self.grid_note_latch = false;
         self.dialog = Some(Dialog::GridInstrument(GridPickerState {
             column,
             selected,
@@ -745,8 +760,609 @@ impl App {
             self.grid_sel = None;
             self.grid_drag_active = false;
             self.grid_drag_moved = false;
+            self.grid_note_latch = false;
             self.set_status(format!("GRID page {}/{}", next + 1, pages));
         }
+    }
+
+    /// Clamp the current GRID selection/cursor to a page-local target area.
+    /// Selection wins when present; otherwise the fallback is either the
+    /// current column across the whole page or a single cursor cell.
+    fn grid_area_target(
+        module: &Module,
+        selected_order: usize,
+        grid_page: usize,
+        grid_col: usize,
+        grid_row: usize,
+        grid_sel: Option<GridSelection>,
+        single_cell_fallback: bool,
+    ) -> Option<GridAreaTarget> {
+        let grid = module.grid.as_ref()?;
+        let total_cols = grid.columns.len();
+        if total_cols == 0 {
+            return None;
+        }
+        let (pat_idx, rows) = Self::grid_pattern_info(module, selected_order);
+        let pages = crate::grid::page_count(rows);
+        let page = grid_page.min(pages.saturating_sub(1));
+        let page_start = page * crate::grid::GRID_STEPS;
+        let valid_steps = rows.saturating_sub(page_start).min(crate::grid::GRID_STEPS);
+        if valid_steps == 0 {
+            return None;
+        }
+        if let Some(sel) = grid_sel {
+            let (c0, c1, r0, r1) = sel.bounds();
+            let c0 = c0.min(total_cols - 1);
+            let c1 = c1.min(total_cols - 1);
+            let r0 = r0.min(valid_steps - 1);
+            let r1 = r1.min(valid_steps - 1);
+            if c0 <= c1 && r0 <= r1 {
+                return Some(GridAreaTarget {
+                    pat_idx,
+                    rows,
+                    page,
+                    valid_steps,
+                    total_cols,
+                    col0: c0,
+                    col1: c1,
+                    step0: r0,
+                    step1: r1,
+                });
+            }
+        }
+        let col = grid_col.min(total_cols - 1);
+        let (step0, step1) = if single_cell_fallback {
+            let r = grid_row.min(valid_steps - 1);
+            (r, r)
+        } else {
+            (0, valid_steps - 1)
+        };
+        Some(GridAreaTarget {
+            pat_idx,
+            rows,
+            page,
+            valid_steps,
+            total_cols,
+            col0: col,
+            col1: col,
+            step0,
+            step1,
+        })
+    }
+
+    /// Arm/cancel the root-note latch for the selected GRID column.
+    pub fn grid_toggle_root_latch(&mut self) {
+        let (has_grid, cols) = {
+            let eng = self.lock();
+            (
+                eng.module.grid.is_some(),
+                eng.module
+                    .grid
+                    .as_ref()
+                    .map(|g| g.columns.len())
+                    .unwrap_or(0),
+            )
+        };
+        if !has_grid || cols == 0 {
+            self.set_status("Create a GRID device first");
+            return;
+        }
+        self.grid_note_latch = !self.grid_note_latch;
+        if self.grid_note_latch {
+            let col = self.grid_col.min(cols - 1);
+            self.grid_col = col;
+            self.set_status(format!(
+                "GRID column {} root note: press a piano key (octave {}) - [ ] changes octave, Esc cancels",
+                col + 1,
+                self.octave
+            ));
+        } else {
+            self.set_status("GRID root note edit cancelled");
+        }
+    }
+
+    /// Apply a piano-key note as the selected GRID column's root/default note.
+    pub fn grid_apply_root_note(&mut self, note: u8) {
+        if !self.grid_note_latch {
+            return;
+        }
+        let col = self.grid_col;
+        let (before, old, res) = {
+            let mut eng = self.lock();
+            let old = eng
+                .module
+                .grid
+                .as_ref()
+                .and_then(|g| g.columns.get(col).map(|_| g.root_note(col)));
+            let before = eng.module.clone();
+            let res = crate::grid::set_column_root_note(&mut eng.module, col, note);
+            (before, old, res)
+        };
+        match res {
+            Ok(()) => {
+                self.grid_note_latch = false;
+                if old != Some(note) {
+                    self.record_module_undo_labeled(before, "GRID root note");
+                }
+                self.set_status(format!(
+                    "GRID column {} root note {} (new steps; existing hits keep their notes)",
+                    col + 1,
+                    note_to_string(note)
+                ));
+            }
+            Err(msg) => self.set_status(msg),
+        }
+    }
+
+    /// Write a real note into the cursor GRID step (turning it on if needed).
+    pub fn grid_set_step_note(&mut self, note: u8) {
+        let info = {
+            let eng = self.lock();
+            eng.module.grid.as_ref().and_then(|grid| {
+                let total_cols = grid.columns.len();
+                if total_cols == 0 {
+                    return None;
+                }
+                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
+                let pages = crate::grid::page_count(rows);
+                let page = self.grid_page.min(pages.saturating_sub(1));
+                let page_start = page * crate::grid::GRID_STEPS;
+                let valid_steps = rows.saturating_sub(page_start).min(crate::grid::GRID_STEPS);
+                if valid_steps == 0 {
+                    return None;
+                }
+                Some((
+                    pat_idx,
+                    page,
+                    self.grid_col.min(total_cols - 1),
+                    self.grid_row.min(valid_steps - 1),
+                ))
+            })
+        };
+        let Some((pat_idx, page, col, row)) = info else {
+            self.set_status("Create a GRID device first (or that step is outside the pattern)");
+            return;
+        };
+        self.grid_col = col;
+        self.grid_row = row;
+        let (before, changed) = {
+            let mut eng = self.lock();
+            let before = eng.module.patterns.get(pat_idx).cloned();
+            let wrote = crate::grid::set_step_note(&mut eng.module, pat_idx, col, page, row, note);
+            let changed = wrote
+                && before
+                    .as_ref()
+                    .and_then(|b| eng.module.patterns.get(pat_idx).map(|a| a.cells != b.cells))
+                    .unwrap_or(false);
+            (before, changed)
+        };
+        if changed {
+            if let Some(before) = before {
+                self.push_undo_labeled(pat_idx, &before, "GRID note");
+            }
+        }
+        self.set_status(format!(
+            "GRID column {} row {:02X} note {}",
+            col + 1,
+            crate::grid::step_row(page, row),
+            note_to_string(note)
+        ));
+    }
+
+    /// Raise/lower the velocity level of the selected step (or every lit step
+    /// in the selected GRID block) by one eighth of full volume.
+    pub fn grid_adjust_velocity(&mut self, delta: i32) {
+        let target = {
+            let eng = self.lock();
+            Self::grid_area_target(
+                &eng.module,
+                self.selected_order,
+                self.grid_page,
+                self.grid_col,
+                self.grid_row,
+                self.grid_sel,
+                true,
+            )
+        };
+        let Some(t) = target else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        let single = t.col0 == t.col1 && t.step0 == t.step1;
+        let (before, data_before, changed) = {
+            let mut eng = self.lock();
+            let before = eng.module.patterns.get(t.pat_idx).cloned();
+            let data_before = if single {
+                Some(crate::grid::read_step_data(
+                    &eng.module,
+                    t.pat_idx,
+                    t.col0,
+                    t.page,
+                    t.step0,
+                ))
+            } else {
+                None
+            };
+            let changed = crate::grid::adjust_velocity_area(
+                &mut eng.module,
+                t.pat_idx,
+                t.page,
+                t.col0,
+                t.col1,
+                t.step0,
+                t.step1,
+                delta,
+            );
+            (before, data_before, changed)
+        };
+        if changed > 0 {
+            if let Some(before) = before {
+                self.push_undo_labeled(t.pat_idx, &before, "GRID velocity");
+            }
+            if single {
+                let level = {
+                    let eng = self.lock();
+                    crate::grid::read_step_velocity(&eng.module, t.pat_idx, t.col0, t.page, t.step0)
+                        .unwrap_or(crate::grid::GRID_VEL_LEVELS)
+                };
+                self.set_status(format!(
+                    "GRID step velocity {}/8 (volume {:02X})",
+                    level,
+                    crate::grid::velocity_byte(level)
+                ));
+            } else {
+                self.set_status(format!(
+                    "GRID velocity {} on {} lit step{} in selection",
+                    if delta < 0 { "down" } else { "up" },
+                    changed,
+                    if changed == 1 { "" } else { "s" }
+                ));
+            }
+        } else if single {
+            if data_before.map(|d| !d.on).unwrap_or(true) {
+                self.set_status("Turn a step on first (Space/Enter/click)");
+            } else {
+                let level = {
+                    let eng = self.lock();
+                    crate::grid::read_step_velocity(&eng.module, t.pat_idx, t.col0, t.page, t.step0)
+                        .unwrap_or(crate::grid::GRID_VEL_LEVELS)
+                };
+                self.set_status(format!("GRID step velocity already {}/8", level));
+            }
+        } else {
+            self.set_status("No lit GRID steps in the selection to adjust");
+        }
+    }
+
+    fn grid_area_edit(
+        &mut self,
+        label: &'static str,
+        op: impl FnOnce(&mut Module, &GridAreaTarget) -> usize,
+    ) -> Option<(GridAreaTarget, usize)> {
+        let eng = self.lock();
+        let target = Self::grid_area_target(
+            &eng.module,
+            self.selected_order,
+            self.grid_page,
+            self.grid_col,
+            self.grid_row,
+            self.grid_sel,
+            false,
+        )?;
+        drop(eng);
+        let (before, changed) = {
+            let mut eng = self.lock();
+            let before = eng.module.patterns.get(target.pat_idx).cloned();
+            let changed = op(&mut eng.module, &target);
+            (before, changed)
+        };
+        if changed > 0 {
+            if let Some(before) = before {
+                self.push_undo_labeled(target.pat_idx, &before, label);
+            }
+        }
+        Some((target, changed))
+    }
+
+    /// Rotate the target GRID block vertically: `delta < 0` moves steps
+    /// up/earlier, `delta > 0` moves them down/later.
+    pub fn grid_rotate_selection(&mut self, delta: i32) {
+        let result = self.grid_area_edit("GRID rotate", |module, t| {
+            crate::grid::rotate_area(
+                module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1, delta,
+            )
+        });
+        match result {
+            Some((t, n)) if n > 0 => self.set_status(format!(
+                "Rotated GRID block {} ({} col x {} steps, {} cells)",
+                if delta < 0 {
+                    "up/earlier"
+                } else {
+                    "down/later"
+                },
+                t.cols(),
+                t.steps(),
+                n
+            )),
+            Some(_) => self.set_status("Nothing to rotate in the GRID target"),
+            None => self.set_status("Create a GRID device first"),
+        }
+    }
+
+    /// Reverse the target GRID block vertically (time mirror).
+    pub fn grid_flip_selection(&mut self) {
+        let result = self.grid_area_edit("GRID flip", |module, t| {
+            crate::grid::flip_area(module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1)
+        });
+        match result {
+            Some((t, n)) if n > 0 => self.set_status(format!(
+                "Flipped GRID block vertically ({} col x {} steps, {} cells)",
+                t.cols(),
+                t.steps(),
+                n
+            )),
+            Some(_) => self.set_status("Nothing to flip in the GRID target"),
+            None => self.set_status("Create a GRID device first"),
+        }
+    }
+
+    /// Reverse the column order inside the target GRID block left-to-right.
+    pub fn grid_mirror_selection(&mut self) {
+        let result = self.grid_area_edit("GRID mirror", |module, t| {
+            crate::grid::mirror_columns_area(
+                module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1,
+            )
+        });
+        match result {
+            Some((t, _)) if t.cols() < 2 => {
+                self.set_status("Select 2+ GRID columns to mirror (Shift+drag)")
+            }
+            Some((t, n)) if n > 0 => self.set_status(format!(
+                "Mirrored GRID block columns left/right ({} col x {} steps, {} cells)",
+                t.cols(),
+                t.steps(),
+                n
+            )),
+            Some(_) => self.set_status("Nothing to mirror in the GRID target"),
+            None => self.set_status("Create a GRID device first"),
+        }
+    }
+
+    /// Invert on/off steps across the target GRID block.
+    pub fn grid_invert_selection(&mut self) {
+        let result = self.grid_area_edit("GRID invert", |module, t| {
+            crate::grid::invert_area(module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1)
+        });
+        match result {
+            Some((t, n)) if n > 0 => self.set_status(format!(
+                "Inverted GRID block ({} col x {} steps, {} cells)",
+                t.cols(),
+                t.steps(),
+                n
+            )),
+            Some(_) => self.set_status("Nothing to invert in the GRID target"),
+            None => self.set_status("Create a GRID device first"),
+        }
+    }
+
+    /// Duplicate the target GRID block into the next 16-step page, switch to
+    /// that page and select the pasted block.
+    pub fn grid_duplicate_next_page(&mut self) {
+        let target = {
+            let eng = self.lock();
+            Self::grid_area_target(
+                &eng.module,
+                self.selected_order,
+                self.grid_page,
+                self.grid_col,
+                self.grid_row,
+                self.grid_sel,
+                false,
+            )
+        };
+        let Some(t) = target else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        let pages = crate::grid::page_count(t.rows);
+        let dst_page = t.page + 1;
+        if dst_page >= pages {
+            self.set_status("No next GRID page to duplicate into");
+            return;
+        }
+        let dst_start = dst_page * crate::grid::GRID_STEPS;
+        let dst_valid = t
+            .rows
+            .saturating_sub(dst_start)
+            .min(crate::grid::GRID_STEPS);
+        if dst_valid == 0 {
+            self.set_status("No next GRID page to duplicate into");
+            return;
+        }
+        let (before, changed) = {
+            let mut eng = self.lock();
+            let before = eng.module.patterns.get(t.pat_idx).cloned();
+            let changed = crate::grid::copy_area_to_page(
+                &mut eng.module,
+                t.pat_idx,
+                t.page,
+                dst_page,
+                t.col0,
+                t.col1,
+                t.step0,
+                t.step1,
+            );
+            (before, changed)
+        };
+        if changed == 0 {
+            self.set_status(
+                "Nothing changed duplicating the GRID block (empty or already identical)",
+            );
+            return;
+        }
+        if let Some(before) = before {
+            self.push_undo_labeled(t.pat_idx, &before, "GRID duplicate");
+        }
+        let end_step = t.step1.min(dst_valid - 1);
+        self.grid_page = dst_page;
+        self.grid_sel = Some(GridSelection {
+            anchor_col: t.col0,
+            anchor_row: t.step0,
+            col: t.col1,
+            row: end_step,
+        });
+        self.grid_col = t.col0;
+        self.grid_row = t.step0;
+        self.grid_ensure_col_scroll(t.col0, t.total_cols);
+        self.grid_note_latch = false;
+        self.set_status(format!(
+            "Duplicated GRID block to page {} ({} col x {} steps)",
+            dst_page + 1,
+            t.cols(),
+            end_step.saturating_sub(t.step0) + 1
+        ));
+    }
+
+    /// Open the GRID rhythm generator dialog for the selection or current
+    /// column/page.
+    pub fn grid_open_generator(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let target = {
+            let eng = self.lock();
+            Self::grid_area_target(
+                &eng.module,
+                self.selected_order,
+                self.grid_page,
+                self.grid_col,
+                self.grid_row,
+                self.grid_sel,
+                false,
+            )
+        };
+        let Some(t) = target else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        let cycle = t.steps().clamp(1, crate::grid::GRID_STEPS);
+        let pulses = (cycle / 4).max(1).min(cycle);
+        self.dialog = Some(Dialog::GridGen(GridGenState {
+            pat_idx: t.pat_idx,
+            page: t.page,
+            col0: t.col0,
+            col1: t.col1,
+            step0: t.step0,
+            step1: t.step1,
+            mode: GridGenMode::Euclid,
+            pulses,
+            cycle,
+            rotate: 0,
+            density: 4,
+            active: 0,
+            message: String::new(),
+        }));
+        self.grid_note_latch = false;
+        self.set_status(
+            "GRID Generator: Up/Down field  Left/Right adjust  Enter apply  Esc cancel",
+        );
+    }
+
+    /// Adjust one visible generator field via its modal +/- buttons.
+    pub fn grid_gen_adjust_field(&mut self, idx: usize, delta: i32) {
+        if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+            let fields = st.visible_fields();
+            let Some(&field) = fields.get(idx) else {
+                return;
+            };
+            st.active = idx;
+            st.adjust_field(field, delta);
+        }
+    }
+
+    /// Apply the open GRID generator dialog to its captured target area.
+    pub fn grid_generate_apply(&mut self) {
+        let Some(Dialog::GridGen(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let st = st.clone();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15)
+            ^ ((st.page as u64) << 32)
+            ^ ((st.col0 as u64) << 16)
+            ^ st.step0 as u64;
+        let prepared = {
+            let mut eng = self.lock();
+            eng.module.patterns.get(st.pat_idx).cloned().map(|before| {
+                let changed = match st.mode {
+                    GridGenMode::Euclid => crate::grid::euclid_area(
+                        &mut eng.module,
+                        st.pat_idx,
+                        st.page,
+                        st.col0,
+                        st.col1,
+                        st.step0,
+                        st.step1,
+                        st.pulses,
+                        st.cycle,
+                        st.rotate,
+                    ),
+                    GridGenMode::Random => crate::grid::random_area(
+                        &mut eng.module,
+                        st.pat_idx,
+                        st.page,
+                        st.col0,
+                        st.col1,
+                        st.step0,
+                        st.step1,
+                        st.density as u8,
+                        seed,
+                    ),
+                };
+                let changed_actual = eng
+                    .module
+                    .patterns
+                    .get(st.pat_idx)
+                    .map(|a| a.cells != before.cells)
+                    .unwrap_or(false);
+                (before, changed, changed_actual)
+            })
+        };
+        let Some((before, changed, changed_actual)) = prepared else {
+            self.dialog = None;
+            self.set_status("GRID generator target pattern no longer exists");
+            return;
+        };
+        if changed_actual {
+            self.push_undo_labeled(
+                st.pat_idx,
+                &before,
+                match st.mode {
+                    GridGenMode::Euclid => "GRID euclid",
+                    GridGenMode::Random => "GRID random",
+                },
+            );
+        }
+        let cols = st.col1.saturating_sub(st.col0) + 1;
+        let steps = st.step1.saturating_sub(st.step0) + 1;
+        let msg = match st.mode {
+            GridGenMode::Euclid => format!(
+                "GRID Euclidean {} pulses / {} steps (rotate {}) on {} col x {} steps ({} cells changed)",
+                st.pulses, st.cycle, st.rotate, cols, steps, changed
+            ),
+            GridGenMode::Random => format!(
+                "GRID random fill {}/8 ({}%) on {} col x {} steps ({} cells changed)",
+                st.density,
+                st.density * 100 / 8,
+                cols,
+                steps,
+                changed
+            ),
+        };
+        self.dialog = None;
+        self.set_status(msg);
     }
 
     /// Preview the current GRID page alone: loop its 16 rows with only the
@@ -796,5 +1412,29 @@ impl App {
             base + 1,
             base + count
         ));
+    }
+}
+
+/// Clamped GRID edit target used by the rhythm tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GridAreaTarget {
+    pat_idx: usize,
+    rows: usize,
+    page: usize,
+    valid_steps: usize,
+    total_cols: usize,
+    col0: usize,
+    col1: usize,
+    step0: usize,
+    step1: usize,
+}
+
+impl GridAreaTarget {
+    fn cols(&self) -> usize {
+        self.col1.saturating_sub(self.col0) + 1
+    }
+
+    fn steps(&self) -> usize {
+        self.step1.saturating_sub(self.step0) + 1
     }
 }

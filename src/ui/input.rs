@@ -905,21 +905,25 @@ impl App {
             }
             Key::F2 => {
                 self.screen = Screen::Pattern;
+                self.grid_note_latch = false;
                 self.stop_preview_if_active();
                 return;
             }
             Key::F3 => {
                 self.screen = Screen::Instrument;
+                self.grid_note_latch = false;
                 self.stop_preview_if_active();
                 return;
             }
             Key::F4 => {
                 self.screen = Screen::Sample;
+                self.grid_note_latch = false;
                 self.stop_preview_if_active();
                 return;
             }
             Key::F12 => {
                 self.screen = Screen::Orders;
+                self.grid_note_latch = false;
                 self.stop_preview_if_active();
                 return;
             }
@@ -1070,6 +1074,26 @@ impl App {
                     }
                     Key::A => {
                         self.grid_select_all();
+                        return;
+                    }
+                    Key::E => {
+                        self.grid_open_generator();
+                        return;
+                    }
+                    Key::D if !shift => {
+                        self.grid_duplicate_next_page();
+                        return;
+                    }
+                    Key::Up => {
+                        self.grid_rotate_selection(-1);
+                        return;
+                    }
+                    Key::Down => {
+                        self.grid_rotate_selection(1);
+                        return;
+                    }
+                    Key::Left | Key::Right => {
+                        self.grid_mirror_selection();
                         return;
                     }
                     _ => {}
@@ -1225,6 +1249,11 @@ impl App {
             if self.num_edit.is_some() || self.selected_field.is_some() {
                 self.num_edit = None;
                 self.selected_field = None;
+                return;
+            }
+            if self.screen == Screen::Grid && self.grid_note_latch {
+                self.grid_note_latch = false;
+                self.set_status("GRID root note edit cancelled");
                 return;
             }
             if self.screen == Screen::Grid && (self.grid_sel.is_some() || self.grid_drag_active) {
@@ -2292,6 +2321,7 @@ impl App {
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::GridInstrument(_) => self.handle_grid_picker_key(key),
+            Dialog::GridGen(_) => self.handle_grid_gen_key(key, shift),
             Dialog::AddInstrument => match key {
                 Key::Escape => self.execute_action(Action::InstrumentAddCancel),
                 Key::Enter | Key::N => self.execute_action(Action::InstrumentAddNew),
@@ -2393,6 +2423,53 @@ impl App {
                     st.scroll = st
                         .selected
                         .saturating_sub(crate::grid::GRID_PICKER_VISIBLE - 1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_grid_gen_key(&mut self, key: Key, shift: bool) {
+        if !matches!(self.dialog, Some(Dialog::GridGen(_))) {
+            return;
+        }
+        match key {
+            Key::Escape => {
+                self.dialog = None;
+                self.set_status("GRID generator closed");
+            }
+            Key::Enter => self.grid_generate_apply(),
+            Key::Space => {
+                if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+                    let f = st.active_field();
+                    st.adjust_field(f, if shift { -1 } else { 1 });
+                }
+            }
+            Key::Up | Key::PageUp => {
+                if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+                    st.cycle_active_field(-1);
+                }
+            }
+            Key::Down | Key::PageDown => {
+                if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+                    st.cycle_active_field(1);
+                }
+            }
+            Key::Tab => {
+                if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+                    st.cycle_active_field(if shift { -1 } else { 1 });
+                }
+            }
+            Key::Left | Key::Minus | Key::LeftBracket => {
+                if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+                    let f = st.active_field();
+                    st.adjust_field(f, -1);
+                }
+            }
+            Key::Right | Key::Equal | Key::RightBracket => {
+                if let Some(Dialog::GridGen(st)) = self.dialog.as_mut() {
+                    let f = st.active_field();
+                    st.adjust_field(f, 1);
                 }
             }
             _ => {}
@@ -3430,6 +3507,34 @@ impl App {
             }
             return;
         }
+        // Root-note latch: the next piano key sets the selected column's
+        // default note; [ ] change the octave; Esc cancels globally.
+        if self.grid_note_latch {
+            if let Some(semi) = piano_key_semitone(key) {
+                let raw = 1 + self.octave as i32 * 12 + semi;
+                if raw <= 96 {
+                    self.grid_apply_root_note(raw as u8);
+                } else {
+                    self.set_status("Note above B-7 - lower the octave with [ ]");
+                }
+                return;
+            }
+            match key {
+                Key::LeftBracket => {
+                    self.octave = self.octave.saturating_sub(1);
+                    self.set_status(format!("GRID root note octave {}", self.octave));
+                    return;
+                }
+                Key::RightBracket => {
+                    self.octave = (self.octave + 1).min(7);
+                    self.set_status(format!("GRID root note octave {}", self.octave));
+                    return;
+                }
+                _ => {
+                    self.grid_note_latch = false;
+                }
+            }
+        }
         let delta = match key {
             Key::Up => Some((-1, 0)),
             Key::Down => Some((1, 0)),
@@ -3459,11 +3564,33 @@ impl App {
             }
             return;
         }
+        // Piano keys write real notes into the cursor step.
+        if let Some(semi) = piano_key_semitone(key) {
+            let raw = 1 + self.octave as i32 * 12 + semi;
+            if raw > 96 {
+                self.set_status("Note above B-7 - lower the octave with [ ]");
+                return;
+            }
+            self.grid_set_step_note(raw as u8);
+            return;
+        }
         match key {
             Key::Space | Key::Enter => {
                 let (col, row) = (self.grid_col, self.grid_row);
                 self.grid_toggle_step(col, row);
             }
+            Key::Minus | Key::NumPadMinus => self.grid_adjust_velocity(-1),
+            Key::Equal | Key::NumPadPlus => self.grid_adjust_velocity(1),
+            Key::LeftBracket => {
+                self.octave = self.octave.saturating_sub(1);
+                self.set_status(format!("GRID note octave {}", self.octave));
+            }
+            Key::RightBracket => {
+                self.octave = (self.octave + 1).min(7);
+                self.set_status(format!("GRID note octave {}", self.octave));
+            }
+            Key::F => self.grid_flip_selection(),
+            Key::O => self.grid_invert_selection(),
             Key::I => self.grid_open_picker(self.grid_col),
             Key::Insert => self.grid_append_column(),
             Key::Delete | Key::Backspace => self.grid_remove_last_column(),
@@ -3566,6 +3693,7 @@ impl App {
         let Some((col, row)) = self.grid_cell_at(x, y) else {
             return false;
         };
+        self.grid_note_latch = false;
         let total_cols = self
             .lock()
             .module

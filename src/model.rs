@@ -23,6 +23,8 @@ pub const MAX_SPEED: u16 = 31;
 
 /// XM pattern note value for "note off" / key off.
 pub const NOTE_OFF: u8 = 97;
+/// Default note written by GRID steps (C-4).
+pub const DEFAULT_GRID_NOTE: u8 = 49;
 /// Maximum sample length in frames (FT2's 16-bit sample limit).
 pub const MAX_SAMPLE_FRAMES: usize = 65535 * 2;
 
@@ -731,6 +733,9 @@ pub struct GridDevice {
     /// Column `i` owns channel `base_channel + i`; the last column is the
     /// rightmost (removable/appended) column.
     pub columns: Vec<u8>,
+    /// Default note (1..=96) written by clicks/new steps per column, parallel
+    /// to `columns`. `DEFAULT_GRID_NOTE` (C-4) when unset.
+    pub notes: Vec<u8>,
 }
 
 impl GridDevice {
@@ -740,6 +745,15 @@ impl GridDevice {
 
     pub fn column_count(&self) -> usize {
         self.columns.len()
+    }
+
+    /// Default note (1..=96) for column `col`; C-4 when missing/invalid.
+    pub fn root_note(&self, col: usize) -> u8 {
+        self.notes
+            .get(col)
+            .copied()
+            .filter(|n| (1..=96).contains(n))
+            .unwrap_or(DEFAULT_GRID_NOTE)
     }
 }
 
@@ -1380,6 +1394,12 @@ impl Module {
         }
         for ins in &mut grid.columns {
             *ins = (*ins).clamp(1, MAX_INSTRUMENTS as u8);
+        }
+        grid.notes.resize(grid.columns.len(), DEFAULT_GRID_NOTE);
+        for note in &mut grid.notes {
+            if !(1..=96).contains(note) {
+                *note = DEFAULT_GRID_NOTE;
+            }
         }
         self.grid = Some(grid);
     }

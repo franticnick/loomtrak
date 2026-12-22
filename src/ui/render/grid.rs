@@ -48,7 +48,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
         "STEP GRID OF INSTRUMENT GROUPS  -  ONE COLUMN = ONE CHANNEL",
         LCYAN,
     );
-    let intro = "Pick a sidebar instrument group to allocate its channels and channel group, or start from a built-in drum kit. Rows advance top-to-bottom; steps write ordinary C-4 pattern notes.";
+    let intro = "Pick a sidebar instrument group to allocate its channels and channel group, or start from a built-in drum kit. Rows advance top-to-bottom; steps write ordinary pattern notes (velocity + pitch included).";
     let intro_lines = wrap_text(intro, 82);
     for (i, line) in intro_lines.iter().enumerate() {
         f.text(x0, y0 + 12 + i as i32 * 10, line, LGRAY);
@@ -228,6 +228,17 @@ fn draw_grid_editor(
     spot(spots, x0 + 242, by, 54, 14, Action::GridPageNext);
     f.button(x0 + 300, by, 62, 14, "NEW PAT", LGRAY, 0x000066, false);
     spot(spots, x0 + 300, by, 62, 14, Action::NewPattern);
+    f.button(
+        x0 + 366,
+        by,
+        44,
+        14,
+        "ROOT",
+        LGRAY,
+        0x000066,
+        app.grid_note_latch,
+    );
+    spot(spots, x0 + 366, by, 44, 14, Action::GridColumnRoot);
     let counts = if total_cols > grid_dom::GRID_VISIBLE_COLS {
         let first = app
             .grid_col_scroll
@@ -274,7 +285,8 @@ fn draw_grid_editor(
     ) {
         let ch = grid.channel_for_column(sel_col);
         let name = instrument_display_name(ins);
-        let sel_txt = format!("CH{:02}-{:02X}  {}", ch + 1, ins_num, name);
+        let root = note_to_string(grid.root_note(sel_col));
+        let sel_txt = format!("CH{:02}-{:02X}  {}  ROOT {}", ch + 1, ins_num, name, root);
         f.text_lim(
             x0,
             info_y,
@@ -374,7 +386,8 @@ fn draw_grid_editor(
             }
             let sx = GRID_COL_X + vis_c as i32 * GRID_COL_PITCH;
             let sy = ry + 1;
-            let on = grid_dom::read_step(module, pat_idx, col_idx, page, row);
+            let step_data = grid_dom::read_step_data(module, pat_idx, col_idx, page, row);
+            let on = step_data.on;
             let selected_cell = selected_row && col_idx == sel_col;
             let in_sel = sel_bounds.is_some_and(|(c0, c1, r0, r1)| {
                 col_idx >= c0 && col_idx <= c1 && row >= r0 && row <= r1
@@ -401,7 +414,20 @@ fn draw_grid_editor(
             };
             f.fill(sx, sy, GRID_COL_W, GRID_CELL_H, bg);
             if on {
-                f.fill(sx + 4, sy + 3, GRID_COL_W - 8, GRID_CELL_H - 6, LGREEN);
+                // Velocity level 1..=8 scales the inner bar width; pitched
+                // steps also show their note name over the bar.
+                let inner_max = GRID_COL_W - 8;
+                let level = step_data.level.clamp(1, grid_dom::GRID_VEL_LEVELS) as i32;
+                let span = grid_dom::GRID_VEL_LEVELS as i32 - 1;
+                let bar_w = 6 + ((inner_max - 6) * (level - 1)) / span;
+                f.fill(sx + 4, sy + 3, bar_w, GRID_CELL_H - 6, LGREEN);
+                if step_data.note != grid_dom::GRID_NOTE {
+                    let label = note_to_string(step_data.note);
+                    let tw = label.chars().count() as i32 * 8;
+                    let tx = sx + (GRID_COL_W - tw) / 2;
+                    f.fill(tx - 2, sy + 3, tw + 4, GRID_CELL_H - 6, 0x04140C);
+                    f.text(tx, sy + 3, &label, YELLOW);
+                }
             }
             let border = if selected_cell {
                 YELLOW
@@ -428,19 +454,26 @@ fn draw_grid_editor(
         }
     }
 
+    let hint_y = GRID_PANEL_Y + GRID_PANEL_H + 1;
     f.text(
         x0,
-        GRID_PANEL_Y + GRID_PANEL_H + 4,
-        "Click=step  Shift+Drag=select  Ctrl+C/X/V=copy/cut/paste  Esc=clear",
+        hint_y,
+        "Click=step  Piano=note  +/-=vel  Shift+Drag=select  Ctrl+C/X/V  Esc=clear",
         DGRAY,
     );
     f.text(
         x0,
-        GRID_PANEL_Y + GRID_PANEL_H + 16,
-        "Arrows=row/col Pg=page I=pick Ins/Del=col Shift+Wheel=cols F6=full pat",
+        hint_y + 10,
+        "Ctrl+E=gen  Ctrl+Up/Dn=rotate  F=flip  O=invert  Ctrl+L/R=mirror  Ctrl+D=dup",
         DGRAY,
     );
-    let credit = "Kits: ShAIWhisperer's LoomTrak fork (MIT)";
+    f.text(
+        x0,
+        hint_y + 20,
+        "Arrows Pg I=pick Ins/Del=col [ ]=oct F6=pat",
+        DGRAY,
+    );
+    let credit = "GRID kits: ShAIWhisperer (MIT)";
     let c_x = MAIN_W - 8 - credit.chars().count() as i32 * 8;
-    f.text(c_x, GRID_PANEL_Y + GRID_PANEL_H + 16, credit, DGRAY);
+    f.text(c_x, hint_y + 20, credit, DGRAY);
 }

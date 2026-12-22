@@ -285,8 +285,16 @@ pub enum Action {
     GridPickColumn(usize),
     /// Close the GRID instrument picker.
     GridPickCancel,
+    /// Arm the root-note latch for the selected GRID column.
+    GridColumnRoot,
     GridPagePrev,
     GridPageNext,
+    /// Apply the GRID generator dialog.
+    GridGenApply,
+    /// Close the GRID generator dialog.
+    GridGenCancel,
+    /// Adjust visible generator field `idx` by `delta`.
+    GridGenAdjust(usize, i32),
     PlaySong,
     PlayPattern,
     PlayFromCursor,
@@ -580,6 +588,8 @@ pub enum Dialog {
     SongList(SongListState),
     /// Instrument chooser for one GRID row.
     GridInstrument(GridPickerState),
+    /// GRID rhythm generator (Euclidean / random fill).
+    GridGen(GridGenState),
     /// Add-instrument chooser opened from the sidebar INSTRUMENTS **+** button.
     AddInstrument,
     /// Read-only song metadata overview with rename actions.
@@ -618,6 +628,138 @@ pub struct GridPickerState {
     pub column: usize,
     pub selected: usize,
     pub scroll: usize,
+}
+
+/// Mode of the GRID rhythm generator dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridGenMode {
+    Euclid,
+    Random,
+}
+
+/// One adjustable line in the GRID generator dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridGenField {
+    Mode,
+    Pulses,
+    Cycle,
+    Rotate,
+    Density,
+}
+
+/// State of the GRID generator modal. Bounds are page-local steps and columns
+/// captured when the dialog opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridGenState {
+    pub pat_idx: usize,
+    pub page: usize,
+    pub col0: usize,
+    pub col1: usize,
+    pub step0: usize,
+    pub step1: usize,
+    pub mode: GridGenMode,
+    pub pulses: usize,
+    pub cycle: usize,
+    pub rotate: usize,
+    pub density: usize,
+    pub active: usize,
+    pub message: String,
+}
+
+impl GridGenState {
+    pub fn visible_fields(&self) -> Vec<GridGenField> {
+        match self.mode {
+            GridGenMode::Euclid => vec![
+                GridGenField::Mode,
+                GridGenField::Pulses,
+                GridGenField::Cycle,
+                GridGenField::Rotate,
+            ],
+            GridGenMode::Random => vec![GridGenField::Mode, GridGenField::Density],
+        }
+    }
+
+    pub fn active_field(&self) -> GridGenField {
+        let fields = self.visible_fields();
+        fields
+            .get(self.active.min(fields.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(GridGenField::Mode)
+    }
+
+    pub fn cycle_active_field(&mut self, delta: i32) {
+        let n = self.visible_fields().len().max(1) as i32;
+        self.active = ((self.active as i32 + delta).rem_euclid(n)) as usize;
+        self.message.clear();
+    }
+
+    pub fn adjust_field(&mut self, field: GridGenField, delta: i32) {
+        match field {
+            GridGenField::Mode => {
+                self.mode = match self.mode {
+                    GridGenMode::Euclid => GridGenMode::Random,
+                    GridGenMode::Random => GridGenMode::Euclid,
+                };
+                self.active = self
+                    .active
+                    .min(self.visible_fields().len().saturating_sub(1));
+            }
+            GridGenField::Pulses => {
+                let max = self.cycle.max(1) as i32;
+                self.pulses = (self.pulses as i32 + delta).clamp(1, max) as usize;
+            }
+            GridGenField::Cycle => {
+                let n =
+                    (self.cycle as i32 + delta).clamp(1, crate::grid::GRID_STEPS as i32) as usize;
+                self.cycle = n;
+                self.pulses = self.pulses.clamp(1, n);
+                self.rotate %= n;
+            }
+            GridGenField::Rotate => {
+                let n = self.cycle.max(1) as i32;
+                self.rotate = (self.rotate as i32 + delta).rem_euclid(n) as usize;
+            }
+            GridGenField::Density => {
+                self.density = (self.density as i32 + delta)
+                    .clamp(1, crate::grid::GRID_VEL_LEVELS as i32)
+                    as usize;
+            }
+        }
+        self.message.clear();
+    }
+
+    pub fn field_label(field: GridGenField) -> &'static str {
+        match field {
+            GridGenField::Mode => "MODE",
+            GridGenField::Pulses => "PULSES",
+            GridGenField::Cycle => "CYCLE STEPS",
+            GridGenField::Rotate => "ROTATE",
+            GridGenField::Density => "DENSITY",
+        }
+    }
+
+    pub fn field_value(&self, field: GridGenField) -> String {
+        match field {
+            GridGenField::Mode => match self.mode {
+                GridGenMode::Euclid => "EUCLIDEAN".to_string(),
+                GridGenMode::Random => "RANDOM FILL".to_string(),
+            },
+            GridGenField::Pulses => format!("{}", self.pulses),
+            GridGenField::Cycle => format!("{}", self.cycle),
+            GridGenField::Rotate => format!("{}", self.rotate),
+            GridGenField::Density => format!("{}/8 ({}%)", self.density, self.density * 100 / 8),
+        }
+    }
+
+    pub fn bounds_summary(&self) -> String {
+        format!(
+            "COLS {:02}-{:02}  STEPS {:02X}-{:02X}",
+            self.col0 + 1,
+            self.col1 + 1,
+            self.step0,
+            self.step1
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -782,12 +924,13 @@ impl GridSelection {
     }
 }
 
-/// Copied GRID beat block: on/off steps stored row-major (`cells[step][col]`).
+/// Copied GRID beat block: step data (on/off, note, velocity) stored
+/// row-major (`cells[step][col]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridClip {
     pub rows: usize,
     pub cols: usize,
-    pub cells: Vec<Vec<bool>>,
+    pub cells: Vec<Vec<crate::grid::GridStepData>>,
 }
 
 /// Which cell fields a clipboard operation copies/cuts/pastes.
@@ -988,6 +1131,8 @@ pub struct App {
     pub grid_clip: Option<GridClip>,
     pub grid_drag_active: bool,
     pub grid_drag_moved: bool,
+    /// True while the GRID column root-note latch waits for a piano key.
+    pub grid_note_latch: bool,
     /// First channel shown in the deck's channel/mixer panel (page of 10).
     pub ch_page: usize,
 
@@ -1172,6 +1317,7 @@ impl App {
             grid_clip: None,
             grid_drag_active: false,
             grid_drag_moved: false,
+            grid_note_latch: false,
             ch_page: 0,
             env_edit: EnvKind::Vol,
             env_point_sel: None,
@@ -1379,6 +1525,7 @@ impl App {
             self.grid_sel = None;
             self.grid_drag_active = false;
             self.grid_drag_moved = false;
+            self.grid_note_latch = false;
         }
         if self.screen == Screen::Pattern {
             let lanes = eng.module.pattern_lanes();

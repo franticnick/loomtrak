@@ -7335,8 +7335,13 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     {
         let clip = app.grid_clip.as_ref().expect("copied GRID block");
         assert_eq!((clip.rows, clip.cols), (3, 2));
+        let on_grid: Vec<Vec<bool>> = clip
+            .cells
+            .iter()
+            .map(|row| row.iter().map(|c| c.on).collect())
+            .collect();
         assert_eq!(
-            clip.cells,
+            on_grid,
             vec![vec![true, false], vec![false, false], vec![true, true],]
         );
     }
@@ -7443,7 +7448,12 @@ fn grid_keyboard_selection_cut_paste_and_page_clipping() {
     {
         let clip = app.grid_clip.as_ref().expect("cut GRID block");
         assert_eq!((clip.rows, clip.cols), (2, 2));
-        assert_eq!(clip.cells, vec![vec![true, false], vec![false, true]]);
+        let on_grid: Vec<Vec<bool>> = clip
+            .cells
+            .iter()
+            .map(|row| row.iter().map(|c| c.on).collect())
+            .collect();
+        assert_eq!(on_grid, vec![vec![true, false], vec![false, true]]);
     }
     assert!(app
         .status_message()
@@ -8351,4 +8361,286 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
         .status_message()
         .unwrap_or("")
         .contains("Select an instrument"));
+}
+
+#[test]
+fn grid_velocity_note_root_latch_and_clipboard_expression() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    let (ch0, ins0, ins1) = {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().unwrap();
+        (grid.channel_for_column(0), grid.columns[0], grid.columns[1])
+    };
+    // Velocity: toggle step on then lower its level with '-' (2 -> 6/8).
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    app.handle_keys(&[Key::Minus, Key::Minus], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 0, 0),
+            Some(6)
+        );
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+        assert_eq!(cell.instrument, ins0);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+    }
+    assert!(app.status_message().unwrap_or("").contains("velocity 6/8"));
+    // A further press at no change / off cell gives helpful status.
+    app.grid_col = 2;
+    app.grid_row = 3;
+    app.handle_keys(&[Key::Minus], false, false);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Turn a step on first"));
+
+    // Piano note entry writes a real note into the cursor step while keeping
+    // the step's velocity; Q at octave 4 is C-5 (note 61).
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::Q], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.note, 61);
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+        assert_eq!(cell.instrument, ins0);
+    }
+    assert!(app.status_message().unwrap_or("").contains("C-5"));
+    // '['/' ]' change the note-entry octave.
+    app.handle_keys(&[Key::LeftBracket], false, false);
+    assert_eq!(app.octave, 3);
+    app.handle_keys(&[Key::RightBracket], false, false);
+    assert_eq!(app.octave, 4);
+
+    // ROOT latch: click ROOT, lower octave, press Z -> C-3 (note 37) becomes
+    // column 1's root; existing hits keep their note and new clicks use it.
+    assert!(click_spot(&mut app, Action::GridColumnRoot));
+    assert!(app.grid_note_latch);
+    app.handle_keys(&[Key::LeftBracket, Key::Z], false, false);
+    assert!(!app.grid_note_latch);
+    assert_eq!(app.octave, 3);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.grid.as_ref().unwrap().root_note(0), 37);
+        assert_eq!(
+            eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
+            61
+        );
+    }
+    app.handle_keys(&[Key::RightBracket], false, false);
+    assert_eq!(app.octave, 4);
+    assert!(click_spot(&mut app, Action::GridStep(0, 1)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(1, ch0, eng.module.channels);
+        assert_eq!(cell.note, 37);
+        assert_eq!(eng.module.grid.as_ref().unwrap().root_note(0), 37);
+    }
+
+    // Copy the 1-col x 2-step block and paste it into column 2: source note
+    // and velocity travel with the beat, destination column instrument applies.
+    app.grid_sel = Some(GridSelection {
+        anchor_col: 0,
+        anchor_row: 0,
+        col: 0,
+        row: 1,
+    });
+    app.handle_keys(&[Key::C], false, true);
+    app.grid_col = 1;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::V], false, true);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        let c0 = m.patterns[0].get(0, ch0 + 1, m.channels);
+        assert_eq!(c0.note, 61);
+        assert_eq!(c0.instrument, ins1);
+        assert_eq!(c0.volume, loomtrak::grid::velocity_byte(6));
+        let c1 = m.patterns[0].get(1, ch0 + 1, m.channels);
+        assert_eq!(c1.note, 37);
+        assert_eq!(c1.instrument, ins1);
+        assert_eq!(loomtrak::grid::read_step_velocity(m, 0, 1, 0, 1), Some(8));
+    }
+    // Selection now spans the pasted block: '-' lowers both lit steps at once.
+    app.handle_keys(&[Key::Minus], false, false);
+    {
+        let eng = app.lock();
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 0),
+            Some(5)
+        );
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 1),
+            Some(7)
+        );
+    }
+    // One undo restores both velocity bytes from the bulk adjustment.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 0),
+            Some(6)
+        );
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 1),
+            Some(8)
+        );
+    }
+}
+
+#[test]
+fn grid_generator_dialog_euclid_and_random_tools() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    // Select the whole page (4 columns x 16 steps) and open the generator.
+    app.handle_keys(&[Key::A], false, true);
+    app.handle_keys(&[Key::E], false, true);
+    match app.dialog.as_ref() {
+        Some(Dialog::GridGen(st)) => {
+            assert_eq!((st.col0, st.col1, st.step0, st.step1), (0, 3, 0, 15));
+            assert_eq!(st.mode, GridGenMode::Euclid);
+            assert_eq!((st.pulses, st.cycle, st.rotate), (4, 16, 0));
+        }
+        other => panic!("expected GRID generator dialog, got {other:?}"),
+    }
+    // Modal renders clickable field arrows, Apply and Cancel.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::GridGenAdjust(0, 1)));
+    assert!(spots.iter().any(|h| h.action == Action::GridGenApply));
+    assert!(spots.iter().any(|h| h.action == Action::GridGenCancel));
+
+    // Move to ROTATE, shift it +1, then apply: hits land at 1,5,9,13.
+    app.handle_keys(&[Key::Down, Key::Down, Key::Down, Key::Right], false, false);
+    match app.dialog.as_ref() {
+        Some(Dialog::GridGen(st)) => assert_eq!(st.rotate, 1),
+        _ => panic!("generator dialog closed unexpectedly"),
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    for col in 0..4 {
+        for step in 0..16 {
+            let on = loomtrak::grid::read_step_data(&app.lock().module, 0, col, 0, step).on;
+            assert_eq!(on, matches!(step, 1 | 5 | 9 | 13), "col {col} step {step}");
+        }
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Euclidean 4 pulses / 16 steps"));
+    // Undo removes the generated Euclidean pattern in one step.
+    app.do_undo();
+    assert!(!loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 1));
+
+    // Open again, switch MODE to RANDOM, set DENSITY 8/8, apply -> all on.
+    app.handle_keys(&[Key::E], false, true);
+    app.handle_keys(&[Key::Right], false, false); // toggle MODE
+    match app.dialog.as_ref() {
+        Some(Dialog::GridGen(st)) => assert_eq!(st.mode, GridGenMode::Random),
+        _ => panic!("generator dialog closed unexpectedly"),
+    }
+    // Active field indices for Random: 0 MODE, 1 DENSITY.
+    app.handle_keys(&[Key::Down], false, false);
+    for _ in 0..4 {
+        app.handle_keys(&[Key::Right], false, false);
+    }
+    match app.dialog.as_ref() {
+        Some(Dialog::GridGen(st)) => {
+            assert_eq!(st.density, 8);
+            assert_eq!(
+                st.visible_fields(),
+                vec![GridGenField::Mode, GridGenField::Density]
+            );
+        }
+        _ => panic!("generator dialog closed unexpectedly"),
+    }
+    // Click the APPLY button hotspot while the modal is up.
+    app.handle_keys(&[Key::Down, Key::Up], false, false);
+    assert!(click_spot(&mut app, Action::GridGenApply));
+    assert!(app.dialog.is_none());
+    for col in 0..4 {
+        for step in 0..16 {
+            let data = loomtrak::grid::read_step_data(&app.lock().module, 0, col, 0, step);
+            assert!(data.on, "random 8/8 should light col {col} step {step}");
+            assert_eq!(data.note, loomtrak::grid::GRID_NOTE);
+            assert_eq!(data.level, 8);
+        }
+    }
+    // Esc cancels without editing.
+    app.handle_keys(&[Key::E], false, true);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn grid_rhythm_transform_shortcuts_duplicate_and_undo() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert!(click_spot(&mut app, Action::GridStep(1, 2)));
+    app.grid_sel = Some(GridSelection {
+        anchor_col: 0,
+        anchor_row: 0,
+        col: 1,
+        row: 3,
+    });
+    let hits = |app: &App, page: usize| -> Vec<(usize, usize)> {
+        let eng = app.lock();
+        let mut out = Vec::new();
+        for col in 0..2 {
+            for step in 0..4 {
+                if loomtrak::grid::read_step(&eng.module, 0, col, page, step) {
+                    out.push((col, step));
+                }
+            }
+        }
+        out
+    };
+    assert_eq!(hits(&app, 0), vec![(0, 0), (1, 2)]);
+
+    // Ctrl+Down rotates later (down) by one step; Ctrl+Up reverses it.
+    app.handle_keys(&[Key::Down], false, true);
+    assert_eq!(hits(&app, 0), vec![(0, 1), (1, 3)]);
+    app.handle_keys(&[Key::Up], false, true);
+    assert_eq!(hits(&app, 0), vec![(0, 0), (1, 2)]);
+
+    // F flips the block vertically (time mirror).
+    app.handle_keys(&[Key::F], false, false);
+    assert_eq!(hits(&app, 0), vec![(0, 3), (1, 1)]);
+    // O inverts the 2x4 block: the 6 off steps become on, 2 on become off.
+    app.handle_keys(&[Key::O], false, false);
+    assert_eq!(
+        hits(&app, 0),
+        vec![(0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (1, 3)]
+    );
+    // Ctrl+Right mirrors columns inside the block.
+    app.handle_keys(&[Key::Right], false, true);
+    assert_eq!(
+        hits(&app, 0),
+        vec![(0, 0), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2)]
+    );
+    // Ctrl+D duplicates the block to page 2, switches page, selects the copy.
+    app.handle_keys(&[Key::D], false, true);
+    assert_eq!(app.grid_page, 1);
+    assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 0, 3));
+    assert_eq!(hits(&app, 1), hits(&app, 0));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Duplicated GRID block to page 2"));
+    // Undo removes the duplicated page block in one step.
+    app.do_undo();
+    assert!(hits(&app, 1).is_empty());
+    assert!(!hits(&app, 0).is_empty());
 }

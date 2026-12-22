@@ -746,6 +746,9 @@ you can see them on first launch.
 instruments are columns left-to-right and time runs top-to-bottom. Each column
 writes into one ordinary pattern channel, so GRID patterns play, render to WAV
 and export to XM/MOD like any other tracker data — no special playback engine.
+Steps carry per-step velocity (XM volume column) and real notes, and a small
+rhythm toolkit (Euclidean, random fill, rotate, flip, mirror, invert,
+duplicate) sketches and varies patterns without leaving the grid.
 
 ### Creating a GRID
 
@@ -781,7 +784,17 @@ and export to XM/MOD like any other tracker data — no special playback engine.
 | Control | Action |
 |---|---|
 | **GRID CHANNELS** `<` / `>` / **AUTO** (setup) | Choose the target start channel (`Left`/`Right`, `Home` resets AUTO); occupied target channels are overwritten |
-| Click a step cell | Toggle a C-4 note + the column's instrument at that pattern row (undoable) |
+| Click a step cell | Toggle a hit (column root note + instrument) at that pattern row (undoable) |
+| Piano keys (`Z S X D C V ...` / `Q 2 W 3 E ...`) | Write a real note into the cursor step (turns it on; keeps velocity) |
+| `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
+| `-` / `=` | Lower/raise velocity level 1..8 of the cursor step, or every lit step in the selection |
+| **ROOT** button | Latch the selected column's default/root note; press a piano key to set it (`Esc` cancels) |
+| `Ctrl+E` | Open the generator dialog (EUCLIDEAN or RANDOM fill) for the selection or current column × page |
+| `Ctrl+Up` / `Ctrl+Down` | Rotate the target block up/earlier or down/later by one step |
+| `F` | Flip the target block vertically (reverse time) |
+| `O` | Invert on/off steps in the target block |
+| `Ctrl+Left` / `Ctrl+Right` | Mirror the target block's column order left/right |
+| `Ctrl+D` | Duplicate the target block to the next 16-step page and select it |
 | `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (blue/cyan highlight) |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` pastes at the cursor) |
 | Left click after copying | Paste the copied block anchored at the clicked cell (the selection moves to the pasted block, so clicks stamp it again until `Esc`) |
@@ -810,15 +823,45 @@ and export to XM/MOD like any other tracker data — no special playback engine.
   audible and no row filter.
 - **Beat copy/paste:** hold `Shift` and drag across step cells to select a
   block of columns and steps (no steps toggle while selecting; `Shift`+arrows
-  extends from the cursor too). `Ctrl+C` copies the block's on/off beat pattern
-  and `Ctrl+X` cuts it (clearing the selected hits in one undo step). After
-  copying, a plain **left click** on another cell pastes the block anchored
-  there: on steps write C-4 hits using each destination column's instrument, and
-  off steps clear matching destination steps inside the block (unrelated
-  events are left alone). The selection follows the pasted block, so clicking
-  other cells stamps the beat again; `Esc` clears the selection (the clipboard
-  remains for `Ctrl+V`). Pasting clips at the current 16-step page and last
-  column, and is a single undoable pattern edit.
+  extends from the cursor too). `Ctrl+C` copies the block's on/off steps with
+  their notes and velocity levels, and `Ctrl+X` cuts it (clearing the selected
+  hits in one undo step). After copying, a plain **left click** on another cell
+  pastes the block anchored there: on steps write the copied note/velocity using
+  each destination column's instrument, and off steps clear matching
+  destination steps inside the block (unrelated events are left alone). The
+  selection follows the pasted block, so clicking other cells stamps the beat
+  again; `Esc` clears the selection (the clipboard remains for `Ctrl+V`).
+  Pasting clips at the current 16-step page and last column, and is a single
+  undoable pattern edit.
+- **Velocity / accents:** every hit has a velocity level 1–8, stored as an
+  ordinary XM volume-column set-volume byte (`08`, `10`, ..., `40`; full level
+  8 is implicit so default hits add no volume column). Level 1 draws a short
+  bar and level 8 fills the cell; level 6–7 make good accents. `-` / `=` lower
+  or raise the cursor step by one level, or adjust every lit step in the
+  selected block at once. Velocity plays, renders to WAV and exports to
+  XM; MOD export converts set-volume to `Cxx` as usual.
+- **Notes & root notes:** the column header/info strip shows `ROOT C-4` by
+  default (clicks and generators write that note). Press a piano key on a step
+  to write an absolute note (current octave, `[`/`]` to change); pitched cells
+  show their note name over the bar. Click **ROOT** for the selected column and
+  press a piano key to set its default/root note — existing hits keep their own
+  notes, while new clicks and generators use the root. Root notes are stored in the `.loomtrak` `GRID` chunk and are
+  ignored by XM/MOD export (the resulting notes export normally).
+- **Rhythm tools:** operations target the selected block if there is one, or
+  the current column across the current page otherwise (except horizontal
+  mirror, which needs at least two selected columns). `Ctrl+Up`/`Ctrl+Down`
+  rotate steps cyclically in time; `F` flips the time order; `O` inverts on/off;
+  `Ctrl+Left`/`Ctrl+Right` mirror columns; `Ctrl+D` copies the block to the
+  next page, switches there and selects the copy. Each operation is a single
+  undoable edit, preserves unrelated pattern events, and writes ordinary
+  pattern cells (new hits use the column root note at full velocity).
+- **Generator dialog (`Ctrl+E`):** opens for the selected block or current
+  column × page. `Up`/`Down` or `Tab` chooses a field, `Left`/`Right` (or the
+  modal `-`/`+` buttons) adjusts it, `Enter` applies and `Esc` cancels. MODE
+  switches between **EUCLIDEAN** (PULSES, CYCLE STEPS, ROTATE; rhythm tiles
+  across the target steps per column) and **RANDOM FILL** (DENSITY 1/8–8/8 per
+  step, independently per column). The dialog header shows the target columns
+  and steps; applying is one undo step.
 - **Layout & headers:** the step gutter lists ordinary pattern row numbers
   (`00`–`0F` per page) top-to-bottom with beat bands every four rows; each
   column header shows `CHxx-II` (channel and instrument slot), and the strip
@@ -842,9 +885,11 @@ and export to XM/MOD like any other tracker data — no special playback engine.
   instrument group/kit; collapsing it in Pattern hides the lanes visually but
   does not silence GRID playback.
 - **Persistence:** `.loomtrak` stores the GRID setup in a trailing `GRID` chunk
-  along with `GRPS`/`IGRP`; XM/MOD export keeps the resulting channels and notes
-  and ignores the GRID device binding. Changing the module channel count below
-  the GRID block clamps or drops an invalid device.
+  along with `GRPS`/`IGRP` (column root notes are appended when non-default;
+  older projects without them load with `C-4` roots). XM/MOD export keeps the
+  resulting channels, notes and velocity bytes and ignores the GRID device
+  binding. Changing the module channel count below the GRID block clamps or
+  drops an invalid device.
 
 ---
 

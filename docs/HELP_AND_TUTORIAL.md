@@ -79,7 +79,7 @@ Visualizer.
 - Sound Lab
 - Exporting WAV progress dialog
 - Lane Source picker
-- GRID instrument picker (uses the GRID help topic)
+- GRID instrument picker and GRID generator dialog (use the GRID help topic)
 - Add Instrument chooser (new blank, WAV, Starter Kit, drum kits)
 - Song / Songs in Folder dialog (Open/New/Save/Save As/Project/Export + folder list)
 - Song Info

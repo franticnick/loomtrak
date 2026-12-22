@@ -41,6 +41,7 @@ pub(super) fn draw_modal(
         Dialog::LanePicker(state) => draw_lane_picker_modal(f, eng, state, spots),
         Dialog::SongList(state) => draw_song_list_modal(f, state, spots),
         Dialog::GridInstrument(state) => draw_grid_picker_modal(f, eng, state, spots),
+        Dialog::GridGen(state) => draw_grid_gen_modal(f, state, spots),
         Dialog::AddInstrument => draw_add_instrument_modal(f, spots),
         Dialog::SongInfo => draw_song_info_modal(f, app, eng, spots),
         Dialog::ImportNotes(state) => draw_import_notes_modal(f, state, spots),
@@ -650,6 +651,95 @@ pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: 
         false,
     );
     spot(spots, x + w - 92, y + h - 28, 80, 16, Action::SongListClose);
+}
+
+pub(super) fn draw_grid_gen_modal(f: &mut Frame, state: &GridGenState, spots: &mut Vec<Hotspot>) {
+    let w = 560;
+    let h = 236;
+    let x = (SCREEN_W as i32 - w) / 2;
+    let y = (SCREEN_H as i32 - h) / 2;
+    let title = format!("GRID GENERATOR   {}", state.bounds_summary());
+    modal_frame(f, spots, x, y, w, h, &title);
+    let desc = match state.mode {
+        GridGenMode::Euclid => {
+            "Euclidean rhythm (tiled across the target steps). Rotate shifts hits later."
+        }
+        GridGenMode::Random => {
+            "Random fill: each step is lit with the chosen density (8/8 = every step)."
+        }
+    };
+    for (i, line) in wrap_text(desc, 64).iter().take(2).enumerate() {
+        f.text(x + 12, y + 24 + i as i32 * 10, line, LGRAY);
+    }
+    let fields = state.visible_fields();
+    let mut fy = y + 52;
+    for (idx, field) in fields.iter().enumerate() {
+        let active = idx == state.active;
+        f.text(
+            x + 14,
+            fy,
+            &format!(
+                "{}{}",
+                if active { "> " } else { "  " },
+                GridGenState::field_label(*field)
+            ),
+            if active { YELLOW } else { LBLUE },
+        );
+        let val = state.field_value(*field);
+        let minus_x = x + w - 152;
+        let val_x = x + w - 132;
+        let plus_x = x + w - 60;
+        f.button(minus_x, fy - 3, 16, 14, "-", WHITE, 0x000066, false);
+        spot(
+            spots,
+            minus_x,
+            fy - 3,
+            16,
+            14,
+            Action::GridGenAdjust(idx, -1),
+        );
+        f.fill(val_x, fy - 3, 66, 14, 0x000008);
+        f.rect(
+            val_x,
+            fy - 3,
+            66,
+            14,
+            if active { YELLOW } else { PANEL_LINE_DIM },
+        );
+        let vx = val_x + (66 - val.chars().count() as i32 * 8) / 2;
+        f.text(
+            vx.max(val_x + 2),
+            fy,
+            &val,
+            if active { YELLOW } else { WHITE },
+        );
+        f.button(plus_x, fy - 3, 16, 14, "+", WHITE, 0x000066, false);
+        spot(spots, plus_x, fy - 3, 16, 14, Action::GridGenAdjust(idx, 1));
+        fy += 24;
+    }
+    f.text(
+        x + 12,
+        y + h - 46,
+        "Up/Down field   Left/Right adjust   Enter apply   Esc cancel",
+        0x6688AA,
+    );
+    if !state.message.is_empty() {
+        f.text_lim(x + 12, y + h - 32, &state.message, LRED, 66);
+    }
+    let by = y + h - 26;
+    f.button(x + 12, by, 120, 18, "APPLY [Enter]", WHITE, 0x000066, true);
+    spot(spots, x + 12, by, 120, 18, Action::GridGenApply);
+    f.button(
+        x + w - 112,
+        by,
+        100,
+        18,
+        "CANCEL [Esc]",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(spots, x + w - 112, by, 100, 18, Action::GridGenCancel);
 }
 
 pub(super) fn draw_grid_picker_modal(

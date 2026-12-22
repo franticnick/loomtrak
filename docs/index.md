@@ -81,11 +81,13 @@ discoverable.
     Turn any sidebar instrument group into a tracker-style 16-step grid where each
     column owns one channel in a matching channel group and rows run top-to-bottom.
     Choose the target start channel on setup (occupied channels are overwritten),
-    start from the demo groups or five built-in procedural drum kits, toggle C-4
-    notes straight into the pattern, swap column instruments independently, and
-    append/remove only the last column, and Shift-drag a beat block to copy it
-    and left-click another cell to paste it there. Steps are ordinary pattern
-    data and export to XM/MOD normally.
+    start from the demo groups or five built-in procedural drum kits, toggle hits
+    straight into the pattern, set per-step velocity (XM volume column) and real
+    notes with per-column root notes, swap column instruments independently, and
+    append/remove only the last column. Shift-drag a beat block to copy/paste it
+    with notes and velocity; Ctrl+E runs a Euclidean/random-fill generator and
+    shortcuts rotate, flip, mirror, invert or duplicate blocks. Steps are ordinary
+    pattern data and export to XM/MOD normally.
 
     [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-shiftf5-ctrlshiftb)
 

@@ -111,6 +111,13 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         push_u32(&mut out, grid.base_channel as u32);
         push_u32(&mut out, grid.columns.len() as u32);
         out.extend_from_slice(&grid.columns);
+        // Optional per-column root notes (appended only when non-default, so
+        // ordinary GRID projects keep the original trailing chunk shape).
+        if grid.notes.len() == grid.columns.len()
+            && grid.notes.iter().any(|&n| n != DEFAULT_GRID_NOTE)
+        {
+            out.extend_from_slice(&grid.notes);
+        }
     }
     Ok(out)
 }
@@ -271,10 +278,24 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 }
                 columns.push(ins);
             }
+            // Newer projects append one root note byte per column after the
+            // columns; older projects end right after the column bytes.
+            let mut notes = vec![DEFAULT_GRID_NOTE; column_count];
+            if data.len() - pos == column_count {
+                for note in &mut notes {
+                    let n = data[pos];
+                    pos += 1;
+                    if !(1..=96).contains(&n) {
+                        return format_err("invalid LoomTrak project GRID note");
+                    }
+                    *note = n;
+                }
+            }
             module.grid = Some(GridDevice {
                 name,
                 base_channel,
                 columns,
+                notes,
             });
             saw_grid = true;
         } else {
@@ -402,12 +423,33 @@ mod tests {
             name: "KIT".into(),
             base_channel: 4,
             columns: vec![1, 2, 3],
+            notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
         });
         let bytes = encode_project(&m).unwrap();
         assert!(bytes.windows(4).any(|w| w == b"GRID"));
         let loaded = parse_project(&bytes).unwrap();
         assert_eq!(loaded.grid, m.grid);
         assert_eq!(loaded.channel_groups, m.channel_groups);
+    }
+
+    #[test]
+    fn project_legacy_grid_chunk_without_root_notes_defaults_to_c4() {
+        let mut m = Module::new(12);
+        m.grid = Some(GridDevice {
+            name: "KIT".into(),
+            base_channel: 4,
+            columns: vec![1, 2, 3],
+            notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
+        });
+        let bytes = encode_project(&m).unwrap();
+        // Legacy GRID chunks end right after the column bytes; strip the three
+        // appended root-note bytes to simulate one.
+        let legacy = &bytes[..bytes.len() - 3];
+        let loaded = parse_project(legacy).unwrap();
+        assert_eq!(
+            loaded.grid.unwrap().notes,
+            vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE]
+        );
     }
 
     #[test]

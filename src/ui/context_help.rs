@@ -122,7 +122,7 @@ impl HelpTarget {
             Dialog::WavExport => HelpTarget::WavExport,
             Dialog::LanePicker(_) => HelpTarget::LanePicker,
             Dialog::SongList(_) => HelpTarget::SongList,
-            Dialog::GridInstrument(_) => HelpTarget::Grid,
+            Dialog::GridInstrument(_) | Dialog::GridGen(_) => HelpTarget::Grid,
             Dialog::AddInstrument => HelpTarget::Instrument,
             Dialog::ImportNotes(_) => HelpTarget::ImportNotes,
             Dialog::SongInfo => HelpTarget::SongInfo,
@@ -551,21 +551,21 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: set start channel with < >/AUTO, then pick a group or kit (occupied channels are overwritten). Editor: +COL/-LAST, PICK, pages, NEW PAT; F5/Play=grid page, F6/PTN or PLAY PAT=full pattern."),
-    i("Column grid", "Each column = one channel + instrument (header CHxx-II); click a 16-step cell to toggle a C-4 pattern note. Shift+drag selects a beat block; after Ctrl+C, left-click another cell to paste it there (off steps clear matching destination steps). Column headers open the instrument picker."),
-    i("Rows & columns", "Rows run top-to-bottom like Pattern. Columns append/remove only at the last (rightmost) column; each maps to a contiguous grouped channel. Copy/cut/paste blocks with Ctrl+C/X/V (clipped to the page); all edits are ordinary undoable pattern/module changes."),
-    i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and the selected GRID column/row. Esc clears a GRID selection before leaving the screen."),
+    i("GRID controls", "Setup: < >/AUTO sets start channel, then pick a group or kit (occupied channels overwrite). Editor: +COL/-LAST, PICK, ROOT, pages, NEW PAT; F5=grid page, F6/PLAY PAT=full pattern."),
+    i("Column grid", "Each column = one channel + instrument (CHxx-II); click a step to toggle a hit. Hits are ordinary pattern cells: velocity 1..8 lives in the XM volume column (bar width), piano keys write real notes, ROOT latches the column default note, and beat copy/paste carries note+velocity."),
+    i("Rhythm tools", "Ctrl+E opens the generator (EUCLIDEAN pulses/cycle/rotate or RANDOM fill density) for the selection or current column x page. Ctrl+Up/Down rotates time, F flips time, Ctrl+Left/Right mirrors columns, O inverts on/off, Ctrl+D duplicates to the next page. Each tool is one undo step."),
+    i("Rows & status", "Rows run top-to-bottom; columns append/remove only at the last column. Blocks clip to the page; root notes persist in .loomtrak and export keeps notes/volume. Status shows hints and selection; Esc clears latch then selection."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
-    k("F5 / Play", "Preview GRID page only"),
-    k("F6 / PTN", "Play full pattern"),
-    k("Arrows", "Move; Shift = select block"),
+    k("F5 / F6", "Preview page / full pattern"),
+    k("Arrows / Shift", "Move / select block"),
     k("Space / Enter", "Toggle selected step"),
+    k("Piano keys [ ]", "Write note; octave down/up"),
+    k("- / =", "Velocity level 1..8"),
+    k("Ctrl+E", "Euclid / random generator"),
+    k("Ctrl+Up/Dn F O", "Rotate / flip / invert block"),
     k("Ctrl+C / X / V", "Copy/cut/paste; click places"),
-    k("I", "Pick column instrument"),
-    k("Ins / Del", "Append / remove last column"),
-    k("PgUp / PgDn", "Page; Esc clears selection"),
 ];
 
 static VIS_BLOCKS: &[HelpBlock] = &[
@@ -1203,7 +1203,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::Grid => HelpTopic {
             title: "GRID STEP SEQUENCER",
             tagline: "Generic step grid over pattern channels",
-            summary: "Create a GRID from an instrument group or built-in drum kit. Each column maps to one channel in a matching channel group while time runs top-to-bottom; steps write ordinary C-4 notes/instruments into the current pattern, so playback and XM/MOD export need no special handling.",
+            summary: "Create a GRID from an instrument group or built-in drum kit. Each column maps to one channel in a matching channel group while time runs top-to-bottom; steps write ordinary pattern notes with velocity and pitch into the current pattern, so playback and XM/MOD export need no special handling.",
             blocks: GRID_BLOCKS,
             items: GRID_ITEMS,
             keys: GRID_KEYS,

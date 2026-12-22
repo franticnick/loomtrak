@@ -28,6 +28,7 @@ impl App {
                 self.grid_sel = None;
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
+                self.grid_note_latch = false;
                 self.map_drag_active = false;
                 self.map_drag_moved = false;
                 self.map_drag_changed = false;
@@ -63,8 +64,15 @@ impl App {
             Action::GridPickCancel => {
                 self.dialog = None;
             }
+            Action::GridColumnRoot => self.grid_toggle_root_latch(),
             Action::GridPagePrev => self.grid_page_step(-1),
             Action::GridPageNext => self.grid_page_step(1),
+            Action::GridGenApply => self.grid_generate_apply(),
+            Action::GridGenCancel => {
+                self.dialog = None;
+                self.set_status("GRID generator closed");
+            }
+            Action::GridGenAdjust(field, delta) => self.grid_gen_adjust_field(field, delta),
             Action::DeckScopeToggle => {
                 self.deck_spectrum = !self.deck_spectrum;
                 self.set_status(if self.deck_spectrum {
