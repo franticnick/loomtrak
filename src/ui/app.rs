@@ -30,6 +30,7 @@ mod arranger;
 mod editing;
 mod files;
 mod fx_assist_ops;
+mod groups;
 mod pattern_tools_ops;
 mod playback;
 mod samples;
@@ -232,6 +233,18 @@ pub enum Action {
     DeckScopeToggle,
     /// Cycle to the next built-in colour theme preset.
     ThemeCycle,
+    /// Create a channel group from the selected channel range (or cursor channel).
+    GroupCreate,
+    /// Select a channel-group header in the Pattern editor.
+    GroupSelect(usize),
+    /// Collapse/expand a channel group.
+    GroupToggle(usize),
+    /// Collapse/expand the selected group / group under the cursor.
+    GroupToggleSelected,
+    /// Remove the selected group (channels remain).
+    GroupRemoveSelected,
+    /// Rename the selected group via prompt.
+    GroupRenameSelected,
     PlaySong,
     PlayPattern,
     PlayFromCursor,
@@ -461,6 +474,7 @@ pub enum PromptAction {
     RenameTracker,
     RenameInstrument(u8),
     RenameSample(u8, usize),
+    RenameGroup(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -825,6 +839,8 @@ pub struct App {
     /// Pattern block selection and clipboard.
     pub pattern_sel: Option<PatternSelection>,
     pub pattern_clip: Option<PatternClip>,
+    /// Selected channel-group header in the Pattern editor, if any.
+    pub selected_group: Option<usize>,
     /// Field filter used by block and whole-track copy/cut/paste.
     pub copy_scope: CopyScope,
     /// Live Jam clip launcher state.
@@ -991,6 +1007,7 @@ impl App {
             follow_playback: true,
             pattern_sel: None,
             pattern_clip: None,
+            selected_group: None,
             copy_scope: CopyScope::All,
             jam_page: 0,
             jam_scale: 1,
@@ -1142,6 +1159,11 @@ impl App {
         let __engine_arc = Arc::clone(&self.engine);
         let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
         let ch = eng.module.channels.max(1);
+        if let Some(idx) = self.selected_group {
+            if idx >= eng.module.channel_groups.len() {
+                self.selected_group = None;
+            }
+        }
         if self.cursor_channel >= ch {
             self.cursor_channel = ch - 1;
         }
@@ -1153,14 +1175,49 @@ impl App {
         if self.cursor_row >= rows {
             self.cursor_row = rows.saturating_sub(1);
         }
-        let max_scroll_ch = ch.saturating_sub(PAT_VISIBLE_CHANNELS);
-        if self.scroll_channel > max_scroll_ch {
-            self.scroll_channel = max_scroll_ch;
-        }
-        if self.cursor_channel < self.scroll_channel {
-            self.scroll_channel = self.cursor_channel;
-        } else if self.cursor_channel >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
-            self.scroll_channel = self.cursor_channel + 1 - PAT_VISIBLE_CHANNELS;
+        if self.screen == Screen::Pattern {
+            let lanes = eng.module.pattern_lanes();
+            let max_scroll = lanes.len().saturating_sub(PAT_VISIBLE_CHANNELS);
+            if self.scroll_channel > max_scroll {
+                self.scroll_channel = max_scroll;
+            }
+            let visible: Vec<(usize, usize)> = lanes
+                .iter()
+                .enumerate()
+                .filter_map(|(li, lane)| match lane {
+                    PatternLane::Channel(ch) => Some((li, *ch)),
+                    PatternLane::Group(_) => None,
+                })
+                .collect();
+            if !visible.is_empty() {
+                let chosen = visible
+                    .iter()
+                    .find(|(_, c)| *c == self.cursor_channel)
+                    .copied()
+                    .or_else(|| {
+                        visible
+                            .iter()
+                            .find(|(_, c)| *c >= self.cursor_channel)
+                            .copied()
+                    })
+                    .unwrap_or_else(|| *visible.last().unwrap());
+                self.cursor_channel = chosen.1;
+                if chosen.0 < self.scroll_channel {
+                    self.scroll_channel = chosen.0;
+                } else if chosen.0 >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
+                    self.scroll_channel = chosen.0 + 1 - PAT_VISIBLE_CHANNELS;
+                }
+            }
+        } else {
+            let max_scroll_ch = ch.saturating_sub(PAT_VISIBLE_CHANNELS);
+            if self.scroll_channel > max_scroll_ch {
+                self.scroll_channel = max_scroll_ch;
+            }
+            if self.cursor_channel < self.scroll_channel {
+                self.scroll_channel = self.cursor_channel;
+            } else if self.cursor_channel >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
+                self.scroll_channel = self.cursor_channel + 1 - PAT_VISIBLE_CHANNELS;
+            }
         }
         if self.cursor_row < self.scroll_row {
             self.scroll_row = self.cursor_row;

@@ -389,6 +389,7 @@ impl App {
                 self.redo.clear();
                 self.pattern_sel = None;
                 self.pattern_clip = None;
+                self.selected_group = None;
                 self.selected_order = 0;
                 self.order_scroll = 0;
                 self.deck_order_scroll = 0;
@@ -607,6 +608,7 @@ impl App {
         self.redo.clear();
         self.pattern_sel = None;
         self.pattern_clip = None;
+        self.selected_group = None;
         self.selected_order = 0;
         self.order_scroll = 0;
         self.deck_order_scroll = 0;
@@ -785,6 +787,7 @@ impl App {
             PromptAction::RenameTracker => "rename author",
             PromptAction::RenameInstrument(_) => "rename instrument",
             PromptAction::RenameSample(..) => "rename sample",
+            PromptAction::RenameGroup(_) => "rename group",
         };
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
@@ -824,6 +827,17 @@ impl App {
                         let new_name: String = trimmed.chars().take(22).collect();
                         if s.name != new_name {
                             s.name = new_name;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            PromptAction::RenameGroup(idx) => {
+                if let Some(g) = eng.module.channel_groups.get_mut(idx) {
+                    if !trimmed.is_empty() {
+                        let new_name: String = trimmed.chars().take(MAX_GROUP_NAME_CHARS).collect();
+                        if g.name != new_name {
+                            g.name = new_name;
                             changed = true;
                         }
                     }

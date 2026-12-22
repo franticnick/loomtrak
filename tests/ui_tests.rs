@@ -19,11 +19,11 @@ use loomtrak::ui::layout::{
     DECK_ORDER_SCROLL_Y, DECK_ORDER_VISIBLE, FILE_SCROLL_H, FILE_SCROLL_X, FILE_SCROLL_Y,
     LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y, LANE_PICKER_VISIBLE,
     ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE, PATTERN_ROWS_SCROLL_H,
-    PATTERN_ROWS_SCROLL_X, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W, PAT_CH_TRACK_X,
-    PAT_GUTTER, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
-    SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE,
-    SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H,
-    SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
+    PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W,
+    PAT_CH_TRACK_X, PAT_GUTTER, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_ROWS,
+    SIDEBAR_INSTRUMENTS_SCROLL_H, SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y,
+    SIDEBAR_INSTRUMENTS_VISIBLE, SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y,
+    SIDEBAR_MIX_ROW_H, SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
 };
 use loomtrak::ui::render;
 use loomtrak::ui::theme::{self, Theme};
@@ -6462,4 +6462,183 @@ fn theme_cycle_hotkey_manual_button_and_render() {
             assert_ne!(a.px, classic_frame.px);
         }
     }
+}
+
+#[test]
+fn channel_groups_create_select_collapse_rename_remove_and_undo() {
+    let mut m = Module::new(8);
+    m.patterns[0] = Pattern::new(8, 8);
+    m.patterns[0].set(
+        0,
+        2,
+        8,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.cursor_channel = 1;
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 0,
+        anchor_ch: 1,
+        row: 3,
+        ch: 3,
+    });
+    // Ctrl+G groups the selected contiguous channel range.
+    app.handle_keys(&[Key::G], false, true);
+    let (len, g) = {
+        let eng = app.lock();
+        (
+            eng.module.channel_groups.len(),
+            eng.module.channel_groups[0].clone(),
+        )
+    };
+    assert_eq!(len, 1);
+    assert_eq!(g.name, "GROUP 1");
+    assert_eq!((g.start, g.count, g.collapsed), (1, 3, false));
+    assert_eq!(app.selected_group, Some(0));
+    assert!(app.pattern_sel.is_none());
+    {
+        let eng = app.lock();
+        let lanes = eng.module.pattern_lanes();
+        assert_eq!(lanes[0], PatternLane::Channel(0));
+        assert_eq!(lanes[1], PatternLane::Group(0));
+        assert_eq!(lanes[2], PatternLane::Channel(1));
+        assert_eq!(lanes[3], PatternLane::Channel(2));
+        assert_eq!(lanes[4], PatternLane::Channel(3));
+        assert_eq!(lanes[5], PatternLane::Channel(4));
+    }
+    // Header exposes a select hotspot and an arrow toggle hotspot.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GroupSelect(0)));
+    assert!(spots.iter().any(|h| h.action == Action::GroupToggle(0)));
+    assert!(click_spot(&mut app, Action::GroupSelect(0)));
+    assert_eq!(app.selected_group, Some(0));
+
+    // Clicking the arrow collapses the group, moves the cursor out of the
+    // hidden channels, and hides those channel lanes from clicks/navigation.
+    assert!(click_spot(&mut app, Action::GroupToggle(0)));
+    assert!(app.lock().module.channel_groups[0].collapsed);
+    assert_eq!(app.cursor_channel, 4);
+    {
+        let eng = app.lock();
+        let lanes = eng.module.pattern_lanes();
+        assert!(lanes.contains(&PatternLane::Group(0)));
+        assert!(!lanes.contains(&PatternLane::Channel(2)));
+        assert!(!lanes.contains(&PatternLane::Channel(3)));
+    }
+    assert_eq!(
+        app.lock().module.visible_pattern_channels(),
+        vec![0, 4, 5, 6, 7]
+    );
+    // Clicking the group header lane rows does not edit or select a hidden channel.
+    let group_slot = {
+        let eng = app.lock();
+        eng.module
+            .pattern_lanes()
+            .iter()
+            .position(|l| *l == PatternLane::Group(0))
+            .unwrap()
+    };
+    let gx = PAT_GUTTER + group_slot as i32 * PAT_CELL_W + PAT_CELL_W / 2;
+    let gy = PAT_ROWS_Y + 5;
+    app.handle_mouse(gx, gy, true, false, None);
+    app.handle_mouse(gx, gy, false, false, None);
+    assert_eq!(app.cursor_channel, 4);
+    // Tab skips collapsed channels.
+    app.handle_keys(&[Key::Tab], false, false);
+    assert_eq!(app.cursor_channel, 5);
+
+    // Selecting the header and pressing Enter expands the group again.
+    assert!(click_spot(&mut app, Action::GroupSelect(0)));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(!app.lock().module.channel_groups[0].collapsed);
+    assert!(app
+        .lock()
+        .module
+        .pattern_lanes()
+        .contains(&PatternLane::Channel(2)));
+
+    // R opens the rename prompt; committing updates the group name.
+    assert!(click_spot(&mut app, Action::GroupSelect(0)));
+    app.handle_keys(&[Key::R], false, false);
+    match &app.dialog {
+        Some(Dialog::Prompt {
+            action: PromptAction::RenameGroup(0),
+            ..
+        }) => {}
+        other => panic!("expected group rename prompt, got {other:?}"),
+    }
+    if let Some(Dialog::Prompt { value, .. }) = app.dialog.as_mut() {
+        *value = "DRUMS".into();
+    }
+    app.commit_prompt();
+    assert_eq!(app.lock().module.channel_groups[0].name, "DRUMS");
+    assert_eq!(app.lock().module.patterns[0].get(0, 2, 8).note, 49);
+
+    // Delete on the selected group header ungroups it without touching cells.
+    app.selected_group = Some(0);
+    app.handle_keys(&[Key::Delete], false, false);
+    assert!(app.lock().module.channel_groups.is_empty());
+    assert_eq!(app.lock().module.channels, 8);
+    assert_eq!(app.lock().module.patterns[0].get(0, 2, 8).note, 49);
+    assert!(app.selected_group.is_none());
+    // Undo restores the removed group.
+    app.handle_keys(&[Key::Z], false, true);
+    assert_eq!(app.lock().module.channel_groups.len(), 1);
+    assert_eq!(app.lock().module.channel_groups[0].name, "DRUMS");
+
+    // Ctrl+Shift+G collapses the group under the cursor without selecting it.
+    app.cursor_channel = 2;
+    app.selected_group = None;
+    app.handle_keys(&[Key::G], true, true);
+    assert!(app.lock().module.channel_groups[0].collapsed);
+    assert_eq!(app.cursor_channel, 4);
+}
+
+#[test]
+fn collapsed_all_channels_blocks_editing_and_groups_persist_in_projects() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Pattern;
+    app.cursor_channel = 0;
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 0,
+        anchor_ch: 0,
+        row: 0,
+        ch: 3,
+    });
+    app.handle_keys(&[Key::G], false, true);
+    assert_eq!(app.lock().module.channel_groups.len(), 1);
+    assert!(click_spot(&mut app, Action::GroupToggle(0)));
+    assert!(app.lock().module.visible_pattern_channels().is_empty());
+    app.handle_keys(&[Key::Escape], false, false);
+    app.edit_mode = true;
+    let before = app.lock().module.patterns[0].get(0, 0, 4).note;
+    app.handle_keys(&[Key::Z], false, false);
+    assert_eq!(app.lock().module.patterns[0].get(0, 0, 4).note, before);
+    assert!(app.status_message().unwrap_or("").contains("collapsed"));
+
+    // .loomtrak keeps groups; XM save drops them.
+    let dir = temp_dir("group_project");
+    let mut m = Module::new(4);
+    m.channel_groups = vec![ChannelGroup {
+        name: "LEADS".into(),
+        start: 1,
+        count: 2,
+        collapsed: true,
+    }];
+    let proj = dir.join("groups.loomtrak");
+    loomtrak::project::write_project(&proj, &m).unwrap();
+    let (loaded, _) = loomtrak::load_module_with_notes(&proj).unwrap();
+    assert_eq!(loaded.channel_groups, m.channel_groups);
+    let xm_path = dir.join("groups.xm");
+    loomtrak::save_module(&xm_path, &m).unwrap();
+    let (xm_loaded, _) = loomtrak::load_module_with_notes(&xm_path).unwrap();
+    assert!(xm_loaded.channel_groups.is_empty());
 }

@@ -28,6 +28,12 @@ impl App {
                 }
             }
             Action::ThemeCycle => self.cycle_theme(),
+            Action::GroupCreate => self.create_channel_group(),
+            Action::GroupSelect(idx) => self.select_channel_group(idx),
+            Action::GroupToggle(idx) => self.toggle_channel_group(idx),
+            Action::GroupToggleSelected => self.toggle_current_group(),
+            Action::GroupRemoveSelected => self.remove_selected_group(),
+            Action::GroupRenameSelected => self.open_rename_group(),
             Action::DeckScopeToggle => {
                 self.deck_spectrum = !self.deck_spectrum;
                 self.set_status(if self.deck_spectrum {

@@ -67,7 +67,8 @@ discoverable.
     (`Ctrl+1`–`9`), insert/delete row, mouse-drag block selection (with edge
     auto-scroll and channel-header track selection), whole-track copy/paste with
     copy scopes, Pattern Tools, pattern wrap, chord mode, global undo/redo and
-    **FX Assist** to edit without memorizing hex.
+    **FX Assist** to edit without memorizing hex. Group contiguous channels into
+    collapsible lanes with `Ctrl+G` (saved in `.loomtrak` projects).
 
     [:octicons-arrow-right-24: Pattern editor](USER_GUIDE.md#4-pattern-editor-basics-f2)
 

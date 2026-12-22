@@ -10,6 +10,8 @@ pub const MAX_CHANNELS: usize = 32;
 pub const MAX_PATTERNS: usize = 256;
 pub const MAX_ORDERS: usize = 256;
 pub const MAX_INSTRUMENTS: usize = 128;
+pub const MAX_CHANNEL_GROUPS: usize = 32;
+pub const MAX_GROUP_NAME_CHARS: usize = 20;
 pub const MAX_ENVELOPE_POINTS: usize = 12;
 pub const MAX_SAMPLES_PER_INSTRUMENT: usize = 16;
 pub const DEFAULT_ROWS: usize = 64;
@@ -641,6 +643,27 @@ impl Arranger {
     }
 }
 
+/// Non-destructive display grouping of contiguous channels in the Pattern
+/// editor. Stored in `.loomtrak` projects; XM/MOD exports ignore it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelGroup {
+    pub name: String,
+    /// First channel (0-based).
+    pub start: usize,
+    /// Number of contiguous channels covered.
+    pub count: usize,
+    /// Whether the member channel lanes are hidden in the Pattern editor.
+    pub collapsed: bool,
+}
+
+/// One lane in the Pattern editor layout: either a group header or a real
+/// channel cell column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternLane {
+    Group(usize),
+    Channel(usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: String,
@@ -662,6 +685,8 @@ pub struct Module {
     /// Optional Song Arranger lanes. `None` is the classic XM/MOD identity
     /// layout (every channel uses its order's pattern).
     pub arranger: Option<Arranger>,
+    /// Non-destructive Pattern editor channel groups (`.loomtrak` only).
+    pub channel_groups: Vec<ChannelGroup>,
     pub path: Option<PathBuf>,
     pub modified: bool,
 }
@@ -692,6 +717,7 @@ impl Module {
             speed: 6,
             bpm: 125,
             arranger: None,
+            channel_groups: Vec::new(),
             path: None,
             modified: false,
         }
@@ -1059,6 +1085,105 @@ impl Module {
         Some((smp, smp_idx, ins_idx))
     }
 
+    /// Pattern editor lanes: group headers plus member channels when expanded
+    /// (or only the header when collapsed), with ungrouped channels inline.
+    pub fn pattern_lanes(&self) -> Vec<PatternLane> {
+        let total = self.channels.clamp(1, MAX_CHANNELS);
+        let mut lanes = Vec::new();
+        let mut ch = 0usize;
+        let mut groups: Vec<(usize, &ChannelGroup)> = self
+            .channel_groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.count > 0 && g.start < total)
+            .collect();
+        groups.sort_by_key(|(_, g)| g.start);
+        for (gi, g) in groups {
+            let start = g.start.min(total);
+            let end = g.start.saturating_add(g.count).min(total);
+            if start >= total || end <= ch || end <= start {
+                continue;
+            }
+            while ch < start {
+                lanes.push(PatternLane::Channel(ch));
+                ch += 1;
+            }
+            lanes.push(PatternLane::Group(gi));
+            if !g.collapsed {
+                for c in ch..end {
+                    lanes.push(PatternLane::Channel(c));
+                }
+            }
+            ch = end;
+        }
+        while ch < total {
+            lanes.push(PatternLane::Channel(ch));
+            ch += 1;
+        }
+        lanes
+    }
+
+    /// Index of the group containing `channel`, if any.
+    pub fn channel_group_at(&self, channel: usize) -> Option<usize> {
+        self.channel_groups
+            .iter()
+            .position(|g| channel >= g.start && channel < g.start + g.count)
+    }
+
+    /// Visible channel numbers in Pattern editor order.
+    pub fn visible_pattern_channels(&self) -> Vec<usize> {
+        self.pattern_lanes()
+            .into_iter()
+            .filter_map(|lane| match lane {
+                PatternLane::Channel(ch) => Some(ch),
+                PatternLane::Group(_) => None,
+            })
+            .collect()
+    }
+
+    /// Visible channel numbers in a window of `PAT_VISIBLE_CHANNELS` lanes.
+    pub fn visible_channels_in_lane_window(&self, start_lane: usize, lanes: usize) -> Vec<usize> {
+        self.pattern_lanes()
+            .into_iter()
+            .skip(start_lane)
+            .take(lanes)
+            .filter_map(|lane| match lane {
+                PatternLane::Channel(ch) => Some(ch),
+                PatternLane::Group(_) => None,
+            })
+            .collect()
+    }
+
+    /// Canonicalize groups after channel resizes or loading: clamp ranges to
+    /// the channel count, sort by start, drop empty/overlapping entries.
+    pub fn sanitize_channel_groups(&mut self) {
+        let total = self.channels.clamp(1, MAX_CHANNELS);
+        let mut groups = std::mem::take(&mut self.channel_groups);
+        for g in &mut groups {
+            g.start = g.start.min(total);
+            g.count = g.count.min(total.saturating_sub(g.start));
+            g.name = g.name.trim().chars().take(MAX_GROUP_NAME_CHARS).collect();
+        }
+        groups.retain(|g| g.count > 0 && g.start < total);
+        groups.sort_by_key(|g| g.start);
+        let mut result: Vec<ChannelGroup> = Vec::new();
+        let mut next_free = 0usize;
+        for mut g in groups {
+            if g.start < next_free {
+                continue;
+            }
+            if g.name.is_empty() {
+                g.name = format!("GROUP {}", result.len() + 1);
+            }
+            next_free = g.start + g.count;
+            result.push(g);
+            if result.len() >= MAX_CHANNEL_GROUPS {
+                break;
+            }
+        }
+        self.channel_groups = result;
+    }
+
     /// Normalize/repair invariants after loading untrusted files.
     pub fn sanitize(&mut self) {
         self.channels = self.channels.clamp(1, MAX_CHANNELS);
@@ -1097,6 +1222,7 @@ impl Module {
             }
         }
         self.sanitize_arranger();
+        self.sanitize_channel_groups();
         self.restart_pos = self
             .restart_pos
             .min(self.orders.len().saturating_sub(1) as u16);

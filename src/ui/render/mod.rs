@@ -296,7 +296,12 @@ fn draw_pattern_channel_bar(f: &mut Frame, app: &App, module: &Module) {
     let y = PAT_SCROLL_Y;
     f.fill(0, y, MAIN_W, PAT_SCROLL_H, 0x000014);
     f.hline(0, y, MAIN_W, PANEL_LINE_DIM);
-    let total = module.channels.max(1);
+    let grouped = app.screen == Screen::Pattern && !module.channel_groups.is_empty();
+    let total = if app.screen == Screen::Pattern {
+        module.pattern_lanes().len().max(1)
+    } else {
+        module.channels.max(1)
+    };
     let max_scroll = total.saturating_sub(PAT_VISIBLE_CHANNELS);
     let enabled = max_scroll > 0;
     let shown = PAT_VISIBLE_CHANNELS.min(total);
@@ -328,10 +333,15 @@ fn draw_pattern_channel_bar(f: &mut Frame, app: &App, module: &Module) {
     };
     f.text(PAT_CH_ARROW_L_X + 3, y + 1, "<", left_col);
     f.text(PAT_CH_ARROW_R_X + 3, y + 1, ">", right_col);
+    let label = if grouped {
+        format!("LN {:02}-{:02}/{:02}", first, last, total)
+    } else {
+        format!("CH {:02}-{:02}/{:02}", first, last, total)
+    };
     f.text(
         PAT_CH_LABEL_X,
         y + 1,
-        &format!("CH {:02}-{:02}/{:02}", first, last, total),
+        &label,
         if enabled { LBLUE } else { DGRAY },
     );
 

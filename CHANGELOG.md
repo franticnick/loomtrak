@@ -4,6 +4,23 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## Unreleased
+
+- Generic, non-destructive **Pattern-editor channel groups** (feature branch):
+  - `Ctrl+G` groups the selected contiguous channel range (or cursor channel);
+    group header lanes show `v`/`>` arrows. Click a header to select it, click
+    its arrow or press `Ctrl+Shift+G` (or `Enter`/`Space` while selected) to
+    collapse/expand; `R` renames and `Del`/`Backspace` ungroups; `Esc` clears
+    the selection.
+  - Collapsed groups hide their member channels, which are neither drawn nor
+    editable; cursor/navigation skips them and the horizontal bar scrolls lanes
+    (`LN` label). No group mixer controls in this first version.
+  - Groups are stored in `.loomtrak` projects as a trailing `GRPS` chunk
+    (names, ranges, collapsed state); XM/MOD export ignores them. Existing
+    project files remain compatible and default `Classic VGA` rendering without
+    groups is pixel-identical.
+  - Added model/project/UI tests (177 total: 96 library + 81 UI) and docs.
+
 ## v0.8.0 — 2026-12-21
 
 - Added **8 built-in colour theme presets** with neutral descriptive names,

@@ -131,6 +131,8 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode (spread notes across channels) / cycle chord type |
 | `Ctrl+P` | Open Pattern Tools (on the Pattern screen) |
 | `Ctrl+W` | Toggle pattern wrap into the next order/pattern (on the Pattern screen) |
+| `Ctrl+G` | Create a channel group from the selected channel block (or cursor channel); Pattern screen |
+| `Ctrl+Shift+G` | Collapse/expand the selected/current channel group (also click a group header arrow, or `Enter`/`Space` when a group header is selected) |
 | `Ctrl+T` | Open the Guided Tutorial (LoomTrak Academy); remembers the last lesson |
 | `Ctrl+Shift+M` or the `MATRIX` tab | Open the Song Arranger / channel-lane matrix |
 | `Ctrl+Shift+S` | Save a native `.loomtrak` project (keeps arranger lanes) |
@@ -747,7 +749,8 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 
 - **Save Project** (`Ctrl+Shift+S`, Arranger `Save Proj`, or
   `--dialog project`) writes a native **`.loomtrak`** file containing the XM
-  module data plus the arranger lane matrix. Open it with `F9`, the Open
+  module data plus the arranger lane matrix and Pattern-editor channel groups
+  (trailing `GRPS` chunk). Open it with `F9`, the Open
   dialog (`.loomtrak` files are listed), the CLI, or pass it as a GUI argument.
   `Ctrl+S` quick-saves projects natively once the current path ends in
   `.loomtrak`.
@@ -1069,7 +1072,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (173 tests)
+cargo test                 # library unit tests + UI integration tests (177 tests)
 cargo build --release
 ```
 
@@ -1090,7 +1093,7 @@ engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
-apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
+apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,
 flattening/dedupe/pattern-limit errors, lane picker/To Pat UI flow and project
 shortcuts, background WAV export progress/cancellation and streaming header

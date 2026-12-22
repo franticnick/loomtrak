@@ -418,6 +418,37 @@ clickable toolbar strip, then a horizontal channel bar:
 - Scrolling moves the cursor into the visible window. `Tab` and `Shift+Tab`
   still cycle every channel.
 
+### Channel groups (`.loomtrak` projects)
+
+Generic, non-destructive **channel groups** organize contiguous Pattern-editor
+channels into named, collapsible lanes (for example `DRUMS` over CH02–CH05).
+They are view/organisation metadata only — not extra channels, instruments or
+mixer buses.
+
+- **Create:** select a block spanning the channels (mouse drag or
+  `Shift+Left/Right`) and press **`Ctrl+G`**; with no selection it groups the
+  cursor channel. The default name is `GROUP 1`, `GROUP 2`, …; creating a group
+  that overlaps an existing one asks you to ungroup first.
+- **Header lane:** an expanded group shows a header lane (`v NAME`) before its
+  channels; collapsed groups show only the header (`> NAME`) and hide their
+  channels. Clicking the header selects the group; clicking the arrow toggles
+  collapse/expand.
+- **When a group header is selected:** `Enter`/`Space` toggles collapse/expand,
+  `R` opens the rename prompt, `Delete`/`Backspace` ungroups (the channels and
+  their pattern data stay), and `Esc` clears the selection. `Ctrl+Shift+G`
+  toggles the selected group or the group under the cursor from anywhere.
+- **Editing:** only visible channel lanes are drawn, clickable or editable.
+  Collapsing moves the cursor out of hidden channels, clears selections that
+  intersect the group, and `Tab`/arrows skip hidden channels; all channels
+  collapsed blocks editing until a group is expanded.
+- **Scrolling:** the horizontal channel bar scrolls **lanes** when groups exist
+  (shown as `LN 01-08/15`), including group headers and ungrouped channels.
+- **Persistence:** groups (names, ranges, collapsed state) are stored in
+  `.loomtrak` projects; XM/MOD export ignores them and opening XM/MOD starts
+  ungrouped. Group create/remove/rename join the undo history; collapse is a
+  view state. First version covers contiguous channels and deliberately has no
+  group mixer controls.
+
 ### Blocks, copy/paste, transpose and undo
 
 - **Mouse drag** — press the left button on a pattern cell and drag across

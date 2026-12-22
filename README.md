@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 173 passing](https://img.shields.io/badge/tests-173%20passing-brightgreen.svg)](#testing)
+[![Tests: 177 passing](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -156,6 +156,14 @@ mode.
   continues step entry into the next order; chord mode (`Ctrl+H`) spreads
   entered/live notes across channels. Top-bar **PAT WAV** (or `Ctrl+Shift+W`)
   exports just the current pattern as WAV.
+- **Channel groups (`.loomtrak`)** — group contiguous channels into named,
+  collapsible Pattern-editor lanes. Select a channel block (or put the cursor on
+  a channel) and press `Ctrl+G`; click a group header to select it and click its
+  arrow (or `Ctrl+Shift+G`, or `Enter`/`Space` when selected) to collapse/expand;
+  `R` renames and `Del` ungroups. Collapsed channels are hidden and cannot be
+  edited; navigation skips them. Groups are non-destructive metadata stored only
+  in `.loomtrak` projects (ignored by XM/MOD export) — no extra channels or
+  mixer controls.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
   chips, presets, mouse wheel or keyboard, and see the resulting hex byte and
@@ -360,7 +368,7 @@ upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 173 tests: 94 unit + 79 UI integration
+cargo test                     # 177 tests: 96 unit + 81 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -463,7 +471,7 @@ src/
   modfile.rs     ProTracker-style 31-sample MOD loader and 4-channel MOD exporter
   s3m.rs         Scream Tracker 3 S3M loader + S3M/IT effect conversion shared with it.rs
   it.rs          Impulse Tracker IT loader (instruments, envelopes, IT2.14/2.15 decompression)
-  project.rs     Native .loomtrak project container (embedded XM + arranger lanes)
+  project.rs     Native .loomtrak project container (embedded XM + arranger lanes + GRPS channel groups)
   wav.rs         RIFF/WAVE reader (PCM 8/16/24/32, float32, mono/stereo), 16-bit writer and streaming writer
   wavexport.rs   Background WAV song export thread with progress, cancellation and safe rename
   engine.rs      FT2-style tick replayer, envelopes, effects, preview, cubic mixer, Jam mode, VU/scope
@@ -493,7 +501,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    79 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/MANUAL button/remap, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    81 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -527,7 +535,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 173 tests: 94 library unit tests + 79 UI integration tests
+cargo test          # 177 tests: 96 library unit tests + 81 UI integration tests
 cargo test --release
 cargo build --release
 ```
@@ -540,7 +548,8 @@ editing and block operations, playback follow, dual-engine toggle, FX Assist
 mapping and UI flow, instrument/sample editing, Live Jam, Arranger lanes and
 `.loomtrak` projects, pause/resume, Song Info, guided tutorial, contextual help
 topics/maps/dialog `?` navigation, visualizer FFT/scopes/spectrum, colour
-theme presets/parsing/cycle/MANUAL button/palette remap, folder prev/next
+theme presets/parsing/cycle/top-bar button/palette remap, channel group
+create/collapse/rename/ungroup/project persistence, folder prev/next
 navigation, interactive
 scrollbars, background WAV export progress/cancel, aspect-fit mouse mapping for
 resized windows, every screen/dialog render, and application-icon decoding.

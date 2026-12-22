@@ -72,8 +72,8 @@ pub(super) fn pattern_lane_bg(base: u32, ch: usize) -> u32 {
 
 pub(super) fn fill_pattern_lane_stripes(
     f: &mut Frame,
-    scroll_channel: usize,
-    total_channels: usize,
+    lanes: &[PatternLane],
+    scroll_lane: usize,
     y: i32,
     h: i32,
     base: u32,
@@ -81,12 +81,14 @@ pub(super) fn fill_pattern_lane_stripes(
     if h <= 0 {
         return;
     }
-    let visible = total_channels
-        .saturating_sub(scroll_channel)
-        .min(PAT_VISIBLE_CHANNELS);
-    for slot in 0..visible {
-        let ch = scroll_channel + slot;
-        let col = pattern_lane_bg(base, ch);
+    for slot in 0..PAT_VISIBLE_CHANNELS {
+        let Some(lane) = lanes.get(scroll_lane + slot) else {
+            break;
+        };
+        let col = match lane {
+            PatternLane::Channel(ch) => pattern_lane_bg(base, *ch),
+            PatternLane::Group(_) => mix_rgb(base, 0x14243C, 0.55),
+        };
         if col != base {
             let x0 = PAT_GUTTER + slot as i32 * PAT_CELL_W;
             f.fill(x0, y, PAT_CELL_W - 2, h, col);
@@ -100,57 +102,117 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     f.fill(0, PAT_HEADER_Y, MAIN_W, PAT_HEADER_H, 0x00002A);
     f.hline(0, PAT_HEADER_Y + PAT_HEADER_H - 1, MAIN_W, PANEL_LINE);
     f.text(0, PAT_HEADER_Y + 1, "ROW", LBLUE);
-    let ch_count = module.channels.min(PAT_VISIBLE_CHANNELS);
-    for slot in 0..ch_count {
-        let ch = app.scroll_channel + slot;
-        if ch >= module.channels {
+    let lanes = module.pattern_lanes();
+    let lane_count = lanes.len().min(PAT_VISIBLE_CHANNELS);
+    for slot in 0..lane_count {
+        let Some(lane) = lanes.get(app.scroll_channel + slot).copied() else {
             break;
-        }
+        };
         let x = PAT_GUTTER + slot as i32 * PAT_CELL_W;
-        let active = ch == app.cursor_channel;
-        f.text(
-            x + 3,
-            PAT_HEADER_Y + 1,
-            &format!("CH{:02}", ch + 1),
-            if active { YELLOW } else { LBLUE },
-        );
-        let header_slot = app
-            .selected_order
-            .min(module.orders.len().saturating_sub(1));
-        let lane = module.lane_ref(header_slot, ch);
-        if !matches!(lane, LaneRef::Primary) {
-            let (label, col) = match lane {
-                LaneRef::Off => ("OFF".to_string(), LRED),
-                LaneRef::Pattern(p) => (format!("P{:02X}", p), YELLOW),
-                LaneRef::Primary => (String::new(), LGRAY),
-            };
-            f.text(x + 44, PAT_HEADER_Y + 1, &label, col);
-        } else if eng.mute.get(ch).copied().unwrap_or(false) {
-            f.text(x + 44, PAT_HEADER_Y + 1, "MUTE", RED);
-        } else {
-            let level = if eng.playing {
-                eng.vu_l[ch].max(eng.vu_r[ch])
-            } else {
-                0.0
-            };
-            for j in 0..5 {
-                let on = level * 5.0 > j as f32 + 0.05;
-                let c = if on {
-                    if j >= 4 {
-                        LRED
-                    } else if j >= 3 {
-                        YELLOW
-                    } else {
-                        LGREEN
-                    }
-                } else {
-                    0x224466
-                };
+        match lane {
+            PatternLane::Channel(ch) => {
+                let active = ch == app.cursor_channel;
                 f.text(
-                    x + 40 + j * 7,
+                    x + 3,
                     PAT_HEADER_Y + 1,
-                    if on { "█" } else { "░" },
-                    c,
+                    &format!("CH{:02}", ch + 1),
+                    if active { YELLOW } else { LBLUE },
+                );
+                let header_slot = app
+                    .selected_order
+                    .min(module.orders.len().saturating_sub(1));
+                let lane_ref = module.lane_ref(header_slot, ch);
+                if !matches!(lane_ref, LaneRef::Primary) {
+                    let (label, col) = match lane_ref {
+                        LaneRef::Off => ("OFF".to_string(), LRED),
+                        LaneRef::Pattern(p) => (format!("P{:02X}", p), YELLOW),
+                        LaneRef::Primary => (String::new(), LGRAY),
+                    };
+                    f.text(x + 44, PAT_HEADER_Y + 1, &label, col);
+                } else if eng.mute.get(ch).copied().unwrap_or(false) {
+                    f.text(x + 44, PAT_HEADER_Y + 1, "MUTE", RED);
+                } else {
+                    let level = if eng.playing {
+                        eng.vu_l[ch].max(eng.vu_r[ch])
+                    } else {
+                        0.0
+                    };
+                    for j in 0..5 {
+                        let on = level * 5.0 > j as f32 + 0.05;
+                        let c = if on {
+                            if j >= 4 {
+                                LRED
+                            } else if j >= 3 {
+                                YELLOW
+                            } else {
+                                LGREEN
+                            }
+                        } else {
+                            0x224466
+                        };
+                        f.text(
+                            x + 40 + j * 7,
+                            PAT_HEADER_Y + 1,
+                            if on { "█" } else { "░" },
+                            c,
+                        );
+                    }
+                }
+            }
+            PatternLane::Group(gi) => {
+                let Some(group) = module.channel_groups.get(gi) else {
+                    continue;
+                };
+                let selected = app.selected_group == Some(gi);
+                let bg = if selected {
+                    0x1B2A55
+                } else if group.collapsed {
+                    0x0A1424
+                } else {
+                    0x0E1C33
+                };
+                f.fill(x, PAT_HEADER_Y, PAT_CELL_W - 2, PAT_HEADER_H, bg);
+                f.rect(
+                    x,
+                    PAT_HEADER_Y,
+                    PAT_CELL_W - 2,
+                    PAT_HEADER_H,
+                    if selected {
+                        YELLOW
+                    } else if group.collapsed {
+                        0x3A5A8A
+                    } else {
+                        0x25426B
+                    },
+                );
+                f.text(
+                    x + 2,
+                    PAT_HEADER_Y + 1,
+                    if group.collapsed { ">" } else { "v" },
+                    if selected { YELLOW } else { LCYAN },
+                );
+                f.text_lim(
+                    x + 12,
+                    PAT_HEADER_Y + 1,
+                    &group.name,
+                    if selected { YELLOW } else { WHITE },
+                    8,
+                );
+                spot(
+                    spots,
+                    x,
+                    PAT_HEADER_Y,
+                    PAT_CELL_W - 2,
+                    PAT_HEADER_H,
+                    Action::GroupSelect(gi),
+                );
+                spot(
+                    spots,
+                    x,
+                    PAT_HEADER_Y,
+                    12,
+                    PAT_HEADER_H,
+                    Action::GroupToggle(gi),
                 );
             }
         }
@@ -263,7 +325,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         } else if row_bg != BLACK {
             f.fill(0, y, MAIN_W, PAT_ROW_H, row_bg);
         }
-        fill_pattern_lane_stripes(f, app.scroll_channel, module.channels, y, PAT_ROW_H, row_bg);
+        fill_pattern_lane_stripes(f, &lanes, app.scroll_channel, y, PAT_ROW_H, row_bg);
         let mut row_glow = 0.0f32;
         if let Some(band_y) = play_band_y {
             let oy0 = y.max(band_y);
@@ -272,8 +334,8 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 f.fill(0, oy0, MAIN_W, oy1 - oy0, PLAY_ROW_BG);
                 fill_pattern_lane_stripes(
                     f,
+                    &lanes,
                     app.scroll_channel,
-                    module.channels,
                     oy0,
                     oy1 - oy0,
                     PLAY_ROW_BG,
@@ -310,11 +372,25 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         f.text(0, y + 1, &format!("{:03X}", row), row_col);
 
         for slot in 0..PAT_VISIBLE_CHANNELS {
-            let ch = app.scroll_channel + slot;
-            if ch >= module.channels {
+            let Some(lane) = lanes.get(app.scroll_channel + slot).copied() else {
                 break;
-            }
+            };
             let x0 = PAT_GUTTER + slot as i32 * PAT_CELL_W;
+            let ch = match lane {
+                PatternLane::Channel(ch) => ch,
+                PatternLane::Group(gi) => {
+                    let col = module
+                        .channel_groups
+                        .get(gi)
+                        .map(|g| if g.collapsed { 0x3A5A8A } else { 0x25426B })
+                        .unwrap_or(PANEL_LINE_DIM);
+                    f.vline(x0, y, PAT_ROW_H, col);
+                    continue;
+                }
+            };
+            if ch >= module.channels {
+                continue;
+            }
             let cell = src_pat.get(row, ch, module.channels);
             if !adjacent {
                 if let Some((r0, r1, c0, c1)) = sel_bounds {

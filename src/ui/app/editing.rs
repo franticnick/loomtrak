@@ -563,40 +563,119 @@ impl App {
         ))
     }
 
-    /// Scroll the pattern channel viewport to `scroll`, keeping the cursor
-    /// channel inside the visible 8-channel window so editing can continue
-    /// immediately after using the scrollbar.
+    /// Scroll the pattern channel viewport to `scroll` (lanes on the Pattern
+    /// screen, channels on the Arranger), keeping the cursor channel inside the
+    /// visible 8-slot window so editing can continue after using the scrollbar.
     pub fn set_pattern_channel_scroll(&mut self, scroll: usize) {
-        let total = self.lock().module.channels.max(1);
-        let max_scroll = total.saturating_sub(PAT_VISIBLE_CHANNELS);
-        let s = scroll.min(max_scroll);
+        let pattern_screen = self.screen == Screen::Pattern;
+        let (s, total, visible) = {
+            let eng = self.lock();
+            if pattern_screen {
+                let lanes = eng.module.pattern_lanes();
+                let total = lanes.len().max(1);
+                let max_scroll = total.saturating_sub(PAT_VISIBLE_CHANNELS);
+                let s = scroll.min(max_scroll);
+                let visible = eng
+                    .module
+                    .visible_channels_in_lane_window(s, PAT_VISIBLE_CHANNELS);
+                (s, total, Some(visible))
+            } else {
+                let total = eng.module.channels.max(1);
+                let max_scroll = total.saturating_sub(PAT_VISIBLE_CHANNELS);
+                let s = scroll.min(max_scroll);
+                let visible = (s..(s + PAT_VISIBLE_CHANNELS).min(total)).collect();
+                (s, total, Some(visible))
+            }
+        };
         self.scroll_channel = s;
-        if self.cursor_channel < s {
-            self.cursor_channel = s;
+        let visible = visible.unwrap_or_default();
+        if pattern_screen {
+            if !visible.is_empty() {
+                let first = visible[0];
+                let last = *visible.last().unwrap();
+                if self.cursor_channel < first {
+                    self.cursor_channel = first;
+                } else if self.cursor_channel > last {
+                    self.cursor_channel = last;
+                } else if !visible.contains(&self.cursor_channel) {
+                    self.cursor_channel = visible
+                        .iter()
+                        .copied()
+                        .find(|&c| c > self.cursor_channel)
+                        .unwrap_or(last);
+                }
+            }
+        } else if self.cursor_channel < s {
+            self.cursor_channel = s.min(total - 1);
         } else if self.cursor_channel >= s + PAT_VISIBLE_CHANNELS {
             self.cursor_channel = (s + PAT_VISIBLE_CHANNELS - 1).min(total - 1);
         }
     }
 
-    /// Step the pattern channel viewport by `delta` channels.
+    /// Step the pattern channel viewport by `delta` slots.
     pub fn scroll_pattern_channels(&mut self, delta: i32) {
         let target = (self.scroll_channel as i32 + delta).max(0) as usize;
         self.set_pattern_channel_scroll(target);
     }
 
     pub fn ensure_cursor_visible(&mut self) {
-        let max_scroll_ch = self
-            .lock()
-            .module
-            .channels
-            .saturating_sub(PAT_VISIBLE_CHANNELS);
-        if self.scroll_channel > max_scroll_ch {
-            self.scroll_channel = max_scroll_ch;
-        }
-        if self.cursor_channel < self.scroll_channel {
-            self.scroll_channel = self.cursor_channel;
-        } else if self.cursor_channel >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
-            self.scroll_channel = self.cursor_channel + 1 - PAT_VISIBLE_CHANNELS;
+        let pattern_screen = self.screen == Screen::Pattern;
+        let (lanes, chrome) = {
+            let eng = self.lock();
+            (eng.module.pattern_lanes(), eng.module.channels.max(1))
+        };
+        if pattern_screen {
+            let max_scroll = lanes.len().saturating_sub(PAT_VISIBLE_CHANNELS);
+            if self.scroll_channel > max_scroll {
+                self.scroll_channel = max_scroll;
+            }
+            let mut visible: Vec<(usize, usize)> = lanes
+                .iter()
+                .enumerate()
+                .filter_map(|(li, lane)| match lane {
+                    PatternLane::Channel(ch) => Some((li, *ch)),
+                    PatternLane::Group(_) => None,
+                })
+                .collect();
+            if !visible.is_empty() {
+                if let Some((lane_idx, _)) = visible
+                    .iter()
+                    .find(|(_, ch)| *ch == self.cursor_channel)
+                    .copied()
+                {
+                    if lane_idx < self.scroll_channel {
+                        self.scroll_channel = lane_idx;
+                    } else if lane_idx >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
+                        self.scroll_channel = lane_idx + 1 - PAT_VISIBLE_CHANNELS;
+                    }
+                } else {
+                    // Cursor was inside a collapsed group: move to the nearest
+                    // visible channel and scroll it into view.
+                    let chosen = visible
+                        .iter()
+                        .find(|(_, ch)| *ch >= self.cursor_channel)
+                        .copied()
+                        .unwrap_or_else(|| *visible.last().unwrap());
+                    self.cursor_channel = chosen.1;
+                    let lane_idx = chosen.0;
+                    if lane_idx < self.scroll_channel {
+                        self.scroll_channel = lane_idx;
+                    } else if lane_idx >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
+                        self.scroll_channel = lane_idx + 1 - PAT_VISIBLE_CHANNELS;
+                    }
+                }
+            }
+            let _ = &mut visible;
+        } else {
+            let max_scroll_ch = chrome.saturating_sub(PAT_VISIBLE_CHANNELS);
+            if self.scroll_channel > max_scroll_ch {
+                self.scroll_channel = max_scroll_ch;
+            }
+            if self.cursor_channel < self.scroll_channel {
+                self.scroll_channel = self.cursor_channel;
+            } else if self.cursor_channel >= self.scroll_channel + PAT_VISIBLE_CHANNELS {
+                self.scroll_channel = self.cursor_channel + 1 - PAT_VISIBLE_CHANNELS;
+            }
         }
         if self.cursor_row < self.scroll_row {
             self.scroll_row = self.cursor_row;
