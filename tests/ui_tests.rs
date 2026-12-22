@@ -6410,7 +6410,7 @@ fn visual_regression_golden_pixel_hashes() {
         ("visualizer", 0x9ce0_d660_abec_fcc4),
         ("dialog_song_info", 0x563a_e12d_6d48_7e65),
         ("dialog_import_notes", 0x65c4_8343_a65f_18d4),
-        ("context_help_pattern", 0x60f2_a2a5_29d3_8ef1),
+        ("context_help_pattern", 0x6289_1fe5_1073_47db),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -7458,21 +7458,106 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
     };
     assert!(spots
         .iter()
-        .any(|h| h.action == Action::NewInstrument && h.x >= 686));
+        .any(|h| h.action == Action::OpenAddInstrument && h.x >= 686));
     assert!(spots
         .iter()
         .any(|h| h.action == Action::RemoveInstrument && h.x >= 686));
 
-    // The sidebar + button selects the first unused instrument slot.
+    // The sidebar + button opens the Add Instrument chooser with create/import
+    // options; the default blank action selects the first unused slot.
     app.select_instrument(1);
-    assert!(click_spot(&mut app, Action::NewInstrument));
+    assert!(click_spot(&mut app, Action::OpenAddInstrument));
+    assert!(matches!(app.dialog, Some(Dialog::AddInstrument)));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    for action in [
+        Action::InstrumentAddNew,
+        Action::InstrumentAddWav,
+        Action::InstrumentAddStarter,
+        Action::InstrumentAddKit(0),
+        Action::InstrumentAddKit(4),
+        Action::InstrumentAddCancel,
+    ] {
+        assert!(app.hotspots.iter().any(|h| h.action == action));
+    }
+    assert!(click_spot(&mut app, Action::InstrumentAddNew));
+    assert!(app.dialog.is_none());
     assert_eq!(app.selected_instrument, 10);
     assert!(app
         .status_message()
         .unwrap_or("")
         .contains("Instrument 0A ready"));
 
+    // Import WAV chooses a new empty slot and opens the WAV browser.
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::OpenAddInstrument));
+    assert!(click_spot(&mut app, Action::InstrumentAddWav));
+    assert_eq!(app.selected_instrument, 10);
+    match &app.dialog {
+        Some(Dialog::File(state)) => assert_eq!(state.mode, FileMode::ImportSample),
+        other => panic!("expected WAV file browser, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+
+    // Starter Kit option routes to the existing kit confirmation.
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::OpenAddInstrument));
+    assert!(click_spot(&mut app, Action::InstrumentAddStarter));
+    match &app.dialog {
+        Some(Dialog::Confirm {
+            action: ConfirmAction::LoadStarterKit,
+            ..
+        }) => {}
+        other => panic!("expected Starter Kit confirmation, got {other:?}"),
+    }
+    app.execute_action(Action::ConfirmNo);
+
+    // Drum kit options create instruments + sidebar group only (no GRID or
+    // channel changes) and can be undone.
+    let mut kit_app = make_app(Module::new(4));
+    kit_app.screen = Screen::Pattern;
+    assert!(click_spot(&mut kit_app, Action::OpenAddInstrument));
+    assert!(click_spot(&mut kit_app, Action::InstrumentAddKit(0)));
+    {
+        let eng = kit_app.lock();
+        assert_eq!(eng.module.channels, 4);
+        assert!(eng.module.grid.is_none());
+        assert!(eng.module.channel_groups.is_empty());
+        assert_eq!(eng.module.instruments[0].name, "BOOM Kick");
+        assert!(eng.module.instruments[0].has_samples());
+        assert_eq!(eng.module.instruments[9].name, "BOOM Cymbal");
+        assert_eq!(eng.module.instrument_groups.len(), 1);
+        assert_eq!(
+            (
+                eng.module.instrument_groups[0].name.as_str(),
+                eng.module.instrument_groups[0].start,
+                eng.module.instrument_groups[0].count
+            ),
+            ("BOOM", 0, 10)
+        );
+    }
+    kit_app.do_undo();
+    assert!(kit_app.lock().module.instruments[0].samples.is_empty());
+    assert!(kit_app.lock().module.instrument_groups.is_empty());
+    // Second same-name kit gets a distinct sidebar group name.
+    assert!(click_spot(&mut kit_app, Action::OpenAddInstrument));
+    assert!(click_spot(&mut kit_app, Action::InstrumentAddKit(0)));
+    assert!(click_spot(&mut kit_app, Action::OpenAddInstrument));
+    assert!(click_spot(&mut kit_app, Action::InstrumentAddKit(0)));
+    let names: Vec<String> = kit_app
+        .lock()
+        .module
+        .instrument_groups
+        .iter()
+        .map(|g| g.name.clone())
+        .collect();
+    assert_eq!(names, vec!["BOOM".to_string(), "BOOM 2".to_string()]);
+
     // Removing an empty instrument only reports that it is empty.
+    app.select_instrument(10);
     assert!(click_spot(&mut app, Action::RemoveInstrument));
     assert!(app.dialog.is_none());
     assert!(app.status_message().unwrap_or("").contains("already empty"));

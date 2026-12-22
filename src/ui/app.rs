@@ -377,6 +377,12 @@ pub enum Action {
     SampleDuplicate,
     SampleMapAll,
     NewInstrument,
+    OpenAddInstrument,
+    InstrumentAddNew,
+    InstrumentAddWav,
+    InstrumentAddStarter,
+    InstrumentAddKit(usize),
+    InstrumentAddCancel,
     RemoveInstrument,
     DuplicateInstrument,
     MoveSampleNewInstrument,
@@ -555,6 +561,8 @@ pub enum Dialog {
     SongList(SongListState),
     /// Instrument chooser for one GRID row.
     GridInstrument(GridPickerState),
+    /// Add-instrument chooser opened from the sidebar INSTRUMENTS **+** button.
+    AddInstrument,
     /// Read-only song metadata overview with rename actions.
     SongInfo,
     /// S3M/IT conversion notes recorded while importing the loaded module.

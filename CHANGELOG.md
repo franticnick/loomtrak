@@ -47,12 +47,15 @@ Highlights and license footer).
   rejected; creation remains one undoable snapshot. Added a GRID-domain test
   and a UI test.
 - **INSTRUMENTS sidebar add/remove buttons:** the sidebar INSTRUMENTS panel
-  header now has **+** and **-** buttons. **+** selects the first empty
-  instrument slot (same as `New Ins`); **-** asks for confirmation and clears
-  the selected instrument (samples, sample map, envelopes), leaving pattern
-  notes untouched; removal is undoable and selecting a group header prompts to
-  pick an instrument. Added a UI test (suite now 202 total: 111 library + 91
-  UI).
+  header now has **+** and **-** buttons. **+** opens an **Add Instrument**
+  chooser: new blank slot (first empty), import WAV as a new instrument (empty
+  slot + WAV browser), Starter Kit, or any of the five default drum kits into
+  free consecutive slots as instruments + a sidebar instrument group only (no
+  channels/GRID are created). Dialog keys: `Enter`/`N`, `W`, `S`, `1`–`5`,
+  `Esc`. **-** asks for confirmation and clears the selected instrument
+  (samples, sample map, envelopes), leaving pattern notes untouched; removal is
+  undoable and selecting a group header prompts to pick an instrument. Extended
+  the UI test (suite now 202 total: 111 library + 91 UI).
 - **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
   sample cell selects it and starts/restarts its C-4 audition; in the sidebar
   **INSTRUMENTS** list, clicking an instrument row selects it and previews its

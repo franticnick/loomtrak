@@ -2272,6 +2272,18 @@ impl App {
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::GridInstrument(_) => self.handle_grid_picker_key(key),
+            Dialog::AddInstrument => match key {
+                Key::Escape => self.execute_action(Action::InstrumentAddCancel),
+                Key::Enter | Key::N => self.execute_action(Action::InstrumentAddNew),
+                Key::W => self.execute_action(Action::InstrumentAddWav),
+                Key::S => self.execute_action(Action::InstrumentAddStarter),
+                Key::Key1 => self.execute_action(Action::InstrumentAddKit(0)),
+                Key::Key2 => self.execute_action(Action::InstrumentAddKit(1)),
+                Key::Key3 => self.execute_action(Action::InstrumentAddKit(2)),
+                Key::Key4 => self.execute_action(Action::InstrumentAddKit(3)),
+                Key::Key5 => self.execute_action(Action::InstrumentAddKit(4)),
+                _ => {}
+            },
             Dialog::ImportNotes(_) => self.handle_import_notes_key(key),
             Dialog::SongInfo => {
                 if ctrl && key == Key::PageUp {
@@ -3467,7 +3479,7 @@ impl App {
             return;
         }
         let dir = if sy > 0.0 { -1 } else { 1 };
-        if matches!(self.dialog, Some(Dialog::WavExport)) {
+        if matches!(self.dialog, Some(Dialog::WavExport | Dialog::AddInstrument)) {
             return;
         }
         if matches!(self.dialog, Some(Dialog::LanePicker(_))) {

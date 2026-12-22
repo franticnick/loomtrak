@@ -89,12 +89,14 @@ pause/resume, and **`F8`** to stop.
     clicking another switches, clicking it again restarts. Shift-click a row
     range to prepare an instrument group silently (`Ctrl+G` on F3; see
     **Instrument groups** below). The panel header has tiny **+** and **-**
-    buttons: **+** selects the first empty instrument slot (same as `New Ins`),
-    while **-** clears the selected instrument after confirmation (samples,
-    sample map and envelopes; pattern notes keep their instrument numbers and
-    the removal is undoable). With a group header selected, **-** asks you to
-    select an instrument first. Order navigation lives in the deck **ORDER**
-    list and the full `F12 ORDERS` screen.
+    buttons: **+** opens the **Add Instrument** chooser (new blank slot,
+    import WAV as a new instrument, Starter Kit, or one of the five built-in
+    drum kits as instruments + sidebar group), while **-** clears the selected
+    instrument after confirmation (samples, sample map and envelopes; pattern
+    notes keep their instrument numbers and the removal is undoable). With a
+    group header selected, **-** asks you to select an instrument first. Order
+    navigation lives in the deck **ORDER** list and the full `F12 ORDERS`
+    screen.
   - **AUDIO strip** — compact always-visible monitor between Instruments and
     Mixer: smoothed DSP load bar/percent, held pre-limiter peak (`-inf`/whole
     dB, slowly released and refreshed 8×/sec so digits stay calm), `L`
@@ -662,9 +664,20 @@ expanded groups — `DRUMS` (01–04), `SYNTH` (05–07) and `ACCENTS` (08–09)
 you can see them on first launch.
 
 - **Add / remove instruments:** the INSTRUMENTS panel header **+** button
-  selects the first empty slot; **-** clears the selected instrument (confirm;
-  undoable; pattern notes stay). Empty slots report that there is nothing to
-  remove.
+  opens the **Add Instrument** chooser:
+  - **New blank instrument** selects the first empty slot (same as `New Ins`;
+    `Enter`/`N` in the dialog).
+  - **Import WAV as new instrument** selects an empty slot and opens the WAV
+    browser; the loaded file becomes a new instrument mapped to all notes
+    (`W`).
+  - **Starter Kit** loads the 28-instrument procedural bank (confirm before
+    replacing non-empty slots; `S`).
+  - **Default drum kits** (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH; keys `1`–`5`)
+    render their ten kit instruments into free consecutive slots and add a
+    sidebar instrument group only — no channels or GRID device are created; map
+    them later from GRID setup. A duplicate kit name gets a ` 2` suffix.
+  **-** clears the selected instrument (confirm; undoable; pattern notes stay).
+  Empty slots report that there is nothing to remove.
 - **Create:** Shift-click an instrument row to extend a contiguous range from
   the selected anchor (for example select 02, Shift-click 04 → 02–04), then
   press **`Ctrl+G`** on the Instrument screen (`F3`). With no range it groups

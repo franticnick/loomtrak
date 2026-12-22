@@ -450,6 +450,26 @@ impl App {
             Action::SampleDuplicate => self.duplicate_sample(),
             Action::SampleMapAll => self.sample_map_assign_all(),
             Action::NewInstrument => self.new_instrument(),
+            Action::OpenAddInstrument => self.open_add_instrument_dialog(),
+            Action::InstrumentAddNew => {
+                self.dialog = None;
+                self.new_instrument();
+            }
+            Action::InstrumentAddWav => {
+                self.dialog = None;
+                self.open_import_new_instrument();
+            }
+            Action::InstrumentAddStarter => {
+                self.dialog = None;
+                self.request_load_starter_kit();
+            }
+            Action::InstrumentAddKit(kit_idx) => {
+                self.dialog = None;
+                self.add_drum_kit_instruments(kit_idx);
+            }
+            Action::InstrumentAddCancel => {
+                self.dialog = None;
+            }
             Action::RemoveInstrument => self.request_remove_instrument(),
             Action::DuplicateInstrument => self.duplicate_instrument(),
             Action::MoveSampleNewInstrument => self.move_sample_to_new_instrument(),

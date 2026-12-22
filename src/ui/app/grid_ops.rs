@@ -221,6 +221,39 @@ impl App {
         }
     }
 
+    /// Add only the ten instruments of a built-in drum kit into free slots and
+    /// group them in the sidebar (no GRID device/channels are created).
+    pub fn add_drum_kit_instruments(&mut self, kit_idx: usize) {
+        let (before, res) = {
+            let mut eng = self.lock();
+            let before = eng.module.clone();
+            let res = crate::grid::create_instruments_from_kit(&mut eng.module, kit_idx);
+            (before, res)
+        };
+        match res {
+            Ok((name, start, count)) => {
+                self.record_module_undo_labeled(before, "add drum kit");
+                self.selected_instrument_group = None;
+                self.instrument_sel = None;
+                self.selected_group = None;
+                self.apply_instrument_selection((start + 1) as u8);
+                self.selected_sample = 0;
+                self.wave_sel = None;
+                self.env_point_sel = None;
+                self.selected_field = None;
+                self.num_edit = None;
+                self.ensure_instrument_scroll();
+                self.set_status(format!(
+                    "Added {} kit instruments in I{:02X}-I{:02X} (grouped in sidebar)",
+                    name,
+                    start + 1,
+                    start + count
+                ));
+            }
+            Err(msg) => self.set_status(msg),
+        }
+    }
+
     /// Toggle one cell: `col` selects the instrument column, `row` is the
     /// top-to-bottom step row within the current page.
     pub fn grid_toggle_step(&mut self, col: usize, row: usize) {

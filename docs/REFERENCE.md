@@ -614,10 +614,15 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   arrow or `Ctrl+Shift+G`/`Enter`/`Space` to toggle, `R` renames and `Del`
   ungroups. Groups use a trailing `IGRP` chunk in `.loomtrak` projects and are
   ignored by XM/MOD export. The panel header also has **+** and **-** buttons:
-  **+** selects the first empty instrument slot (same as `New Ins`); **-**
-  clears the selected instrument after confirmation (samples, sample map and
-  envelopes; pattern notes stay untouched) and is undoable. With a group header
-  selected, **-** asks you to select an instrument first.
+  **+** opens the **Add Instrument** chooser — **new blank** (first empty
+  slot), **import WAV as new instrument** (empty slot + WAV browser), **Starter
+  Kit** (28 instruments, with replacement confirmation), or the five default
+  **drum kits** (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH; ten instruments + sidebar
+  instrument group only, no channels/GRID). Dialog shortcuts: `Enter`/`N`, `W`,
+  `S`, `1`–`5`, `Esc`. **-** clears the selected instrument after confirmation
+  (samples, sample map and envelopes; pattern notes stay untouched) and is
+  undoable. With a group header selected, **-** asks you to select an instrument
+  first.
 - Click the envelope graph to add a point (envelopes switch on automatically);
   drag points to edit them. Points stay sorted by tick; `Delete` removes the
   selected point or right-click removes the hovered point (minimum two points

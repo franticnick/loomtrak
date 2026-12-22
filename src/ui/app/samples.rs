@@ -808,6 +808,49 @@ impl App {
         }
     }
 
+    pub fn open_add_instrument_dialog(&mut self) {
+        self.dialog = Some(Dialog::AddInstrument);
+    }
+
+    /// Pick an empty instrument slot (the current one when it is already
+    /// empty) and open the WAV browser so the import creates a new instrument.
+    pub fn open_import_new_instrument(&mut self) {
+        let cur = (self.current_instrument_number() - 1) as usize;
+        let target = {
+            let eng = self.lock();
+            if eng
+                .module
+                .instruments
+                .get(cur)
+                .is_some_and(Self::instrument_is_empty)
+            {
+                Some(cur)
+            } else {
+                Self::first_empty_instrument_except(&eng.module, Some(cur))
+            }
+        };
+        match target {
+            Some(idx) => {
+                self.selected_instrument_group = None;
+                self.instrument_sel = None;
+                self.selected_group = None;
+                self.apply_instrument_selection((idx + 1) as u8);
+                self.selected_sample = 0;
+                self.wave_sel = None;
+                self.env_point_sel = None;
+                self.selected_field = None;
+                self.num_edit = None;
+                self.ensure_instrument_scroll();
+                self.open_file_browser(FileMode::ImportSample);
+                self.set_status(format!(
+                    "Import WAV as new instrument {:02X} - choose a WAV file",
+                    idx + 1
+                ));
+            }
+            None => self.set_status("All 128 instruments are in use"),
+        }
+    }
+
     /// Ask before clearing a non-empty instrument slot; an empty slot just
     /// reports that there is nothing to remove.
     pub fn request_remove_instrument(&mut self) {

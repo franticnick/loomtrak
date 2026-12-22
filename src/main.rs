@@ -72,8 +72,9 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              last column, Del removes the last column. F5/PLAY (or F6/F7) previews only
              the current GRID page/channels in a loop; F8/STOP ends it. Normal playback
              from other screens remains unaffected.
-    Instruments sidebar: click a row to preview; +/- buttons add the next empty slot or
-             remove/clear the selected instrument (confirm, undoable).
+    Instruments sidebar: click a row to preview; + opens Add Instrument (new blank,
+             import WAV as new instrument, Starter Kit, five drum kits into free slots),
+             - removes/clears the selected instrument (confirm, undoable).
 ";
 
 fn main() -> ExitCode {

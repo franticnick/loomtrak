@@ -123,6 +123,7 @@ impl HelpTarget {
             Dialog::LanePicker(_) => HelpTarget::LanePicker,
             Dialog::SongList(_) => HelpTarget::SongList,
             Dialog::GridInstrument(_) => HelpTarget::Grid,
+            Dialog::AddInstrument => HelpTarget::Instrument,
             Dialog::ImportNotes(_) => HelpTarget::ImportNotes,
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
@@ -295,7 +296,7 @@ static PATTERN_ITEMS: &[HelpItem] = &[
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, GRID, F12 Orders, MATRIX, JAM."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream (dimmed neighbours above/below) through a soft red playhead band that lights rows/notes as they pass. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO; header click selects track; bar scrolls channels."),
-    i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds, - removes (confirm)."),
+    i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (WAV/kits), - removes (confirm)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
     i("Inspector", "Live state, selection, clipboard, follow, tools and UNDO/REDO buttons with counts."),
     i("Status bar", "Hints/messages on the left; octave, channel, instrument, edit step, EDIT/REC and copy scope on the right."),
@@ -340,7 +341,7 @@ static INSTRUMENT_ITEMS: &[HelpItem] = &[
     i("Sample list & actions", "16 samples: click select + preview; Import/New/Delete/Name; New/Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
     i("Sample properties", "Selected sample volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
-    i("Sidebar", "Instruments (+/- add/remove, click preview, Shift range, Ctrl+G group), Mixer/MSTR, Inspector."),
+    i("Sidebar", "Instruments (+ add menu, - remove, click preview, Shift range, Ctrl+G group), Mixer/MSTR, Inspector."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[

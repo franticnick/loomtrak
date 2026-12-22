@@ -167,6 +167,83 @@ pub fn create_from_instrument_group(
     install_grid(module, layout.name, layout.base_channel, layout.columns)
 }
 
+fn kit_free_slot(module: &Module, kit_name: &str) -> Result<usize, String> {
+    let total = module.instruments.len().min(MAX_INSTRUMENTS);
+    for start in 0..=total.saturating_sub(VOICE_COUNT) {
+        let empty = (start..start + VOICE_COUNT).all(|i| {
+            instrument_slot_is_empty(&module.instruments[i])
+                && !module
+                    .instrument_groups
+                    .iter()
+                    .any(|g| group_overlaps_instrument(g, i, 1))
+        });
+        if empty {
+            return Ok(start);
+        }
+    }
+    Err(format!(
+        "No {} free consecutive instrument slots for the {} kit",
+        VOICE_COUNT, kit_name
+    ))
+}
+
+fn render_kit_instruments(module: &mut Module, kit_idx: usize, start: usize) {
+    let kit = &KITS[kit_idx % KITS.len()];
+    for voice in DrumVoice::ALL {
+        let idx = start + voice.index();
+        let sample = drumsynth::make_sample(voice, &kit.voices[voice.index()], kit.grit);
+        let mut ins = Instrument::default();
+        ins.name = format!("{} {}", kit.name, voice_display_name(voice));
+        ins.sample_map = [0; 96];
+        ins.samples.push(sample);
+        module.instruments[idx] = ins;
+    }
+}
+
+fn unique_instrument_group_name(module: &Module, base: &str) -> String {
+    if !module
+        .instrument_groups
+        .iter()
+        .any(|g| g.name.eq_ignore_ascii_case(base))
+    {
+        return base.to_string();
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !module
+            .instrument_groups
+            .iter()
+            .any(|g| g.name.eq_ignore_ascii_case(&candidate))
+        {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Create only the ten built-in kit instruments and their sidebar instrument
+/// group in free slots (no GRID device, channels or channel group). Used by
+/// the INSTRUMENTS list **+** chooser.
+pub fn create_instruments_from_kit(
+    module: &mut Module,
+    kit_idx: usize,
+) -> Result<(String, usize, usize), String> {
+    let kit = &KITS[kit_idx % KITS.len()];
+    let start = kit_free_slot(module, kit.name)?;
+    let group_name = unique_instrument_group_name(module, kit.name);
+    render_kit_instruments(module, kit_idx, start);
+    module.instrument_groups.push(InstrumentGroup {
+        name: group_name.clone(),
+        start,
+        count: VOICE_COUNT,
+        collapsed: false,
+    });
+    module.sanitize_instrument_groups();
+    module.modified = true;
+    Ok((group_name, start, VOICE_COUNT))
+}
+
 /// Create a built-in drum kit (samples rendered procedurally by
 /// [`crate::drumsynth`]) in free instrument slots, plus an instrument group,
 /// matching channel group and GRID device. Kick is the leftmost column and
@@ -182,39 +259,10 @@ pub fn create_from_kit(
         return Err("A GRID device already exists".to_string());
     }
     let kit = &KITS[kit_idx % KITS.len()];
-    let total = module.instruments.len().min(MAX_INSTRUMENTS);
-    let mut slot = None;
-    for start in 0..=total.saturating_sub(VOICE_COUNT) {
-        let empty = (start..start + VOICE_COUNT).all(|i| {
-            instrument_slot_is_empty(&module.instruments[i])
-                && !module
-                    .instrument_groups
-                    .iter()
-                    .any(|g| group_overlaps_instrument(g, i, 1))
-        });
-        if empty {
-            slot = Some(start);
-            break;
-        }
-    }
-    let start = slot.ok_or_else(|| {
-        format!(
-            "No {} free consecutive instrument slots for the {} kit",
-            VOICE_COUNT, kit.name
-        )
-    })?;
+    let start = kit_free_slot(module, kit.name)?;
     let instruments: Vec<u8> = (0..VOICE_COUNT).map(|i| (start + i + 1) as u8).collect();
     let layout = grid_layout(module, kit.name.to_string(), &instruments, base_channel)?;
-
-    for voice in DrumVoice::ALL {
-        let idx = start + voice.index();
-        let sample = drumsynth::make_sample(voice, &kit.voices[voice.index()], kit.grit);
-        let mut ins = Instrument::default();
-        ins.name = format!("{} {}", kit.name, voice_display_name(voice));
-        ins.sample_map = [0; 96];
-        ins.samples.push(sample);
-        module.instruments[idx] = ins;
-    }
+    render_kit_instruments(module, kit_idx, start);
     module.instrument_groups.push(InstrumentGroup {
         name: kit.name.to_string(),
         start,

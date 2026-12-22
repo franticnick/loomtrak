@@ -120,8 +120,10 @@ mode.
   at 1920×1080 and scales with aspect-fit letterboxing to any window size. A
   persistent right sidebar keeps a scrollable **INSTRUMENTS** list (all 128
   slots with names and sample counts, click/wheel to select, plus header **+**/**-**
-  buttons to add the next empty slot or clear the selected instrument — handy
-  for reading module-author messages; deck **ORDER** list and `F12` handle song order), a
+  buttons — **+** opens an Add Instrument chooser (new blank slot, import WAV as
+  new instrument, Starter Kit, or five built-in drum kits as instruments/groups)
+  and **-** clears the selected instrument — handy for reading module-author
+  messages; deck **ORDER** list and `F12` handle song order), a
   10-channel **Mixer** with per-channel volume readouts/faders (0–200%), **M**
   (mute) and **S** (solo) buttons plus a **MSTR** master-output strip, a
   clickable **AUDIO** strip (calm DSP load bar, held pre-limiter peak in dBFS,
@@ -547,7 +549,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    91 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    91 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference

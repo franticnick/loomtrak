@@ -41,6 +41,7 @@ pub(super) fn draw_modal(
         Dialog::LanePicker(state) => draw_lane_picker_modal(f, eng, state, spots),
         Dialog::SongList(state) => draw_song_list_modal(f, state, spots),
         Dialog::GridInstrument(state) => draw_grid_picker_modal(f, eng, state, spots),
+        Dialog::AddInstrument => draw_add_instrument_modal(f, spots),
         Dialog::SongInfo => draw_song_info_modal(f, app, eng, spots),
         Dialog::ImportNotes(state) => draw_import_notes_modal(f, state, spots),
         Dialog::AudioMonitor => draw_audio_monitor_modal(f, eng, spots),
@@ -721,6 +722,111 @@ pub(super) fn draw_grid_picker_modal(
         80,
         16,
         Action::GridPickCancel,
+    );
+}
+
+pub(super) fn draw_add_instrument_modal(f: &mut Frame, spots: &mut Vec<Hotspot>) {
+    let w = 540;
+    let h = 204;
+    let x = (SCREEN_W as i32 - w) / 2;
+    let y = (SCREEN_H as i32 - h) / 2;
+    modal_frame(f, spots, x, y, w, h, "ADD INSTRUMENT");
+    let inner_x = x + 14;
+    let inner_w = w - 28;
+    f.text(
+        inner_x,
+        y + 24,
+        "Choose how to fill an empty instrument slot:",
+        LGRAY,
+    );
+    let mut by = y + 38;
+    f.button(
+        inner_x,
+        by,
+        inner_w,
+        18,
+        "NEW BLANK INSTRUMENT   (N)",
+        LGRAY,
+        0x000066,
+        false,
+    );
+    spot(spots, inner_x, by, inner_w, 18, Action::InstrumentAddNew);
+    by += 22;
+    f.button(
+        inner_x,
+        by,
+        inner_w,
+        18,
+        "IMPORT WAV AS NEW INSTRUMENT...   (W)",
+        LGRAY,
+        0x000066,
+        false,
+    );
+    spot(spots, inner_x, by, inner_w, 18, Action::InstrumentAddWav);
+    by += 22;
+    f.button(
+        inner_x,
+        by,
+        inner_w,
+        18,
+        "STARTER KIT - 28 INSTRUMENTS   (S)",
+        LGRAY,
+        0x000066,
+        false,
+    );
+    spot(
+        spots,
+        inner_x,
+        by,
+        inner_w,
+        18,
+        Action::InstrumentAddStarter,
+    );
+    by += 24;
+    f.text(
+        inner_x,
+        by,
+        "DEFAULT DRUM KITS - 10 INSTRUMENTS EACH",
+        LBLUE,
+    );
+    by += 11;
+    let kits = crate::drumsynth::KITS;
+    let kit_w = (inner_w - (kits.len() as i32 - 1) * 6) / kits.len() as i32;
+    for (i, kit) in kits.iter().enumerate() {
+        let kx = inner_x + i as i32 * (kit_w + 6);
+        f.button(kx, by, kit_w, 20, kit.name, LGRAY, 0x000066, false);
+        spot(spots, kx, by, kit_w, 20, Action::InstrumentAddKit(i));
+    }
+    by += 26;
+    f.text(
+        inner_x,
+        by,
+        "Drum kits fill free slots + a sidebar group; map them in GRID.",
+        DGRAY,
+    );
+    f.text(
+        inner_x,
+        y + h - 22,
+        "Enter new blank  N/W/S pick  1-5 kit  Esc cancel",
+        0x6688AA,
+    );
+    f.button(
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        "CANCEL",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(
+        spots,
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        Action::InstrumentAddCancel,
     );
 }
 
