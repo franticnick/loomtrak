@@ -2599,6 +2599,10 @@ impl App {
         );
         let focus_name = filename_mode && state.filename_focus;
 
+        if key == Key::F9 && filename_mode {
+            self.execute_action(Action::FileSwitchLoad);
+            return;
+        }
         match key {
             Key::Escape => {
                 self.file_cancel();

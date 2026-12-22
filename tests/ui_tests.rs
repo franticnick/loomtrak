@@ -6311,12 +6311,33 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
         }
         other => panic!("expected Save XM dialog, got {other:?}"),
     }
+    // Save/Export dialogs can switch to loading in the same dialog (button/F9).
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::FileSwitchLoad));
+    assert!(click_spot(&mut app, Action::FileSwitchLoad));
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.mode, FileMode::OpenModule);
+            assert!(st.filename.is_empty());
+            assert!(!st.filename_focus);
+            assert!(st.entries.iter().any(|e| e.name == "a.xm" && !e.is_dir));
+        }
+        other => panic!("expected switched Open dialog, got {other:?}"),
+    }
     app.handle_keys(&[Key::Escape], false, false);
     assert!(click_spot(&mut app, Action::SongList));
     assert!(click_spot(&mut app, Action::SongListSaveProject));
     assert!(matches!(
         &app.dialog,
         Some(Dialog::File(st)) if st.mode == FileMode::SaveProject
+    ));
+    app.handle_keys(&[Key::F9], false, false);
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::File(st)) if st.mode == FileMode::OpenModule
     ));
     app.handle_keys(&[Key::Escape], false, false);
 
@@ -6631,10 +6652,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x7ff6_7964_5b6d_6e80),
-        ("help", 0xd48f_73c6_5202_b858),
-        ("tutorial", 0x5aaa_9a8e_ee53_f269),
+        ("help", 0xe720_4e0f_b07f_8c60),
+        ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0xeea0_60ef_ac64_7e5d),
+        ("dialog_song_info", 0xbc9a_88ad_f2bd_3c39),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
         ("context_help_pattern", 0x598b_e662_a005_0217),
     ];

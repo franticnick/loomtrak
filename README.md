@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
+[![Version 0.9.0](https://img.shields.io/badge/version-0.9.0-informational.svg)](Cargo.toml)
 [![Tests: 204 passing](https://img.shields.io/badge/tests-204%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
@@ -306,7 +306,8 @@ mode.
   `.s3m`/`.it`/`.mod`; save XM 1.04; export 4-channel ProTracker MOD; import WAV samples;
   export 16-bit stereo WAV in the background with a progress dialog, safe
   Cancel, atomic temp-file rename and the live master/channel/mute/solo mix.
-  Built-in file browser, overwrite
+  Built-in file browser (save/export dialogs include **Load Song** / `F9` to
+  switch to Open mode in place), overwrite
   confirmation, unsaved-changes prompt and editable Song Info
   (`I` — title, author/tracker, format, counts, engine, arranger overrides and
   estimated length).
@@ -344,6 +345,10 @@ mode.
 | Visualizer: channel scopes, 40-band spectrum and stereo vectorscope | Song Arranger lane source picker |
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | Song/folder dialog: new, save, save as, project, export + folder picker | Import Notes: S3M/IT conversion notes opened from Song Info |
+| ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
+| Channel groups with coloured lanes, aggregate meters and sidebar instrument groups | Add Instrument chooser: blank slot, WAV import, Starter Kit or drum kits |
+| ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
+| GRID setup: start-channel target, instrument groups and default drum kits | GRID step sequencer: tracker-style vertical steps, pages and instrument columns |
 
 **Eight built-in colour themes** (top row: Classic VGA, Green Phosphor, Amber
 Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,

@@ -117,7 +117,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
 | Click the song title in the top bar | Open the **Song / Songs in Folder** dialog (also for unsaved songs): **OPEN...** (`O`), **NEW SONG** (`N`), **SAVE** (`S`), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`), **PAT WAV** (`T`), plus the sorted folder song list (click a row or press Enter to load; unsaved songs still list the last folder; same auto-play/unsaved rules); **INFO**/`I` opens Song Info |
 | `Ctrl+Shift+T` | Cycle the colour theme preset (also the top-bar **THEME** button before `? F1`); status bar shows the name |
-| `F9` / `F10` / `F11` | Open module / Save module as XM / Export song to WAV |
+| `F9` / `F10` / `F11` | Open module / Save module as XM / Export song to WAV; while a Save/Export file dialog is open, `F9` or **Load Song** switches it to Open mode in place |
 | `Ctrl+Shift+W` or top-bar `PAT WAV` | Export only the current pattern to WAV once |
 | `Ctrl+Shift+R` or top-bar `RESCAN` | Close and reopen all MIDI inputs (re-applies Launchkey DAW setup) |
 | `Ctrl+M` | Export as ProTracker MOD |
@@ -350,6 +350,8 @@ default to XM linear; loaded MOD files default to ProTracker periods. Switching
 applies to subsequently triggered notes and pattern effects.
 
 ### Pattern editor
+
+![Pattern editor with channel and instrument groups](../assets/screenshots/groups.png)
 
 | Key | Action |
 |---|---|
@@ -609,6 +611,8 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 
 ### Instrument editor
 
+![Add Instrument chooser](../assets/screenshots/add-instrument.png)
+
 - The persistent sidebar **INSTRUMENTS** panel lists all 128 instrument slots
   (`01`–`80` hex) with instrument names (or first sample name when unnamed) and
   non-empty sample counts. Click or wheel to select an instrument; the list
@@ -700,6 +704,10 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   the edited result is auditioned from the start.
 
 ### GRID device (`Shift+F5` / `Ctrl+Shift+B` / `GRID` tab)
+
+![GRID setup screen](../assets/screenshots/grid-setup.png)
+
+![GRID editor screen](../assets/screenshots/grid-editor.png)
 
 | Input | Action |
 |---|---|

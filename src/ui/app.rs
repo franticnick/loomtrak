@@ -418,6 +418,8 @@ pub enum Action {
     FileCancel,
     FileFocusFilename,
     FileFocusList,
+    /// Switch a Save/Export file dialog to loading a module/project in place.
+    FileSwitchLoad,
     FxAssistSelect(usize),
     FxAssistSetControl(usize, u8),
     FxAssistStep(usize, i32),

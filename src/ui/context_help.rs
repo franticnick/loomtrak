@@ -700,11 +700,12 @@ static FILE_ITEMS: &[HelpItem] = &[
     i("File list", "Directories show [DIR]; xm/mod/s3m/it/loomtrak or wav files by mode. Click or use arrows/PgUp/PgDn; scrollbar drags."),
     i("Filename field", "Save/export modes: press Tab to focus, type the filename; Tab returns to the list; existing files ask to overwrite."),
     i("Hint / error", "Contextual instructions or validation error. Check the target folder and filename extension."),
-    i("Footer buttons", "Up goes to parent; confirm button (Open/Import/Save/Export) or Enter executes; Cancel or Esc closes."),
+    i("Footer buttons", "Up goes to parent; Load Song (F9) switches a save/export dialog to Open mode in place; confirm button (Open/Import/Save/Export) or Enter executes; Cancel or Esc closes."),
 ];
 static FILE_KEYS: &[HelpKey] = &[
     k("Enter", "Confirm selected file / name"),
     k("Esc", "Cancel dialog"),
+    k("F9 / Load", "Switch to loading a song"),
     k("Up / Down", "Move selection / focus"),
     k("PgUp / PgDn", "Page file list"),
     k("Home / End", "First / last entry"),

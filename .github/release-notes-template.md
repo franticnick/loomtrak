@@ -28,14 +28,16 @@ and ProTracker MOD modules, written in Rust.
 
 - XM and ProTracker MOD playback with dual XM-linear / ProTracker-Amiga engines
 - Resizable FullHD VGA UI with persistent sidebar and interactive scrollbars
-- Pattern editor with blocks, transpose, interpolation and playback follow
+- Pattern editor with blocks, transpose, interpolation, playback follow and PLAY SEL selection preview
 - FX Assist effect picker/editor, instrument and sample editors
-- Non-destructive Song Arranger / Pattern Matrix and native `.loomtrak` projects
+- Non-destructive Song Arranger / Pattern Matrix, collapsible channel groups, sidebar instrument groups and native `.loomtrak` projects
 - Live Jam clip launcher, pause/resume, Song Info, guided tutorial
 - Visualizer: channel scopes, 40-band spectrum and stereo vectorscope
+- GRID step sequencer: tracker-style 16-step columns with instrument picker and five procedural drum kits (ShAIWhisperer credit)
 - Eight built-in colour themes (Classic VGA default, Green/Amber Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal, Lagoon)
 - S3M and IT import (converted to the XM engine on load), with in-app conversion notes in Song Info
-- Folder song browsing: Songs in Folder picker, `<` / `>` buttons, auto-play and marquee title
+- Song title dialog: Open, New, Save, Save As XM, Save Project and Export WAV/MOD/Pat WAV plus folder song picker, `<` / `>` buttons, auto-play and marquee title
+- Select-to-preview audio, F4 sample preview button and sidebar INSTRUMENTS +/- Add Instrument chooser
 - Double-click an order while playing to jump (Song), loop its pattern (Pattern) or launch it (Jam)
 - XM/MOD/WAV export (WAV export with background progress and cancel)
 

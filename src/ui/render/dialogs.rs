@@ -2090,7 +2090,7 @@ pub(super) fn draw_file_modal(
         let hint = match state.mode {
             FileMode::OpenModule => "Enter/click: open   Backspace: parent   Esc: cancel",
             FileMode::ImportSample => "Enter/click: import WAV   Backspace: parent   Esc: cancel",
-            _ => "Enter: save   click file: use name   Tab: switch focus",
+            _ => "Enter: save   click file: use name   Tab: focus   F9: load",
         };
         f.text(lx, next_y + 2, hint, 0x6688AA);
     }
@@ -2105,6 +2105,10 @@ pub(super) fn draw_file_modal(
     };
     f.button(lx, by, 56, 17, "Up", WHITE, 0x000066, false);
     spot(spots, lx, by, 56, 17, Action::FileUp);
+    if filename_mode {
+        f.button(lx + 64, by, 86, 17, "Load Song", WHITE, 0x000066, false);
+        spot(spots, lx + 64, by, 86, 17, Action::FileSwitchLoad);
+    }
     f.button(
         x + w - 190,
         by,

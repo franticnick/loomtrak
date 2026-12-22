@@ -292,6 +292,7 @@ $BIN --screenshot "$OUT/sample.ppm" --screen sample
 $BIN --screenshot "$OUT/orders.ppm" --screen orders
 $BIN --screenshot "$OUT/arranger.ppm" --screen arranger
 $BIN --screenshot "$OUT/jam.ppm" --screen jam
+$BIN --screenshot "$OUT/grid-setup.ppm" --screen grid
 $BIN --screenshot "$OUT/help.ppm" --screen help
 $BIN --screenshot "$OUT/tutorial.ppm" --screen tutorial
 $BIN --screenshot "$OUT/visualizer.ppm" --screen vis
@@ -307,7 +308,7 @@ $BIN --screenshot "$OUT/song-list.ppm" --dialog songlist song.xm
 # With a converted S3M/IT module that recorded conversion notes:
 $BIN --screenshot "$OUT/import-notes.ppm" --dialog notes song.s3m
 # Convert to 960x540 palette PNGs:
-for f in "$OUT"/*.ppm; do convert "$f" "$OUT/$(basename "${f%.ppm}").png"; done
+for f in "$OUT"/*.ppm; do convert "$f" -colors 256 -strip "PNG8:$OUT/$(basename "${f%.ppm}").png"; done
 ```
 
 Theme previews can be rendered with `--theme NAME --screen pattern` (for
@@ -315,8 +316,10 @@ example `./target/release/loomtrak --theme amber-phosphor --screenshot
 amber.ppm --screen pattern`). `assets/screenshots/themes.png` is a 4×2
 contact sheet of the eight presets in `--theme` order.
 
-Live states (`playing.png`, an active `audio-monitor.png` and `wav-export.png`)
-are captured with the app in playback or WAV-export state (for example by
+Live and custom states (`playing.png`, `audio-monitor.png`, `wav-export.png`,
+`groups.png`, `grid-editor.png`, `add-instrument.png`, and the populated
+`song-list.png` / `import-notes.png` / `dialog-open.png` / `dialog-save.png`
+fixtures) are captured with the app in the matching state (for example by
 driving `App`/`Engine` in a small temporary helper, or from a live window).
 Re-render affected images whenever UI layout, hints or dialogs change, and
 keep the PNGs in `assets/screenshots/` in sync with the docs and README.

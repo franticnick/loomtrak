@@ -4,148 +4,101 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
-## Unreleased
+## v0.9.0 — 2026-12-22
 
-- **Song title dialog actions:** clicking the top-bar song title now opens the
-  **SONG / SONGS IN FOLDER** dialog for saved and unsaved modules alike (an
-  unsaved module shows a save hint instead of falling back to Song Info) and
-  adds **OPEN...** (`O`, browse any module/project), **NEW SONG** (`N`, confirms
-  unsaved edits), **SAVE** (`S`, quick-save), **SAVE AS XM** (`A`),
-  **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`) and
-  **PAT WAV** (`T`) buttons beside the folder song list, INFO and CLOSE. For
-  unsaved modules the folder list still shows supported songs in the last folder
-  (and OPEN... is always available). Updated contextual help, CLI help,
-  README/docs and UI tests (suite stays 204: 112 library + 92 UI).
-- **Review fixes:** sidebar instrument-group header shortcuts (`Enter`/`Space`/
-  `R`/`Del`) are now scoped to the Instrument screen so a selected header cannot
-  hijack Pattern/Sample editing keys; F4/deck sample arrows keep auditioning
-  the newly selected sample and deleting a sample stops its preview voice;
-  starting song/pattern/GRID/selection playback clears stale sample-preview
-  state; drum-kit free-slot selection respects configured (envelope/map-only)
-  instruments and duplicate kits get unique GRID/channel-group names; Starter
-  Kit drops/trims overlapping sidebar groups; channel-count changes clamp
-  channel groups; GRID creation clears stale group-header selections. Added
-  regression tests (suite now 204 total: 112 library + 92 UI).
-- **GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)**: generic tracker-style 16-step grid
-  over ordinary pattern channels — instruments are columns left-to-right and
-  time runs top-to-bottom. Create it from any sidebar instrument group (one
-  column = one freshly appended channel, with a matching channel group named
-  after the group) or from five built-in procedural drum kits (`BOOM`, `PUNCH`,
-  `LO-FI`, `ELECTRO`, `CRUNCH`), whose synthesis and kits are adapted from
-  **ShAIWhisperer's LoomTrak fork (MIT)** with credit. Kits place **Kick on the
-  leftmost column** and **Cymbal on the rightmost column**, and every voice gets
-  its own channel (no shared tom/hat lane or choke restriction). Column headers
-  read `CHxx-II` (channel + instrument slot); column headers/`PICK`/`I` open a
-  128-slot instrument picker that remaps existing hits on that column's channel
-  independently of sidebar groups; `+ COL`/`Insert` appends and `- LAST`/`Del`
-  removes only the last (rightmost) column/channel (minimum one column, channel
-  block must stay at the tail) to avoid shifting pattern channels. Toggling
-  steps writes ordinary `C-4` notes + instruments into the current pattern;
-  16-step pages cover 16-row bars; ten columns fit at once and wider grids
-  scroll horizontally (horizontal gesture, Shift+wheel, or selection follow).
-  `NEW PAT` starts a fresh pattern/order; edits are undoable; `.loomtrak`
-  persists the device in a trailing `GRID` chunk (XM/MOD keep the resulting
-  notes/channels and drop the binding). Added 7 drum-synthesis, 4 GRID-domain,
-  1 project and 2 UI tests plus GRID contextual help/docs (suite now 198 total:
-  110 library + 88 UI). Updated GRID preview: pressing PLAY/F5 while
-  on GRID loops only the current 16-step page with only GRID channels audible —
-  other channels and song/order playback stay silent; STOP/F8 clears the
-  preview filter and normal playback on other screens is unchanged. Added a UI
-  test (suite now 199 total: 110 library + 89 UI).
+- **GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B` / `S-F5 GRID` tab):** a
+  generic 16-step drum/trigger grid over ordinary pattern channels, laid out
+  like a tracker: instruments are columns left-to-right and time runs
+  top-to-bottom. Create it from any sidebar instrument group or one of five
+  built-in procedural drum kits (`BOOM`, `PUNCH`, `LO-FI`, `ELECTRO`,
+  `CRUNCH`, adapted from **ShAIWhisperer's LoomTrak fork (MIT)** with credit).
+  Every column owns a distinct channel in a matching channel group; default
+  kits put Kick leftmost and Cymbal rightmost.
+  - **Setup:** select the target start channel with **GRID CHANNELS**
+    (`<`/`>` or Left/Right; `AUTO`/Home resets). Occupied channels are
+    overwritten — pattern cells cleared across all patterns, arranger lane
+    overrides reset to Primary, and overlapping channel groups trimmed or
+    replaced. Starts past the module grow empty channels; ranges past CH32 are
+    refused; creation is one undoable module snapshot.
+  - **Editor:** click a step to toggle an ordinary `C-4` note + the column
+    instrument in the current pattern (undoable; existing unrelated effects
+    preserved). Headers show `CHxx-II` (channel + instrument slot); headers,
+    `PICK` or `I` open a 128-slot instrument picker that remaps that column's
+    hits. `+ COL`/`Insert` appends a column/channel at the end and `- LAST`/`Del`
+    removes only the last one (minimum one column, tail-only to keep channels
+    aligned); 16-row pages (`PgUp`/`PgDn`/wheel) cover bars; ten columns fit at
+    once with horizontal scroll; `NEW PAT` starts a fresh pattern/order.
+  - **Preview:** while on GRID, `F5` / top-bar `PLAY` loops only the current
+    16-step page with only GRID channels audible; `F6` / top-bar `PTN` / the
+    **PLAY PAT** button loops the full current pattern with all channels;
+    `F7` plays the song from the cursor; `F8`/STOP ends the preview.
+  - **Persistence:** `.loomtrak` stores the device in a trailing `GRID` chunk
+    alongside `GRPS`/`IGRP`; XM/MOD export keeps the resulting channels/notes
+    and drops the binding. `--screen grid` opens the screen headlessly.
+- **Pattern channel groups (`.loomtrak` `GRPS` chunk):** non-destructive,
+  collapsible groups of contiguous Pattern-editor channels. `Ctrl+G` groups the
+  selected channel block (or cursor channel); header lanes show `v`/`>`
+  arrows; click a header or press `Enter`/`Space`/`Ctrl+Shift+G` to fold,
+  `R` to rename, `Delete`/`Backspace` to ungroup. Collapsed members are hidden
+  and skipped by editing/navigation; the horizontal bar scrolls lanes (`LN`
+  label). Expanded members get accent tints, left stripes/rails and the group
+  lane has a live aggregate LED meter while playing. Expanding/collapsing keeps
+  the group header and revealed member lanes in view; edits/renames/removals
+  are undoable, collapse is view state, and XM/MOD export ignores groups.
+- **Sidebar instrument groups (`.loomtrak` `IGRP` chunk):** collapsible groups
+  of contiguous instrument slots created from a Shift-click range with `Ctrl+G`
+  on F3 (range priority on other screens), with rename/toggle/ungroup,
+  accent-tinted headers/rows, lane numbering (`INSTRUMENTS LN …`), and
+  collapsed-member skipping in `Ctrl+Up/Down` and sidebar wheel browsing. The
+  Neon Circuit demo ships with expanded `DRUMS` (01–04), `SYNTH` (05–07) and
+  `ACCENTS` (08–09) groups; groups are independent of channels and ignored by
+  XM/MOD export.
+- **INSTRUMENTS sidebar add/remove and select-to-preview:** the panel header
+  now has **+** and **-** buttons. **+** opens the **Add Instrument** chooser:
+  new blank slot (`Enter`/`N`), import WAV as a new instrument (`W`), Starter
+  Kit (`S`, with replacement confirmation and overlapping-group cleanup), or
+  the five default drum kits (`1`–`5`, instruments + sidebar group only, no
+  channels/GRID; duplicate names get a ` 2` suffix). **-** clears the selected
+  instrument after confirmation (samples/map/envelopes; pattern notes stay)
+  and is undoable. Clicking a sidebar instrument row selects and previews its
+  C-4 mapped sample (or first non-empty); clicking a sample cell in F3 also
+  previews/restarts it, while Shift-click range selection stays silent.
+- **Pattern selection playback:** drag-select a Pattern block (or use
+  `Shift+Arrows`) and click **PLAY SEL** or right-click inside the grid to
+  loop-preview only the selected rows/channels; channels outside the selection
+  are filtered from audio (mute still applies). `F8`/STOP ends it and normal
+  playback clears the filter.
 - **F4 sample preview button and edit auditioning:** the Sample editor header
-  now shows a **PLAY [Space] / STOP [Space]** button (same as `Space` or piano
-  keys) for the selected sample with the live waveform playhead. Applying a
-  destructive sample operation while a preview is active restarts the preview
-  from the start so the edited result is heard immediately. Updated hints,
-  contextual help and docs; covered in the existing sample-preview UI test
-  (suite stays 202: 111 library + 91 UI).
-- **GRID full-pattern preview on the GRID screen:** `F5`/top-bar `PLAY` keeps
-  the grid-only current-page loop, while `F6`/top-bar `PTN` and a new **PLAY
-  PAT** button in the GRID controls play the full current pattern with all
-  channels (GRID notes together with the rest of the pattern); `F7` restores
-  normal play-from-cursor on GRID. Updated hints, contextual/CLI help and docs
-  plus the existing GRID preview UI test (suite stays 202: 111 library + 91
-  UI).
-- **Pattern selection playback:** drag-select a block in the Pattern editor
-  (or use `Shift+Arrows`) and click the new **PLAY SEL** toolbar button or
-  right-click inside the pattern grid to loop-preview only the selected rows
-  and channels. Channels outside the selection are filtered from the audio
-  (mute still applies), `F8`/STOP ends the preview, and normal playback from
-  other screens/actions clears the filter. Added assertions to the existing
-  preview UI test (suite remains 202: 111 library + 91 UI).
-- **GRID tab shortcut:** the GRID tab now shows **`S-F5 GRID`** and opens with
-  **`Shift+F5`** (the existing `Ctrl+Shift+B` still works). Top-bar tabs use
-  compact padding so all function-key labels fit beside the live screen info;
-  updated CLI/contextual help, docs and golden hashes.
-- **GRID target start channel and overwrite:** the GRID setup screen now has a
-  **GRID CHANNELS** selector (`<` / `>` buttons or `Left`/`Right`; **AUTO** or
-  `Home` resets) to choose which channels the group/kit occupies before
-  creating it. `AUTO` keeps the old append-after-last-channel behavior; choosing
-  existing channels overwrites them — pattern cells for the target range are
-  cleared across all patterns, arranger lane overrides reset to Primary, and
-  overlapping channel groups are trimmed or replaced by the GRID channel group.
-  Starts past the module are grown with empty channels; ranges past CH32 are
-  rejected; creation remains one undoable snapshot. Added a GRID-domain test
-  and a UI test.
-- **INSTRUMENTS sidebar add/remove buttons:** the sidebar INSTRUMENTS panel
-  header now has **+** and **-** buttons. **+** opens an **Add Instrument**
-  chooser: new blank slot (first empty), import WAV as a new instrument (empty
-  slot + WAV browser), Starter Kit, or any of the five default drum kits into
-  free consecutive slots as instruments + a sidebar instrument group only (no
-  channels/GRID are created). Dialog keys: `Enter`/`N`, `W`, `S`, `1`–`5`,
-  `Esc`. **-** asks for confirmation and clears the selected instrument
-  (samples, sample map, envelopes), leaving pattern notes untouched; removal is
-  undoable and selecting a group header prompts to pick an instrument. Extended
-  the UI test (suite now 202 total: 111 library + 91 UI).
-- **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
-  sample cell selects it and starts/restarts its C-4 audition; in the sidebar
-  **INSTRUMENTS** list, clicking an instrument row selects it and previews its
-  C-4 mapped sample (or first non-empty sample). Clicking another item switches
-  the preview; Shift-click range selection stays silent and Space/PLAY remains
-  toggle. Updated docs/help and UI tests.
-- Sidebar **instrument groups** (`.loomtrak`): named, collapsible groups of
-  contiguous instrument slots in the INSTRUMENTS list. Shift-click rows to
-  select a range and press `Ctrl+G` on the Instrument screen (or with a sidebar
-  range selected on any screen) to create a group; click a header to select it,
-  click its arrow or use `Ctrl+Shift+G` / `Enter` / `Space` to toggle, `R` to
-  rename and `Del`/`Backspace` to ungroup. Collapsed members are hidden and
-  skipped by `Ctrl+Up/Down` and sidebar wheel navigation; headers/members use
-  cycling accent colours and a left stripe, and the panel title switches to
-  `INSTRUMENTS LN …` lane numbering while grouped. Stored as a trailing `IGRP`
-  chunk in `.loomtrak` projects (ignored by XM/MOD export); create/remove/rename
-  are undoable and collapse is view state. Instrument groups remain independent
-  of channel groups. The built-in **Neon Circuit** demo now ships with three
-  expanded groups — `DRUMS` (01–04), `SYNTH` (05–07) and `ACCENTS` (08–09) — so
-  grouping is visible immediately on launch. Updated docs and Instrument F1
-  help; added project/UI tests.
-- Deck **ORDER** panel quick controls: tiny footer buttons `+` (add order),
-  `-` (remove selected order), `N` (create a new pattern and insert an order
-  for it), and `P-`/`P+` (assign the previous/next pattern to the selected
-  order), reusing the existing F12 actions and status/undo behavior. Pattern
-  screen help and docs updated; added a UI test.
-- Generic, non-destructive **Pattern-editor channel groups** (feature branch):
-  - `Ctrl+G` groups the selected contiguous channel range (or cursor channel);
-    group header lanes show `v`/`>` arrows. Click a header to select it, click
-    its arrow or press `Ctrl+Shift+G` (or `Enter`/`Space` while selected) to
-    collapse/expand; `R` renames and `Del`/`Backspace` ungroups; `Esc` clears
-    the selection.
-  - Collapsed groups hide their member channels, which are neither drawn nor
-    editable; cursor/navigation skips them and the horizontal bar scrolls lanes
-    (`LN` label). No group mixer controls in this first version.
-  - Expanded groups are visually marked: per-group accent colours tint member
-    headers (with a left stripe), lanes and bracket rails; the group lane has a
-    segmented LED activity meter driven by the aggregate level of its unmuted
-    member channels while playing, with subtle header/lane brightening. Stopped
-    tracks show only a dim tinted meter track.
-  - Expanding/collapsing a group in Pattern view keeps its header and first
-    revealed member lane in the viewport (shifting minimally at the right edge)
-    and keeps the cursor on a visible channel, instead of leaving expanded lanes
-    off-screen and snapping the view back.
-  - Groups are stored in `.loomtrak` projects as a trailing `GRPS` chunk
-    (names, ranges, collapsed state); XM/MOD export ignores them. Existing
-    project files remain compatible and default `Classic VGA` rendering without
-    groups is pixel-identical.
-  - Added model/project/UI tests and docs.
+  has **PLAY [Space] / STOP [Space]** for the selected sample with the live
+  waveform playhead; Space and piano keys also audition. Destructive sample
+  edits restart an active preview from the start; sample prev/next arrows keep
+  auditioning the new sample; deleting a sample or starting playback stops any
+  stale preview voice.
+- **Song title dialog and folder loading:** clicking the top-bar title opens
+  the **SONG / SONGS IN FOLDER** dialog for saved and unsaved modules with
+  **OPEN...** (`O`), **NEW SONG** (`N`, confirms unsaved edits), **SAVE** (`S`,
+  quick-save), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV**
+  (`W`), **EXPORT MOD** (`M`) and **PAT WAV** (`T`) beside the folder song
+  list, INFO (`I`) and CLOSE (`Esc`). Unsaved songs still list supported songs
+  from the last folder; clicking a row loads it with the usual unsaved prompt
+  and auto-play behavior. Save/Export file dialogs also include **Load Song**
+  (`F9`) to switch the same dialog to Open mode in place.
+- **Deck ORDER quick controls:** footer buttons `+`/`-` add/remove orders,
+  `N` creates a new pattern + order, and `P-`/`P+` assign the previous/next
+  pattern to the selected order (same behavior/undo as F12).
+- **Review fixes:** scoped sidebar instrument-group shortcuts to the Instrument
+  screen so a selected header cannot hijack Pattern/Sample keys; tightened
+  drum-kit free-slot detection so configured envelope/map-only instruments are
+  never overwritten; unique names for duplicate kits; Starter Kit drops/trims
+  overlapping sidebar groups; channel-count changes clamp group ranges; GRID
+  creation clears stale selections and preserves pattern row/channel alignment
+  on column removal; sample/kit/selection edge cases covered by regression
+  tests.
+- **Docs, help and tests:** updated contextual F1 help, MANUAL hints, tutorial
+  text, CLI help, README, User Guide, Reference and docs site; refreshed all
+  screenshots and added GRID setup/editor, channel/instrument groups, Add
+  Instrument and song dialog screenshots. Suite: **204 tests (112 library + 92
+  UI)**.
 
 ## v0.8.0 — 2026-12-21
 

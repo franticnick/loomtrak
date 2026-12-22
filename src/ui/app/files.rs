@@ -252,6 +252,30 @@ impl App {
         }
     }
 
+    /// Turn a Save/Export file dialog into the Open module/project dialog in
+    /// place (same folder and dialog).
+    pub fn file_switch_to_load(&mut self) {
+        let switched = if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            if state.mode == FileMode::OpenModule {
+                false
+            } else {
+                state.mode = FileMode::OpenModule;
+                state.filename.clear();
+                state.filename_focus = false;
+                state.selected = 0;
+                state.scroll = 0;
+                state.error = None;
+                Self::refresh_file_entries(state);
+                true
+            }
+        } else {
+            false
+        };
+        if switched {
+            self.set_status("File dialog: choose a module or project to load");
+        }
+    }
+
     pub fn file_click_entry(&mut self, idx: usize) {
         let Some(Dialog::File(state)) = self.dialog.as_mut() else {
             return;

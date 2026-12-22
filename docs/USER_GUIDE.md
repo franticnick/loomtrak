@@ -437,6 +437,8 @@ clickable toolbar strip, then a horizontal channel bar:
 
 ### Channel groups (`.loomtrak` projects)
 
+![Pattern editor with channel and instrument groups](../assets/screenshots/groups.png)
+
 Generic, non-destructive **channel groups** organize contiguous Pattern-editor
 channels into named, collapsible lanes (for example `DRUMS` over CH02–CH05).
 They are view/organisation metadata only — not extra channels, instruments or
@@ -661,6 +663,8 @@ snapshot.
 
 ### Instrument groups (INSTRUMENTS sidebar)
 
+![Add Instrument chooser](../assets/screenshots/add-instrument.png)
+
 Generic, non-destructive **instrument groups** organize contiguous instrument
 slots in the sidebar (for example a `DRUMKIT` or `LEADS` group). They are view
 metadata only — instruments, samples and channels are unchanged — and XM/MOD
@@ -729,6 +733,10 @@ you can see them on first launch.
 ---
 
 ## 6b. GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)
+
+![GRID setup: target channels, instrument groups and default drum kits](../assets/screenshots/grid-setup.png)
+
+![GRID editor: tracker-style steps, channel/instrument headers and pages](../assets/screenshots/grid-editor.png)
 
 **GRID** is a generic 16-step drum/trigger sequencer laid out like a tracker:
 instruments are columns left-to-right and time runs top-to-bottom. Each column
@@ -1028,9 +1036,15 @@ LoomTrak includes eight built-in palette presets:
 
 - **`F9` Open:** file browser lists `.xm`, `.mod`, `.s3m`, `.it` and
   `.loomtrak`. Enter or click opens; Backspace goes to parent; Tab switches
-  list/filename in save dialogs.
+  list/filename in save dialogs. In any Save XM / Save Project / Export file
+  dialog, **Load Song** (or `F9`) switches that same dialog to Open mode so you
+  can load a module or project without cancelling first.
 - **Song dialog & previous / next song in the folder:** click the song title in
-  the top bar to open the **SONG / SONGS IN FOLDER** dialog. It works for
+  the top bar to open the **SONG / SONGS IN FOLDER** dialog.
+
+  ![Song / Songs in Folder dialog](../assets/screenshots/song-list.png)
+
+  It works for
   unsaved songs too and provides **OPEN...** (`O`, browse any supported
   module/project), **NEW SONG** (`N`, confirms discarding unsaved edits),
   **SAVE** (`S`, quick-saves to the current path/format or opens Save XM),

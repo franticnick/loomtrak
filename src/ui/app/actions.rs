@@ -647,6 +647,7 @@ impl App {
                     state.filename_focus = false;
                 }
             }
+            Action::FileSwitchLoad => self.file_switch_to_load(),
             Action::ConfirmYes => self.confirm_yes(),
             Action::ConfirmNo => {
                 self.dialog = None;

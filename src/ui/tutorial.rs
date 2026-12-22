@@ -21,7 +21,7 @@ pub static STEPS: &[TutorialStep] = &[
         ],
         try_it: &[
             "Press F5 at any time to hear the demo song.",
-            "Press I (or click the song name) to inspect Song Info.",
+            "Press I for Song Info; click the song title for song actions and the folder picker.",
             "Press F1 later for visual help on any screen, or open MANUAL for the full key map.",
         ],
         keys: &["Ctrl+T Tutorial", "F1 Help", "F2-F4 Editors"],
@@ -149,7 +149,7 @@ pub static STEPS: &[TutorialStep] = &[
         body: &[
             "F9 opens files, F10 saves standard XM. Ctrl+Shift+S saves a native .loomtrak project, which keeps the Song Arranger matrix non-destructively. Ctrl+S quick-saves in the format of the current path. F11 exports the song to WAV, Ctrl+Shift+W exports just the current pattern, and RESCAN (Ctrl+Shift+R) reconnects MIDI devices plugged in after launch.",
             "Saving XM and exporting MOD flatten active arranger lanes into normal patterns. Ctrl+M exports ProTracker MOD; F11 exports 16-bit stereo WAV on a background thread with a progress bar and a safe Cancel button (Esc).",
-            "Press I or click the song name to open Song Info: name, author/tracker, format, source path, size, engine, counts and duration. Rename Name and Edit Author live there. XM stores the 20-char author/tracker field; .loomtrak projects keep it too.",
+            "Press I for Song Info: name, author/tracker, format, source path, size, engine, counts and duration. Rename Name and Edit Author live there. Click the song title for song actions (Open, New, Save, Save As, Project, Export) plus the folder list. XM stores the 20-char author/tracker field; .loomtrak projects keep it too.",
         ],
         try_it: &[
             "Press I and use Edit Author to add your name.",

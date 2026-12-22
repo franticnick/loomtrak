@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.8.0</span>
+<span class="lt-pill">v0.9.0</span>
 </div>
 
 </div>
@@ -105,10 +105,12 @@ discoverable.
     Design mono samples offline with Synth, Drum and FX models, preview them
     raw or from MIDI, and Add/Replace them into instruments. The framed 96-note
     sample map supports click-cycle, drag-paint and **MAP ALL**, with
-    New/Duplicate/Move instrument buttons. The 28-instrument Starter Kit provides drums,
-    basses, leads, pads and FX — all procedural.
+    New/Duplicate/Move instrument buttons, click-to-preview and F4 sample
+    preview. The 28-instrument Starter Kit provides drums, basses, leads, pads
+    and FX — all procedural.
     The sidebar **INSTRUMENTS** list shows all 128 slots with names and sample
-    counts, so instrument-name credits and MOD sample names are always visible.
+    counts (click to preview), collapsible instrument groups and **+**/**-**
+    Add/Remove Instrument buttons including the five drum-kit choosers.
 
     [:octicons-arrow-right-24: Instruments & samples](USER_GUIDE.md#6-instruments-f3-and-samples-f4)
 
@@ -213,7 +215,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | 4 | Press **`F1`** (or top-bar **`? F1`**) for visual help on the current screen, or **`?`** in any dialog. |
 | 5 | Press **`F2`**, **`Space`** for EDIT, then **`Enter`** on a cell for **FX Assist**. |
 | 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the eight colour palettes. |
-| 7 | **`F10`** saves XM, **`F11`** exports WAV, **`Ctrl+Shift+S`** saves `.loomtrak`, **`Ctrl+M`** exports MOD. |
+| 7 | **`F10`** saves XM, **`F11`** exports WAV, **`Ctrl+Shift+S`** saves `.loomtrak`, **`Ctrl+M`** exports MOD — or click the song title for **Open/New/Save/Save As/Project/Export** actions and the folder picker. |
 
 ---
 
@@ -250,6 +252,10 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | **Visualizer** — per-channel scopes, 40-band spectrum and stereo vectorscope | **Arranger lane picker** — reuse a channel column from another pattern |
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | **Song / Songs in Folder** — title click: new, save, save as, project, export + folder songs | **Import Notes** — S3M/IT conversion notes opened from Song Info |
+| ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
+| **Channel & instrument groups** — coloured group lanes, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, WAV import, Starter Kit or five drum kits |
+| ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
+| **GRID setup** — start-channel target, instrument groups and default drum kits | **GRID editor** — tracker-style vertical steps, pages and instrument columns |
 
 **Eight built-in colour themes** — top row: Classic VGA, Green Phosphor, Amber
 Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,
