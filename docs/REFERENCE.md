@@ -692,6 +692,8 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 | `- LAST` / `Delete` / `Backspace` | Remove the last row and trailing channel (only at the end; at least one row remains) |
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
 | `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
+| `F5` / top-bar `PLAY` (also `F6`/`F7` on GRID) | Loop-preview only the current 16-step GRID page with only GRID channels audible |
+| `F8` / top-bar `STOP` | End the GRID preview |
 | Arrows | Move the GRID row/step cursor |
 
 - **Setup:** GRID appends one channel per row at the end of the module (32-channel
@@ -700,6 +702,11 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   source instrument becomes the bottom row; default kits place **Kick on the
   bottom row** and **Cymbal on the top row**, with every voice on its own
   channel (hats/toms are not forced onto shared lanes).
+- **Grid-only preview:** while on GRID, Play/`F5` (and `F6`/`F7`) calls
+  `Engine::play_grid_preview` to loop the current page's row range and mute all
+  channels outside the GRID device range in the mixer; `Stop`/`F8` clears the
+  range and filter, and normal Play from other screens clears it automatically.
+  The GRID page playhead highlights the currently sounding step.
 - **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Toggling
   writes/clears an ordinary `C-4` note + the row instrument on the row's channel
   (existing unrelated effects are preserved; steps belonging to another
@@ -1124,7 +1131,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (198 tests)
+cargo test                 # library unit tests + UI integration tests (199 tests)
 cargo build --release
 ```
 

@@ -345,4 +345,52 @@ impl App {
             self.set_status(format!("GRID page {}/{}", next + 1, pages));
         }
     }
+
+    /// Preview the current GRID page alone: loop its 16 rows with only the
+    /// GRID device channels audible (song/pattern order and other channels do
+    /// not play).
+    pub fn play_grid_preview(&mut self) {
+        self.clear_live_record_state();
+        let info = {
+            let eng = self.lock();
+            eng.module.grid.as_ref().map(|grid| {
+                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
+                let pages = crate::grid::page_count(rows);
+                let page = self.grid_page.min(pages.saturating_sub(1));
+                let start = page * crate::grid::GRID_STEPS;
+                let end = (start + crate::grid::GRID_STEPS).min(rows);
+                (
+                    pat_idx,
+                    pages,
+                    page,
+                    start,
+                    end,
+                    grid.base_channel,
+                    grid.rows.len(),
+                )
+            })
+        };
+        let Some((pat_idx, pages, page, start, end, base, count)) = info else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        if start >= end {
+            self.set_status("That GRID page is past the end of the pattern");
+            return;
+        }
+        let mut eng = self.lock();
+        eng.stop();
+        eng.play_grid_preview(pat_idx, start, end);
+        drop(eng);
+        self.grid_page = page;
+        self.set_status(format!(
+            "GRID preview: page {}/{} rows {:02X}-{:02X}, CH{:02X}-CH{:02X} only",
+            page + 1,
+            pages,
+            start,
+            end - 1,
+            base + 1,
+            base + count
+        ));
+    }
 }

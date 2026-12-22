@@ -66,6 +66,8 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     GRID:    Ctrl+Shift+B opens the generic step grid. Create it from an instrument
              group or built-in drum kit; rows map 1:1 to grouped channels. Click steps,
              I picks the row instrument, Ins appends a last row, Del removes the last row.
+             F5/PLAY (or F6/F7) previews only the current GRID page/channels in a loop;
+             F8/STOP ends it. Normal playback from other screens remains unaffected.
 ";
 
 fn main() -> ExitCode {

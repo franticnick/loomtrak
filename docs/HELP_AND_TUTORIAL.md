@@ -66,7 +66,8 @@ current screen/dialog without changing anything underneath.
 ### Covered topics
 
 **Screens:** Pattern, Instrument, Sample, Orders, Arranger / Matrix, Live Jam,
-GRID, Manual, Guided Tutorial, Visualizer.
+GRID (including grid-only page preview via PLAY/F5), Manual, Guided Tutorial,
+Visualizer.
 
 **Dialogs:**
 

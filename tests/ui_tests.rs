@@ -6983,6 +6983,99 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
 }
 
 #[test]
+fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
+    let mut m = Module::new(4);
+    for (idx, name, value) in [(0usize, "A", 0.4f32), (1, "B", 0.6)] {
+        let mut smp = Sample::default();
+        smp.name = name.into();
+        smp.data = vec![value; 4410];
+        smp.volume = 64;
+        m.instruments[idx].name = name.into();
+        m.instruments[idx].samples.push(smp);
+        m.instruments[idx].sample_map = [0; 96];
+    }
+    m.instrument_groups = vec![InstrumentGroup {
+        name: "KIT".into(),
+        start: 0,
+        count: 2,
+        collapsed: false,
+    }];
+    // A non-grid channel note that normal song/pattern playback would sound.
+    m.patterns[0].set(
+        0,
+        0,
+        4,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut app = make_app(m);
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    // Bottom row step 1 plays instrument 1 on newly appended channel 6 (idx 5).
+    assert!(click_spot(&mut app, Action::GridStep(1, 0)));
+    assert!(click_spot(&mut app, Action::PlaySong));
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((0, 16)));
+        assert_eq!(eng.pattern_index, 0);
+        let mut buf = vec![0.0f32; 2048 * 2];
+        eng.render(&mut buf);
+        assert!(
+            eng.vu_l[5] > 0.01,
+            "grid channel should be audible: {}",
+            eng.vu_l[5]
+        );
+        assert_eq!(
+            eng.vu_l[0], 0.0,
+            "non-grid channel must be silent in GRID preview"
+        );
+        // After more than one page's worth of frames the loop stays within 0..16.
+        let mut long = vec![0.0f32; 100_000 * 2];
+        eng.render(&mut long);
+        assert!(eng.playing);
+        assert!(
+            eng.row < 16,
+            "GRID preview escaped page loop: row {}",
+            eng.row
+        );
+        assert!(eng.preview_grid_only);
+    }
+    app.execute_action(Action::Stop);
+    {
+        let eng = app.lock();
+        assert!(!eng.playing);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, None);
+    }
+
+    // Page 2 preview loops rows 16..31.
+    app.grid_page = 1;
+    app.execute_action(Action::PlaySong);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.loop_rows, Some((16, 32)));
+        assert_eq!(eng.row, 16);
+        assert!(eng.preview_grid_only);
+    }
+    // Normal playback from Pattern is unfiltered song mode again.
+    app.execute_action(Action::Tab(Screen::Pattern));
+    app.execute_action(Action::PlaySong);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, None);
+    }
+}
+
+#[test]
 fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
     let mut app = make_app(Module::new(8));
     app.screen = Screen::Instrument;

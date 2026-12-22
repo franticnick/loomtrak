@@ -62,6 +62,10 @@ impl App {
                 });
             }
             Action::PlaySong => {
+                if self.screen == Screen::Grid && self.lock().module.grid.is_some() {
+                    self.play_grid_preview();
+                    return;
+                }
                 self.clear_live_record_state();
                 self.follow_playback = true;
                 let (order, _) = {
@@ -77,6 +81,10 @@ impl App {
                 self.set_status("Playing song");
             }
             Action::PlayPattern => {
+                if self.screen == Screen::Grid && self.lock().module.grid.is_some() {
+                    self.play_grid_preview();
+                    return;
+                }
                 self.clear_live_record_state();
                 self.follow_playback = true;
                 let pat = {
@@ -93,6 +101,10 @@ impl App {
                 self.set_status(format!("Playing pattern {:02X}", pat));
             }
             Action::PlayFromCursor => {
+                if self.screen == Screen::Grid && self.lock().module.grid.is_some() {
+                    self.play_grid_preview();
+                    return;
+                }
                 self.clear_live_record_state();
                 self.follow_playback = true;
                 let (order, row) = (self.selected_order, self.cursor_row);

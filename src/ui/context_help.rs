@@ -550,13 +550,14 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: choose an instrument group or built-in kit. Editor: +ROW/-LAST, PICK, page prev/next and NEW PAT."),
-    i("Row grid", "Each row maps to one channel and instrument; click a 16-step cell to toggle a C-4 pattern note. Row labels open the instrument picker."),
+    i("GRID controls", "Setup: choose an instrument group or kit. Editor: +ROW/-LAST, PICK, pages, NEW PAT; F5/Play previews this page only."),
+    i("Row grid", "Each row = one channel + instrument; click a 16-step cell to toggle a C-4 pattern note. Row labels open the instrument picker."),
     i("Rows & channels", "Rows append/remove only at the last row; top-to-bottom rows map to contiguous grouped channels. All edits are ordinary undoable pattern/module changes."),
     i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and the selected GRID row/step."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID"),
+    k("F5 / Play", "Preview GRID page only"),
     k("Arrows", "Move row / step"),
     k("Space / Enter", "Toggle selected step"),
     k("I", "Pick row instrument"),

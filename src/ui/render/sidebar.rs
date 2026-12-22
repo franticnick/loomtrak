@@ -872,10 +872,10 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 info.push("GRID setup".to_string());
             }
             &[
+                "F5/Play previews grid page",
                 "Click steps to toggle notes",
                 "I picks row instrument",
-                "Ins appends last row",
-                "Del removes last row",
+                "Ins/Del last row",
                 "F1 opens contextual help",
             ]
         }

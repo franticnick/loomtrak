@@ -23,7 +23,12 @@ Highlights and license footer).
   `.loomtrak` persists the device in a trailing `GRID` chunk (XM/MOD keep the
   resulting notes/channels and drop the binding). Added 7 drum-synthesis, 4
   GRID-domain, 1 project and 2 UI tests plus GRID contextual help/docs (suite
-  now 198 total: 110 library + 88 UI).
+  now 198 total: 110 library + 88 UI). Updated GRID preview: pressing
+  PLAY/F5 (or F6/F7) while on GRID loops only the current 16-step page with
+  only GRID channels audible — other channels and song/order playback stay
+  silent; STOP/F8 clears the preview filter and normal playback on other
+  screens is unchanged. Added a UI test (suite now 199 total: 110 library + 89
+  UI).
 - **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
   sample cell selects it and starts/restarts its C-4 audition; in the sidebar
   **INSTRUMENTS** list, clicking an instrument row selects it and previews its

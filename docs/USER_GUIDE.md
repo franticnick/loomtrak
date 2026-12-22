@@ -733,7 +733,16 @@ WAV and export to XM/MOD like any other tracker data.
 | **`< PAGE`** / **`PAGE >`** / `PgUp`/`PgDn` | Previous / next 16-row bar page (wheel over the grid also pages) |
 | **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
 | Arrows / `Space` / `Enter` | Move the row/step cursor / toggle the selected step |
+| **F5 / top-bar PLAY** (also `F6`/`F7` on GRID) | Preview only the current GRID page in a loop with only the GRID channels audible |
+| **F8 / top-bar STOP** | End the GRID preview |
 
+- **Grid-only preview:** pressing PLAY/F5 while on the GRID screen does not play
+  the song or the whole pattern. It loops the **current 16-step page** and
+  filters audio so only the channels owned by the GRID device sound; other
+  channels, song order progression and other instruments stay silent. The
+  playing step is highlighted in cyan. Press STOP/F8 to end it, or start normal
+  playback from another screen (which clears the filter). Editing steps while
+  the preview loops changes what you hear on the next pass.
 - **Rows only change at the end:** appending adds the last row (and one trailing
   channel); removing always removes the last row/channel and is refused when
   only one row remains or when the GRID block is no longer at the channel tail.
