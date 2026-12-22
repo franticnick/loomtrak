@@ -131,8 +131,9 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode (spread notes across channels) / cycle chord type |
 | `Ctrl+P` | Open Pattern Tools (on the Pattern screen) |
 | `Ctrl+W` | Toggle pattern wrap into the next order/pattern (on the Pattern screen) |
-| `Ctrl+G` | Create a channel group from the selected channel block (or cursor channel); Pattern screen |
-| `Ctrl+Shift+G` | Collapse/expand the selected/current channel group (also click a group header arrow, or `Enter`/`Space` when a group header is selected) |
+| `Ctrl+G` | Create a channel group from the selected channel block (or cursor channel) on Pattern; on Instrument (or with a sidebar instrument range) create an instrument group |
+| `Ctrl+Shift+G` | Collapse/expand the selected/current channel or instrument group (also click a group header arrow, or `Enter`/`Space` when a group header is selected) |
+| `Shift+click` instrument row | Extend the sidebar instrument selection range from the current anchor for instrument grouping |
 | `Ctrl+T` | Open the Guided Tutorial (LoomTrak Academy); remembers the last lesson |
 | `Ctrl+Shift+M` or the `MATRIX` tab | Open the Song Arranger / channel-lane matrix |
 | `Ctrl+Shift+S` | Save a native `.loomtrak` project (keeps arranger lanes) |
@@ -605,7 +606,12 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   non-empty sample counts. Click or wheel to select an instrument; the list
   scrolls to follow selection and supports scrollbar click/drag. Unused slots
   show `--`. Instrument names include MOD sample names, making embedded module
-  author messages easy to read.
+  author messages easy to read. Shift-click rows to select a range, then
+  `Ctrl+G` on `F3` (or with a sidebar range selected anywhere) creates a
+  named collapsible instrument group; click a header to select it, click its
+  arrow or `Ctrl+Shift+G`/`Enter`/`Space` to toggle, `R` renames and `Del`
+  ungroups. Groups use a trailing `IGRP` chunk in `.loomtrak` projects and are
+  ignored by XM/MOD export.
 - Click the envelope graph to add a point (envelopes switch on automatically);
   drag points to edit them. Points stay sorted by tick; `Delete` removes the
   selected point or right-click removes the hovered point (minimum two points
@@ -751,8 +757,9 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 
 - **Save Project** (`Ctrl+Shift+S`, Arranger `Save Proj`, or
   `--dialog project`) writes a native **`.loomtrak`** file containing the XM
-  module data plus the arranger lane matrix and Pattern-editor channel groups
-  (trailing `GRPS` chunk). Open it with `F9`, the Open
+  module data plus the arranger lane matrix, Pattern-editor channel groups
+  (trailing `GRPS` chunk) and sidebar instrument groups (trailing `IGRP`
+  chunk). Open it with `F9`, the Open
   dialog (`.loomtrak` files are listed), the CLI, or pass it as a GUI argument.
   `Ctrl+S` quick-saves projects natively once the current path ends in
   `.loomtrak`.
@@ -1074,7 +1081,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (179 tests)
+cargo test                 # library unit tests + UI integration tests (182 tests)
 cargo build --release
 ```
 

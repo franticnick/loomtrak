@@ -335,7 +335,7 @@ static INSTRUMENT_ITEMS: &[HelpItem] = &[
     i("Sample list & actions", "Up to 16 samples: select, Import WAV/New/Delete/Name; New Ins, Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
     i("Sample properties", "Selected sample volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
-    i("Sidebar", "Instruments, Mixer faders/MSTR and Inspector with Undo/Redo buttons; help sits above."),
+    i("Sidebar", "Instruments (Shift+click range, Ctrl+G group), Mixer faders/MSTR and Inspector; help sits above."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[

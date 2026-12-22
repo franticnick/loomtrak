@@ -2,8 +2,9 @@
 //!
 //! A project embeds a standard XM image (all patterns, samples and instruments)
 //! plus non-destructive metadata that XM/MOD cannot store: the Song Arranger
-//! lane matrix and Pattern editor channel groups (trailing `GRPS` chunk).
-//! Files remain self-contained: nothing else is needed to reopen a project.
+//! lane matrix, Pattern editor channel groups (trailing `GRPS` chunk) and
+//! sidebar instrument groups (trailing `IGRP` chunk). Files remain
+//! self-contained: nothing else is needed to reopen a project.
 
 use std::fs;
 use std::path::Path;
@@ -89,7 +90,60 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             out.push(u8::from(g.collapsed));
         }
     }
+    if !module.instrument_groups.is_empty() {
+        out.extend_from_slice(b"IGRP");
+        push_u32(&mut out, module.instrument_groups.len() as u32);
+        for g in &module.instrument_groups {
+            let name = g.name.as_bytes();
+            push_u32(&mut out, name.len() as u32);
+            out.extend_from_slice(name);
+            push_u32(&mut out, g.start as u32);
+            push_u32(&mut out, g.count as u32);
+            out.push(u8::from(g.collapsed));
+        }
+    }
     Ok(out)
+}
+
+fn read_group_records(
+    data: &[u8],
+    pos: &mut usize,
+    max: usize,
+    label: &str,
+) -> Result<Vec<(String, usize, usize, bool)>> {
+    let count = read_u32(data, pos)? as usize;
+    if count > max {
+        return format_err(format!(
+            "LoomTrak project {label} group count exceeds limit"
+        ));
+    }
+    let mut groups = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name_len = read_u32(data, pos)? as usize;
+        if name_len > 256 || *pos + name_len > data.len() {
+            return format_err(format!("invalid LoomTrak project {label} group name"));
+        }
+        let name = String::from_utf8(data[*pos..*pos + name_len].to_vec())
+            .map_err(|_| crate::error::Ft2Error::Format("invalid group name".into()))?;
+        *pos += name_len;
+        let start = read_u32(data, pos)? as usize;
+        let count = read_u32(data, pos)? as usize;
+        if *pos >= data.len() {
+            return format_err(format!("truncated LoomTrak project {label} groups"));
+        }
+        let collapsed = match data[*pos] {
+            0 => false,
+            1 => true,
+            other => {
+                return format_err(format!(
+                    "invalid LoomTrak project {label} group flag {other}"
+                ))
+            }
+        };
+        *pos += 1;
+        groups.push((name, start, count, collapsed));
+    }
+    Ok(groups)
 }
 
 pub fn parse_project(data: &[u8]) -> Result<Module> {
@@ -143,48 +197,39 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let mut module = xm::parse_xm(&data[pos..pos + xm_len])?;
     module.arranger = arranger;
     pos += xm_len;
-    if pos < data.len() {
-        if pos + 4 <= data.len() && &data[pos..pos + 4] == b"GRPS" {
+    let mut saw_grps = false;
+    let mut saw_igrp = false;
+    while pos < data.len() {
+        if pos + 4 > data.len() {
+            return format_err("unexpected trailing bytes in LoomTrak project");
+        }
+        let tag = &data[pos..pos + 4];
+        if tag == b"GRPS" && !saw_grps {
             pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
-            if count > MAX_CHANNEL_GROUPS {
-                return format_err("LoomTrak project channel group count exceeds limit");
-            }
-            let mut groups = Vec::with_capacity(count);
-            for _ in 0..count {
-                let name_len = read_u32(data, &mut pos)? as usize;
-                if name_len > 256 || pos + name_len > data.len() {
-                    return format_err("invalid LoomTrak project channel group name");
-                }
-                let name = String::from_utf8(data[pos..pos + name_len].to_vec())
-                    .map_err(|_| crate::error::Ft2Error::Format("invalid group name".into()))?;
-                pos += name_len;
-                let start = read_u32(data, &mut pos)? as usize;
-                let count = read_u32(data, &mut pos)? as usize;
-                if pos >= data.len() {
-                    return format_err("truncated LoomTrak project channel groups");
-                }
-                let collapsed = match data[pos] {
-                    0 => false,
-                    1 => true,
-                    other => {
-                        return format_err(format!(
-                            "invalid LoomTrak project channel group flag {other}"
-                        ))
-                    }
-                };
-                pos += 1;
-                groups.push(ChannelGroup {
+            let groups = read_group_records(data, &mut pos, MAX_CHANNEL_GROUPS, "channel")?;
+            module.channel_groups = groups
+                .into_iter()
+                .map(|(name, start, count, collapsed)| ChannelGroup {
                     name,
                     start,
                     count,
                     collapsed,
-                });
-            }
-            if pos != data.len() {
-                return format_err("unexpected trailing bytes in LoomTrak project");
-            }
-            module.channel_groups = groups;
+                })
+                .collect();
+            saw_grps = true;
+        } else if tag == b"IGRP" && !saw_igrp {
+            pos += 4;
+            let groups = read_group_records(data, &mut pos, MAX_INSTRUMENT_GROUPS, "instrument")?;
+            module.instrument_groups = groups
+                .into_iter()
+                .map(|(name, start, count, collapsed)| InstrumentGroup {
+                    name,
+                    start,
+                    count,
+                    collapsed,
+                })
+                .collect();
+            saw_igrp = true;
         } else {
             return format_err("unexpected trailing data in LoomTrak project");
         }
@@ -250,13 +295,63 @@ mod tests {
     }
 
     #[test]
+    fn project_roundtrip_preserves_instrument_groups() {
+        let mut m = Module::new(8);
+        m.instrument_groups = vec![
+            InstrumentGroup {
+                name: "DRUMKIT".into(),
+                start: 0,
+                count: 4,
+                collapsed: true,
+            },
+            InstrumentGroup {
+                name: "LEADS".into(),
+                start: 10,
+                count: 3,
+                collapsed: false,
+            },
+        ];
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"IGRP"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.instrument_groups, m.instrument_groups);
+        let lanes = loaded.instrument_lanes();
+        assert!(lanes.contains(&InstrumentLane::Group(0)));
+        assert!(!lanes.contains(&InstrumentLane::Instrument(0)));
+        assert!(lanes.contains(&InstrumentLane::Instrument(10)));
+    }
+
+    #[test]
+    fn project_roundtrip_preserves_both_group_chunks() {
+        let mut m = Module::new(8);
+        m.channel_groups = vec![ChannelGroup {
+            name: "CHANNELS".into(),
+            start: 0,
+            count: 2,
+            collapsed: false,
+        }];
+        m.instrument_groups = vec![InstrumentGroup {
+            name: "KIT".into(),
+            start: 2,
+            count: 3,
+            collapsed: false,
+        }];
+        let bytes = encode_project(&m).unwrap();
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.channel_groups, m.channel_groups);
+        assert_eq!(loaded.instrument_groups, m.instrument_groups);
+    }
+
+    #[test]
     fn project_without_groups_stays_legacy_compatible() {
         let mut m = Module::new(4);
         m.name = "No Groups".into();
         let bytes = encode_project(&m).unwrap();
         assert!(!bytes.windows(4).any(|w| w == b"GRPS"));
+        assert!(!bytes.windows(4).any(|w| w == b"IGRP"));
         let loaded = parse_project(&bytes).unwrap();
         assert!(loaded.channel_groups.is_empty());
+        assert!(loaded.instrument_groups.is_empty());
     }
 
     #[test]

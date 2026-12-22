@@ -6720,6 +6720,141 @@ fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
 }
 
 #[test]
+fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
+    let mut app = make_app(Module::new(8));
+    app.screen = Screen::Instrument;
+    app.select_instrument(2);
+
+    // Shift-click sidebar instrument 04 extends the range from anchor 02.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    let h = app
+        .hotspots
+        .iter()
+        .find(|h| h.action == Action::InstrumentSelect(3))
+        .cloned()
+        .expect("sidebar slot 04 hotspot");
+    let (x, y) = (h.x + h.w / 2, h.y + h.h / 2);
+    app.handle_mouse(x, y, true, true, None);
+    app.handle_mouse(x, y, false, true, None);
+    assert_eq!(app.instrument_sel, Some((1, 3)));
+    assert_eq!(app.selected_instrument, 4);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Instruments 02-04"));
+
+    // Ctrl+G on the Instrument screen creates the group from the range.
+    app.handle_keys(&[Key::G], false, true);
+    let g = app.lock().module.instrument_groups[0].clone();
+    assert_eq!(g.name, "GROUP 1");
+    assert_eq!((g.start, g.count, g.collapsed), (1, 3, false));
+    assert_eq!(app.selected_instrument_group, Some(0));
+    assert!(app.instrument_sel.is_none());
+    assert!(app.lock().module.modified);
+    {
+        let eng = app.lock();
+        let lanes = eng.module.instrument_lanes();
+        assert_eq!(lanes[0], InstrumentLane::Instrument(0));
+        assert_eq!(lanes[1], InstrumentLane::Group(0));
+        assert_eq!(lanes[2], InstrumentLane::Instrument(1));
+        assert_eq!(lanes[4], InstrumentLane::Instrument(3));
+        assert_eq!(lanes[5], InstrumentLane::Instrument(4));
+    }
+
+    // Sidebar exposes clickable select/toggle rows; collapse hides members.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::InstrumentGroupSelect(0)));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::InstrumentGroupToggle(0)));
+    assert!(click_spot(&mut app, Action::InstrumentGroupToggle(0)));
+    assert!(app.lock().module.instrument_groups[0].collapsed);
+    {
+        let eng = app.lock();
+        let lanes = eng.module.instrument_lanes();
+        assert!(lanes.contains(&InstrumentLane::Group(0)));
+        assert!(!lanes.contains(&InstrumentLane::Instrument(1)));
+        assert!(!lanes.contains(&InstrumentLane::Instrument(3)));
+    }
+
+    // Ctrl+Down/Up skip hidden group members when stepping instruments.
+    app.select_instrument(1);
+    app.handle_keys(&[Key::Down], false, true);
+    assert_eq!(app.selected_instrument, 5);
+    app.handle_keys(&[Key::Up], false, true);
+    assert_eq!(app.selected_instrument, 1);
+
+    // Ctrl+Shift+G toggles the group containing a hidden selected instrument.
+    app.select_instrument(2);
+    app.handle_keys(&[Key::G], true, true);
+    assert!(!app.lock().module.instrument_groups[0].collapsed);
+
+    // Select header, rename with R, toggle with Enter/Space, ungroup with Del.
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    assert_eq!(app.selected_instrument_group, Some(0));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Group 'GROUP 1'"));
+    app.handle_keys(&[Key::R], false, false);
+    if let Some(Dialog::Prompt { value, action, .. }) = app.dialog.as_mut() {
+        if let PromptAction::RenameInstrumentGroup(i) = action {
+            assert_eq!(*i, 0);
+        } else {
+            panic!("expected rename prompt action");
+        }
+        *value = "DRUMS".into();
+    } else {
+        panic!("expected rename prompt");
+    }
+    app.commit_prompt();
+    assert_eq!(app.lock().module.instrument_groups[0].name, "DRUMS");
+    app.do_undo();
+    assert_eq!(app.lock().module.instrument_groups[0].name, "GROUP 1");
+    app.do_redo();
+    assert_eq!(app.lock().module.instrument_groups[0].name, "DRUMS");
+
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.lock().module.instrument_groups[0].collapsed);
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(!app.lock().module.instrument_groups[0].collapsed);
+    app.handle_keys(&[Key::Delete], false, false);
+    assert!(app.lock().module.instrument_groups.is_empty());
+    assert_eq!(app.lock().module.instruments.len(), MAX_INSTRUMENTS);
+    app.do_undo();
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
+    assert_eq!(app.lock().module.instrument_groups[0].name, "DRUMS");
+
+    // Selecting an instrument clears a selected instrument-group header.
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    app.select_instrument(6);
+    assert!(app.selected_instrument_group.is_none());
+
+    // A sidebar instrument range takes Ctrl+G priority even on Pattern screen.
+    app.screen = Screen::Pattern;
+    app.select_instrument(10);
+    app.extend_instrument_selection(11);
+    app.handle_keys(&[Key::G], false, true);
+    {
+        let eng = app.lock();
+        assert!(eng.module.channel_groups.is_empty());
+        assert_eq!(eng.module.instrument_groups.len(), 2);
+        let g2 = &eng.module.instrument_groups[1];
+        assert_eq!((g2.start, g2.count), (9, 3));
+    }
+}
+
+#[test]
 fn collapsed_all_channels_blocks_editing_and_groups_persist_in_projects() {
     let mut app = make_app(Module::new(4));
     app.screen = Screen::Pattern;

@@ -83,8 +83,10 @@ pause/resume, and **`F8`** to stop.
     `>`; click a row or use the wheel to select it, drag the scrollbar or click
     its track to browse. Unused slots show `--`. This is also the fastest way to
     read instrument-name messages and credits embedded in XM/MOD modules (MOD
-    sample names appear as instrument names too). Order navigation lives in the
-    deck **ORDER** list and the full `F12 ORDERS` screen.
+    sample names appear as instrument names too). Shift-click a row range to
+    prepare an instrument group (`Ctrl+G` on F3; see **Instrument groups**
+    below). Order navigation lives in the deck **ORDER** list and the full
+    `F12 ORDERS` screen.
   - **AUDIO strip** — compact always-visible monitor between Instruments and
     Mixer: smoothed DSP load bar/percent, held pre-limiter peak (`-inf`/whole
     dB, slowly released and refreshed 8×/sec so digits stay calm), `L`
@@ -636,6 +638,36 @@ snapshot.
   **SAMPLE MAP** or **MAP ALL**. Sample operations and Sound Lab Add/Replace are
   undoable with the global undo/redo history.
 - The bottom **SAMPLE PREVIEW** panel is a live audition view: **PLAY [Space]** or clicking the waveform starts/stops the selected sample, the loop region is shaded, and a moving playhead shows the position with a frame/percent readout. The **SAMPLE STATS** strip on F4 lists frames/duration, peak/RMS/DC, zero crossings, loop and selection details.
+
+### Instrument groups (INSTRUMENTS sidebar)
+
+Generic, non-destructive **instrument groups** organize contiguous instrument
+slots in the sidebar (for example a `DRUMKIT` or `LEADS` group). They are view
+metadata only — instruments, samples and channels are unchanged — and XM/MOD
+export ignores them.
+
+- **Create:** Shift-click an instrument row to extend a contiguous range from
+  the selected anchor (for example select 02, Shift-click 04 → 02–04), then
+  press **`Ctrl+G`** on the Instrument screen (`F3`). With no range it groups
+  the selected instrument. A sidebar range also takes `Ctrl+G` priority on
+  other screens. Creating a group overlapping an existing one asks you to
+  ungroup first.
+- **Header rows:** expanded groups show `v NAME` plus their hex slot range;
+  collapsed groups show only `> NAME`. Click a header to select it, or click the
+  arrow area to toggle collapse/expand. Selected headers respond to
+  `Enter`/`Space` (toggle), `R` (rename) and `Delete`/`Backspace` (ungroup);
+  `Ctrl+Shift+G` toggles the selected group or the group at the selected
+  instrument; `Esc` clears selection.
+- **Visuals & navigation:** group headers and expanded member rows use a
+  cycling accent colour and left stripe; expanded member rows are subtly
+  tinted. Collapsed members are hidden and `Ctrl+Up/Down` plus sidebar wheel
+  skip them. The panel title switches to `INSTRUMENTS LN …` lane numbering
+  when groups exist.
+- **Persistence:** groups (names, ranges, collapsed state) are stored as a
+  trailing `IGRP` chunk in `.loomtrak` projects; create/remove/rename join the
+  undo history and collapse is a view state. Instrument groups do **not**
+  automatically create channel groups — instruments and channels stay
+  independent in XM.
 
 ### Sample editor
 

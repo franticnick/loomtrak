@@ -390,6 +390,8 @@ impl App {
                 self.pattern_sel = None;
                 self.pattern_clip = None;
                 self.selected_group = None;
+                self.selected_instrument_group = None;
+                self.instrument_sel = None;
                 self.selected_order = 0;
                 self.order_scroll = 0;
                 self.deck_order_scroll = 0;
@@ -609,6 +611,8 @@ impl App {
         self.pattern_sel = None;
         self.pattern_clip = None;
         self.selected_group = None;
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
         self.selected_order = 0;
         self.order_scroll = 0;
         self.deck_order_scroll = 0;
@@ -788,6 +792,7 @@ impl App {
             PromptAction::RenameInstrument(_) => "rename instrument",
             PromptAction::RenameSample(..) => "rename sample",
             PromptAction::RenameGroup(_) => "rename group",
+            PromptAction::RenameInstrumentGroup(_) => "rename instrument group",
         };
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
@@ -834,6 +839,17 @@ impl App {
             }
             PromptAction::RenameGroup(idx) => {
                 if let Some(g) = eng.module.channel_groups.get_mut(idx) {
+                    if !trimmed.is_empty() {
+                        let new_name: String = trimmed.chars().take(MAX_GROUP_NAME_CHARS).collect();
+                        if g.name != new_name {
+                            g.name = new_name;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            PromptAction::RenameInstrumentGroup(idx) => {
+                if let Some(g) = eng.module.instrument_groups.get_mut(idx) {
                     if !trimmed.is_empty() {
                         let new_name: String = trimmed.chars().take(MAX_GROUP_NAME_CHARS).collect();
                         if g.name != new_name {

@@ -6,6 +6,19 @@ Highlights and license footer).
 
 ## Unreleased
 
+- Sidebar **instrument groups** (`.loomtrak`): named, collapsible groups of
+  contiguous instrument slots in the INSTRUMENTS list. Shift-click rows to
+  select a range and press `Ctrl+G` on the Instrument screen (or with a sidebar
+  range selected on any screen) to create a group; click a header to select it,
+  click its arrow or use `Ctrl+Shift+G` / `Enter` / `Space` to toggle, `R` to
+  rename and `Del`/`Backspace` to ungroup. Collapsed members are hidden and
+  skipped by `Ctrl+Up/Down` and sidebar wheel navigation; headers/members use
+  cycling accent colours and a left stripe, and the panel title switches to
+  `INSTRUMENTS LN …` lane numbering while grouped. Stored as a trailing `IGRP`
+  chunk in `.loomtrak` projects (ignored by XM/MOD export); create/remove/rename
+  are undoable and collapse is view state. Instrument groups remain independent
+  of channel groups. Updated docs and Instrument F1 help; added project/UI tests
+  (suite now 182 total: 98 library + 84 UI).
 - Deck **ORDER** panel quick controls: tiny footer buttons `+` (add order),
   `-` (remove selected order), `N` (create a new pattern and insert an order
   for it), and `P-`/`P+` (assign the previous/next pattern to the selected
@@ -29,8 +42,7 @@ Highlights and license footer).
     (names, ranges, collapsed state); XM/MOD export ignores them. Existing
     project files remain compatible and default `Classic VGA` rendering without
     groups is pixel-identical.
-  - Added model/project/UI tests (suite now 179 total: 96 library + 83 UI) and
-    docs.
+  - Added model/project/UI tests and docs.
 
 ## v0.8.0 — 2026-12-21
 

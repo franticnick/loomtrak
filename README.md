@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 179 passing](https://img.shields.io/badge/tests-179%20passing-brightgreen.svg)](#testing)
+[![Tests: 182 passing](https://img.shields.io/badge/tests-182%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -166,6 +166,13 @@ mode.
   aggregate LED meter while playing. Groups are non-destructive metadata stored
   only in `.loomtrak` projects (ignored by XM/MOD export) — no extra channels or
   mixer controls.
+- **Instrument groups (`.loomtrak`)** — organize contiguous instrument slots in
+  the sidebar into named, collapsible groups. Shift-click a range in the
+  **INSTRUMENTS** list and press `Ctrl+G` on the Instrument screen (or with a
+  sidebar range selected anywhere); click a header to select it, toggle with its
+  arrow, `Ctrl+Shift+G` or `Enter`/`Space`; `R` renames and `Del` ungroups.
+  Collapsed members are hidden and navigation skips them. Stored as an `IGRP`
+  chunk in `.loomtrak`; independent of channels and ignored by XM/MOD export.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
   chips, presets, mouse wheel or keyboard, and see the resulting hex byte and
@@ -372,7 +379,7 @@ upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 179 tests: 96 unit + 83 UI integration
+cargo test                     # 182 tests: 98 unit + 84 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -475,7 +482,7 @@ src/
   modfile.rs     ProTracker-style 31-sample MOD loader and 4-channel MOD exporter
   s3m.rs         Scream Tracker 3 S3M loader + S3M/IT effect conversion shared with it.rs
   it.rs          Impulse Tracker IT loader (instruments, envelopes, IT2.14/2.15 decompression)
-  project.rs     Native .loomtrak project container (embedded XM + arranger lanes + GRPS channel groups)
+  project.rs     Native .loomtrak project container (embedded XM + arranger lanes + GRPS/IGRP groups)
   wav.rs         RIFF/WAVE reader (PCM 8/16/24/32, float32, mono/stereo), 16-bit writer and streaming writer
   wavexport.rs   Background WAV song export thread with progress, cancellation and safe rename
   engine.rs      FT2-style tick replayer, envelopes, effects, preview, cubic mixer, Jam mode, VU/scope
@@ -539,7 +546,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 179 tests: 96 library unit tests + 83 UI integration tests
+cargo test          # 182 tests: 98 library unit tests + 84 UI integration tests
 cargo test --release
 cargo build --release
 ```

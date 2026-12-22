@@ -34,6 +34,13 @@ impl App {
             Action::GroupToggleSelected => self.toggle_current_group(),
             Action::GroupRemoveSelected => self.remove_selected_group(),
             Action::GroupRenameSelected => self.open_rename_group(),
+            Action::InstrumentExtend(idx) => self.extend_instrument_selection(idx),
+            Action::InstrumentGroupCreate => self.create_instrument_group(),
+            Action::InstrumentGroupSelect(idx) => self.select_instrument_group(idx),
+            Action::InstrumentGroupToggle(idx) => self.toggle_instrument_group(idx),
+            Action::InstrumentGroupToggleSelected => self.toggle_current_instrument_group(),
+            Action::InstrumentGroupRemoveSelected => self.remove_selected_instrument_group(),
+            Action::InstrumentGroupRenameSelected => self.open_rename_instrument_group(),
             Action::DeckScopeToggle => {
                 self.deck_spectrum = !self.deck_spectrum;
                 self.set_status(if self.deck_spectrum {
@@ -140,22 +147,8 @@ impl App {
                 self.midi_preview_owned = false;
                 self.set_status("Stopped");
             }
-            Action::InstrPrev => {
-                let n = if self.selected_instrument <= 1 {
-                    MAX_INSTRUMENTS as u8
-                } else {
-                    self.selected_instrument - 1
-                };
-                self.select_instrument(n);
-            }
-            Action::InstrNext => {
-                let n = if self.selected_instrument as usize >= MAX_INSTRUMENTS {
-                    1
-                } else {
-                    self.selected_instrument + 1
-                };
-                self.select_instrument(n);
-            }
+            Action::InstrPrev => self.step_instrument(-1),
+            Action::InstrNext => self.step_instrument(1),
             Action::SamplePrev => {
                 let count = self
                     .lock()
@@ -210,6 +203,7 @@ impl App {
             }
             Action::InstrumentSelect(idx) => {
                 let n = (idx.min(MAX_INSTRUMENTS - 1) + 1) as u8;
+                self.selected_group = None;
                 self.select_instrument(n);
             }
             Action::OpenContextHelp => self.open_context_help(),

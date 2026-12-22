@@ -634,6 +634,8 @@ impl App {
         self.midi_active_note = None;
         self.midi_keys_down.clear();
         self.midi_sustained.clear();
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
         self.selected_instrument = 1;
         self.selected_sample = 0;
         self.inst_list_scroll = 0;
@@ -789,6 +791,8 @@ impl App {
         };
         match target {
             Some(idx) => {
+                self.selected_instrument_group = None;
+                self.instrument_sel = None;
                 self.selected_instrument = (idx + 1) as u8;
                 self.selected_sample = 0;
                 self.env_point_sel = None;
@@ -827,6 +831,8 @@ impl App {
         eng.module.modified = true;
         drop(eng);
         self.record_module_undo_labeled(before, "duplicate instrument");
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
         self.selected_instrument = (target + 1) as u8;
         self.selected_sample = 0;
         self.env_point_sel = None;
@@ -922,6 +928,8 @@ impl App {
         eng.module.modified = true;
         drop(eng);
         self.record_module_undo_labeled(before, "move sample to instrument");
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
         self.selected_instrument = (target + 1) as u8;
         self.selected_sample = 0;
         self.wave_sel = None;

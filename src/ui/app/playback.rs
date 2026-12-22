@@ -118,7 +118,7 @@ impl App {
         self.set_status(msg);
     }
 
-    pub fn select_instrument(&mut self, number: u8) {
+    pub(super) fn apply_instrument_selection(&mut self, number: u8) {
         let n = number.clamp(1, MAX_INSTRUMENTS as u8);
         if n != self.selected_instrument {
             self.selected_instrument = n;
@@ -128,17 +128,37 @@ impl App {
             self.selected_field = None;
             self.num_edit = None;
         }
-        let total = {
+        let (total_lanes, lane) = {
             let eng = self.lock();
-            eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1)
+            let lanes = eng.module.instrument_lanes();
+            let total = lanes.len().max(1);
+            let total_instruments = eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1);
+            let idx = (self.selected_instrument as usize - 1).min(total_instruments - 1);
+            let lane = lanes
+                .iter()
+                .position(|lane| matches!(lane, InstrumentLane::Instrument(i) if *i == idx))
+                .or_else(|| {
+                    eng.module.instrument_group_at(idx).and_then(|gi| {
+                        lanes
+                            .iter()
+                            .position(|lane| matches!(lane, InstrumentLane::Group(g) if *g == gi))
+                    })
+                })
+                .unwrap_or(0);
+            (total, lane)
         };
-        let idx = (self.selected_instrument as usize - 1).min(total - 1);
         self.side_instr_scroll = visible_scroll_offset(
             self.side_instr_scroll,
-            idx,
-            total,
+            lane,
+            total_lanes,
             SIDEBAR_INSTRUMENTS_VISIBLE,
         );
+    }
+
+    pub fn select_instrument(&mut self, number: u8) {
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
+        self.apply_instrument_selection(number);
     }
 
     pub fn select_sample(&mut self, idx: usize) {
@@ -277,25 +297,59 @@ impl App {
     /// Apply the sidebar instrument scrollbar offset, keeping the selected
     /// instrument inside the visible window.
     pub fn apply_instrument_scroll(&mut self, offset: usize) {
-        let total = {
-            let eng = self.lock();
-            eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1)
-        };
         let visible = SIDEBAR_INSTRUMENTS_VISIBLE;
-        let s = offset.min(total.saturating_sub(visible));
-        let last = (s + visible - 1).min(total - 1);
-        let sel = (self.selected_instrument.saturating_sub(1) as usize).min(total - 1);
-        let new_sel = if sel < s {
-            s
-        } else if sel > last {
-            last
-        } else {
-            sel
+        let (total_lanes, s, cur_lane, window_instruments) = {
+            let eng = self.lock();
+            let lanes = eng.module.instrument_lanes();
+            let total = lanes.len().max(1);
+            let s = offset.min(total.saturating_sub(visible));
+            let last = (s + visible - 1).min(total - 1);
+            let total_instruments = eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1);
+            let sel =
+                (self.selected_instrument.saturating_sub(1) as usize).min(total_instruments - 1);
+            let cur_lane = lanes
+                .iter()
+                .position(|lane| matches!(lane, InstrumentLane::Instrument(i) if *i == sel))
+                .or_else(|| {
+                    eng.module.instrument_group_at(sel).and_then(|gi| {
+                        lanes
+                            .iter()
+                            .position(|lane| matches!(lane, InstrumentLane::Group(g) if *g == gi))
+                    })
+                })
+                .unwrap_or(0);
+            let window_instruments = if s <= last {
+                lanes[s..=last]
+                    .iter()
+                    .filter_map(|lane| match lane {
+                        InstrumentLane::Instrument(i) => Some(*i),
+                        InstrumentLane::Group(_) => None,
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            (total, s, cur_lane, window_instruments)
         };
+        let mut target = self.selected_instrument;
+        if cur_lane < s || cur_lane >= s + visible {
+            let picked = if cur_lane < s {
+                window_instruments.first().copied()
+            } else {
+                window_instruments.last().copied()
+            };
+            if let Some(i) = picked {
+                target = (i + 1) as u8;
+            }
+        }
         self.side_instr_scroll = s;
-        self.select_instrument((new_sel + 1) as u8);
+        self.select_instrument(target);
+        let focus = {
+            let eng = self.lock();
+            self.sidebar_instrument_focus_lane(&eng.module)
+        };
         self.side_instr_scroll =
-            visible_scroll_offset(self.side_instr_scroll, new_sel, total, visible);
+            visible_scroll_offset(self.side_instr_scroll, focus, total_lanes, visible);
     }
 
     /// Apply the pattern vertical row scrollbar offset, keeping the edit cursor

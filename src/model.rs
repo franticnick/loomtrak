@@ -11,6 +11,7 @@ pub const MAX_PATTERNS: usize = 256;
 pub const MAX_ORDERS: usize = 256;
 pub const MAX_INSTRUMENTS: usize = 128;
 pub const MAX_CHANNEL_GROUPS: usize = 32;
+pub const MAX_INSTRUMENT_GROUPS: usize = 32;
 pub const MAX_GROUP_NAME_CHARS: usize = 20;
 pub const MAX_ENVELOPE_POINTS: usize = 12;
 pub const MAX_SAMPLES_PER_INSTRUMENT: usize = 16;
@@ -664,6 +665,26 @@ pub enum PatternLane {
     Channel(usize),
 }
 
+/// Non-destructive display grouping of contiguous instrument slots in the
+/// INSTRUMENTS sidebar. Stored in `.loomtrak` projects; XM/MOD exports ignore it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstrumentGroup {
+    pub name: String,
+    /// First instrument slot (0-based, displayed as 1-based hex).
+    pub start: usize,
+    /// Number of contiguous instrument slots covered.
+    pub count: usize,
+    /// Whether the member instrument rows are hidden in the sidebar.
+    pub collapsed: bool,
+}
+
+/// One lane in the INSTRUMENTS sidebar: a group header or an instrument slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstrumentLane {
+    Group(usize),
+    Instrument(usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: String,
@@ -687,6 +708,8 @@ pub struct Module {
     pub arranger: Option<Arranger>,
     /// Non-destructive Pattern editor channel groups (`.loomtrak` only).
     pub channel_groups: Vec<ChannelGroup>,
+    /// Non-destructive INSTRUMENTS sidebar groups (`.loomtrak` only).
+    pub instrument_groups: Vec<InstrumentGroup>,
     pub path: Option<PathBuf>,
     pub modified: bool,
 }
@@ -718,6 +741,7 @@ impl Module {
             bpm: 125,
             arranger: None,
             channel_groups: Vec::new(),
+            instrument_groups: Vec::new(),
             path: None,
             modified: false,
         }
@@ -1184,6 +1208,93 @@ impl Module {
         self.channel_groups = result;
     }
 
+    /// INSTRUMENTS sidebar lanes: group headers plus member instrument rows
+    /// when expanded (or only the header when collapsed), with ungrouped
+    /// instruments inline.
+    pub fn instrument_lanes(&self) -> Vec<InstrumentLane> {
+        let total = self.instruments.len().min(MAX_INSTRUMENTS).max(1);
+        let mut lanes = Vec::new();
+        let mut idx = 0usize;
+        let mut groups: Vec<(usize, &InstrumentGroup)> = self
+            .instrument_groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.count > 0 && g.start < total)
+            .collect();
+        groups.sort_by_key(|(_, g)| g.start);
+        for (gi, g) in groups {
+            let start = g.start.min(total);
+            let end = g.start.saturating_add(g.count).min(total);
+            if start >= total || end <= idx || end <= start {
+                continue;
+            }
+            while idx < start {
+                lanes.push(InstrumentLane::Instrument(idx));
+                idx += 1;
+            }
+            lanes.push(InstrumentLane::Group(gi));
+            if !g.collapsed {
+                for i in idx..end {
+                    lanes.push(InstrumentLane::Instrument(i));
+                }
+            }
+            idx = end;
+        }
+        while idx < total {
+            lanes.push(InstrumentLane::Instrument(idx));
+            idx += 1;
+        }
+        lanes
+    }
+
+    /// Index of the instrument group containing `instrument`, if any.
+    pub fn instrument_group_at(&self, instrument: usize) -> Option<usize> {
+        self.instrument_groups
+            .iter()
+            .position(|g| instrument >= g.start && instrument < g.start + g.count)
+    }
+
+    /// Visible instrument slot indices in sidebar order.
+    pub fn visible_instruments(&self) -> Vec<usize> {
+        self.instrument_lanes()
+            .into_iter()
+            .filter_map(|lane| match lane {
+                InstrumentLane::Instrument(i) => Some(i),
+                InstrumentLane::Group(_) => None,
+            })
+            .collect()
+    }
+
+    /// Canonicalize instrument groups after loading: clamp ranges to the
+    /// instrument slots, sort by start, drop empty/overlapping entries.
+    pub fn sanitize_instrument_groups(&mut self) {
+        let total = self.instruments.len().min(MAX_INSTRUMENTS).max(1);
+        let mut groups = std::mem::take(&mut self.instrument_groups);
+        for g in &mut groups {
+            g.start = g.start.min(total);
+            g.count = g.count.min(total.saturating_sub(g.start));
+            g.name = g.name.trim().chars().take(MAX_GROUP_NAME_CHARS).collect();
+        }
+        groups.retain(|g| g.count > 0 && g.start < total);
+        groups.sort_by_key(|g| g.start);
+        let mut result: Vec<InstrumentGroup> = Vec::new();
+        let mut next_free = 0usize;
+        for mut g in groups {
+            if g.start < next_free {
+                continue;
+            }
+            if g.name.is_empty() {
+                g.name = format!("GROUP {}", result.len() + 1);
+            }
+            next_free = g.start + g.count;
+            result.push(g);
+            if result.len() >= MAX_INSTRUMENT_GROUPS {
+                break;
+            }
+        }
+        self.instrument_groups = result;
+    }
+
     /// Normalize/repair invariants after loading untrusted files.
     pub fn sanitize(&mut self) {
         self.channels = self.channels.clamp(1, MAX_CHANNELS);
@@ -1223,6 +1334,7 @@ impl Module {
         }
         self.sanitize_arranger();
         self.sanitize_channel_groups();
+        self.sanitize_instrument_groups();
         self.restart_pos = self
             .restart_pos
             .min(self.orders.len().saturating_sub(1) as u16);

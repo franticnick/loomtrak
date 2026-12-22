@@ -31,6 +31,7 @@ mod editing;
 mod files;
 mod fx_assist_ops;
 mod groups;
+mod instrument_groups;
 mod pattern_tools_ops;
 mod playback;
 mod samples;
@@ -245,6 +246,20 @@ pub enum Action {
     GroupRemoveSelected,
     /// Rename the selected group via prompt.
     GroupRenameSelected,
+    /// Extend the sidebar instrument selection range to this instrument slot.
+    InstrumentExtend(usize),
+    /// Create an instrument group from the selected range (or selected instrument).
+    InstrumentGroupCreate,
+    /// Select an instrument-group header in the INSTRUMENTS sidebar.
+    InstrumentGroupSelect(usize),
+    /// Collapse/expand an instrument group.
+    InstrumentGroupToggle(usize),
+    /// Collapse/expand the selected instrument group / group at selection.
+    InstrumentGroupToggleSelected,
+    /// Remove the selected instrument group (instruments remain).
+    InstrumentGroupRemoveSelected,
+    /// Rename the selected instrument group via prompt.
+    InstrumentGroupRenameSelected,
     PlaySong,
     PlayPattern,
     PlayFromCursor,
@@ -475,6 +490,7 @@ pub enum PromptAction {
     RenameInstrument(u8),
     RenameSample(u8, usize),
     RenameGroup(usize),
+    RenameInstrumentGroup(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -841,6 +857,10 @@ pub struct App {
     pub pattern_clip: Option<PatternClip>,
     /// Selected channel-group header in the Pattern editor, if any.
     pub selected_group: Option<usize>,
+    /// Selected instrument-group header in the INSTRUMENTS sidebar, if any.
+    pub selected_instrument_group: Option<usize>,
+    /// Sidebar instrument range selection as (anchor, end) 0-based slots.
+    pub instrument_sel: Option<(usize, usize)>,
     /// Field filter used by block and whole-track copy/cut/paste.
     pub copy_scope: CopyScope,
     /// Live Jam clip launcher state.
@@ -1008,6 +1028,8 @@ impl App {
             pattern_sel: None,
             pattern_clip: None,
             selected_group: None,
+            selected_instrument_group: None,
+            instrument_sel: None,
             copy_scope: CopyScope::All,
             jam_page: 0,
             jam_scale: 1,
@@ -1162,6 +1184,17 @@ impl App {
         if let Some(idx) = self.selected_group {
             if idx >= eng.module.channel_groups.len() {
                 self.selected_group = None;
+            }
+        }
+        if let Some(idx) = self.selected_instrument_group {
+            if idx >= eng.module.instrument_groups.len() {
+                self.selected_instrument_group = None;
+            }
+        }
+        if let Some((a, b)) = self.instrument_sel {
+            let max = eng.module.instruments.len().saturating_sub(1);
+            if a > max || b > max {
+                self.instrument_sel = None;
             }
         }
         if self.cursor_channel >= ch {

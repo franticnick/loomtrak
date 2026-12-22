@@ -956,6 +956,36 @@ impl App {
             }
             _ => {}
         }
+        if !ctrl {
+            if let Some(_gi) = self.selected_instrument_group {
+                match key {
+                    Key::Enter | Key::Space => {
+                        self.execute_action(Action::InstrumentGroupToggleSelected);
+                        return;
+                    }
+                    Key::Delete | Key::Backspace => {
+                        self.execute_action(Action::InstrumentGroupRemoveSelected);
+                        return;
+                    }
+                    Key::R if !shift => {
+                        self.execute_action(Action::InstrumentGroupRenameSelected);
+                        return;
+                    }
+                    Key::Up
+                    | Key::Down
+                    | Key::Left
+                    | Key::Right
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End
+                    | Key::Tab => {
+                        self.selected_instrument_group = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
         if !ctrl && matches!(key, Key::P | Key::Pause) {
             self.execute_action(Action::PauseResume);
             return;
@@ -1023,12 +1053,22 @@ impl App {
                 return;
             }
             if key == Key::G {
+                let instr_range = self.instrument_sel.is_some();
+                let instr_screen = self.screen == Screen::Instrument;
                 if shift {
-                    self.execute_action(Action::GroupToggleSelected);
+                    if self.selected_instrument_group.is_some() || instr_screen || instr_range {
+                        self.execute_action(Action::InstrumentGroupToggleSelected);
+                    } else {
+                        self.execute_action(Action::GroupToggleSelected);
+                    }
+                } else if instr_range || instr_screen {
+                    self.execute_action(Action::InstrumentGroupCreate);
                 } else if self.screen == Screen::Pattern {
                     self.execute_action(Action::GroupCreate);
                 } else {
-                    self.set_status("Channel groups are edited on the Pattern screen (F2)");
+                    self.set_status(
+                        "Channel groups: Pattern F2; instrument groups: Instrument F3 or Shift-click instruments",
+                    );
                 }
                 return;
             }
@@ -1172,6 +1212,16 @@ impl App {
             }
         }
         if key == Key::Escape {
+            if self.selected_instrument_group.is_some() {
+                self.selected_instrument_group = None;
+                self.set_status("Instrument group selection cleared");
+                return;
+            }
+            if self.instrument_sel.is_some() {
+                self.instrument_sel = None;
+                self.set_status("Instrument selection cleared");
+                return;
+            }
             if self.selected_group.is_some() {
                 self.selected_group = None;
                 self.set_status("Group selection cleared");
@@ -2704,6 +2754,7 @@ impl App {
                 let action = match action {
                     Action::ChannelMute(ch) if shift => Action::ChannelSolo(ch),
                     Action::JamClip(order) if shift => Action::JamLaunch(order),
+                    Action::InstrumentSelect(idx) if shift => Action::InstrumentExtend(idx),
                     other => other,
                 };
                 self.execute_action(action);
@@ -2901,14 +2952,17 @@ impl App {
                 if self.dialog.is_some() {
                     return None;
                 }
-                let (orders, rows, instruments) = {
+                let (orders, rows, instrument_lanes, instrument_focus) = {
                     let a = Arc::clone(&self.engine);
                     let eng = a.lock().unwrap_or_else(|p| p.into_inner());
                     let pat_idx = self.current_pattern_index(&eng.module);
+                    let lanes = eng.module.instrument_lanes();
+                    let focus = self.sidebar_instrument_focus_lane(&eng.module);
                     (
                         eng.module.orders.len(),
                         eng.module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(64),
-                        eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1),
+                        lanes.len().max(1),
+                        focus,
                     )
                 };
                 match target {
@@ -2956,12 +3010,10 @@ impl App {
                     }
                     ScrollTarget::SidebarInstruments => {
                         let visible = SIDEBAR_INSTRUMENTS_VISIBLE;
-                        let sel = (self.selected_instrument.saturating_sub(1) as usize)
-                            .min(instruments.saturating_sub(1));
                         let offset = visible_scroll_offset(
                             self.side_instr_scroll,
-                            sel,
-                            instruments,
+                            instrument_focus,
+                            instrument_lanes,
                             visible,
                         );
                         Some((
@@ -2969,7 +3021,7 @@ impl App {
                             SIDEBAR_INSTRUMENTS_SCROLL_Y,
                             SIDEBAR_INSTRUMENTS_SCROLL_W,
                             SIDEBAR_INSTRUMENTS_SCROLL_H,
-                            instruments,
+                            instrument_lanes,
                             visible,
                             offset,
                         ))
@@ -3381,14 +3433,31 @@ impl App {
         // Persistent sidebar: orders list steps selection; mixer pages channels.
         if x >= SIDEBAR_X && y >= SIDEBAR_Y && y < SIDEBAR_Y + SIDEBAR_H {
             if y >= SIDEBAR_INSTRUMENTS_Y && y < SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H {
-                let total = {
-                    let eng = self.lock();
-                    eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1)
-                };
-                let cur =
-                    (self.selected_instrument.saturating_sub(1) as i32).clamp(0, total as i32 - 1);
-                let next = (cur + dir).clamp(0, total as i32 - 1) as u8 + 1;
-                self.select_instrument(next);
+                let visible = self.lock().module.visible_instruments();
+                if !visible.is_empty() {
+                    let cur = (self.selected_instrument.saturating_sub(1) as usize)
+                        .min(MAX_INSTRUMENTS - 1);
+                    let next = if let Some(pos) = visible.iter().position(|&i| i == cur) {
+                        let ni = (pos as i32 + dir).clamp(0, visible.len() as i32 - 1);
+                        visible[ni as usize]
+                    } else if dir >= 0 {
+                        visible
+                            .iter()
+                            .copied()
+                            .find(|&i| i > cur)
+                            .unwrap_or(*visible.last().unwrap())
+                    } else {
+                        visible
+                            .iter()
+                            .rev()
+                            .copied()
+                            .find(|&i| i < cur)
+                            .unwrap_or(visible[0])
+                    };
+                    self.select_instrument((next + 1) as u8);
+                } else {
+                    self.set_status("All instruments are collapsed - expand a group header");
+                }
             } else if y >= SIDEBAR_MIXER_Y && y < SIDEBAR_MIXER_Y + SIDEBAR_MIXER_H {
                 let channels = self.lock().module.channels.max(1);
                 let pages = channels.div_ceil(SIDEBAR_MIX_CHANNELS).max(1);
