@@ -769,7 +769,9 @@ and export to XM/MOD like any other tracker data — no special playback engine.
 | **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
 | Arrows / `Space` / `Enter` | Move the row/column cursor / toggle the selected step |
 | Horizontal scroll / `Shift`+wheel | Scroll columns when the grid has more than ten columns |
-| **F5 / top-bar PLAY** (also `F6`/`F7` on GRID) | Preview only the current GRID page in a loop with only the GRID channels audible |
+| **F5 / top-bar PLAY** | Preview only the current GRID page in a loop with only the GRID channels audible |
+| **F6 / top-bar PTN / `PLAY PAT`** | Loop the full current pattern with all channels (GRID together with the rest of the pattern) |
+| **F7** | Play the song from the cursor's order/row |
 | **F8 / top-bar STOP** | End the GRID preview |
 
 - **Grid-only preview:** pressing PLAY/F5 while on the GRID screen does not play
@@ -778,7 +780,10 @@ and export to XM/MOD like any other tracker data — no special playback engine.
   channels, song order progression and other instruments stay silent. The
   playing step is highlighted in cyan. Press STOP/F8 to end it, or start normal
   playback from another screen (which clears the filter). Editing steps while
-  the preview loops changes what you hear on the next pass.
+  the preview loops changes what you hear on the next pass. To hear GRID
+  together with the whole pattern, press **F6** / top-bar **PTN** / the GRID
+  **`PLAY PAT`** button instead: that loops the full pattern with every channel
+  audible and no row filter.
 - **Layout & headers:** the step gutter lists ordinary pattern row numbers
   (`00`–`0F` per page) top-to-bottom with beat bands every four rows; each
   column header shows `CHxx-II` (channel and instrument slot), and the strip

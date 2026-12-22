@@ -7153,6 +7153,31 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
         assert_eq!(eng.row, 16);
         assert!(eng.preview_grid_only);
     }
+    app.execute_action(Action::Stop);
+    // F6/PTN (and the GRID PLAY PAT button) plays the whole pattern with all
+    // channels including GRID (no channel filter, no row loop).
+    app.execute_action(Action::PlayPattern);
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.preview_channels, None);
+        assert_eq!(eng.loop_rows, None);
+        assert_eq!(eng.pattern_index, 0);
+        let mut buf = vec![0.0f32; 2048 * 2];
+        eng.render(&mut buf);
+        assert!(
+            eng.vu_l[0] > 0.01,
+            "full pattern preview should include non-GRID channels: {}",
+            eng.vu_l[0]
+        );
+    }
+    let (_, grid_spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(grid_spots.iter().any(|h| h.action == Action::PlayPattern));
     // Normal playback from Pattern is unfiltered song mode again.
     app.execute_action(Action::Tab(Screen::Pattern));
     app.execute_action(Action::PlaySong);

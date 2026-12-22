@@ -705,7 +705,9 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
 | Horizontal scroll / `Shift`+wheel | Scroll columns when the GRID has more than ten columns |
 | `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
-| `F5` / top-bar `PLAY` (also `F6`/`F7` on GRID) | Loop-preview only the current 16-step GRID page with only GRID channels audible |
+| `F5` / top-bar `PLAY` | Loop-preview only the current 16-step GRID page with only GRID channels audible |
+| `F6` / top-bar `PTN` / `PLAY PAT` | Loop the full current pattern with all channels including GRID |
+| `F7` | Play the song from the cursor's order/row |
 | `F8` / top-bar `STOP` | End the GRID preview |
 | Arrows | Move the GRID row/column cursor |
 
@@ -728,11 +730,14 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   show `COLS a-b/n` and scroll horizontally (horizontal gesture, `Shift`+wheel,
   or automatic follow when moving the column selection). Creation is undoable
   as one module snapshot.
-- **Grid-only preview:** while on GRID, Play/`F5` (and `F6`/`F7`) calls
+- **Grid-only preview vs full pattern:** while on GRID, Play/`F5` calls
   `Engine::play_grid_preview` to loop the current page's row range and mute all
   channels outside the GRID device range in the mixer; `Stop`/`F8` clears the
   range and filter, and normal Play from other screens clears it automatically.
-  The GRID page playhead highlights the currently sounding step.
+  The GRID page playhead highlights the currently sounding step. `F6`/`PTN` or
+  the **PLAY PAT** button runs normal `play_pattern` on the current pattern
+  (all channels, no row/channel filter) so GRID is previewed together with the
+  rest of the pattern; `F7` plays the song from the cursor.
 - **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Toggling
   writes/clears an ordinary `C-4` note + the column instrument on the column's
   channel (existing unrelated effects are preserved; steps belonging to another

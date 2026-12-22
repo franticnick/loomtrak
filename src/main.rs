@@ -70,9 +70,10 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              group or built-in drum kit; occupied channels are overwritten. Columns map
              1:1 to grouped channels and rows run top-to-bottom like Pattern. Headers
              show CHxx-II; click steps, I picks the column instrument, Ins appends a
-             last column, Del removes the last column. F5/PLAY (or F6/F7) previews only
-             the current GRID page/channels in a loop; F8/STOP ends it. Normal playback
-             from other screens remains unaffected.
+             last column, Del removes the last column. F5/PLAY previews only the current
+             GRID page/channels in a loop; F6/PTN (or PLAY PAT) plays the
+             full current pattern with all channels including GRID; F8/STOP ends it.
+             Normal playback from other screens remains unaffected.
     Instruments sidebar: click a row to preview; + opens Add Instrument (new blank,
              import WAV as new instrument, Starter Kit, five drum kits into free slots),
              - removes/clears the selected instrument (confirm, undoable).

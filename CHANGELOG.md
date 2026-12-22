@@ -27,11 +27,18 @@ Highlights and license footer).
   persists the device in a trailing `GRID` chunk (XM/MOD keep the resulting
   notes/channels and drop the binding). Added 7 drum-synthesis, 4 GRID-domain,
   1 project and 2 UI tests plus GRID contextual help/docs (suite now 198 total:
-  110 library + 88 UI). Updated GRID preview: pressing PLAY/F5 (or F6/F7) while
+  110 library + 88 UI). Updated GRID preview: pressing PLAY/F5 while
   on GRID loops only the current 16-step page with only GRID channels audible —
   other channels and song/order playback stay silent; STOP/F8 clears the
   preview filter and normal playback on other screens is unchanged. Added a UI
   test (suite now 199 total: 110 library + 89 UI).
+- **GRID full-pattern preview on the GRID screen:** `F5`/top-bar `PLAY` keeps
+  the grid-only current-page loop, while `F6`/top-bar `PTN` and a new **PLAY
+  PAT** button in the GRID controls play the full current pattern with all
+  channels (GRID notes together with the rest of the pattern); `F7` restores
+  normal play-from-cursor on GRID. Updated hints, contextual/CLI help and docs
+  plus the existing GRID preview UI test (suite stays 202: 111 library + 91
+  UI).
 - **Pattern selection playback:** drag-select a block in the Pattern editor
   (or use `Shift+Arrows`) and click the new **PLAY SEL** toolbar button or
   right-click inside the pattern grid to loop-preview only the selected rows

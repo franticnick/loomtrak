@@ -551,7 +551,7 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: set start channel with < >/AUTO, then pick a group or kit (occupied channels are overwritten). Editor: +COL/-LAST, PICK, pages, NEW PAT; F5/Play previews this page only."),
+    i("GRID controls", "Setup: set start channel with < >/AUTO, then pick a group or kit (occupied channels are overwritten). Editor: +COL/-LAST, PICK, pages, NEW PAT; F5/Play=grid page, F6/PTN or PLAY PAT=full pattern."),
     i("Column grid", "Each column = one channel + instrument (header CHxx-II); click a 16-step cell to toggle a C-4 pattern note. Column headers open the instrument picker."),
     i("Rows & columns", "Rows run top-to-bottom like Pattern. Columns append/remove only at the last (rightmost) column; each maps to a contiguous grouped channel. All edits are ordinary undoable pattern/module changes."),
     i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and the selected GRID column/row."),
@@ -559,13 +559,13 @@ static GRID_ITEMS: &[HelpItem] = &[
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
     k("F5 / Play", "Preview GRID page only"),
+    k("F6 / PTN", "Play full pattern"),
     k("Left/Right", "Target / editor column"),
     k("Up/Down", "Move step row"),
     k("Space / Enter", "Toggle selected step"),
     k("I", "Pick column instrument"),
     k("Ins / Del", "Append / remove last column"),
     k("PgUp / PgDn", "Previous / next page"),
-    k("Click step", "Toggle step on/off"),
 ];
 
 static VIS_BLOCKS: &[HelpBlock] = &[

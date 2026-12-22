@@ -888,7 +888,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 info.push("GRID setup".to_string());
             }
             &[
-                "F5/Play previews grid page",
+                "F5=grid page F6=full pattern",
                 "Click steps to toggle notes",
                 "I picks column instrument",
                 "Ins/Del last column",

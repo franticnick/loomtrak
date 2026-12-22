@@ -203,7 +203,9 @@ mode.
   horizontally (Shift+wheel, horizontal scroll, or moving the selection);
   pages navigate 16-row bars; changes are undoable. Pressing PLAY/F5 on GRID
   loop-previews only the current 16-step page with only the GRID channels
-  audible (other channels/song order stay silent; STOP ends it). GRID setup is
+  audible (other channels/song order stay silent; STOP ends it). F6/PTN or the
+  GRID **PLAY PAT** button loops the full current pattern with all channels
+  including GRID; F7 plays the song from the cursor. GRID setup is
   stored in `.loomtrak` (`GRID` chunk); XM/MOD export keeps resulting notes and
   channels and drops the device binding.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM

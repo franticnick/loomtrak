@@ -251,6 +251,22 @@ fn draw_grid_editor(
     };
     let cx = x0 + 414;
     f.text(cx, by + 3, &counts, LGRAY);
+    let play_x = GRID_PANEL_X + GRID_PANEL_W - 8 - 68;
+    let playing_pattern = eng.playing
+        && eng.mode == PlayMode::Pattern
+        && !eng.preview_grid_only
+        && eng.preview_channels.is_none();
+    f.button(
+        play_x,
+        by,
+        68,
+        14,
+        "PLAY PAT",
+        LGRAY,
+        0x000066,
+        playing_pattern,
+    );
+    spot(spots, play_x, by, 68, 14, Action::PlayPattern);
 
     // Selected column info strip.
     let info_y = y0 + 30;
@@ -417,7 +433,7 @@ fn draw_grid_editor(
     f.text(
         x0,
         GRID_PANEL_Y + GRID_PANEL_H + 16,
-        "Shift+Wheel=columns",
+        "Shift+Wheel=columns  F6=full pattern",
         DGRAY,
     );
     let credit = "Kits: ShAIWhisperer's LoomTrak fork (MIT)";
