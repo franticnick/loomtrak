@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 177 passing](https://img.shields.io/badge/tests-177%20passing-brightgreen.svg)](#testing)
+[![Tests: 178 passing](https://img.shields.io/badge/tests-178%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -239,7 +239,9 @@ mode.
   ORDER list or the F12 Orders screen to switch playback immediately: Song
   jumps to that order from row 0, Pattern loop switches to that order's
   pattern, and Jam launches the slot. Single click still selects and pauses
-  follow; stopped double-click only selects.
+  follow; stopped double-click only selects. The compact deck ORDER footer
+  adds `+`/`-` (add/remove order), `N` (new pattern + order) and `P-`/`P+`
+  (assign previous/next pattern) quick buttons.
 - **Files & export** — load XM, 31-sample ProTracker MOD, Scream Tracker 3
   **S3M**, Impulse Tracker **IT** (including IT 2.14/2.15 compressed samples)
   and `.loomtrak` projects; S3M/IT are converted into the XM engine on load
@@ -368,7 +370,7 @@ upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 177 tests: 96 unit + 81 UI integration
+cargo test                     # 178 tests: 96 unit + 82 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -535,7 +537,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 177 tests: 96 library unit tests + 81 UI integration tests
+cargo test          # 178 tests: 96 library unit tests + 82 UI integration tests
 cargo test --release
 cargo build --release
 ```

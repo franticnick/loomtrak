@@ -551,6 +551,21 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         visible,
         scroll,
     );
+    // Compact quick controls in the free strip under the 11 order rows.
+    let ctrl_y = DECK_ORDER_CTRL_Y;
+    let ctrl_h = DECK_ORDER_CTRL_H;
+    let mut bx = ox + 2;
+    for (w, label, action) in [
+        (16, "+", Action::OrderAdd),
+        (16, "-", Action::OrderRemove),
+        (16, "N", Action::NewPattern),
+        (20, "P-", Action::OrderPatternDec),
+        (20, "P+", Action::OrderPatternInc),
+    ] {
+        f.button(bx, ctrl_y, w, ctrl_h, label, LGRAY, 0x000066, false);
+        spot(spots, bx, ctrl_y, w, ctrl_h, action);
+        bx += w + 3;
+    }
 
     // ---- Panel C right: channels / VU ----------------------------------
     let cx = 536;

@@ -317,6 +317,7 @@ impl App {
         eng.module.modified = true;
         drop(eng);
         self.record_module_undo_labeled(before, "change order pattern");
+        self.set_status(format!("Order {:02X} assigned pattern {:02X}", idx, next));
     }
 
     pub fn add_new_pattern(&mut self) {

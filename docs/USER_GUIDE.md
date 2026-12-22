@@ -67,7 +67,9 @@ pause/resume, and **`F8`** to stop.
     fadeout/vibrato summary and sample waveform preview.
   - *Module panel*: order/pattern, row/speed/BPM, channels/global volume,
     engine mode, elapsed time and oscilloscope.
-  - *Order list*: compact song order overview (click an order to jump).
+  - *Order list*: compact song order overview (click an order to jump; footer
+    buttons `+`/`-` add/remove orders, `N` creates a new pattern/order, and
+    `P-`/`P+` assign the previous/next pattern to the selected order).
   - *Channels panel*: 10 VU/note meters per page; click a row to mute,
     Shift+click to solo, wheel to page.
 - **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `F12 ORDERS`, `MATRIX`
@@ -656,6 +658,10 @@ snapshot.
   While playing, **double-click an order** (here or in the deck ORDER list) to
   jump playback to it immediately: Song starts that order at row 0, Pattern
   loop switches to that order's pattern, and Jam launches the slot.
+- The deck **ORDER** panel footer duplicates the common order actions: `+`
+  adds a copy after the selected order, `-` removes the selected order, `N`
+  creates a new empty pattern and inserts an order for it, and `P-`/`P+` assign
+  the previous/next pattern to the selected order.
 - Song Settings: `Name` + **Rename Module**, `Channels`, `Speed`, `BPM`,
   `Restart order`, `Engine` toggle, order actions (`+Ord`, `-Ord`, `Up`,
   `Down`, `New`, `Exp MOD`, `Exp WAV`), `Order pattern` and `Pattern rows`

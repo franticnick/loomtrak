@@ -6,6 +6,12 @@ Highlights and license footer).
 
 ## Unreleased
 
+- Deck **ORDER** panel quick controls: tiny footer buttons `+` (add order),
+  `-` (remove selected order), `N` (create a new pattern and insert an order
+  for it), and `P-`/`P+` (assign the previous/next pattern to the selected
+  order), reusing the existing F12 actions and status/undo behavior. Pattern
+  screen help and docs updated; added a UI test (suite now 178 total: 96
+  library + 82 UI).
 - Generic, non-destructive **Pattern-editor channel groups** (feature branch):
   - `Ctrl+G` groups the selected contiguous channel range (or cursor channel);
     group header lanes show `v`/`>` arrows. Click a header to select it, click
@@ -19,7 +25,7 @@ Highlights and license footer).
     (names, ranges, collapsed state); XM/MOD export ignores them. Existing
     project files remain compatible and default `Classic VGA` rendering without
     groups is pixel-identical.
-  - Added model/project/UI tests (177 total: 96 library + 81 UI) and docs.
+  - Added model/project/UI tests and docs.
 
 ## v0.8.0 — 2026-12-21
 

@@ -286,7 +286,7 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
 ];
 static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME palettes; ? F1 help; title click = folder songs."),
-    i("Deck", "Current instrument/sample, waveform and deck order list; pattern, speed, BPM, global volume, engine and scope. Double-click an order while playing to jump there."),
+    i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, F12 Orders, MATRIX arranger, JAM clip launcher."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream (dimmed neighbours above/below) through a soft red playhead band that lights rows/notes as they pass. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO; header click selects track; bar scrolls channels."),

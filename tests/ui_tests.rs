@@ -234,6 +234,47 @@ fn instrument_selector_and_keyboard_helpers() {
 }
 
 #[test]
+fn deck_order_panel_quick_controls_work_on_pattern_screen() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+    let start_orders = app.lock().module.orders.len();
+    let start_patterns = app.lock().module.patterns.len();
+    assert_eq!(app.selected_order, 0);
+
+    // + inserts a copy of the selected order right after it.
+    assert!(click_spot(&mut app, Action::OrderAdd));
+    assert_eq!(app.lock().module.orders.len(), start_orders + 1);
+    assert_eq!(app.selected_order, 1);
+
+    // P-/P+ reassign the selected order's pattern.
+    let orig_pat = app.lock().module.orders[1];
+    assert!(click_spot(&mut app, Action::OrderPatternInc));
+    let inc_pat = app.lock().module.orders[1];
+    assert_ne!(inc_pat, orig_pat);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains(&format!("Order 01 assigned pattern {:02X}", inc_pat)));
+    assert!(click_spot(&mut app, Action::OrderPatternDec));
+    assert_eq!(app.lock().module.orders[1], orig_pat);
+
+    // N creates a new empty pattern and inserts an order pointing at it.
+    assert!(click_spot(&mut app, Action::NewPattern));
+    assert_eq!(app.lock().module.patterns.len(), start_patterns + 1);
+    assert_eq!(app.lock().module.orders.len(), start_orders + 2);
+    assert_eq!(app.selected_order, 2);
+    assert_eq!(app.lock().module.orders[2] as usize, start_patterns);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Created pattern"));
+
+    // - removes the selected order.
+    assert!(click_spot(&mut app, Action::OrderRemove));
+    assert_eq!(app.lock().module.orders.len(), start_orders + 1);
+}
+
+#[test]
 fn orders_and_song_settings_actions() {
     let mut app = make_app(build_demo_song());
     app.screen = Screen::Orders;
@@ -6259,18 +6300,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xe1ef_2e47_5840_625b),
-        ("instrument", 0x82f0_c01c_2f90_52fb),
-        ("sample", 0xe4d3_40c5_1c9e_735d),
-        ("orders", 0x6688_d818_d3be_25a2),
-        ("arranger", 0xb9d2_d39f_22cc_6d63),
-        ("jam", 0xbadd_f378_3a67_dcff),
-        ("help", 0xe267_2faa_0af7_0709),
-        ("tutorial", 0x3ad2_97d7_ede3_9a5a),
-        ("visualizer", 0x2d59_c94d_58cf_c21f),
-        ("dialog_song_info", 0xe68a_029e_8093_b713),
+        ("pattern", 0xcaee_4832_6a78_5168),
+        ("instrument", 0x2b2b_4e0a_d05a_e238),
+        ("sample", 0xa493_061a_2fc8_2c5e),
+        ("orders", 0xd5f5_ef57_8b1c_872d),
+        ("arranger", 0x1246_a8aa_ded4_dae4),
+        ("jam", 0xd2ed_81c5_2739_68f8),
+        ("help", 0x6fb5_f760_efa6_4d72),
+        ("tutorial", 0xa832_b7d1_4fdd_8789),
+        ("visualizer", 0x325b_cf29_2580_0054),
+        ("dialog_song_info", 0xba9f_7472_7f2a_0de1),
         ("dialog_import_notes", 0x71bd_8316_896b_63b9),
-        ("context_help_pattern", 0xd3b2_d05e_f6be_e6e6),
+        ("context_help_pattern", 0x2a93_e914_71f1_eab4),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();

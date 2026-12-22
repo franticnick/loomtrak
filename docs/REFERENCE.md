@@ -681,7 +681,9 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 
 The left list shows every order with its pattern number, pattern length and
 non-empty event count; the playing order is highlighted red. On every screen
-the deck **ORDER** list provides quick order selection/jumps (click or wheel),
+the deck **ORDER** list provides quick order selection/jumps (click or wheel)
+plus footer buttons `+`, `-`, `N`, `P-`, `P+` for adding/removing orders,
+creating a new pattern/order, and assigning the previous/next pattern,
 so the persistent sidebar is free for the **INSTRUMENTS** list, **MIXER** and
 **INSPECTOR**. The sidebar mixer combines per-channel 0–200% volume readouts
 and draggable faders, Mute/Solo buttons, VU meters, and a footer **MSTR** strip
@@ -1072,7 +1074,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (177 tests)
+cargo test                 # library unit tests + UI integration tests (178 tests)
 cargo build --release
 ```
 
