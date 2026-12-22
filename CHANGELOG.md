@@ -32,6 +32,23 @@ Highlights and license footer).
   other channels and song/order playback stay silent; STOP/F8 clears the
   preview filter and normal playback on other screens is unchanged. Added a UI
   test (suite now 199 total: 110 library + 89 UI).
+- **GRID target start channel and overwrite:** the GRID setup screen now has a
+  **GRID CHANNELS** selector (`<` / `>` buttons or `Left`/`Right`; **AUTO** or
+  `Home` resets) to choose which channels the group/kit occupies before
+  creating it. `AUTO` keeps the old append-after-last-channel behavior; choosing
+  existing channels overwrites them — pattern cells for the target range are
+  cleared across all patterns, arranger lane overrides reset to Primary, and
+  overlapping channel groups are trimmed or replaced by the GRID channel group.
+  Starts past the module are grown with empty channels; ranges past CH32 are
+  rejected; creation remains one undoable snapshot. Added a GRID-domain test
+  and a UI test.
+- **INSTRUMENTS sidebar add/remove buttons:** the sidebar INSTRUMENTS panel
+  header now has **+** and **-** buttons. **+** selects the first empty
+  instrument slot (same as `New Ins`); **-** asks for confirmation and clears
+  the selected instrument (samples, sample map, envelopes), leaving pattern
+  notes untouched; removal is undoable and selecting a group header prompts to
+  pick an instrument. Added a UI test (suite now 202 total: 111 library + 91
+  UI).
 - **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
   sample cell selects it and starts/restarts its C-4 audition; in the sidebar
   **INSTRUMENTS** list, clicking an instrument row selects it and previews its

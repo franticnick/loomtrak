@@ -601,6 +601,20 @@ impl Pattern {
         }
         self.cells = cells;
     }
+
+    /// Clear every row in one channel column (used when a GRID overwrites
+    /// existing channels).
+    pub fn clear_channel(&mut self, channel: usize, channels: usize) {
+        if channel >= channels {
+            return;
+        }
+        for r in 0..self.rows {
+            let idx = r * channels + channel;
+            if let Some(cell) = self.cells.get_mut(idx) {
+                *cell = Cell::default();
+            }
+        }
+    }
 }
 
 /// Per-channel source of a slot lane in the Song Arranger.

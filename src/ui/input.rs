@@ -3352,6 +3352,15 @@ impl App {
         if ctrl {
             return;
         }
+        if self.lock().module.grid.is_none() {
+            match key {
+                Key::Left => self.grid_target_step(-1),
+                Key::Right => self.grid_target_step(1),
+                Key::Home => self.grid_target_auto(),
+                _ => {}
+            }
+            return;
+        }
         match key {
             Key::Up => self.grid_move_selection(-1, 0),
             Key::Down => self.grid_move_selection(1, 0),

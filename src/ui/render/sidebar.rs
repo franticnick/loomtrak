@@ -176,6 +176,13 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         )
     };
     f.panel(ox, oy, ow, oh, &title, YELLOW);
+    let add_x = ox + ow - 40;
+    let del_x = ox + ow - 24;
+    let btn_y = oy + 1;
+    f.button(add_x, btn_y, 14, 10, "+", LGRAY, 0x000066, false);
+    spot(spots, add_x, btn_y, 14, 10, Action::NewInstrument);
+    f.button(del_x, btn_y, 14, 10, "-", LGRAY, 0x000066, false);
+    spot(spots, del_x, btn_y, 14, 10, Action::RemoveInstrument);
     let ly = oy + 12;
     let rh = SIDEBAR_INSTRUMENTS_ROW_H;
     let row_x = ox + 2;

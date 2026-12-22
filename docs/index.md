@@ -79,7 +79,8 @@ discoverable.
 
     Turn any sidebar instrument group into a tracker-style 16-step grid where each
     column owns one channel in a matching channel group and rows run top-to-bottom.
-    Start from the demo groups or five built-in procedural drum kits, toggle C-4
+    Choose the target start channel on setup (occupied channels are overwritten),
+    start from the demo groups or five built-in procedural drum kits, toggle C-4
     notes straight into the pattern, swap column instruments independently, and
     append/remove only the last column. Steps are ordinary pattern data and export
     to XM/MOD normally.

@@ -6391,18 +6391,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0x54a4_fe45_89d7_6350),
-        ("instrument", 0x6574_17ac_292c_e77c),
-        ("sample", 0x6300_fac0_276f_38da),
-        ("orders", 0x5f0f_28bc_2e70_d0e5),
-        ("arranger", 0xbf5e_75c9_138b_39dc),
-        ("jam", 0x7426_db3c_ecac_162c),
-        ("help", 0x72ab_7007_356f_0b1a),
-        ("tutorial", 0x0341_3377_044f_cfd1),
-        ("visualizer", 0x55a5_879a_42cb_c988),
-        ("dialog_song_info", 0x9f3d_3546_2402_d171),
-        ("dialog_import_notes", 0x164f_2b3b_379d_4955),
-        ("context_help_pattern", 0x700d_0da1_3931_9291),
+        ("pattern", 0xd906_3208_e2bb_7830),
+        ("instrument", 0x8571_a9cf_22ed_0b1c),
+        ("sample", 0x2d7f_cb8f_1e1a_057a),
+        ("orders", 0x93c9_b0dd_7c2b_6285),
+        ("arranger", 0x71e4_7f3b_a0ea_60bc),
+        ("jam", 0xa4ff_39f4_b3e3_2e8c),
+        ("help", 0xa43b_3a6f_dd43_943a),
+        ("tutorial", 0xff42_61c1_53c0_bfb1),
+        ("visualizer", 0xd3b3_1bb6_99b8_cba8),
+        ("dialog_song_info", 0xc30e_9832_5707_e3dd),
+        ("dialog_import_notes", 0x7f2f_b536_3d1f_9891),
+        ("context_help_pattern", 0x3b52_825a_6f41_77ad),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -7331,4 +7331,192 @@ fn collapsed_all_channels_blocks_editing_and_groups_persist_in_projects() {
     loomtrak::save_module(&xm_path, &m).unwrap();
     let (xm_loaded, _) = loomtrak::load_module_with_notes(&xm_path).unwrap();
     assert!(xm_loaded.channel_groups.is_empty());
+}
+
+#[test]
+fn grid_setup_target_channel_overwrite_and_selectors() {
+    let mut m = build_demo_song();
+    m.channel_groups = vec![ChannelGroup {
+        name: "OLD".into(),
+        start: 0,
+        count: 8,
+        collapsed: false,
+    }];
+    let mut arr = Arranger::identity(m.orders.len(), m.channels);
+    arr.slots[0][2] = LaneRef::Off;
+    m.arranger = Some(arr);
+    let mark = |note, ins| Cell {
+        note,
+        instrument: ins,
+        ..Cell::default()
+    };
+    m.patterns[0].set(5, 0, m.channels, mark(49, 1));
+    m.patterns[0].set(0, 2, m.channels, mark(50, 2));
+    m.patterns[0].set(7, 3, m.channels, mark(51, 3));
+    let mut app = make_app(m);
+    app.screen = Screen::Grid;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridTargetPrev));
+    assert!(spots.iter().any(|h| h.action == Action::GridTargetNext));
+    assert!(spots.iter().any(|h| h.action == Action::GridTargetAuto));
+
+    // Keyboard Left/Right adjust the target start channel on setup; Home
+    // resets it to auto-append.
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(app.grid_target_channel, Some(7));
+    app.handle_keys(&[Key::Home], false, false);
+    assert_eq!(app.grid_target_channel, None);
+    assert!(click_spot(&mut app, Action::GridTargetNext));
+    assert_eq!(app.grid_target_channel, Some(9));
+    app.grid_target_channel = Some(3);
+    assert!(click_spot(&mut app, Action::GridTargetAuto));
+    assert_eq!(app.grid_target_channel, None);
+
+    // Choose CH03 (0-based 2) by stepping back from auto append at CH09.
+    for _ in 0..6 {
+        assert!(click_spot(&mut app, Action::GridTargetPrev));
+    }
+    assert_eq!(app.grid_target_channel, Some(2));
+    assert!(app.status_message().unwrap_or("").contains("CH03"));
+
+    assert!(click_spot(&mut app, Action::GridCreateKit(0)));
+    assert!(app.grid_target_channel.is_none());
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("overwrote 6 existing channels"));
+    {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().expect("kit grid");
+        assert_eq!(grid.name, "BOOM");
+        assert_eq!(grid.base_channel, 2);
+        assert_eq!(grid.columns.len(), 10);
+        assert_eq!(eng.module.channels, 12);
+        // Overwritten channel cells are cleared across all patterns.
+        for pat in &eng.module.patterns {
+            for r in 0..pat.rows {
+                for ch in 2..12 {
+                    assert_eq!(pat.get(r, ch, eng.module.channels), Cell::default());
+                }
+            }
+        }
+        // Untouched channel 0 data survives; OLD group is trimmed to 0..2 and
+        // BOOM owns 2..12; the arranger lane override on CH03 is reset.
+        assert_eq!(
+            eng.module.patterns[0].get(5, 0, eng.module.channels).note,
+            49
+        );
+        let old = eng
+            .module
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "OLD")
+            .expect("trimmed old group");
+        assert_eq!((old.start, old.count), (0, 2));
+        let boom = eng
+            .module
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "BOOM")
+            .expect("BOOM group");
+        assert_eq!((boom.start, boom.count), (2, 10));
+        assert_eq!(
+            eng.module.arranger.as_ref().unwrap().slots[0][2],
+            LaneRef::Primary
+        );
+    }
+    // Creation is undoable as one module snapshot.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert!(eng.module.grid.is_none());
+        assert_eq!(eng.module.channels, 8);
+        assert_eq!(eng.module.patterns[0].get(0, 2, 8).note, 50);
+        assert_eq!(eng.module.channel_groups.len(), 1);
+        assert_eq!(eng.module.channel_groups[0].name, "OLD");
+    }
+}
+
+#[test]
+fn sidebar_instrument_buttons_add_and_remove_instruments() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::NewInstrument && h.x >= 686));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::RemoveInstrument && h.x >= 686));
+
+    // The sidebar + button selects the first unused instrument slot.
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::NewInstrument));
+    assert_eq!(app.selected_instrument, 10);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Instrument 0A ready"));
+
+    // Removing an empty instrument only reports that it is empty.
+    assert!(click_spot(&mut app, Action::RemoveInstrument));
+    assert!(app.dialog.is_none());
+    assert!(app.status_message().unwrap_or("").contains("already empty"));
+
+    // Removing a non-empty instrument asks for confirmation; cancel keeps it.
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::RemoveInstrument));
+    match &app.dialog {
+        Some(Dialog::Confirm {
+            action: ConfirmAction::RemoveInstrument,
+            ..
+        }) => {}
+        other => panic!("expected RemoveInstrument confirmation, got {other:?}"),
+    }
+    app.execute_action(Action::ConfirmNo);
+    assert!(app.lock().module.instruments[0].has_samples());
+
+    // Confirmed removal clears slot data while pattern notes stay untouched.
+    let pat_before = app.lock().module.patterns[0].clone();
+    assert!(click_spot(&mut app, Action::RemoveInstrument));
+    app.confirm_yes();
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert!(ins.samples.is_empty());
+        assert!(ins.name.is_empty());
+        assert_eq!(eng.module.patterns[0], pat_before);
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Removed instrument 01"));
+
+    // Undo restores the removed instrument as one undo step.
+    app.do_undo();
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Undo: remove instrument"));
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.instruments[0].name, "Kick");
+        assert!(eng.module.instruments[0].has_samples());
+    }
+
+    // With an instrument-group header selected, minus asks for an instrument.
+    app.selected_instrument_group = Some(0);
+    app.execute_action(Action::RemoveInstrument);
+    assert!(app.dialog.is_none());
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Select an instrument"));
 }

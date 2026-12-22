@@ -49,7 +49,7 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     Ctrl+PgUp/PgDn previous / next song in the current folder
     Click the song title: folder song picker   I: Song Info
     Orders: double-click while playing to jump (Song), loop (Pattern) or launch (Jam)
-    Window: resizable 16:9; persistent sidebar has instruments, mixer (M/S/MSTR) and inspector.
+    Window: resizable 16:9; persistent sidebar has instruments (+/- add/remove), mixer (M/S/MSTR) and inspector.
     Pattern: channel bar below rows scrolls channels (drag/click/arrows, Shift+Tab prev).
     WAV export runs in the background with a progress dialog and Cancel (Esc).
     Pattern: Enter opens FX Assist (named effects, sliders, presets), Space=edit mode,
@@ -63,12 +63,16 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              pattern, Del=primary, O=OFF, U/To Pat=materialize new pattern,
              Ins=+slot, Ctrl+Del=-slot. Ctrl+Shift+S saves a .loomtrak project;
              saving XM/MOD flattens arranger lanes into standard patterns.
-    GRID:    Ctrl+Shift+B opens the generic step grid. Create it from an instrument
-             group or built-in drum kit; columns map 1:1 to grouped channels and rows
-             run top-to-bottom like Pattern. Headers show CHxx-II; click steps, I picks
-             the column instrument, Ins appends a last column, Del removes the last column.
-             F5/PLAY (or F6/F7) previews only the current GRID page/channels in a loop;
-             F8/STOP ends it. Normal playback from other screens remains unaffected.
+    GRID:    Ctrl+Shift+B opens the generic step grid. On setup choose the target start
+             channel with < > or AUTO (Left/Right, Home) before picking an instrument
+             group or built-in drum kit; occupied channels are overwritten. Columns map
+             1:1 to grouped channels and rows run top-to-bottom like Pattern. Headers
+             show CHxx-II; click steps, I picks the column instrument, Ins appends a
+             last column, Del removes the last column. F5/PLAY (or F6/F7) previews only
+             the current GRID page/channels in a loop; F8/STOP ends it. Normal playback
+             from other screens remains unaffected.
+    Instruments sidebar: click a row to preview; +/- buttons add the next empty slot or
+             remove/clear the selected instrument (confirm, undoable).
 ";
 
 fn main() -> ExitCode {

@@ -46,7 +46,12 @@ fn group_overlaps_instrument(group: &InstrumentGroup, start: usize, count: usize
     start < g_end && end > group.start
 }
 
-fn grid_layout(module: &Module, name: String, instruments: &[u8]) -> Result<GridDevice, String> {
+fn grid_layout(
+    module: &Module,
+    name: String,
+    instruments: &[u8],
+    base_channel: Option<usize>,
+) -> Result<GridDevice, String> {
     let columns: Vec<u8> = instruments.to_vec();
     let n = columns.len();
     if n == 0 {
@@ -57,11 +62,11 @@ fn grid_layout(module: &Module, name: String, instruments: &[u8]) -> Result<Grid
             "GRID needs {n} channels, but the module limit is {MAX_CHANNELS}"
         ));
     }
-    let base = module.channels;
-    if base + n > MAX_CHANNELS {
+    let base = base_channel.unwrap_or(module.channels);
+    if base >= MAX_CHANNELS || base + n > MAX_CHANNELS {
         return Err(format!(
-            "GRID needs {n} new channels (only {} of {} channels free)",
-            MAX_CHANNELS - base,
+            "GRID needs {n} channels starting at CH{:02} (module limit CH{:02})",
+            base + 1,
             MAX_CHANNELS
         ));
     }
@@ -80,6 +85,43 @@ fn install_grid(
 ) -> Result<(), String> {
     let need = base_channel + columns.len();
     grow_channels(module, need)?;
+    // Occupied target channels are overwritten: clear their pattern data and
+    // reset any arranger lane overrides so the new GRID owns the range.
+    for pat in &mut module.patterns {
+        for ch in base_channel..need {
+            pat.clear_channel(ch, module.channels);
+        }
+    }
+    if let Some(arr) = module.arranger.as_mut() {
+        for lanes in &mut arr.slots {
+            for lane in lanes.iter_mut().take(need).skip(base_channel) {
+                *lane = LaneRef::Primary;
+            }
+        }
+    }
+    // Trim or drop any existing channel groups overlapped by the new range,
+    // then install the GRID's own channel group.
+    let mut kept = Vec::new();
+    for g in module.channel_groups.drain(..) {
+        let g_start = g.start;
+        let g_end = g.start.saturating_add(g.count);
+        if g_end <= base_channel || g_start >= need {
+            kept.push(g);
+            continue;
+        }
+        if g_start < base_channel {
+            let mut left = g.clone();
+            left.count = base_channel - g_start;
+            kept.push(left);
+        }
+        if g_end > need {
+            let mut right = g;
+            right.start = need;
+            right.count = g_end - need;
+            kept.push(right);
+        }
+    }
+    module.channel_groups = kept;
     module.channel_groups.push(ChannelGroup {
         name: name.clone(),
         start: base_channel,
@@ -97,9 +139,15 @@ fn install_grid(
 }
 
 /// Create a GRID device from a sidebar instrument group. All members become
-/// columns in ascending slot order (lowest slot leftmost) and own freshly
-/// appended, contiguous channels in a matching channel group.
-pub fn create_from_instrument_group(module: &mut Module, group_idx: usize) -> Result<(), String> {
+/// columns in ascending slot order (lowest slot leftmost) and occupy a
+/// contiguous channel block starting at `base_channel` (or appended at the end
+/// when `None`). Selecting occupied channels overwrites their pattern data and
+/// overlapping channel groups.
+pub fn create_from_instrument_group(
+    module: &mut Module,
+    group_idx: usize,
+    base_channel: Option<usize>,
+) -> Result<(), String> {
     if module.grid.is_some() {
         return Err("A GRID device already exists".to_string());
     }
@@ -115,15 +163,21 @@ pub fn create_from_instrument_group(module: &mut Module, group_idx: usize) -> Re
         return Err("Instrument group is empty".to_string());
     }
     let instruments: Vec<u8> = (start..end).map(|i| (i + 1) as u8).collect();
-    let layout = grid_layout(module, group.name.clone(), &instruments)?;
+    let layout = grid_layout(module, group.name.clone(), &instruments, base_channel)?;
     install_grid(module, layout.name, layout.base_channel, layout.columns)
 }
 
 /// Create a built-in drum kit (samples rendered procedurally by
 /// [`crate::drumsynth`]) in free instrument slots, plus an instrument group,
 /// matching channel group and GRID device. Kick is the leftmost column and
-/// Cymbal the rightmost; every voice owns a separate channel.
-pub fn create_from_kit(module: &mut Module, kit_idx: usize) -> Result<(), String> {
+/// Cymbal the rightmost; every voice owns a separate channel. `base_channel`
+/// selects the starting channel (or appends at the end when `None`); occupied
+/// channels are overwritten.
+pub fn create_from_kit(
+    module: &mut Module,
+    kit_idx: usize,
+    base_channel: Option<usize>,
+) -> Result<(), String> {
     if module.grid.is_some() {
         return Err("A GRID device already exists".to_string());
     }
@@ -150,7 +204,7 @@ pub fn create_from_kit(module: &mut Module, kit_idx: usize) -> Result<(), String
         )
     })?;
     let instruments: Vec<u8> = (0..VOICE_COUNT).map(|i| (start + i + 1) as u8).collect();
-    let layout = grid_layout(module, kit.name.to_string(), &instruments)?;
+    let layout = grid_layout(module, kit.name.to_string(), &instruments, base_channel)?;
 
     for voice in DrumVoice::ALL {
         let idx = start + voice.index();
@@ -413,7 +467,7 @@ mod tests {
     fn grid_from_instrument_group_maps_columns_left_to_right() {
         let mut m = build_demo_song();
         let old_channels = m.channels;
-        create_from_instrument_group(&mut m, 0).unwrap();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
         let grid = m.grid.clone().unwrap();
         assert_eq!(grid.name, "DRUMS");
         assert_eq!(grid.base_channel, old_channels);
@@ -434,7 +488,7 @@ mod tests {
     fn grid_kit_creates_ten_instruments_and_separate_channels() {
         let mut m = build_demo_song();
         let old_channels = m.channels;
-        create_from_kit(&mut m, 0).unwrap();
+        create_from_kit(&mut m, 0, None).unwrap();
         let grid = m.grid.clone().unwrap();
         assert_eq!(grid.name, "BOOM");
         assert_eq!(grid.columns.len(), VOICE_COUNT);
@@ -467,7 +521,7 @@ mod tests {
     #[test]
     fn grid_step_read_write_and_column_instrument_change() {
         let mut m = build_demo_song();
-        create_from_instrument_group(&mut m, 0).unwrap();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
         let grid = m.grid.clone().unwrap();
         let col = 0; // kick left column
         assert!(!read_step(&m, 0, col, 0, 0));
@@ -493,7 +547,7 @@ mod tests {
     #[test]
     fn grid_columns_only_append_and_remove_at_the_end() {
         let mut m = build_demo_song();
-        create_from_instrument_group(&mut m, 0).unwrap();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
         let base = m.channels;
         let appended = append_column(&mut m, 2).unwrap();
         assert_eq!(appended, 4);
@@ -517,5 +571,63 @@ mod tests {
             pat.resize_channels(m.channels, old);
         }
         assert!(append_column(&mut m, 1).is_err());
+    }
+
+    #[test]
+    fn grid_target_channel_overwrites_occupied_channels_and_groups() {
+        let mut m = build_demo_song();
+        let old_channels = m.channels;
+        let old_ins = m.instruments.len();
+        m.channel_groups = vec![ChannelGroup {
+            name: "OLD".into(),
+            start: 0,
+            count: 8,
+            collapsed: false,
+        }];
+        let mark = |note, ins| Cell {
+            note,
+            instrument: ins,
+            ..Cell::default()
+        };
+        m.patterns[0].set(0, 0, m.channels, mark(49, 1));
+        m.patterns[0].set(0, 1, m.channels, mark(50, 2));
+        m.patterns[0].set(0, 2, m.channels, mark(51, 3));
+        m.patterns[0].set(4, 5, m.channels, mark(52, 4));
+        // Overwrite channels 3..=12 (0-based 2..=11) with the 10-column kit.
+        create_from_kit(&mut m, 0, Some(2)).unwrap();
+        let grid = m.grid.clone().unwrap();
+        assert_eq!(grid.base_channel, 2);
+        assert_eq!(grid.columns.len(), VOICE_COUNT);
+        assert_eq!(m.channels, old_channels.max(2 + VOICE_COUNT));
+        assert_eq!(m.instruments.len(), old_ins);
+        // Overwritten channel cells are cleared across all patterns.
+        for pat in &m.patterns {
+            for r in 0..pat.rows {
+                for ch in 2..(2 + VOICE_COUNT) {
+                    assert_eq!(pat.get(r, ch, m.channels), Cell::default());
+                }
+            }
+        }
+        // Earlier channels are untouched; overlapping OLD group is trimmed to
+        // its non-overwritten left part, and the kit owns channels 3..=12.
+        assert_eq!(m.patterns[0].get(0, 0, m.channels).note, 49);
+        assert_eq!(m.patterns[0].get(0, 1, m.channels).note, 50);
+        let old = m
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "OLD")
+            .expect("trimmed old group");
+        assert_eq!((old.start, old.count), (0, 2));
+        let kit = m
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "BOOM")
+            .expect("kit group");
+        assert_eq!((kit.start, kit.count), (2, VOICE_COUNT));
+        // Requesting a range past CH32 is rejected before creating the device.
+        let mut m2 = build_demo_song();
+        let err = create_from_kit(&mut m2, 0, Some(MAX_CHANNELS - 4)).unwrap_err();
+        assert!(err.contains("module limit"));
+        assert!(m2.grid.is_none());
     }
 }

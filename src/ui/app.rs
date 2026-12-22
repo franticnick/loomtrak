@@ -267,6 +267,12 @@ pub enum Action {
     GridCreateGroup(usize),
     /// Create a built-in kit + GRID device from `drumsynth::KITS[idx]`.
     GridCreateKit(usize),
+    /// Step the GRID setup target start channel backward.
+    GridTargetPrev,
+    /// Step the GRID setup target start channel forward.
+    GridTargetNext,
+    /// Reset the GRID setup target start channel to append at the end.
+    GridTargetAuto,
     /// Toggle one step cell (column, step row) on the current GRID page.
     GridStep(usize, usize),
     /// Append one instrument column (and channel) at the end of the GRID.
@@ -371,6 +377,7 @@ pub enum Action {
     SampleDuplicate,
     SampleMapAll,
     NewInstrument,
+    RemoveInstrument,
     DuplicateInstrument,
     MoveSampleNewInstrument,
     SampleLoopCycle,
@@ -497,6 +504,7 @@ pub enum ConfirmAction {
     OpenPath(PathBuf, bool),
     NewModule,
     DeleteSample,
+    RemoveInstrument,
     LoadStarterKit,
     SaveOverwrite {
         path: PathBuf,
@@ -909,6 +917,9 @@ pub struct App {
     pub grid_col: usize,
     pub grid_page: usize,
     pub grid_col_scroll: usize,
+    /// GRID setup target start channel (0-based); `None` appends at the end.
+    /// Choosing existing channels overwrites them when the GRID is created.
+    pub grid_target_channel: Option<usize>,
     /// First channel shown in the deck's channel/mixer panel (page of 10).
     pub ch_page: usize,
 
@@ -1080,6 +1091,7 @@ impl App {
             grid_col: 0,
             grid_page: 0,
             grid_col_scroll: 0,
+            grid_target_channel: None,
             ch_page: 0,
             env_edit: EnvKind::Vol,
             env_point_sel: None,

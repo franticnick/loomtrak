@@ -41,13 +41,13 @@ pub(super) fn draw_grid(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         YELLOW,
     );
     if module.grid.is_none() {
-        draw_grid_setup(f, module, spots);
+        draw_grid_setup(f, app, module, spots);
     } else {
         draw_grid_editor(f, app, eng, module, spots);
     }
 }
 
-fn draw_grid_setup(f: &mut Frame, module: &Module, spots: &mut Vec<Hotspot>) {
+fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
     let x0 = GRID_PANEL_X + 8;
     let y0 = GRID_PANEL_Y + 14;
     f.text(
@@ -62,8 +62,55 @@ fn draw_grid_setup(f: &mut Frame, module: &Module, spots: &mut Vec<Hotspot>) {
         f.text(x0, y0 + 12 + i as i32 * 10, line, LGRAY);
     }
 
+    // Target start-channel controls: the selected group/kit occupies
+    // start..start+columns-1, overwriting channels already in use.
+    let target_y = y0 + 12 + intro_lines.len() as i32 * 10 + 6;
+    f.text(x0, target_y + 3, "GRID CHANNELS", LBLUE);
+    let ctrl_x = x0 + 112;
+    f.button(ctrl_x, target_y, 16, 14, "<", LGRAY, 0x000066, false);
+    spot(spots, ctrl_x, target_y, 16, 14, Action::GridTargetPrev);
+    let vx = ctrl_x + 18;
+    f.fill(vx, target_y, 56, 14, 0x000008);
+    f.rect(vx, target_y, 56, 14, PANEL_LINE_DIM);
+    let target_base = app.grid_target_channel.unwrap_or(module.channels);
+    let target_txt = if target_base < MAX_CHANNELS {
+        format!("CH{:02}", target_base + 1)
+    } else {
+        "--".to_string()
+    };
+    f.text_center(vx + 28, target_y + 3, &target_txt, YELLOW);
+    let next_x = vx + 58;
+    f.button(next_x, target_y, 16, 14, ">", LGRAY, 0x000066, false);
+    spot(spots, next_x, target_y, 16, 14, Action::GridTargetNext);
+    let auto_x = next_x + 20;
+    f.button(
+        auto_x,
+        target_y,
+        38,
+        14,
+        "AUTO",
+        LGRAY,
+        0x000066,
+        app.grid_target_channel.is_none(),
+    );
+    spot(spots, auto_x, target_y, 38, 14, Action::GridTargetAuto);
+    let target_hint = match app.grid_target_channel {
+        Some(base) if base < module.channels => "overwrites existing channels".to_string(),
+        Some(base) if base == module.channels => "appends at end".to_string(),
+        Some(_) => "adds empty channels before GRID".to_string(),
+        None if module.channels < MAX_CHANNELS => "auto append".to_string(),
+        None => "full - choose a start".to_string(),
+    };
+    f.text(auto_x + 48, target_y + 3, &target_hint, LGRAY);
+    f.text(
+        x0,
+        target_y + 16,
+        "Occupied channels are overwritten; the group/kit fills from the start channel.",
+        DGRAY,
+    );
+
     let groups = &module.instrument_groups;
-    let groups_label_y = y0 + 12 + intro_lines.len() as i32 * 10 + 6;
+    let groups_label_y = target_y + 32;
     f.text(x0, groups_label_y, "INSTRUMENT GROUPS", LBLUE);
     f.hline(
         x0 + 152,
@@ -84,7 +131,7 @@ fn draw_grid_setup(f: &mut Frame, module: &Module, spots: &mut Vec<Hotspot>) {
             let col = gi % 3;
             let bx = x0 + col as i32 * 218;
             let by = list_y + row as i32 * 13;
-            if by + 13 > GRID_PANEL_Y + 210 {
+            if by + 13 > GRID_PANEL_Y + GRID_PANEL_H - 96 {
                 break;
             }
             let label = format!(

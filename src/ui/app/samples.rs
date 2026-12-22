@@ -798,14 +798,7 @@ impl App {
                 self.env_point_sel = None;
                 self.selected_field = None;
                 self.num_edit = None;
-                if let Some(parent) = self.selected_instrument.checked_sub(1) {
-                    self.inst_list_scroll = visible_scroll_offset(
-                        self.inst_list_scroll,
-                        parent as usize,
-                        MAX_INSTRUMENTS,
-                        SIDEBAR_INSTRUMENTS_VISIBLE,
-                    );
-                }
+                self.ensure_instrument_scroll();
                 self.set_status(format!(
                     "Instrument {:02X} ready - add or import a sample",
                     idx + 1
@@ -813,6 +806,82 @@ impl App {
             }
             None => self.set_status("All 128 instruments are in use"),
         }
+    }
+
+    /// Ask before clearing a non-empty instrument slot; an empty slot just
+    /// reports that there is nothing to remove.
+    pub fn request_remove_instrument(&mut self) {
+        if self.selected_instrument_group.is_some() {
+            self.set_status("Select an instrument in the list to remove");
+            return;
+        }
+        let idx = (self.current_instrument_number() - 1) as usize;
+        let info = {
+            let eng = self.lock();
+            eng.module
+                .instruments
+                .get(idx)
+                .map(|ins| (Self::instrument_is_empty(ins), ins.name.trim().to_string()))
+        };
+        let Some((empty, name)) = info else {
+            return;
+        };
+        if empty {
+            self.set_status(format!("Instrument {:02X} is already empty", idx + 1));
+            return;
+        }
+        let label = if name.is_empty() {
+            format!("Instrument {:02X}", idx + 1)
+        } else {
+            format!("Instrument {:02X} '{}'", idx + 1, name)
+        };
+        self.dialog = Some(Dialog::Confirm {
+            title: "Remove instrument".into(),
+            message: format!(
+                "Remove {label}? Its samples, sample map and envelopes will be cleared; pattern notes stay."
+            ),
+            action: ConfirmAction::RemoveInstrument,
+        });
+    }
+
+    /// Clear the selected instrument slot (samples, map, envelopes). Pattern
+    /// references by instrument number remain unchanged.
+    pub fn remove_selected_instrument(&mut self) {
+        let idx = (self.current_instrument_number() - 1) as usize;
+        let before = {
+            let mut eng = self.lock();
+            let Some(ins) = eng.module.instruments.get(idx) else {
+                return;
+            };
+            if Self::instrument_is_empty(ins) {
+                drop(eng);
+                self.set_status(format!("Instrument {:02X} is already empty", idx + 1));
+                return;
+            }
+            let before = eng.module.clone();
+            eng.module.instruments[idx] = Instrument::default();
+            eng.module.modified = true;
+            Some(before)
+        };
+        let Some(before) = before else {
+            return;
+        };
+        if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
+            self.lock().stop_preview();
+        }
+        self.preview_active = false;
+        self.sample_preview_active = false;
+        self.preview_note = None;
+        self.midi_preview_owned = false;
+        self.midi_active_note = None;
+        self.record_module_undo_labeled(before, "remove instrument");
+        self.selected_sample = 0;
+        self.wave_sel = None;
+        self.env_point_sel = None;
+        self.selected_field = None;
+        self.num_edit = None;
+        self.clamp_selection();
+        self.set_status(format!("Removed instrument {:02X}", idx + 1));
     }
 
     pub fn duplicate_instrument(&mut self) {
@@ -836,12 +905,7 @@ impl App {
         self.selected_instrument = (target + 1) as u8;
         self.selected_sample = 0;
         self.env_point_sel = None;
-        self.inst_list_scroll = visible_scroll_offset(
-            self.inst_list_scroll,
-            target,
-            MAX_INSTRUMENTS,
-            SIDEBAR_INSTRUMENTS_VISIBLE,
-        );
+        self.ensure_instrument_scroll();
         self.set_status(format!(
             "Duplicated instrument {:02X} to {:02X} '{}'",
             cur + 1,
@@ -936,12 +1000,7 @@ impl App {
         self.env_point_sel = None;
         self.selected_field = None;
         self.num_edit = None;
-        self.inst_list_scroll = visible_scroll_offset(
-            self.inst_list_scroll,
-            target,
-            MAX_INSTRUMENTS,
-            SIDEBAR_INSTRUMENTS_VISIBLE,
-        );
+        self.ensure_instrument_scroll();
         self.set_status(format!(
             "Moved sample '{}' to new instrument {:02X}",
             moved,

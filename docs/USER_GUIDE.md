@@ -88,7 +88,12 @@ pause/resume, and **`F8`** to stop.
     selects it and previews its C-4 mapped sample (or first non-empty sample);
     clicking another switches, clicking it again restarts. Shift-click a row
     range to prepare an instrument group silently (`Ctrl+G` on F3; see
-    **Instrument groups** below). Order navigation lives in the deck **ORDER**
+    **Instrument groups** below). The panel header has tiny **+** and **-**
+    buttons: **+** selects the first empty instrument slot (same as `New Ins`),
+    while **-** clears the selected instrument after confirmation (samples,
+    sample map and envelopes; pattern notes keep their instrument numbers and
+    the removal is undoable). With a group header selected, **-** asks you to
+    select an instrument first. Order navigation lives in the deck **ORDER**
     list and the full `F12 ORDERS` screen.
   - **AUDIO strip** — compact always-visible monitor between Instruments and
     Mixer: smoothed DSP load bar/percent, held pre-limiter peak (`-inf`/whole
@@ -656,6 +661,10 @@ export ignores them. The built-in **Neon Circuit** demo ships with three
 expanded groups — `DRUMS` (01–04), `SYNTH` (05–07) and `ACCENTS` (08–09) — so
 you can see them on first launch.
 
+- **Add / remove instruments:** the INSTRUMENTS panel header **+** button
+  selects the first empty slot; **-** clears the selected instrument (confirm;
+  undoable; pattern notes stay). Empty slots report that there is nothing to
+  remove.
 - **Create:** Shift-click an instrument row to extend a contiguous range from
   the selected anchor (for example select 02, Shift-click 04 → 02–04), then
   press **`Ctrl+G`** on the Instrument screen (`F3`). With no range it groups
@@ -706,11 +715,22 @@ and export to XM/MOD like any other tracker data — no special playback engine.
 ### Creating a GRID
 
 - Open **GRID** from the tab or **`Ctrl+Shift+B`**.
+- **Choose target channels:** above the lists, **GRID CHANNELS** `< CHxx >`
+  selects the start channel (`Left`/`Right` on setup; **AUTO** or `Home`
+  resets). `AUTO` appends after the last channel; otherwise the chosen
+  group/kit fills consecutive channels starting at the displayed `CHxx`. If
+  the range overlaps existing channels, GRID **overwrites** them: pattern cells
+  in that channel range are cleared across every pattern, arranger lane
+  overrides reset to Primary, and overlapping channel groups are trimmed or
+  replaced by the new GRID channel group. Starts past the current channel count
+  add empty channels first; ranges past CH32 are refused. Everything is one
+  undoable module change.
 - **From an instrument group:** click a group under **INSTRUMENT GROUPS** (the
-  demo starts with `DRUMS`, `SYNTH`, `ACCENTS`). GRID appends one channel per
-  member instrument, creates a channel group named after the source group, and
-  maps columns one-to-one to those channels. The lowest instrument slot becomes
-  the **leftmost** column (e.g. Kick), the highest the **rightmost** column.
+  demo starts with `DRUMS`, `SYNTH`, `ACCENTS`). GRID occupies one channel per
+  member instrument starting at the target channel, creates a channel group
+  named after the source group, and maps columns one-to-one to those channels.
+  The lowest instrument slot becomes the **leftmost** column (e.g. Kick), the
+  highest the **rightmost** column.
 - **From a built-in kit:** click **BOOM**, **PUNCH**, **LO-FI**, **ELECTRO** or
   **CRUNCH** under **DEFAULT DRUM KITS**. GRID renders ten procedural instruments
   into free slots, adds a matching instrument group, channel group and GRID
@@ -718,14 +738,14 @@ and export to XM/MOD like any other tracker data — no special playback engine.
   independent — no shared-lane choke restriction). Kick is the leftmost column,
   Cymbal the rightmost. These five kits and their drum synthesis are adapted
   from **ShAIWhisperer's LoomTrak fork (MIT)**, with thanks.
-- Channels are appended at the end of the module (up to the 32-channel limit);
-  GRID needs free channels and, for kits, free instrument slots. Creation is
-  undoable.
+- GRID needs the target range to fit within 32 channels and, for kits, free
+  consecutive instrument slots. Creation is undoable as one module snapshot.
 
 ### Editing the grid
 
 | Control | Action |
 |---|---|
+| **GRID CHANNELS** `<` / `>` / **AUTO** (setup) | Choose the target start channel (`Left`/`Right`, `Home` resets AUTO); occupied target channels are overwritten |
 | Click a step cell | Toggle a C-4 note + the column's instrument at that pattern row (undoable) |
 | Column header (`CHxx-II`) / **PICK** / `I` | Open the instrument picker for that column (click a slot or press Enter; Esc cancels) |
 | **`+ COL`** / `Insert` | Append one column at the right end of the grid using the currently selected instrument |

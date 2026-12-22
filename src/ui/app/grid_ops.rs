@@ -77,20 +77,101 @@ impl App {
         }
     }
 
+    pub fn grid_target_start(&self) -> usize {
+        let eng = self.lock();
+        self.grid_target_channel.unwrap_or(eng.module.channels)
+    }
+
+    pub fn grid_target_step(&mut self, delta: isize) {
+        let (current, channels) = {
+            let eng = self.lock();
+            (
+                self.grid_target_channel.unwrap_or(eng.module.channels),
+                eng.module.channels,
+            )
+        };
+        let next = (current as isize + delta).clamp(0, MAX_CHANNELS as isize - 1) as usize;
+        self.grid_target_channel = Some(next);
+        let mode = if next < channels {
+            "overwrites existing channels"
+        } else if next == channels {
+            "appends at the end"
+        } else {
+            "adds empty channels before the GRID"
+        };
+        self.set_status(format!(
+            "GRID target starts at CH{:02} ({})",
+            next + 1,
+            mode
+        ));
+    }
+
+    pub fn grid_target_auto(&mut self) {
+        self.grid_target_channel = None;
+        let next = self.lock().module.channels;
+        if next < MAX_CHANNELS {
+            self.set_status(format!(
+                "GRID target: append at CH{:02} (end of module)",
+                next + 1
+            ));
+        } else {
+            self.set_status("GRID target: append (module already has 32 channels - choose a start to overwrite)");
+        }
+    }
+
+    fn grid_create_status(
+        before_channels: usize,
+        name: &str,
+        base: usize,
+        n: usize,
+        kit: bool,
+    ) -> String {
+        let end_ch = base.min(before_channels);
+        let overwritten = if base < before_channels {
+            before_channels.min(base + n).saturating_sub(end_ch)
+        } else {
+            0
+        };
+        let kind = if kit { "kit " } else { "" };
+        if overwritten > 0 {
+            format!(
+                "GRID {}'{}' created on CH{:02}-CH{:02} ({} columns; overwrote {} existing channels)",
+                kind,
+                name,
+                base + 1,
+                base + n,
+                n,
+                overwritten
+            )
+        } else {
+            format!(
+                "GRID {}'{}' created on CH{:02}-CH{:02} ({} columns)",
+                kind,
+                name,
+                base + 1,
+                base + n,
+                n
+            )
+        }
+    }
+
     pub fn create_grid_from_group(&mut self, group_idx: usize) {
+        let target = self.grid_target_channel;
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::create_from_instrument_group(&mut eng.module, group_idx);
+            let res = crate::grid::create_from_instrument_group(&mut eng.module, group_idx, target);
             (before, res)
         };
         match res {
             Ok(()) => {
+                let before_channels = before.channels;
                 self.record_module_undo_labeled(before, "create GRID");
                 self.grid_row = 0;
                 self.grid_col = 0;
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
+                self.grid_target_channel = None;
                 let info = {
                     let eng = self.lock();
                     eng.module
@@ -99,13 +180,8 @@ impl App {
                         .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
                 };
                 if let Some((name, base, n)) = info {
-                    self.set_status(format!(
-                        "GRID '{}' created on CH{:02}-CH{:02} ({} columns)",
-                        name,
-                        base + 1,
-                        base + n,
-                        n
-                    ));
+                    let msg = Self::grid_create_status(before_channels, &name, base, n, false);
+                    self.set_status(msg);
                 }
             }
             Err(msg) => self.set_status(msg),
@@ -113,19 +189,22 @@ impl App {
     }
 
     pub fn create_grid_from_kit(&mut self, kit_idx: usize) {
+        let target = self.grid_target_channel;
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::create_from_kit(&mut eng.module, kit_idx);
+            let res = crate::grid::create_from_kit(&mut eng.module, kit_idx, target);
             (before, res)
         };
         match res {
             Ok(()) => {
+                let before_channels = before.channels;
                 self.record_module_undo_labeled(before, "create GRID kit");
                 self.grid_row = 0;
                 self.grid_col = 0;
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
+                self.grid_target_channel = None;
                 let info = {
                     let eng = self.lock();
                     eng.module
@@ -134,13 +213,8 @@ impl App {
                         .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
                 };
                 if let Some((name, base, n)) = info {
-                    self.set_status(format!(
-                        "GRID kit '{}' created on CH{:02}-CH{:02} ({} columns)",
-                        name,
-                        base + 1,
-                        base + n,
-                        n
-                    ));
+                    let msg = Self::grid_create_status(before_channels, &name, base, n, true);
+                    self.set_status(msg);
                 }
             }
             Err(msg) => self.set_status(msg),

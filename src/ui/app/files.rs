@@ -396,6 +396,7 @@ impl App {
                 self.grid_col = 0;
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
+                self.grid_target_channel = None;
                 self.selected_order = 0;
                 self.order_scroll = 0;
                 self.deck_order_scroll = 0;
@@ -621,6 +622,7 @@ impl App {
         self.grid_col = 0;
         self.grid_page = 0;
         self.grid_col_scroll = 0;
+        self.grid_target_channel = None;
         self.selected_order = 0;
         self.order_scroll = 0;
         self.deck_order_scroll = 0;

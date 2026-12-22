@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 199 passing](https://img.shields.io/badge/tests-199%20passing-brightgreen.svg)](#testing)
+[![Tests: 202 passing](https://img.shields.io/badge/tests-202%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -119,8 +119,9 @@ mode.
 - **FullHD-ready resizable VGA UI** — a 960×540 logical 16:9 canvas that opens
   at 1920×1080 and scales with aspect-fit letterboxing to any window size. A
   persistent right sidebar keeps a scrollable **INSTRUMENTS** list (all 128
-  slots with names and sample counts, click/wheel to select — handy for reading
-  module-author messages; deck **ORDER** list and `F12` handle song order), a
+  slots with names and sample counts, click/wheel to select, plus header **+**/**-**
+  buttons to add the next empty slot or clear the selected instrument — handy
+  for reading module-author messages; deck **ORDER** list and `F12` handle song order), a
   10-channel **Mixer** with per-channel volume readouts/faders (0–200%), **M**
   (mute) and **S** (solo) buttons plus a **MSTR** master-output strip, a
   clickable **AUDIO** strip (calm DSP load bar, held pre-limiter peak in dBFS,
@@ -179,9 +180,15 @@ mode.
   pattern data, laid out like a tracker: instruments are columns left-to-right
   and time runs top-to-bottom. Create a GRID from any sidebar instrument group
   (or one of five built-in procedural drum kits: BOOM, PUNCH, LO-FI, ELECTRO,
-  CRUNCH, adapted from ShAIWhisperer's LoomTrak fork with credit). Each column
-  owns one freshly allocated channel in a matching channel group named after
-  the source group; columns map left-to-right in instrument-slot order (kits
+  CRUNCH, adapted from ShAIWhisperer's LoomTrak fork with credit). Before
+  picking a group or kit, the setup **GRID CHANNELS** selector (`<` / `>` or
+  Left/Right; **AUTO**/Home resets) chooses the start channel. Default is AUTO
+  append after the last channel; choosing existing channels overwrites them —
+  their pattern data is cleared across all patterns, arranger lane overrides
+  reset, and overlapping channel groups are trimmed or replaced — and the
+  group/kit fills consecutively from the chosen start (up to CH32). Each column
+  occupies one channel in a matching channel group named after the source
+  group; columns map left-to-right in instrument-slot order (kits
   put Kick on the leftmost column and Cymbal on the rightmost, with every sound
   on its own channel). Column headers read `CHxx-II` (channel + instrument
   slot). Steps write standard C-4 notes and instruments into the selected
@@ -405,7 +412,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 199 tests: 110 unit + 89 UI integration
+cargo test                     # 202 tests: 111 unit + 91 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -540,7 +547,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    89 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    91 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -574,7 +581,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 199 tests: 110 library unit tests + 89 UI integration tests
+cargo test          # 202 tests: 111 library unit tests + 91 UI integration tests
 cargo test --release
 cargo build --release
 ```
