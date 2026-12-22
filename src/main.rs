@@ -40,7 +40,7 @@ GUI OPTIONS:
 
 GUI CONTROLS (press F1 for contextual visual help on the current screen/dialog;
 the MANUAL tab has the full reference; every dialog also has a ? help button):
-    F2 Pattern  F3 Inst  F4 Sample  GRID (Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  MANUAL  Ctrl+K VIS
+    F2 Pattern  F3 Inst  F4 Sample  S-F5 GRID (Shift+F5 / Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  MANUAL  Ctrl+K VIS
     F5 Play song   F6 Play pattern   F7 Play from cursor   F8 Stop   P Pause/Resume
     F9 Open module   F10 Save XM   F11 Export WAV   Ctrl+M Export MOD
     Ctrl+Shift+W export current pattern WAV   Ctrl+Shift+R rescan MIDI inputs (top bar PAT WAV / RESCAN)
@@ -63,7 +63,8 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              pattern, Del=primary, O=OFF, U/To Pat=materialize new pattern,
              Ins=+slot, Ctrl+Del=-slot. Ctrl+Shift+S saves a .loomtrak project;
              saving XM/MOD flattens arranger lanes into standard patterns.
-    GRID:    Ctrl+Shift+B opens the generic step grid. On setup choose the target start
+    GRID:    Shift+F5 (shown as S-F5 on the GRID tab) or Ctrl+Shift+B opens the generic
+             step grid. On setup choose the target start
              channel with < > or AUTO (Left/Right, Home) before picking an instrument
              group or built-in drum kit; occupied channels are overwritten. Columns map
              1:1 to grouped channels and rows run top-to-bottom like Pattern. Headers

@@ -6,7 +6,7 @@ Highlights and license footer).
 
 ## Unreleased
 
-- **GRID step sequencer (`Ctrl+Shift+B`)**: generic tracker-style 16-step grid
+- **GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)**: generic tracker-style 16-step grid
   over ordinary pattern channels — instruments are columns left-to-right and
   time runs top-to-bottom. Create it from any sidebar instrument group (one
   column = one freshly appended channel, with a matching channel group named
@@ -32,6 +32,10 @@ Highlights and license footer).
   other channels and song/order playback stay silent; STOP/F8 clears the
   preview filter and normal playback on other screens is unchanged. Added a UI
   test (suite now 199 total: 110 library + 89 UI).
+- **GRID tab shortcut:** the GRID tab now shows **`S-F5 GRID`** and opens with
+  **`Shift+F5`** (the existing `Ctrl+Shift+B` still works). Top-bar tabs use
+  compact padding so all function-key labels fit beside the live screen info;
+  updated CLI/contextual help, docs and golden hashes.
 - **GRID target start channel and overwrite:** the GRID setup screen now has a
   **GRID CHANNELS** selector (`<` / `>` buttons or `Left`/`Right`; **AUTO** or
   `Home` resets) to choose which channels the group/kit occupies before

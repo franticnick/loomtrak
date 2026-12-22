@@ -628,30 +628,37 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
 pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     f.fill(0, TABS_Y, MAIN_W, TABS_H, 0x000010);
     f.hline(0, TABS_Y + TABS_H - 1, MAIN_W, PANEL_LINE_DIM);
-    let tabs: [(Screen, &str, i32); 9] = [
-        (Screen::Pattern, "F2 PATTERN", 84),
-        (Screen::Instrument, "F3 INST", 60),
-        (Screen::Sample, "F4 SAMPLE", 76),
-        (Screen::Grid, "GRID", 36),
-        (Screen::Orders, "F12 ORDERS", 84),
-        (Screen::Arranger, "MATRIX", 52),
-        (Screen::Jam, "JAM", 28),
-        (Screen::Help, "MANUAL", 52),
-        (Screen::Visualizer, "VIS", 28),
+    let tabs: [(Screen, &str); 9] = [
+        (Screen::Pattern, "F2 PATTERN"),
+        (Screen::Instrument, "F3 INST"),
+        (Screen::Sample, "F4 SAMPLE"),
+        (Screen::Grid, "S-F5 GRID"),
+        (Screen::Orders, "F12 ORDERS"),
+        (Screen::Arranger, "MATRIX"),
+        (Screen::Jam, "JAM"),
+        (Screen::Help, "MANUAL"),
+        (Screen::Visualizer, "VIS"),
     ];
     let mut x = 2;
-    for (scr, label, w) in tabs {
-        f.button(
-            x,
-            TABS_Y + 1,
-            w,
-            TABS_H - 2,
+    for (scr, label) in tabs {
+        let w = label.chars().count() as i32 * 8 + 2;
+        let y = TABS_Y + 1;
+        let h = TABS_H - 2;
+        let active = app.screen == scr;
+        f.fill(x, y, w, h, if active { CURSOR_BG } else { 0x000028 });
+        let hi = if active { WHITE } else { LBLUE };
+        let lo = if active { LBLUE } else { BLUE };
+        f.hline(x, y, w, hi);
+        f.vline(x, y, h, hi);
+        f.hline(x, y + h - 1, w, lo);
+        f.vline(x + w - 1, y, h, lo);
+        f.text(
+            x + 1,
+            TABS_Y + 4,
             label,
-            LGRAY,
-            0x000028,
-            app.screen == scr,
+            if active { YELLOW } else { LGRAY },
         );
-        spot(spots, x, TABS_Y + 1, w, TABS_H - 2, Action::Tab(scr));
+        spot(spots, x, y, w, h, Action::Tab(scr));
         x += w + 1;
     }
     let module = &eng.module;

@@ -72,8 +72,8 @@ pause/resume, and **`F8`** to stop.
     `P-`/`P+` assign the previous/next pattern to the selected order).
   - *Channels panel*: 10 VU/note meters per page; click a row to mute,
     Shift+click to solo, wheel to page.
-- **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `GRID` (`Ctrl+Shift+B`),
-  `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam), `MANUAL` (full key
+- **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `S-F5 GRID` (`Shift+F5` or
+  `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam), `MANUAL` (full key
   reference). The guided tour is available from `Ctrl+T` and listed on the
   MANUAL screen.
 - **Main editor (left, 686 px logical):** the active screen.
@@ -705,7 +705,7 @@ you can see them on first launch.
 
 ---
 
-## 6b. GRID step sequencer (`Ctrl+Shift+B`)
+## 6b. GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)
 
 **GRID** is a generic 16-step drum/trigger sequencer laid out like a tracker:
 instruments are columns left-to-right and time runs top-to-bottom. Each column
@@ -714,7 +714,7 @@ and export to XM/MOD like any other tracker data — no special playback engine.
 
 ### Creating a GRID
 
-- Open **GRID** from the tab or **`Ctrl+Shift+B`**.
+- Open **GRID** from the tab, **`Shift+F5`** (`S-F5` on the tab), or **`Ctrl+Shift+B`**.
 - **Choose target channels:** above the lists, **GRID CHANNELS** `< CHxx >`
   selects the start channel (`Left`/`Right` on setup; **AUTO** or `Home`
   resets). `AUTO` appends after the last channel; otherwise the chosen
@@ -1145,7 +1145,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+K` | Visualizer (channel scopes, spectrum, vectorscope) |
 | `Ctrl+Shift+T` | Cycle colour theme preset (also top-bar THEME button) |
 | `Ctrl+Shift+M` | Song Arranger / Matrix |
-| `Ctrl+Shift+B` | GRID step sequencer |
+| `Shift+F5` / `Ctrl+Shift+B` | GRID step sequencer |
 | `Ctrl+Shift+S` | Save native `.loomtrak` project |
 | `Ctrl+M` | Export ProTracker MOD |
 | `Ctrl+I` | Import WAV sample |

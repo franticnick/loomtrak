@@ -109,7 +109,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | Key | Action |
 |---|---|
 | `F1` | Toggle contextual visual help for the current screen or dialog (top-bar `? F1` and dialog `?` buttons do the same) |
-| `F2` / `F3` / `F4` / `F12` | Pattern editor / Instrument editor / Sample editor / Orders & song settings |
+| `F2` / `F3` / `F4` / `Shift+F5` / `F12` | Pattern editor / Instrument editor / Sample editor / GRID step sequencer / Orders & song settings |
 | `Ctrl+J` or the `JAM` tab | Live Jam clip launcher |
 | `Ctrl+K` or the `VIS` tab | Visualizer: per-channel scopes (click = mute), 40-band spectrum analyzer, stereo vectorscope/correlation; click the deck `SCOPE` box to flip it to a mini spectrum |
 | `F5` / `F6` / `F7` / `F8` | Play song / Play pattern / Play from cursor order+row / Stop |
@@ -137,7 +137,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Shift+click` instrument row | Extend the sidebar instrument selection range from the current anchor for instrument grouping |
 | `Ctrl+T` | Open the Guided Tutorial (LoomTrak Academy); remembers the last lesson |
 | `Ctrl+Shift+M` or the `MATRIX` tab | Open the Song Arranger / channel-lane matrix |
-| `Ctrl+Shift+B` or the `GRID` tab | Open the GRID step sequencer |
+| `Shift+F5`, `Ctrl+Shift+B`, or the `GRID` tab | Open the GRID step sequencer |
 | `Ctrl+Shift+S` | Save a native `.loomtrak` project (keeps arranger lanes, channel/instrument groups and GRID) |
 | `Ctrl+Up` / `Ctrl+Down` | Previous / next instrument (previous / next slot on Orders & Matrix screens) |
 | `Esc` | Close dialog / cancel numeric edit / clear selection / stop playback / back to pattern |
@@ -684,7 +684,7 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   starts/stops a C-4 preview of the selected sample. The waveform body draws a
   moving playhead while the sample sounds.
 
-### GRID device (`Ctrl+Shift+B` / `GRID` tab)
+### GRID device (`Shift+F5` / `Ctrl+Shift+B` / `GRID` tab)
 
 | Input | Action |
 |---|---|

@@ -176,7 +176,7 @@ mode.
   chunk in `.loomtrak`; independent of channels and ignored by XM/MOD export.
   The built-in Neon Circuit demo starts with `DRUMS`, `SYNTH` and `ACCENTS`
   groups expanded so the feature is visible immediately.
-- **GRID (`Ctrl+Shift+B`)** — a generic 16-step sequencer page over ordinary
+- **GRID (`Shift+F5` / `Ctrl+Shift+B`)** — a generic 16-step sequencer page over ordinary
   pattern data, laid out like a tracker: instruments are columns left-to-right
   and time runs top-to-bottom. Create a GRID from any sidebar instrument group
   (or one of five built-in procedural drum kits: BOOM, PUNCH, LO-FI, ELECTRO,

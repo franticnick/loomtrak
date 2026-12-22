@@ -923,6 +923,10 @@ impl App {
                 self.stop_preview_if_active();
                 return;
             }
+            Key::F5 if shift => {
+                self.execute_action(Action::Tab(Screen::Grid));
+                return;
+            }
             Key::F5 => {
                 self.execute_action(Action::PlaySong);
                 return;

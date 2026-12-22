@@ -245,6 +245,14 @@ fn instrument_selector_and_keyboard_helpers() {
     assert_eq!(app.screen, Screen::Orders);
     app.handle_keys(&[Key::F2], false, false);
     assert_eq!(app.screen, Screen::Pattern);
+    // Shift+F5 opens GRID without starting playback; plain F5 still plays.
+    app.handle_keys(&[Key::F5], true, false);
+    assert_eq!(app.screen, Screen::Grid);
+    assert!(!app.lock().playing);
+    app.handle_keys(&[Key::F2], false, false);
+    app.handle_keys(&[Key::F5], false, false);
+    assert!(app.lock().playing);
+    app.execute_action(Action::Stop);
 }
 
 #[test]
@@ -6391,18 +6399,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xd906_3208_e2bb_7830),
-        ("instrument", 0x8571_a9cf_22ed_0b1c),
-        ("sample", 0x2d7f_cb8f_1e1a_057a),
-        ("orders", 0x93c9_b0dd_7c2b_6285),
-        ("arranger", 0x71e4_7f3b_a0ea_60bc),
-        ("jam", 0xa4ff_39f4_b3e3_2e8c),
-        ("help", 0xa43b_3a6f_dd43_943a),
-        ("tutorial", 0xff42_61c1_53c0_bfb1),
-        ("visualizer", 0xd3b3_1bb6_99b8_cba8),
-        ("dialog_song_info", 0xc30e_9832_5707_e3dd),
-        ("dialog_import_notes", 0x7f2f_b536_3d1f_9891),
-        ("context_help_pattern", 0x3b52_825a_6f41_77ad),
+        ("pattern", 0xbdb9_c34f_c41e_da68),
+        ("instrument", 0x7a13_7d63_ab5b_986c),
+        ("sample", 0x2a20_047d_c382_7d7e),
+        ("orders", 0xf738_4493_1b4c_8d31),
+        ("arranger", 0xe4dd_6699_2271_6db0),
+        ("jam", 0x7ff6_7964_5b6d_6e80),
+        ("help", 0xc410_3535_34e4_1466),
+        ("tutorial", 0x5aaa_9a8e_ee53_f269),
+        ("visualizer", 0x9ce0_d660_abec_fcc4),
+        ("dialog_song_info", 0x563a_e12d_6d48_7e65),
+        ("dialog_import_notes", 0x65c4_8343_a65f_18d4),
+        ("context_help_pattern", 0x60f2_a2a5_29d3_8ef1),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();

@@ -73,7 +73,7 @@ discoverable.
 
     [:octicons-arrow-right-24: Pattern editor](USER_GUIDE.md#4-pattern-editor-basics-f2)
 
--   :material-grid-large:{ .lg .middle } __GRID step sequencer (`Ctrl+Shift+B`)__
+-   :material-grid-large:{ .lg .middle } __GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)__
 
     ---
 
@@ -85,7 +85,7 @@ discoverable.
     append/remove only the last column. Steps are ordinary pattern data and export
     to XM/MOD normally.
 
-    [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-ctrlshiftb)
+    [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-shiftf5-ctrlshiftb)
 
 -   :material-midi:{ .lg .middle } __MIDI & Launchkey Mini MK3__
 
