@@ -4,7 +4,7 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
-## Unreleased
+## v0.9.2 — 2026-12-22
 
 - **GRID expression:** every GRID hit now carries a per-step **velocity** level
   1–8 stored in the XM volume column (`0x10 + level*8`; full is implicit, no
