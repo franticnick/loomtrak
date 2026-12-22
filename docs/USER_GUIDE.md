@@ -83,11 +83,12 @@ pause/resume, and **`F8`** to stop.
     `>`; click a row or use the wheel to select it, drag the scrollbar or click
     its track to browse. Unused slots show `--`. This is also the fastest way to
     read instrument-name messages and credits embedded in XM/MOD modules (MOD
-    sample names appear as instrument names too). Double-click an instrument
-    row to select it and preview its C-4 mapped sample (or first non-empty
-    sample). Shift-click a row range to prepare an instrument group (`Ctrl+G`
-    on F3; see **Instrument groups** below). Order navigation lives in the deck
-    **ORDER** list and the full `F12 ORDERS` screen.
+    sample names appear as instrument names too). Clicking an instrument row
+    selects it and previews its C-4 mapped sample (or first non-empty sample);
+    clicking another switches, clicking it again restarts. Shift-click a row
+    range to prepare an instrument group silently (`Ctrl+G` on F3; see
+    **Instrument groups** below). Order navigation lives in the deck **ORDER**
+    list and the full `F12 ORDERS` screen.
   - **AUDIO strip** — compact always-visible monitor between Instruments and
     Mixer: smoothed DSP load bar/percent, held pre-limiter peak (`-inf`/whole
     dB, slowly released and refreshed 8×/sec so digits stay calm), `L`
@@ -541,10 +542,11 @@ snapshot.
 
 - 128 instrument slots (displayed in hex `01`–`80`); `Ctrl+Up/Down`, the
   `<` / `>` buttons, or clicking/wheeling the sidebar **INSTRUMENTS** list
-  change instrument; **double-click** a sidebar instrument row to select it and
-  preview its C-4 mapped sample (or first non-empty sample). `Rename` sets the
-  instrument name. The sidebar list shows instrument names (falling back to the
-  first sample name) and sample counts.
+  change instrument; clicking a sidebar instrument row selects it and previews
+  its C-4 mapped sample (or first non-empty sample), while clicking it again
+  restarts the audition. `Rename` sets the instrument name. The sidebar list
+  shows instrument names (falling back to the first sample name) and sample
+  counts.
 - **Preview:** with no numeric field active, play the piano keys
   (`Z S X D C V G B H N J M` / `Q 2 W 3 E R 5 T 6 Y 7 U`, octave with `[`/`]`)
   to audition the selected instrument. Volume/panning envelopes and
@@ -584,9 +586,9 @@ snapshot.
   instrument maps all notes automatically; adding a second/later sample keeps
   the existing map and reminds you to assign notes (F3 piano/MIDI keys follow
   this map; F4 previews the selected sample directly).
-- **Sample list:** up to 16 samples per instrument; **double-click a sample
-  cell** to select it and start/restart its C-4 preview, or single-click to
-  select and use **PLAY [Space]**; `Import WAV`, `New`,
+- **Sample list:** up to 16 samples per instrument; **click a sample cell** to
+  select it and start/restart its C-4 preview (clicking another switches the
+  audition; **PLAY [Space]** still toggles); `Import WAV`, `New`,
   `Delete`, `Name`. The bottom workflow row adds **`New Ins`** (selects the
   first empty instrument slot ready for a sample), **`Dup Ins`** (duplicates the
   current instrument to a free slot), **`Dup Smp`** (duplicates the selected

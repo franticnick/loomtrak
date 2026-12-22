@@ -4463,7 +4463,7 @@ fn instrument_sample_preview_toggle_playhead_and_space() {
 }
 
 #[test]
-fn instrument_sample_list_double_click_previews_sample() {
+fn instrument_sample_list_click_previews_sample() {
     let mut m = Module::new(4);
     m.instruments[0].samples.push(Sample {
         name: "One".into(),
@@ -4479,12 +4479,7 @@ fn instrument_sample_list_double_click_previews_sample() {
     app.screen = Screen::Instrument;
     app.select_instrument(1);
 
-    // A single click selects the sample cell without starting audio.
-    assert!(click_spot(&mut app, Action::SampleSelect(0)));
-    assert!(!app.sample_preview_active);
-    assert!(app.lock().preview_sample_pos(1, 0).is_none());
-
-    // A second nearby click selects and starts previewing the sample.
+    // A single click selects the sample cell and starts previewing it.
     assert!(click_spot(&mut app, Action::SampleSelect(0)));
     assert!(app.sample_preview_active);
     assert!(app.lock().preview_sample_pos(1, 0).is_some());
@@ -4493,22 +4488,20 @@ fn instrument_sample_list_double_click_previews_sample() {
         .unwrap_or("")
         .contains("Sample preview playing"));
 
-    // Double-clicking another sample cell switches the preview to it.
-    assert!(click_spot(&mut app, Action::SampleSelect(1)));
+    // Clicking another sample cell switches the preview to it.
     assert!(click_spot(&mut app, Action::SampleSelect(1)));
     assert!(app.sample_preview_active);
     assert!(app.lock().preview_sample_pos(1, 1).is_some());
     assert!(app.lock().preview_sample_pos(1, 0).is_none());
 
-    // Double-clicking the already-playing sample restarts it instead of stopping.
-    assert!(click_spot(&mut app, Action::SampleSelect(1)));
+    // Clicking the already-playing sample restarts it instead of stopping.
     assert!(click_spot(&mut app, Action::SampleSelect(1)));
     assert!(app.sample_preview_active);
     assert!(app.lock().preview_sample_pos(1, 1).is_some());
 }
 
 #[test]
-fn sidebar_instrument_double_click_previews_instrument_sample() {
+fn sidebar_instrument_click_previews_instrument_sample() {
     let mut m = Module::new(4);
     m.instruments[0].samples.push(Sample {
         name: "A".into(),
@@ -4520,7 +4513,7 @@ fn sidebar_instrument_double_click_previews_instrument_sample() {
         data: vec![0.2; 128],
         ..Sample::default()
     });
-    // Map C-4 (note 49) to the second sample; double-click should audition it.
+    // Map C-4 (note 49) to the second sample; selection should audition it.
     m.instruments[0].sample_map[48] = 1;
     m.instruments[1].samples.push(Sample {
         name: "C".into(),
@@ -4530,20 +4523,14 @@ fn sidebar_instrument_double_click_previews_instrument_sample() {
     let mut app = make_app(m);
     app.screen = Screen::Pattern;
 
-    // Single click selects the instrument row without starting audio.
+    // Single click selects the instrument row and previews the C-4 sample.
     assert!(click_spot(&mut app, Action::InstrumentSelect(0)));
     assert_eq!(app.selected_instrument, 1);
-    assert!(!app.sample_preview_active);
-    assert!(app.lock().preview_sample_pos(1, 0).is_none());
-
-    // Double-click selects it and previews the C-4 mapped sample.
-    assert!(click_spot(&mut app, Action::InstrumentSelect(0)));
     assert!(app.sample_preview_active);
     assert_eq!(app.selected_sample, 1);
     assert!(app.lock().preview_sample_pos(1, 1).is_some());
 
-    // Double-clicking another sidebar instrument switches selection + preview.
-    assert!(click_spot(&mut app, Action::InstrumentSelect(1)));
+    // Clicking another sidebar instrument switches selection + preview.
     assert!(click_spot(&mut app, Action::InstrumentSelect(1)));
     assert_eq!(app.selected_instrument, 2);
     assert!(app.sample_preview_active);

@@ -127,7 +127,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+F` | Toggle pattern-view follow during playback |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next supported module or project in the same folder (wraps around; the `<` / `>` buttons just before PLAY in the top bar and the Song Info `< PREV` / `NEXT >` buttons do the same; asks before discarding unsaved changes) |
 | Double-click an order (while playing) | Jump playback to it immediately: Song starts that order at row 0, Pattern loop switches to its pattern, Jam launches the slot; single click still selects and pauses follow |
-| Double-click sample cell (F3) / instrument row (sidebar) | Select that sample/instrument and start/restart its audio preview (single click still only selects; sidebar uses the C-4 mapped sample or first non-empty sample) |
+| Click sample cell (F3) / instrument row (sidebar) | Select that sample/instrument and start its audio preview (clicking another switches, clicking the same item restarts; sidebar uses the C-4 mapped sample or first non-empty sample; Shift-click range stays silent) |
 | `Ctrl+R` | Arm / disarm live recording (`REC`); top-bar/toolbar `REC` buttons also toggle it |
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode (spread notes across channels) / cycle chord type |
 | `Ctrl+P` | Open Pattern Tools (on the Pattern screen) |
@@ -625,11 +625,11 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 - **Live sample preview (bottom panel):** shows the selected sample with loop
   region shading, grid, two-tone min/max waveform, frame/duration/loop readout
   and a moving playhead. Click **PLAY/STOP [Space]**, click the waveform, or
-  press `Space` to audition the selected sample at C-4; double-click any
-  sample cell in the **SAMPLES** list to select and preview it directly, or
-  double-click an instrument row in the sidebar **INSTRUMENTS** list to select
-  it and preview its C-4 mapped sample (a further double-click restarts it).
-  Looped samples wrap
+  press `Space` to audition the selected sample at C-4; clicking any sample
+  cell in the **SAMPLES** list selects and previews it directly, and clicking
+  an instrument row in the sidebar **INSTRUMENTS** list selects it and
+  previews its C-4 mapped sample (another item switches, the same item
+  restarts). Looped samples wrap
   (forward) or bounce (ping-pong) the playhead inside the loop; one-shot
   playheads disappear when the sample ends.
 - `Tab` switches between volume and panning envelopes. The `VOL`/`PAN` buttons

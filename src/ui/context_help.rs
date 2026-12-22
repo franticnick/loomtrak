@@ -332,10 +332,10 @@ static INSTRUMENT_ITEMS: &[HelpItem] = &[
     i("Envelope graph", "Click to add a point (max 12), drag to move, click to select; Delete or right-click deletes. S marks sustain."),
     i("Fields & vibrato", "SUS/LPS/LPE/fadeout numeric fields; VIB waveform, sweep, depth, rate. Click a field to type digits."),
     i("Sample map", "96-note map: click cycles, drag paints selected sample, MAP ALL assigns all. Yellow = selected sample."),
-    i("Sample list & actions", "16 samples: click select, dbl-click preview; Import/New/Delete/Name; New/Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
+    i("Sample list & actions", "16 samples: click select + preview; Import/New/Delete/Name; New/Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
     i("Sample properties", "Selected sample volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
-    i("Sidebar", "Instruments (dbl-click preview, Shift+click range, Ctrl+G group), Mixer/MSTR, Inspector."),
+    i("Sidebar", "Instruments (click preview, Shift+click range, Ctrl+G group), Mixer/MSTR, Inspector."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[

@@ -34,10 +34,7 @@ impl App {
             Action::GroupToggleSelected => self.toggle_current_group(),
             Action::GroupRemoveSelected => self.remove_selected_group(),
             Action::GroupRenameSelected => self.open_rename_group(),
-            Action::InstrumentExtend(idx) => {
-                self.last_instrument_click = None;
-                self.extend_instrument_selection(idx);
-            }
+            Action::InstrumentExtend(idx) => self.extend_instrument_selection(idx),
             Action::InstrumentGroupCreate => self.create_instrument_group(),
             Action::InstrumentGroupSelect(idx) => self.select_instrument_group(idx),
             Action::InstrumentGroupToggle(idx) => self.toggle_instrument_group(idx),
@@ -205,19 +202,10 @@ impl App {
                 self.select_order(order);
             }
             Action::InstrumentSelect(idx) => {
-                let now = Instant::now();
-                let idx = idx.min(MAX_INSTRUMENTS - 1);
-                let double = self.last_instrument_click.take().is_some_and(|(pi, t)| {
-                    pi == idx && now.duration_since(t) <= Duration::from_millis(400)
-                });
-                let n = (idx + 1) as u8;
+                let n = (idx.min(MAX_INSTRUMENTS - 1) + 1) as u8;
                 self.selected_group = None;
                 self.select_instrument(n);
-                if double {
-                    self.preview_current_instrument();
-                } else {
-                    self.last_instrument_click = Some((idx, now));
-                }
+                self.preview_current_instrument();
             }
             Action::OpenContextHelp => self.open_context_help(),
             Action::ContextHelpPrev => self.cycle_context_help(-1),
@@ -424,17 +412,8 @@ impl App {
                 }
             }
             Action::SampleSelect(i) => {
-                let now = Instant::now();
-                let ins = self.current_instrument_number();
-                let double = self.last_sample_click.take().is_some_and(|(pi, si, t)| {
-                    pi == ins && si == i && now.duration_since(t) <= Duration::from_millis(400)
-                });
                 self.select_sample(i);
-                if double {
-                    self.start_sample_preview();
-                } else {
-                    self.last_sample_click = Some((ins, i, now));
-                }
+                self.start_sample_preview();
             }
             Action::SampleImport => {
                 self.screen = Screen::Instrument;

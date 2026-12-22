@@ -6,13 +6,13 @@ Highlights and license footer).
 
 ## Unreleased
 
-- **Double-click preview** for audio: in the Instrument (`F3`) window,
-  double-clicking a sample cell selects it and starts/restarts its C-4
-  audition; in the sidebar **INSTRUMENTS** list, double-clicking an instrument
-  row selects it and previews its C-4 mapped sample (or first non-empty
-  sample). Single click still only selects, Space/PLAY remains toggle, and
-  double-clicking another sample/instrument switches the preview. Updated
-  docs/help and added UI tests (suite now 184 total: 98 library + 86 UI).
+- **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
+  sample cell selects it and starts/restarts its C-4 audition; in the sidebar
+  **INSTRUMENTS** list, clicking an instrument row selects it and previews its
+  C-4 mapped sample (or first non-empty sample). Clicking another item switches
+  the preview; Shift-click range selection stays silent and Space/PLAY remains
+  toggle. Updated docs/help and UI tests (suite remains 184 total: 98 library +
+  86 UI).
 - Sidebar **instrument groups** (`.loomtrak`): named, collapsible groups of
   contiguous instrument slots in the INSTRUMENTS list. Shift-click rows to
   select a range and press `Ctrl+G` on the Instrument screen (or with a sidebar

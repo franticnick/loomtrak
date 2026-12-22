@@ -198,10 +198,11 @@ mode.
   designer with Synth, Drum and FX presets, waveform preview, live raw-sample
   audition, and Add/Replace into the selected instrument. On `F3`, the bottom
   **SAMPLE PREVIEW** panel has a shaded loop region, two-tone waveform, live
-  moving playhead and **PLAY/STOP [Space]** (click the waveform too); double-click
+  moving playhead and **PLAY/STOP [Space]** (click the waveform too); clicking
   a sample cell in the F3 sample list or an instrument row in the sidebar
-  **INSTRUMENTS** panel to preview its audio from the start. `F4` shows the
-  same live playhead on its waveform editor.
+  **INSTRUMENTS** panel selects and previews its audio from the start (clicking
+  another switches, clicking the same item again restarts). `F4` shows the same
+  live playhead on its waveform editor.
 - **MIDI keyboard input** — USB/MIDI keyboards are detected automatically at
   startup (all available input ports); top-bar **RESCAN** (or `Ctrl+Shift+R`)
   reconnects devices plugged in later without restarting. Notes preview the selected instrument or

@@ -17,6 +17,12 @@ impl App {
                 .unwrap_or(false)
         };
         if !has_sample {
+            self.lock().stop_preview();
+            self.sample_preview_active = false;
+            self.preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
             self.set_status("No sample to preview");
             return;
         }
@@ -62,6 +68,12 @@ impl App {
             self.select_sample(idx);
             self.start_sample_preview();
         } else {
+            self.lock().stop_preview();
+            self.sample_preview_active = false;
+            self.preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
             self.set_status("No sample to preview");
         }
     }
