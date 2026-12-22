@@ -73,6 +73,18 @@ discoverable.
 
     [:octicons-arrow-right-24: Pattern editor](USER_GUIDE.md#4-pattern-editor-basics-f2)
 
+-   :material-grid-large:{ .lg .middle } __GRID step sequencer (`Ctrl+Shift+B`)__
+
+    ---
+
+    Turn any sidebar instrument group into a 16-step grid where each row owns one
+    channel in a matching channel group. Start from the demo groups or five
+    built-in procedural drum kits, toggle C-4 notes straight into the pattern,
+    swap row instruments independently, and append/remove only the last row.
+    Steps are ordinary pattern data and export to XM/MOD normally.
+
+    [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-ctrlshiftb)
+
 -   :material-midi:{ .lg .middle } __MIDI & Launchkey Mini MK3__
 
     ---

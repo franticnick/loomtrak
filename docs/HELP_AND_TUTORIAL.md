@@ -20,7 +20,7 @@ right where you need it:
 
 ![Contextual help overlay on the Pattern screen](../assets/screenshots/context-help.png)
 
-Press **`F1`** on any of the 8 main screens, click the top-bar
+Press **`F1`** on any of the 10 main screens, click the top-bar
 **`? F1`** button, or press **`F1`** / click the **`?`** button in the
 top-right of **any dialog**. A Bitwig-inspired overlay opens on top of the
 current screen/dialog without changing anything underneath.
@@ -36,7 +36,7 @@ current screen/dialog without changing anything underneath.
   the screen/dialog is for.
 - **Numbered guide (right):** one entry per pin — what the region does, how to
   interact with it, and important details specific to that screen/dialog.
-- **Header:** `? CONTEXT HELP - <topic>` with `TOPIC 01/08` (or `/09` when
+- **Header:** `? CONTEXT HELP - <topic>` with `TOPIC 01/10` (or `/11` when
   opened over a dialog) on the right.
 - **Footer:** `< PREV`, `NEXT >`, and `CLOSE [F1]`; on screens, **`MANUAL`**
   and **`TOUR`** shortcuts appear too.
@@ -51,7 +51,7 @@ current screen/dialog without changing anything underneath.
 | Close help and return | `Esc` or `F1` (or `CLOSE [F1]`) |
 | Open the full MANUAL screen | `MANUAL` button (available when no dialog is underneath) |
 | Open LoomTrak Academy | `TOUR` button (available when no dialog is underneath) |
-| Cycle through screens | Prev/Next visits Pattern, Instrument, Sample, Orders, Arranger, Jam, Manual, Tutorial, Visualizer; a dialog topic is appended when help was opened over a dialog |
+| Cycle through screens | Prev/Next visits Pattern, Instrument, Sample, Orders, Arranger, Jam, GRID, Manual, Tutorial, Visualizer; a dialog topic is appended when help was opened over a dialog |
 
 - **Your state is preserved.** Opening help over a screen never changes the
   screen; opening help over a dialog keeps the dialog and all unsaved input
@@ -66,7 +66,7 @@ current screen/dialog without changing anything underneath.
 ### Covered topics
 
 **Screens:** Pattern, Instrument, Sample, Orders, Arranger / Matrix, Live Jam,
-Manual, Guided Tutorial, Visualizer.
+GRID, Manual, Guided Tutorial, Visualizer.
 
 **Dialogs:**
 
@@ -77,6 +77,7 @@ Manual, Guided Tutorial, Visualizer.
 - Sound Lab
 - Exporting WAV progress dialog
 - Lane Source picker
+- GRID instrument picker (uses the GRID help topic)
 - Song Info
 - Audio Monitor & Limiter
 - Confirm, Text Prompt and Message dialogs

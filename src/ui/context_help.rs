@@ -16,6 +16,7 @@ pub enum HelpTarget {
     Orders,
     Arranger,
     Jam,
+    Grid,
     HelpScreen,
     Tutorial,
     Visualizer,
@@ -48,6 +49,7 @@ impl HelpTarget {
         HelpTarget::Orders,
         HelpTarget::Arranger,
         HelpTarget::Jam,
+        HelpTarget::Grid,
         HelpTarget::HelpScreen,
         HelpTarget::Tutorial,
         HelpTarget::Visualizer,
@@ -60,6 +62,7 @@ impl HelpTarget {
         HelpTarget::Orders,
         HelpTarget::Arranger,
         HelpTarget::Jam,
+        HelpTarget::Grid,
         HelpTarget::HelpScreen,
         HelpTarget::Tutorial,
         HelpTarget::Visualizer,
@@ -92,6 +95,7 @@ impl HelpTarget {
             Screen::Orders => HelpTarget::Orders,
             Screen::Arranger => HelpTarget::Arranger,
             Screen::Jam => HelpTarget::Jam,
+            Screen::Grid => HelpTarget::Grid,
             Screen::Help => HelpTarget::HelpScreen,
             Screen::Tutorial => HelpTarget::Tutorial,
             Screen::Visualizer => HelpTarget::Visualizer,
@@ -118,6 +122,7 @@ impl HelpTarget {
             Dialog::WavExport => HelpTarget::WavExport,
             Dialog::LanePicker(_) => HelpTarget::LanePicker,
             Dialog::SongList(_) => HelpTarget::SongList,
+            Dialog::GridInstrument(_) => HelpTarget::Grid,
             Dialog::ImportNotes(_) => HelpTarget::ImportNotes,
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
@@ -527,6 +532,37 @@ static JAM_KEYS: &[HelpKey] = &[
     k("Click / Shift", "Queue / launch immediately"),
     k("Piano keys", "Preview in scale (LOCK)"),
     k("Ctrl+J", "Open Live Jam"),
+];
+
+static GRID_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        0.715,
+        0.19,
+        "TOP BAR / DECK / TABS",
+        Tone::Header,
+    ),
+    b(0.00, 0.20, 0.715, 0.10, "GRID CONTROLS", Tone::Accent),
+    b(0.00, 0.31, 0.715, 0.58, "16-STEP ROW GRID", Tone::Panel),
+    b(0.715, 0.00, 0.285, 0.93, "SIDEBAR", Tone::Sidebar),
+    b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
+];
+static GRID_ITEMS: &[HelpItem] = &[
+    i("Top bar / tabs", "Transport and deck stay live; Ctrl+Shift+B or the GRID tab opens this screen."),
+    i("GRID controls", "Setup: choose an instrument group or built-in kit. Editor: +ROW/-LAST, PICK, page prev/next and NEW PAT."),
+    i("Row grid", "Each row maps to one channel and instrument; click a 16-step cell to toggle a C-4 pattern note. Row labels open the instrument picker."),
+    i("Rows & channels", "Rows append/remove only at the last row; top-to-bottom rows map to contiguous grouped channels. All edits are ordinary undoable pattern/module changes."),
+    i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and the selected GRID row/step."),
+];
+static GRID_KEYS: &[HelpKey] = &[
+    k("Ctrl+Shift+B", "Open GRID"),
+    k("Arrows", "Move row / step"),
+    k("Space / Enter", "Toggle selected step"),
+    k("I", "Pick row instrument"),
+    k("Ins / Del", "Append / remove last row"),
+    k("PgUp / PgDn", "Previous / next page"),
+    k("Click step", "Toggle step on/off"),
 ];
 
 static VIS_BLOCKS: &[HelpBlock] = &[
@@ -1154,6 +1190,14 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             blocks: JAM_BLOCKS,
             items: JAM_ITEMS,
             keys: JAM_KEYS,
+        },
+        HelpTarget::Grid => HelpTopic {
+            title: "GRID STEP SEQUENCER",
+            tagline: "Generic step grid over pattern channels",
+            summary: "Create a GRID from an instrument group or built-in drum kit. Each row maps to one channel in a matching channel group; steps write ordinary C-4 notes/instruments into the current pattern, so playback and XM/MOD export need no special handling.",
+            blocks: GRID_BLOCKS,
+            items: GRID_ITEMS,
+            keys: GRID_KEYS,
         },
         HelpTarget::HelpScreen => HelpTopic {
             title: "MANUAL / KEY REFERENCE",

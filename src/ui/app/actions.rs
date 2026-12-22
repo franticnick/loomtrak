@@ -41,6 +41,18 @@ impl App {
             Action::InstrumentGroupToggleSelected => self.toggle_current_instrument_group(),
             Action::InstrumentGroupRemoveSelected => self.remove_selected_instrument_group(),
             Action::InstrumentGroupRenameSelected => self.open_rename_instrument_group(),
+            Action::GridCreateGroup(idx) => self.create_grid_from_group(idx),
+            Action::GridCreateKit(idx) => self.create_grid_from_kit(idx),
+            Action::GridStep(row, step) => self.grid_toggle_step(row, step),
+            Action::GridRowAdd => self.grid_append_row(),
+            Action::GridRowRemove => self.grid_remove_last_row(),
+            Action::GridRowPick(row) => self.grid_open_picker(row),
+            Action::GridPickRow(idx) => self.grid_apply_picker(idx),
+            Action::GridPickCancel => {
+                self.dialog = None;
+            }
+            Action::GridPagePrev => self.grid_page_step(-1),
+            Action::GridPageNext => self.grid_page_step(1),
             Action::DeckScopeToggle => {
                 self.deck_spectrum = !self.deck_spectrum;
                 self.set_status(if self.deck_spectrum {

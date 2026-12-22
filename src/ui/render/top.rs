@@ -628,15 +628,16 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
 pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     f.fill(0, TABS_Y, MAIN_W, TABS_H, 0x000010);
     f.hline(0, TABS_Y + TABS_H - 1, MAIN_W, PANEL_LINE_DIM);
-    let tabs: [(Screen, &str, i32); 8] = [
-        (Screen::Pattern, "F2 PATTERN", 88),
-        (Screen::Instrument, "F3 INST", 64),
-        (Screen::Sample, "F4 SAMPLE", 80),
-        (Screen::Orders, "F12 ORDERS", 88),
+    let tabs: [(Screen, &str, i32); 9] = [
+        (Screen::Pattern, "F2 PATTERN", 84),
+        (Screen::Instrument, "F3 INST", 60),
+        (Screen::Sample, "F4 SAMPLE", 76),
+        (Screen::Orders, "F12 ORDERS", 84),
         (Screen::Arranger, "MATRIX", 52),
-        (Screen::Jam, "JAM", 40),
-        (Screen::Help, "MANUAL", 64),
-        (Screen::Visualizer, "VIS", 40),
+        (Screen::Jam, "JAM", 28),
+        (Screen::Grid, "GRID", 36),
+        (Screen::Help, "MANUAL", 52),
+        (Screen::Visualizer, "VIS", 28),
     ];
     let mut x = 2;
     for (scr, label, w) in tabs {
@@ -727,6 +728,23 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
                 total
             )
         }
+        Screen::Grid => match module.grid.as_ref() {
+            Some(grid) => {
+                let pat_idx = app.current_pattern_index(module);
+                let rows = module
+                    .pattern_at(pat_idx)
+                    .map(|p| p.rows)
+                    .unwrap_or(DEFAULT_ROWS);
+                let pages = crate::grid::page_count(rows);
+                format!(
+                    "GRD {:02X}R PG{}/{}",
+                    grid.rows.len(),
+                    app.grid_page.min(pages - 1) + 1,
+                    pages
+                )
+            }
+            None => "GRD SETUP".to_string(),
+        },
         Screen::Help => format!("LoomTrak {}", env!("CARGO_PKG_VERSION")),
         Screen::Visualizer => format!("VIS COR {:+.2}", app.vis.correlation),
         Screen::Tutorial => {
@@ -753,6 +771,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
         Screen::Orders => "Up/Dn order  L/R pattern  Ins/Del add/rm  dbl-click play",
         Screen::Arranger => "Enter pick  Del prim  O off  Ins +slot  U new pat  Ctrl+Del -slot",
         Screen::Jam => "Space play/stop  Enter launch  Click=queue  Shift+click=now",
+        Screen::Grid => "Click=step  I=pick instrument  Ins=+row  Del=-last  PgUp/PgDn=page",
         Screen::Help => "F2-F4 editors  F12 Orders  F9 Open  F10 Save  F11 Export",
         Screen::Tutorial => "Left/Right lessons  Enter next  Esc exit  Ctrl+T tour",
         Screen::Visualizer => "Click scope=mute  Deck SCOPE=spectrum  Ctrl+K VIS",
@@ -818,6 +837,17 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
                 pages
             )
         }
+        Screen::Grid => match eng.module.grid.as_ref() {
+            Some(grid) => {
+                format!(
+                    "GRD {:02X}/{:02X} S{:02X}",
+                    app.grid_row.min(grid.rows.len().saturating_sub(1)) + 1,
+                    grid.rows.len(),
+                    app.grid_step + 1
+                )
+            }
+            None => "GRD setup".to_string(),
+        },
         Screen::Help => "Ctrl+T guided tour".to_string(),
         Screen::Visualizer => format!("VIS COR {:+.2}", app.vis.correlation),
         Screen::Tutorial => {

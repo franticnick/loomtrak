@@ -16,6 +16,7 @@ use super::visualizer;
 
 mod arranger;
 mod dialogs;
+mod grid;
 mod help;
 mod instrument;
 mod jam;
@@ -27,6 +28,7 @@ mod top;
 
 use arranger::*;
 use dialogs::*;
+use grid::*;
 use help::*;
 use instrument::*;
 use jam::*;
@@ -54,6 +56,7 @@ pub fn render(app: &App, eng: &Engine) -> (Frame, Vec<Hotspot>) {
         }
         Screen::Orders => draw_orders(&mut f, app, eng, &mut spots),
         Screen::Arranger => draw_arranger(&mut f, app, eng, &mut spots),
+        Screen::Grid => draw_grid(&mut f, app, eng, &mut spots),
         Screen::Jam => draw_jam(&mut f, app, eng, &mut spots),
         Screen::Help => draw_help(&mut f),
         Screen::Tutorial => draw_tutorial(&mut f, app, &mut spots),

@@ -40,6 +40,7 @@ pub(super) fn draw_modal(
         Dialog::WavExport => draw_wav_export_modal(f, app, spots),
         Dialog::LanePicker(state) => draw_lane_picker_modal(f, eng, state, spots),
         Dialog::SongList(state) => draw_song_list_modal(f, state, spots),
+        Dialog::GridInstrument(state) => draw_grid_picker_modal(f, eng, state, spots),
         Dialog::SongInfo => draw_song_info_modal(f, app, eng, spots),
         Dialog::ImportNotes(state) => draw_import_notes_modal(f, state, spots),
         Dialog::AudioMonitor => draw_audio_monitor_modal(f, eng, spots),
@@ -610,6 +611,117 @@ pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: 
         false,
     );
     spot(spots, x + w - 92, y + h - 28, 80, 16, Action::SongListClose);
+}
+
+pub(super) fn draw_grid_picker_modal(
+    f: &mut Frame,
+    eng: &Engine,
+    state: &GridPickerState,
+    spots: &mut Vec<Hotspot>,
+) {
+    let module = &eng.module;
+    let w = 500;
+    let h = 330;
+    let x = (SCREEN_W as i32 - w) / 2;
+    let y = (SCREEN_H as i32 - h) / 2;
+    let title = format!("GRID ROW {} INSTRUMENT", state.row + 1);
+    modal_frame(f, spots, x, y, w, h, &title);
+    let total = MAX_INSTRUMENTS;
+    let visible = crate::grid::GRID_PICKER_VISIBLE;
+    let scroll = visible_scroll_offset(state.scroll, state.selected, total, visible);
+    let first = scroll + 1;
+    let last = (scroll + visible).min(total);
+    let current = module
+        .grid
+        .as_ref()
+        .and_then(|g| g.rows.get(state.row))
+        .copied();
+    let cur_txt = current
+        .map(|i| format!("I{:02X}", i))
+        .unwrap_or_else(|| "--".to_string());
+    f.text_lim(
+        x + 10,
+        y + 22,
+        &format!(
+            "Current {}   slots {}-{}/{}   (click or Enter)",
+            cur_txt, first, last, total
+        ),
+        LGRAY,
+        59,
+    );
+    let lx = x + 10;
+    let ly = y + 36;
+    let lw = w - 20;
+    let row_h = 14;
+    let lh = visible as i32 * row_h;
+    f.fill(lx, ly, lw, lh, 0x000008);
+    f.rect(lx, ly, lw, lh, PANEL_LINE_DIM);
+    for i in 0..visible {
+        let idx = scroll + i;
+        if idx >= total {
+            break;
+        }
+        let ry = ly + 1 + i as i32 * row_h;
+        let selected = idx == state.selected;
+        let is_current = current == Some((idx + 1) as u8);
+        let bg = if selected { CURSOR_BG } else { 0x000008 };
+        f.fill(lx + 1, ry, lw - 2, row_h - 1, bg);
+        if is_current {
+            f.text(lx + 5, ry + 3, "*", if selected { YELLOW } else { LCYAN });
+        }
+        let ins = &module.instruments[idx];
+        let name = if !ins.name.is_empty() {
+            ins.name.clone()
+        } else if let Some(s) = ins.samples.iter().find(|s| !s.name.is_empty()) {
+            s.name.clone()
+        } else if ins.has_samples() {
+            "(unnamed)".to_string()
+        } else {
+            "--".to_string()
+        };
+        let samples = ins.samples.iter().filter(|s| !s.data.is_empty()).count();
+        let text = format!(
+            "{:02X}  {:<22} {:>2}s",
+            idx + 1,
+            take_chars(&name, 22),
+            samples
+        );
+        let col = if selected {
+            YELLOW
+        } else if is_current {
+            LCYAN
+        } else if ins.has_samples() {
+            LGRAY
+        } else {
+            DGRAY
+        };
+        f.text_lim(lx + 17, ry + 3, &text, col, 56);
+        spot(spots, lx, ry, lw - 2, row_h, Action::GridPickRow(idx));
+    }
+    f.text(
+        x + 10,
+        y + h - 22,
+        "Enter assign  Up/Down  PgUp/PgDn  Esc cancel",
+        0x6688AA,
+    );
+    f.button(
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        "CANCEL",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(
+        spots,
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        Action::GridPickCancel,
+    );
 }
 
 pub(super) fn draw_lane_picker_modal(

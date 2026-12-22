@@ -991,7 +991,11 @@ impl App {
             return;
         }
         if !ctrl && key == Key::I {
-            self.execute_action(Action::SongInfo);
+            if self.screen == Screen::Grid {
+                self.grid_open_picker(self.grid_row);
+            } else {
+                self.execute_action(Action::SongInfo);
+            }
             return;
         }
         if ctrl {
@@ -1006,6 +1010,10 @@ impl App {
             if shift && key == Key::S {
                 self.stop_preview_if_active();
                 self.open_file_browser(FileMode::SaveProject);
+                return;
+            }
+            if shift && key == Key::B {
+                self.execute_action(Action::Tab(Screen::Grid));
                 return;
             }
             if shift && key == Key::M {
@@ -1257,6 +1265,7 @@ impl App {
             Screen::Sample => self.handle_sample_key(key, shift, ctrl),
             Screen::Orders => self.handle_orders_key(key, shift, ctrl),
             Screen::Arranger => self.handle_arranger_key(key, shift, ctrl),
+            Screen::Grid => self.handle_grid_key(key, shift, ctrl),
             Screen::Jam => self.handle_jam_key(key, shift, ctrl),
             Screen::Help | Screen::Visualizer => {}
             Screen::Tutorial => self.handle_tutorial_key(key),
@@ -2258,6 +2267,7 @@ impl App {
             }
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
+            Dialog::GridInstrument(_) => self.handle_grid_picker_key(key),
             Dialog::ImportNotes(_) => self.handle_import_notes_key(key),
             Dialog::SongInfo => {
                 if ctrl && key == Key::PageUp {
@@ -2318,6 +2328,38 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    fn handle_grid_picker_key(&mut self, key: Key) {
+        match key {
+            Key::Escape => self.execute_action(Action::GridPickCancel),
+            Key::Enter | Key::Space => {
+                let idx = match self.dialog.as_ref() {
+                    Some(Dialog::GridInstrument(st)) => st.selected,
+                    _ => return,
+                };
+                self.grid_apply_picker(idx);
+            }
+            Key::Up => self.grid_picker_move(-1),
+            Key::Down => self.grid_picker_move(1),
+            Key::PageUp => self.grid_picker_move(-(crate::grid::GRID_PICKER_VISIBLE as isize)),
+            Key::PageDown => self.grid_picker_move(crate::grid::GRID_PICKER_VISIBLE as isize),
+            Key::Home => {
+                if let Some(Dialog::GridInstrument(st)) = self.dialog.as_mut() {
+                    st.selected = 0;
+                    st.scroll = 0;
+                }
+            }
+            Key::End => {
+                if let Some(Dialog::GridInstrument(st)) = self.dialog.as_mut() {
+                    st.selected = MAX_INSTRUMENTS - 1;
+                    st.scroll = st
+                        .selected
+                        .saturating_sub(crate::grid::GRID_PICKER_VISIBLE - 1);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -3306,6 +3348,28 @@ impl App {
         }
     }
 
+    fn handle_grid_key(&mut self, key: Key, _shift: bool, ctrl: bool) {
+        if ctrl {
+            return;
+        }
+        match key {
+            Key::Up => self.grid_move_selection(-1, 0),
+            Key::Down => self.grid_move_selection(1, 0),
+            Key::Left => self.grid_move_selection(0, -1),
+            Key::Right => self.grid_move_selection(0, 1),
+            Key::Space | Key::Enter => {
+                let (row, step) = (self.grid_row, self.grid_step);
+                self.grid_toggle_step(row, step);
+            }
+            Key::I => self.grid_open_picker(self.grid_row),
+            Key::Insert => self.grid_append_row(),
+            Key::Delete | Key::Backspace => self.grid_remove_last_row(),
+            Key::PageUp => self.grid_page_step(-1),
+            Key::PageDown => self.grid_page_step(1),
+            _ => {}
+        }
+    }
+
     fn handle_arranger_mouse(
         &mut self,
         x: i32,
@@ -3389,6 +3453,11 @@ impl App {
         if matches!(self.dialog, Some(Dialog::SongList(_))) {
             let delta = if sy > 0.0 { -1 } else { 1 };
             self.song_list_move(delta);
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::GridInstrument(_))) {
+            let delta = if sy > 0.0 { -1 } else { 1 };
+            self.grid_picker_move(delta);
             return;
         }
         if let Some(Dialog::ImportNotes(st)) = self.dialog.as_mut() {
@@ -3539,6 +3608,9 @@ impl App {
                         (self.selected_order as i32 + 3 * dir).clamp(0, len as i32 - 1) as usize;
                     self.select_arranger_slot(n);
                 }
+            }
+            Screen::Grid => {
+                self.grid_page_step(if dir > 0 { 1 } else { -1 });
             }
             Screen::Jam => {
                 self.execute_action(if dir > 0 {

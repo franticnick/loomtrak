@@ -48,7 +48,7 @@ GUI options (mainly for testing and documentation):
 
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
---screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
+--screen NAME            pattern | instrument | sample | orders | arranger | grid | jam | help | tutorial | vis
 --dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
 --theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
                          royal-blue | graphite-orange | steel-teal | lagoon
@@ -137,7 +137,8 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Shift+click` instrument row | Extend the sidebar instrument selection range from the current anchor for instrument grouping |
 | `Ctrl+T` | Open the Guided Tutorial (LoomTrak Academy); remembers the last lesson |
 | `Ctrl+Shift+M` or the `MATRIX` tab | Open the Song Arranger / channel-lane matrix |
-| `Ctrl+Shift+S` | Save a native `.loomtrak` project (keeps arranger lanes) |
+| `Ctrl+Shift+B` or the `GRID` tab | Open the GRID step sequencer |
+| `Ctrl+Shift+S` | Save a native `.loomtrak` project (keeps arranger lanes, channel/instrument groups and GRID) |
 | `Ctrl+Up` / `Ctrl+Down` | Previous / next instrument (previous / next slot on Orders & Matrix screens) |
 | `Esc` | Close dialog / cancel numeric edit / clear selection / stop playback / back to pattern |
 | Help overlay `Left`/`Right`/`Up`/`Down`, `PgUp`/`PgDn`, wheel | Previous / next contextual help topic |
@@ -282,9 +283,9 @@ the visual context help overlay. It stays on top of the current screen/dialog
 - **Guide** — a tagline, short summary and numbered plain-language items
   explaining every mapped region, control and shortcut in context.
 - **Topic navigation** — `TOPIC nn/mm` in the header; `< PREV` / `NEXT >`,
-  arrow/Page keys or mouse wheel cycle the 8 screen topics (Pattern, Instrument,
-  Sample, Orders, Arranger, Jam, Manual, Tutorial) and, when opened over a
-  dialog, that dialog's topic.
+  arrow/Page keys or mouse wheel cycle the 10 screen topics (Pattern, Instrument,
+  Sample, Orders, Arranger, Jam, GRID, Manual, Tutorial, Visualizer) and, when
+  opened over a dialog, that dialog's topic.
 - **Closing** — `Esc` or `F1` (or CLOSE) returns to the screen/dialog exactly as
   it was. MIDI/Launchkey input is ignored while help is open.
 - **Footer actions** — over a screen only: **MANUAL** opens the full-screen
@@ -679,6 +680,43 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   starts/stops a C-4 preview of the selected sample. The waveform body draws a
   moving playhead while the sample sounds.
 
+### GRID device (`Ctrl+Shift+B` / `GRID` tab)
+
+| Input | Action |
+|---|---|
+| Click setup group | Create GRID from that sidebar instrument group (appends channels, creates matching channel group) |
+| Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) + instrument group/channel group/GRID |
+| Click a step / `Space` / `Enter` | Toggle a C-4 note + row instrument in the current pattern |
+| Row label / `PICK` / `I` | Open the instrument picker for that row |
+| `+ ROW` / `Insert` | Append one row at the end using the selected instrument (appends one channel) |
+| `- LAST` / `Delete` / `Backspace` | Remove the last row and trailing channel (only at the end; at least one row remains) |
+| `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
+| `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
+| Arrows | Move the GRID row/step cursor |
+
+- **Setup:** GRID appends one channel per row at the end of the module (32-channel
+  cap) and adds a channel group named after the source instrument group/kit.
+  Rows are stored top-to-bottom and map 1:1 to `base_channel + row`. The lowest
+  source instrument becomes the bottom row; default kits place **Kick on the
+  bottom row** and **Cymbal on the top row**, with every voice on its own
+  channel (hats/toms are not forced onto shared lanes).
+- **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Toggling
+  writes/clears an ordinary `C-4` note + the row instrument on the row's channel
+  (existing unrelated effects are preserved; steps belonging to another
+  instrument are left alone when turning off). All step edits are undoable.
+- **Row instruments:** the picker lists all 128 slots; applying a new instrument
+  remaps existing hits on that row's channel to the new instrument and updates
+  the GRID row without altering sidebar instrument groups.
+- **Row limits:** append/remove only at the last row; append requires the GRID
+  channel block to remain at the end of the channel list and removal also
+  requires it to be at the tail. This avoids shifting pattern columns.
+- **Default kits:** five procedural drum kits and synthesis adapted from
+  ShAIWhisperer's LoomTrak fork (MIT); generated instruments use free contiguous
+  slots and are grouped in the sidebar under the kit name.
+- **Persistence/export:** `.loomtrak` stores the GRID device in a trailing `GRID`
+  chunk (`GRPS`, `IGRP`, `GRID`); XM/MOD export keeps the resulting channels and
+  notes and drops the device binding. `--screen grid` opens the screen headlessly.
+
 ### Orders & song settings (`F12`)
 
 | Input | Action |
@@ -763,8 +801,8 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 - **Save Project** (`Ctrl+Shift+S`, Arranger `Save Proj`, or
   `--dialog project`) writes a native **`.loomtrak`** file containing the XM
   module data plus the arranger lane matrix, Pattern-editor channel groups
-  (trailing `GRPS` chunk) and sidebar instrument groups (trailing `IGRP`
-  chunk). Open it with `F9`, the Open
+  (trailing `GRPS` chunk), sidebar instrument groups (trailing `IGRP` chunk)
+  and the optional GRID device (trailing `GRID` chunk). Open it with `F9`, the Open
   dialog (`.loomtrak` files are listed), the CLI, or pass it as a GUI argument.
   `Ctrl+S` quick-saves projects natively once the current path ends in
   `.loomtrak`.
@@ -1086,7 +1124,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (184 tests)
+cargo test                 # library unit tests + UI integration tests (198 tests)
 cargo build --release
 ```
 
@@ -1102,7 +1140,7 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID device setup from instrument groups and five procedural drum kits (kick bottom / cymbal top, separate channels), step/page editing, row append/remove limits, row instrument picker remapping and `.loomtrak` GRID persistence, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,

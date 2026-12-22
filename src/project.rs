@@ -102,6 +102,15 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             out.push(u8::from(g.collapsed));
         }
     }
+    if let Some(grid) = &module.grid {
+        out.extend_from_slice(b"GRID");
+        let name = grid.name.as_bytes();
+        push_u32(&mut out, name.len() as u32);
+        out.extend_from_slice(name);
+        push_u32(&mut out, grid.base_channel as u32);
+        push_u32(&mut out, grid.rows.len() as u32);
+        out.extend_from_slice(&grid.rows);
+    }
     Ok(out)
 }
 
@@ -199,6 +208,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     pos += xm_len;
     let mut saw_grps = false;
     let mut saw_igrp = false;
+    let mut saw_grid = false;
     while pos < data.len() {
         if pos + 4 > data.len() {
             return format_err("unexpected trailing bytes in LoomTrak project");
@@ -230,6 +240,42 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 })
                 .collect();
             saw_igrp = true;
+        } else if tag == b"GRID" && !saw_grid {
+            pos += 4;
+            let name_len = read_u32(data, &mut pos)? as usize;
+            if name_len > 256 || pos + name_len > data.len() {
+                return format_err("invalid LoomTrak project GRID name");
+            }
+            let name = String::from_utf8(data[pos..pos + name_len].to_vec())
+                .map_err(|_| crate::error::Ft2Error::Format("invalid GRID name".into()))?;
+            pos += name_len;
+            let base_channel = read_u32(data, &mut pos)? as usize;
+            let row_count = read_u32(data, &mut pos)? as usize;
+            if base_channel >= MAX_CHANNELS
+                || row_count == 0
+                || row_count > MAX_CHANNELS
+                || base_channel + row_count > MAX_CHANNELS
+            {
+                return format_err("invalid LoomTrak project GRID channels");
+            }
+            if pos + row_count > data.len() {
+                return format_err("truncated LoomTrak project GRID rows");
+            }
+            let mut rows = Vec::with_capacity(row_count);
+            for _ in 0..row_count {
+                let ins = data[pos];
+                pos += 1;
+                if ins == 0 || ins as usize > MAX_INSTRUMENTS {
+                    return format_err("invalid LoomTrak project GRID instrument");
+                }
+                rows.push(ins);
+            }
+            module.grid = Some(GridDevice {
+                name,
+                base_channel,
+                rows,
+            });
+            saw_grid = true;
         } else {
             return format_err("unexpected trailing data in LoomTrak project");
         }
@@ -343,15 +389,38 @@ mod tests {
     }
 
     #[test]
+    fn project_roundtrip_preserves_grid_device() {
+        let mut m = Module::new(12);
+        m.channel_groups = vec![ChannelGroup {
+            name: "KIT".into(),
+            start: 4,
+            count: 3,
+            collapsed: false,
+        }];
+        m.grid = Some(GridDevice {
+            name: "KIT".into(),
+            base_channel: 4,
+            rows: vec![3, 2, 1],
+        });
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"GRID"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.grid, m.grid);
+        assert_eq!(loaded.channel_groups, m.channel_groups);
+    }
+
+    #[test]
     fn project_without_groups_stays_legacy_compatible() {
         let mut m = Module::new(4);
         m.name = "No Groups".into();
         let bytes = encode_project(&m).unwrap();
         assert!(!bytes.windows(4).any(|w| w == b"GRPS"));
         assert!(!bytes.windows(4).any(|w| w == b"IGRP"));
+        assert!(!bytes.windows(4).any(|w| w == b"GRID"));
         let loaded = parse_project(&bytes).unwrap();
         assert!(loaded.channel_groups.is_empty());
         assert!(loaded.instrument_groups.is_empty());
+        assert!(loaded.grid.is_none());
     }
 
     #[test]

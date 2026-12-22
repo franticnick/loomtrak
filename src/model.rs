@@ -685,6 +685,30 @@ pub enum InstrumentLane {
     Instrument(usize),
 }
 
+/// Step-grid device over ordinary pattern channels. Each row owns one channel
+/// in a contiguous block starting at `base_channel` and triggers one instrument
+/// as C-4 notes in the pattern. Stored in `.loomtrak` projects; XM/MOD export
+/// keeps the resulting pattern notes/channels and ignores the device binding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridDevice {
+    pub name: String,
+    /// First channel (0-based) owned by the GRID device.
+    pub base_channel: usize,
+    /// Instrument number (1-based) per row, displayed top-to-bottom. Row `i`
+    /// owns channel `base_channel + i`; the last row is the bottom row.
+    pub rows: Vec<u8>,
+}
+
+impl GridDevice {
+    pub fn channel_for_row(&self, row: usize) -> usize {
+        self.base_channel + row
+    }
+
+    pub fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: String,
@@ -710,6 +734,8 @@ pub struct Module {
     pub channel_groups: Vec<ChannelGroup>,
     /// Non-destructive INSTRUMENTS sidebar groups (`.loomtrak` only).
     pub instrument_groups: Vec<InstrumentGroup>,
+    /// Optional GRID step-sequencer device (`.loomtrak` only).
+    pub grid: Option<GridDevice>,
     pub path: Option<PathBuf>,
     pub modified: bool,
 }
@@ -742,6 +768,7 @@ impl Module {
             arranger: None,
             channel_groups: Vec::new(),
             instrument_groups: Vec::new(),
+            grid: None,
             path: None,
             modified: false,
         }
@@ -1295,6 +1322,34 @@ impl Module {
         self.instrument_groups = result;
     }
 
+    /// Clamp/drop an invalid GRID device after channel changes or loading.
+    pub fn sanitize_grid(&mut self) {
+        let Some(mut grid) = self.grid.take() else {
+            return;
+        };
+        let channels = self.channels.clamp(1, MAX_CHANNELS);
+        if grid.base_channel >= channels || grid.rows.is_empty() {
+            return;
+        }
+        grid.rows.truncate(channels - grid.base_channel);
+        if grid.rows.is_empty() {
+            return;
+        }
+        grid.name = grid
+            .name
+            .trim()
+            .chars()
+            .take(MAX_GROUP_NAME_CHARS)
+            .collect();
+        if grid.name.is_empty() {
+            grid.name = "GRID".into();
+        }
+        for ins in &mut grid.rows {
+            *ins = (*ins).clamp(1, MAX_INSTRUMENTS as u8);
+        }
+        self.grid = Some(grid);
+    }
+
     /// Normalize/repair invariants after loading untrusted files.
     pub fn sanitize(&mut self) {
         self.channels = self.channels.clamp(1, MAX_CHANNELS);
@@ -1335,6 +1390,7 @@ impl Module {
         self.sanitize_arranger();
         self.sanitize_channel_groups();
         self.sanitize_instrument_groups();
+        self.sanitize_grid();
         self.restart_pos = self
             .restart_pos
             .min(self.orders.len().saturating_sub(1) as u16);

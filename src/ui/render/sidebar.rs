@@ -855,6 +855,30 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 "Left/Right change clip page",
             ]
         }
+        Screen::Grid => {
+            if let Some(grid) = module.grid.as_ref() {
+                info.push(format!(
+                    "GRID {}  ROWS {:02X}",
+                    take_chars(&grid.name, 12),
+                    grid.rows.len()
+                ));
+                info.push(format!(
+                    "CH{:02X}-CH{:02X}  STEP {:02X}",
+                    grid.base_channel + 1,
+                    grid.base_channel + grid.rows.len(),
+                    app.grid_step + 1
+                ));
+            } else {
+                info.push("GRID setup".to_string());
+            }
+            &[
+                "Click steps to toggle notes",
+                "I picks row instrument",
+                "Ins appends last row",
+                "Del removes last row",
+                "F1 opens contextual help",
+            ]
+        }
         Screen::Help => {
             info.push(format!("LoomTrak {}", env!("CARGO_PKG_VERSION")));
             info.push("Dual-engine retro tracker".into());
@@ -902,6 +926,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         Screen::Sample => "SAMPLE",
         Screen::Orders => "ORDERS",
         Screen::Arranger => "ARRANGER",
+        Screen::Grid => "GRID",
         Screen::Jam => "LIVE JAM",
         Screen::Help => "HELP",
         Screen::Tutorial => "TUTORIAL",

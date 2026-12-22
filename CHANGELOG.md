@@ -6,13 +6,30 @@ Highlights and license footer).
 
 ## Unreleased
 
+- **GRID step sequencer (`Ctrl+Shift+B`)**: generic 16-step grid over ordinary
+  pattern channels. Create it from any sidebar instrument group (one row = one
+  freshly appended channel, with a matching channel group named after the
+  group) or from five built-in procedural drum kits (`BOOM`, `PUNCH`, `LO-FI`,
+  `ELECTRO`, `CRUNCH`), whose synthesis and kits are adapted from
+  **ShAIWhisperer's LoomTrak fork (MIT)** with credit. Kits place **Kick on the
+  bottom row** and **Cymbal on the top row**, and every voice gets its own
+  channel (no shared tom/hat lane or choke restriction). Toggling steps writes
+  ordinary `C-4` notes + instruments into the current pattern; 16-step pages
+  cover 16-row bars; row labels/`PICK`/`I` open a 128-slot instrument picker
+  that remaps existing hits on that row's channel independently of sidebar
+  groups; `+ ROW`/`Insert` appends and `- LAST`/`Del` removes only the last
+  row/channel (minimum one row, channel block must stay at the tail) to avoid
+  column shifts. `NEW PAT` starts a fresh pattern/order; edits are undoable;
+  `.loomtrak` persists the device in a trailing `GRID` chunk (XM/MOD keep the
+  resulting notes/channels and drop the binding). Added 7 drum-synthesis, 4
+  GRID-domain, 1 project and 2 UI tests plus GRID contextual help/docs (suite
+  now 198 total: 110 library + 88 UI).
 - **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
   sample cell selects it and starts/restarts its C-4 audition; in the sidebar
   **INSTRUMENTS** list, clicking an instrument row selects it and previews its
   C-4 mapped sample (or first non-empty sample). Clicking another item switches
   the preview; Shift-click range selection stays silent and Space/PLAY remains
-  toggle. Updated docs/help and UI tests (suite remains 184 total: 98 library +
-  86 UI).
+  toggle. Updated docs/help and UI tests.
 - Sidebar **instrument groups** (`.loomtrak`): named, collapsible groups of
   contiguous instrument slots in the INSTRUMENTS list. Shift-click rows to
   select a range and press `Ctrl+G` on the Instrument screen (or with a sidebar

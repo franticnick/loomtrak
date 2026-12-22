@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 184 passing](https://img.shields.io/badge/tests-184%20passing-brightgreen.svg)](#testing)
+[![Tests: 198 passing](https://img.shields.io/badge/tests-198%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -175,6 +175,19 @@ mode.
   chunk in `.loomtrak`; independent of channels and ignored by XM/MOD export.
   The built-in Neon Circuit demo starts with `DRUMS`, `SYNTH` and `ACCENTS`
   groups expanded so the feature is visible immediately.
+- **GRID (`Ctrl+Shift+B`)** — a generic 16-step sequencer page over ordinary
+  pattern data. Create a GRID from any sidebar instrument group (or one of five
+  built-in procedural drum kits: BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH, adapted
+  from ShAIWhisperer's LoomTrak fork with credit). Each row owns one freshly
+  allocated channel in a matching channel group named after the source group;
+  top-to-bottom rows map in order (kits put Kick on the bottom row and Cymbal
+  on top, with every sound on its own channel). Steps write standard C-4 notes
+  and instruments into the selected pattern, so playback and XM/MOD export work
+  unchanged. Row instruments can be changed independently with the instrument
+  picker; rows can only be appended or removed at the last row to avoid channel
+  shuffling; pages navigate 16-row bars; changes are undoable. GRID setup is
+  stored in `.loomtrak` (`GRID` chunk); XM/MOD export keeps resulting notes and
+  channels and drops the device binding.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
   chips, presets, mouse wheel or keyboard, and see the resulting hex byte and
@@ -328,8 +341,9 @@ desktop tracker:
 - **CRT display mode** — scanlines, curvature, glow and phosphor trails
 - **Master FX rack and chip synth instruments** — experimental branches in the fork
 
-The fork's **Visualizer** and **S3M/IT import loaders** were ported into
-upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-party-software)).
+The fork's **Visualizer**, **S3M/IT import loaders** and the five **GRID
+default drum kits / procedural drum synthesis** were adapted into upstream
+LoomTrak with credit (see [Community credits](#license-terms-and-third-party-software)).
 
 ---
 
@@ -384,7 +398,7 @@ upstream LoomTrak with credit (see [Community credits](#license-terms-and-third-
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 184 tests: 98 unit + 86 UI integration
+cargo test                     # 198 tests: 110 unit + 88 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -441,7 +455,7 @@ GUI options (mainly for testing and documentation):
 
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
---screen NAME            pattern | instrument | sample | orders | arranger | jam | help | tutorial | vis
+--screen NAME            pattern | instrument | sample | orders | arranger | grid | jam | help | tutorial | vis
 --dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
 --theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
                          royal-blue | graphite-orange | steel-teal | lagoon
@@ -493,6 +507,8 @@ src/
   engine.rs      FT2-style tick replayer, envelopes, effects, preview, cubic mixer, Jam mode, VU/scope
   midi.rs        Channel-aware MIDI parsing, port classification, Launchkey DAW setup, CC64 sustain
   demo.rs        Procedural samples and the built-in "Neon Circuit" demo module
+  drumsynth.rs   Procedural drum-voice synthesis and five default kits (adapted from ShAIWhisperer's fork, MIT)
+  grid.rs        GRID domain model: instrument-group/kit setup, row channels, step <-> pattern cells
   starter.rs     Procedural 28-instrument Starter Kit bank (drums, bass, leads, pads/keys, FX)
   synth.rs       Offline Sound Lab synthesizer (Synth/Drum/FX generation + presets)
   audio.rs       CPAL real-time output stream (f32/i16/u16 device formats)
@@ -510,14 +526,14 @@ src/
     layout.rs      Shared pixel geometry, envelope/waveform mapping, Jam grid constants
     app.rs         App state, Action/Dialog enums, startup helpers and import-note wrapping
     app/           Focused App operations: actions.rs, editing.rs, files.rs, samples.rs,
-                   playback.rs, arranger.rs, groups.rs, instrument_groups.rs,
+                   playback.rs, arranger.rs, groups.rs, instrument_groups.rs, grid_ops.rs,
                    fx_assist_ops.rs, pattern_tools_ops.rs, sound_lab_ops.rs, undo.rs
     input.rs       Keyboard/mouse state machine, keyjazz, selection/drag handling, Jam keys, dialogs
     render/        Screen drawing and hotspots: mod.rs, top.rs, pattern.rs, instrument.rs,
-                   sample.rs, orders.rs, arranger.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
+                   sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    86 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument double-click preview, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    88 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/steps/pages/row limits/instrument picker/default kits, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -551,7 +567,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 184 tests: 98 library unit tests + 86 UI integration tests
+cargo test          # 198 tests: 110 library unit tests + 88 UI integration tests
 cargo test --release
 cargo build --release
 ```
@@ -635,8 +651,9 @@ Issues, bug reports and pull requests are welcome on
   [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). No GPL/LGPL/AGPL code is
   required or copied by this repository's build.
 - **Community credits:** the **Visualizer** (VIS tab: channel scopes, 40-band
-  FFT spectrum, stereo vectorscope and deck SCOPE toggle) and the **S3M/IT
-  import loaders** were ported from
+  FFT spectrum, stereo vectorscope and deck SCOPE toggle), the **S3M/IT import
+  loaders**, and the **GRID default drum kits / procedural drum synthesis**
+  (`src/drumsynth.rs`: BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) were adapted from
   [ShAIWhisperer's LoomTrak fork](https://github.com/ShAIWhisperer/loomtrak)
   (MIT) — thank you!
 - **Name & independence:** LoomTrak is an independent project and is not

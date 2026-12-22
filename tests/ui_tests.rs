@@ -2259,6 +2259,7 @@ fn all_screens_and_dialogs_render_without_panicking() {
         Screen::Sample,
         Screen::Orders,
         Screen::Arranger,
+        Screen::Grid,
         Screen::Jam,
         Screen::Help,
     ] {
@@ -6376,18 +6377,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0x3d2a_8a3e_ddb3_4ca3),
-        ("instrument", 0xb3d7_48ca_7332_b80f),
-        ("sample", 0x23ca_6245_3a22_1cb1),
-        ("orders", 0x10f4_2ebb_3aae_b0de),
-        ("arranger", 0x0aa5_b93d_041f_e7bf),
-        ("jam", 0x7472_fb4e_3901_775f),
-        ("help", 0x89cb_5f18_1375_63d5),
-        ("tutorial", 0x9bf6_fd9a_49a8_e466),
-        ("visualizer", 0x9f43_ef67_041b_4227),
-        ("dialog_song_info", 0xc2f9_b6fa_37f8_f423),
-        ("dialog_import_notes", 0x2b2b_b32e_aee9_92e8),
-        ("context_help_pattern", 0x2a5d_e08b_4b3a_f990),
+        ("pattern", 0xfe0c_3ca2_4956_8668),
+        ("instrument", 0x02f5_6c54_8dce_05f4),
+        ("sample", 0x4c20_b4ee_f1f4_e6f2),
+        ("orders", 0xd5e4_a546_d09c_5bb9),
+        ("arranger", 0xfb30_6907_5bdd_3468),
+        ("jam", 0x5ea6_f4c1_a643_8ff8),
+        ("help", 0x3288_33d4_52a6_8362),
+        ("tutorial", 0x1883_8f01_7a8a_d319),
+        ("visualizer", 0xb3fa_fe63_3336_3210),
+        ("dialog_song_info", 0xb0bd_87ad_d4dd_4131),
+        ("dialog_import_notes", 0x164f_2b3b_379d_4955),
+        ("context_help_pattern", 0x4a7e_34f2_4abe_e3e9),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -6793,6 +6794,179 @@ fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
         count_color(&playing, gx, LRED) > 0,
         "meter should reach red at 90%"
     );
+}
+
+#[test]
+fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+    app.handle_keys(&[Key::B], true, true);
+    assert_eq!(app.screen, Screen::Grid);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridCreateGroup(0)));
+    assert!(spots.iter().any(|h| h.action == Action::GridCreateKit(0)));
+
+    // Create from the DRUMS instrument group (indices 0..4 in demo).
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().expect("grid created");
+        assert_eq!(grid.name, "DRUMS");
+        assert_eq!(grid.base_channel, 8);
+        assert_eq!(grid.rows, vec![4, 3, 2, 1]);
+        assert_eq!(eng.module.channels, 12);
+        let cg = eng
+            .module
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "DRUMS")
+            .expect("channel group");
+        assert_eq!((cg.start, cg.count), (8, 4));
+    }
+    assert!(app.lock().module.channels > 8);
+    // Dashboard exposes the editor controls.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridRowAdd));
+    assert!(spots.iter().any(|h| h.action == Action::GridRowRemove));
+    assert!(spots.iter().any(|h| h.action == Action::GridStep(3, 0)));
+
+    // Bottom row step 1 toggles note + instrument on CH12 at row 0.
+    assert!(click_spot(&mut app, Action::GridStep(3, 0)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, 11, 12);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(cell.instrument, 1);
+    }
+    assert!(click_spot(&mut app, Action::GridStep(3, 0)));
+    assert_eq!(app.lock().module.patterns[0].get(0, 11, 12).note, 0);
+
+    // Page 2 maps steps to rows 16..31.
+    assert!(click_spot(&mut app, Action::GridPageNext));
+    assert_eq!(app.grid_page, 1);
+    assert!(click_spot(&mut app, Action::GridStep(0, 2)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(18, 8, 12);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(cell.instrument, 4);
+    }
+    app.do_undo();
+    assert_eq!(app.lock().module.patterns[0].get(18, 8, 12).note, 0);
+    assert!(click_spot(&mut app, Action::GridPagePrev));
+    assert_eq!(app.grid_page, 0);
+
+    // Add and remove rows at the end (new channel appended).
+    assert!(click_spot(&mut app, Action::GridRowAdd));
+    {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().unwrap();
+        assert_eq!(grid.rows.len(), 5);
+        assert_eq!(grid.rows.last().copied(), Some(1));
+        assert_eq!(eng.module.channels, 13);
+        let cg = eng
+            .module
+            .channel_groups
+            .iter()
+            .find(|g| g.start == 8)
+            .unwrap();
+        assert_eq!(cg.count, 5);
+    }
+    assert!(click_spot(&mut app, Action::GridRowRemove));
+    {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().unwrap();
+        assert_eq!(grid.rows.len(), 4);
+        assert_eq!(eng.module.channels, 12);
+    }
+
+    // Row label opens the instrument picker; picking remaps existing row hits.
+    assert!(click_spot(&mut app, Action::GridStep(3, 0)));
+    assert!(click_spot(&mut app, Action::GridRowPick(3)));
+    assert!(matches!(app.dialog, Some(Dialog::GridInstrument(_))));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridPickRow(4)));
+    assert!(spots.iter().any(|h| h.action == Action::GridPickCancel));
+    assert!(click_spot(&mut app, Action::GridPickRow(4)));
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().unwrap();
+        assert_eq!(grid.rows[3], 5);
+        let cell = eng.module.patterns[0].get(0, 11, 12);
+        assert_eq!(cell.instrument, 5);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+    }
+
+    // Keyboard navigation/step toggle and picker cancel.
+    app.grid_row = 0;
+    app.grid_step = 0;
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(app.grid_step, 1);
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(1, 8, 12);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+    }
+    app.handle_keys(&[Key::I], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::GridInstrument(_))));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn grid_default_kit_order_separate_channels_and_new_pattern() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateKit(0)));
+    {
+        let eng = app.lock();
+        let grid = eng.module.grid.as_ref().expect("kit grid");
+        assert_eq!(grid.name, "BOOM");
+        assert_eq!(grid.rows.len(), 10);
+        assert_eq!(eng.module.channels, 18);
+        let kick_ins = grid.rows[9] as usize;
+        let cymbal_ins = grid.rows[0] as usize;
+        assert!(eng.module.instruments[kick_ins - 1].name.ends_with("Kick"));
+        assert!(eng.module.instruments[cymbal_ins - 1]
+            .name
+            .ends_with("Cymbal"));
+        let cg = eng
+            .module
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "BOOM")
+            .unwrap();
+        assert_eq!((cg.start, cg.count), (8, 10));
+        let ig = eng
+            .module
+            .instrument_groups
+            .iter()
+            .find(|g| g.name == "BOOM")
+            .unwrap();
+        assert_eq!(ig.count, 10);
+        let mut lanes: Vec<usize> = (0..grid.rows.len())
+            .map(|r| grid.channel_for_row(r))
+            .collect();
+        lanes.sort_unstable();
+        lanes.dedup();
+        assert_eq!(lanes.len(), 10, "each row owns its own channel");
+    }
+    let before_patterns = app.lock().module.patterns.len();
+    assert!(click_spot(&mut app, Action::NewPattern));
+    assert_eq!(app.lock().module.patterns.len(), before_patterns + 1);
+    assert_eq!(app.selected_order, 1);
+    assert_eq!(app.screen, Screen::Grid);
 }
 
 #[test]

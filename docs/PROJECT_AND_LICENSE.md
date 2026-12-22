@@ -94,9 +94,11 @@ Actions Pages.
   copy scopes and the matrix itself, without copying its DSP/phrase engine.
 - **Bitwig Studio** inspired the contextual visual help overlay (`F1` / `?`)
   that explains the current screen or dialog with an annotated map.
-- **Visualizer (VIS tab) and S3M/IT import** — the channel scopes, 40-band FFT
-  spectrum, stereo vectorscope and deck SCOPE toggle, and the Scream Tracker 3
-  / Impulse Tracker loaders, were ported from
+- **Visualizer (VIS tab), S3M/IT import, GRID default kits** — the channel
+  scopes, 40-band FFT spectrum, stereo vectorscope and deck SCOPE toggle, the
+  Scream Tracker 3 / Impulse Tracker loaders, and the five GRID default drum
+  kits plus procedural drum synthesis (`src/drumsynth.rs`: BOOM, PUNCH, LO-FI,
+  ELECTRO, CRUNCH) were adapted from
   [ShAIWhisperer's LoomTrak fork](https://github.com/ShAIWhisperer/loomtrak)
   (MIT), with thanks. The fork also explores a CRT display mode, a WebAssembly
   browser player and a Master FX rack; those features remain fork-only.

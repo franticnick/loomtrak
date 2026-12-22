@@ -91,7 +91,7 @@ loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
 | Option | Description |
 |---|---|
 | `--screenshot FILE.ppm` | Render the initial screen (or open dialog) to a binary PPM and exit; needs no display |
-| `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `jam`, `help`, `tutorial`, `vis` |
+| `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `grid`, `jam`, `help`, `tutorial`, `vis` |
 | `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio`, `notes`, `help` |
 | `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
 | `--mute-audio` | Do not open an audio device (testing/headless) |
@@ -226,7 +226,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 184 tests: 98 library unit + 86 UI integration
+cargo test               # 198 tests: 110 library unit + 88 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -241,6 +241,7 @@ tutorial, contextual help topics/maps/dialog `?`/navigation, visualizer FFT/
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
 import notes dialog, colour theme presets/cycle/top-bar button/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),
+GRID setup/step/page/row-limit/instrument-picker editing and default procedural drum kits,
 golden-pixel and deterministic-audio regression smoke checks, interactive
 scrollbars, mixer volume/master scaling and fader drag/reset, Launchkey
 mapping/LED feedback, background WAV export progress/cancel, aspect-fit mouse

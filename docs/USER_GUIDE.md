@@ -73,8 +73,9 @@ pause/resume, and **`F8`** to stop.
   - *Channels panel*: 10 VU/note meters per page; click a row to mute,
     Shift+click to solo, wheel to page.
 - **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `F12 ORDERS`, `MATRIX`
-  (Song Arranger), `JAM` (Live Jam), `MANUAL` (full key reference). The guided
-  tour is available from `Ctrl+T` and listed on the MANUAL screen.
+  (Song Arranger), `GRID` (`Ctrl+Shift+B`), `JAM` (Live Jam), `MANUAL` (full
+  key reference). The guided tour is available from `Ctrl+T` and listed on the
+  MANUAL screen.
 - **Main editor (left, 686 px logical):** the active screen.
 - **Persistent right sidebar:**
   - **INSTRUMENTS** — scrollable list of all 128 instrument slots (`01`–`80`
@@ -124,7 +125,7 @@ screen or dialog you are looking at instead of dumping a generic key list.
   side gives a short summary and a numbered plain-language legend matching each
   pin. Current topic and position (`TOPIC 03/09`) appear in the header.
 - **Browse:** use **`< PREV`** / **`NEXT >`**, `Left`/`Right` (also
-  `Up`/`Down`/`PgUp`/`PgDn`) or the mouse wheel to cycle all 8 screen topics
+  `Up`/`Down`/`PgUp`/`PgDn`) or the mouse wheel to cycle all 10 screen topics
   (and the current dialog topic when help was opened over a dialog).
 - **Close:** `Esc` or `F1` closes the overlay and returns to the exact screen
   or dialog state underneath. Piano/MIDI notes and Launchkey shortcuts are
@@ -695,6 +696,63 @@ you can see them on first launch.
 
 ---
 
+## 6b. GRID step sequencer (`Ctrl+Shift+B`)
+
+**GRID** is a generic 16-step drum/trigger sequencer whose rows are ordinary
+pattern channels. It writes standard C-4 notes and instrument numbers into the
+current pattern — no special playback engine — so GRID patterns play, render to
+WAV and export to XM/MOD like any other tracker data.
+
+### Creating a GRID
+
+- Open **GRID** from the tab or **`Ctrl+Shift+B`**.
+- **From an instrument group:** click a group under **INSTRUMENT GROUPS** (the
+  demo starts with `DRUMS`, `SYNTH`, `ACCENTS`). GRID appends one channel per
+  member instrument, creates a channel group named after the source group, and
+  maps rows one-to-one to those channels. The lowest instrument slot becomes the
+  **bottom** row (e.g. Kick), the highest the **top** row.
+- **From a built-in kit:** click **BOOM**, **PUNCH**, **LO-FI**, **ELECTRO** or
+  **CRUNCH** under **DEFAULT DRUM KITS**. GRID renders ten procedural instruments
+  into free slots, adds a matching instrument group, channel group and GRID
+  device. Every voice gets its own row/channel (hats and toms are independent —
+  no shared-lane choke restriction). Kick is the bottom row (`10`), Cymbal the
+  top row (`1`). These five kits and their drum synthesis are adapted from
+  **ShAIWhisperer's LoomTrak fork (MIT)**, with thanks.
+- Channels are appended at the end of the module (up to the 32-channel limit);
+  GRID needs free channels and, for kits, free instrument slots. Creation is
+  undoable.
+
+### Editing the grid
+
+| Control | Action |
+|---|---|
+| Click a step cell | Toggle a C-4 note + the row's instrument at that pattern row (undoable) |
+| Row label / **PICK** / `I` | Open the instrument picker for that row (click a slot or press Enter; Esc cancels) |
+| **`+ ROW`** / `Insert` | Append one row at the end of the grid using the currently selected instrument |
+| **`- LAST`** / `Delete` / `Backspace` | Remove the **last** row and its trailing channel |
+| **`< PAGE`** / **`PAGE >`** / `PgUp`/`PgDn` | Previous / next 16-row bar page (wheel over the grid also pages) |
+| **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
+| Arrows / `Space` / `Enter` | Move the row/step cursor / toggle the selected step |
+
+- **Rows only change at the end:** appending adds the last row (and one trailing
+  channel); removing always removes the last row/channel and is refused when
+  only one row remains or when the GRID block is no longer at the channel tail.
+  This prevents channel-column shifts in existing patterns.
+- **Independent row instruments:** changing a row's instrument remaps existing
+  note hits on that row's channel to the new instrument, so the whole row plays
+  the chosen sound immediately; the sidebar instrument group is not mutated.
+- **Pages:** 16 steps map to 16 consecutive pattern rows (`page * 16 + step`).
+  A 64-row pattern has four pages; steps beyond a shorter pattern are disabled.
+- **Channel group:** the created channel group is named after the source
+  instrument group/kit; collapsing it in Pattern hides the lanes visually but
+  does not silence GRID playback.
+- **Persistence:** `.loomtrak` stores the GRID setup in a trailing `GRID` chunk
+  along with `GRPS`/`IGRP`; XM/MOD export keeps the resulting channels and notes
+  and ignores the GRID device binding. Changing the module channel count below
+  the GRID block clamps or drops an invalid device.
+
+---
+
 ## 7. Orders, song settings and the Song Arranger (`F12` / `MATRIX`)
 
 ### Orders & song settings (`F12`)
@@ -963,7 +1021,7 @@ loomtrak help | --help                                Show CLI help
 loomtrak version                                      Show version
 ```
 
-GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis`,
+GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|grid|jam|help|tutorial|vis`,
 `--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help`,
 `--theme NAME`, `--mute-audio`, `--scale 1|2`.
 
@@ -1047,6 +1105,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+K` | Visualizer (channel scopes, spectrum, vectorscope) |
 | `Ctrl+Shift+T` | Cycle colour theme preset (also top-bar THEME button) |
 | `Ctrl+Shift+M` | Song Arranger / Matrix |
+| `Ctrl+Shift+B` | GRID step sequencer |
 | `Ctrl+Shift+S` | Save native `.loomtrak` project |
 | `Ctrl+M` | Export ProTracker MOD |
 | `Ctrl+I` | Import WAV sample |

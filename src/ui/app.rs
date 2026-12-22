@@ -30,6 +30,7 @@ mod arranger;
 mod editing;
 mod files;
 mod fx_assist_ops;
+mod grid_ops;
 mod groups;
 mod instrument_groups;
 mod pattern_tools_ops;
@@ -129,6 +130,7 @@ pub enum Screen {
     Sample,
     Orders,
     Arranger,
+    Grid,
     Jam,
     Help,
     Tutorial,
@@ -143,6 +145,7 @@ impl Screen {
             Screen::Sample => "SAMPLE",
             Screen::Orders => "ORDERS",
             Screen::Arranger => "ARRANGER",
+            Screen::Grid => "GRID",
             Screen::Jam => "JAM",
             Screen::Help => "HELP",
             Screen::Tutorial => "TUTORIAL",
@@ -260,6 +263,24 @@ pub enum Action {
     InstrumentGroupRemoveSelected,
     /// Rename the selected instrument group via prompt.
     InstrumentGroupRenameSelected,
+    /// Create a GRID device from instrument group `idx`.
+    GridCreateGroup(usize),
+    /// Create a built-in kit + GRID device from `drumsynth::KITS[idx]`.
+    GridCreateKit(usize),
+    /// Toggle one step cell (row, step) on the current GRID page.
+    GridStep(usize, usize),
+    /// Append one row (and channel) at the end of the GRID.
+    GridRowAdd,
+    /// Remove the last row (and its trailing channel) from the GRID.
+    GridRowRemove,
+    /// Open the instrument picker for GRID row `idx`.
+    GridRowPick(usize),
+    /// Assign instrument slot `idx` to the picker's GRID row.
+    GridPickRow(usize),
+    /// Close the GRID instrument picker.
+    GridPickCancel,
+    GridPagePrev,
+    GridPageNext,
     PlaySong,
     PlayPattern,
     PlayFromCursor,
@@ -524,6 +545,8 @@ pub enum Dialog {
     LanePicker(LanePickerState),
     /// Folder song picker opened by clicking the top-bar song title.
     SongList(SongListState),
+    /// Instrument chooser for one GRID row.
+    GridInstrument(GridPickerState),
     /// Read-only song metadata overview with rename actions.
     SongInfo,
     /// S3M/IT conversion notes recorded while importing the loaded module.
@@ -553,6 +576,13 @@ pub struct SongListState {
     pub scroll: usize,
     /// Folder shown in the picker header.
     pub dir: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridPickerState {
+    pub row: usize,
+    pub selected: usize,
+    pub scroll: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -872,6 +902,11 @@ pub struct App {
     pub selected_instrument: u8,
     pub selected_sample: usize,
     pub inst_list_scroll: usize,
+    /// GRID screen interaction state (view-only; device lives in Module).
+    pub grid_row: usize,
+    pub grid_step: usize,
+    pub grid_page: usize,
+    pub grid_row_scroll: usize,
     /// First channel shown in the deck's channel/mixer panel (page of 10).
     pub ch_page: usize,
 
@@ -1039,6 +1074,10 @@ impl App {
             selected_instrument: 1,
             selected_sample: 0,
             inst_list_scroll: 0,
+            grid_row: 0,
+            grid_step: 0,
+            grid_page: 0,
+            grid_row_scroll: 0,
             ch_page: 0,
             env_edit: EnvKind::Vol,
             env_point_sel: None,
@@ -1207,6 +1246,31 @@ impl App {
         let rows = eng.module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(64);
         if self.cursor_row >= rows {
             self.cursor_row = rows.saturating_sub(1);
+        }
+        if let Some(grid) = eng.module.grid.as_ref() {
+            let n = grid.rows.len();
+            if self.grid_row >= n {
+                self.grid_row = n.saturating_sub(1);
+            }
+            let pages = crate::grid::page_count(rows);
+            if self.grid_page >= pages {
+                self.grid_page = pages.saturating_sub(1);
+            }
+            self.grid_step = self
+                .grid_step
+                .min(crate::grid::GRID_STEPS.saturating_sub(1));
+            if self.grid_row < self.grid_row_scroll {
+                self.grid_row_scroll = self.grid_row;
+            } else if self.grid_row >= self.grid_row_scroll + crate::grid::GRID_ROWS_VISIBLE {
+                self.grid_row_scroll = self.grid_row + 1 - crate::grid::GRID_ROWS_VISIBLE;
+            }
+            let max_scroll = n.saturating_sub(crate::grid::GRID_ROWS_VISIBLE);
+            self.grid_row_scroll = self.grid_row_scroll.min(max_scroll);
+        } else {
+            self.grid_row = 0;
+            self.grid_step = 0;
+            self.grid_page = 0;
+            self.grid_row_scroll = 0;
         }
         if self.screen == Screen::Pattern {
             let lanes = eng.module.pattern_lanes();

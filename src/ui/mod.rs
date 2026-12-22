@@ -58,7 +58,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--screen needs a value (pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis)".into(),
+                        "--screen needs a value (pattern|instrument|sample|orders|arranger|grid|jam|help|tutorial|vis)".into(),
                     );
                 }
                 screen_override = Some(parse_screen(&args[i])?);
@@ -504,12 +504,13 @@ fn parse_screen(s: &str) -> Result<Screen, String> {
         "sample" | "smp" | "s" => Ok(Screen::Sample),
         "orders" | "order" | "ord" | "o" => Ok(Screen::Orders),
         "arranger" | "arrange" | "matrix" | "arr" | "m" => Ok(Screen::Arranger),
+        "grid" | "g" | "beat" | "beatgrid" | "kitgrid" => Ok(Screen::Grid),
         "jam" | "j" => Ok(Screen::Jam),
         "help" | "h" => Ok(Screen::Help),
         "tutorial" | "guide" | "tour" | "t" => Ok(Screen::Tutorial),
         "vis" | "visualizer" | "visualiser" | "scopes" | "v" => Ok(Screen::Visualizer),
         other => Err(format!(
-            "unknown screen '{other}' (pattern|instrument|sample|orders|arranger|jam|help|tutorial|vis)"
+            "unknown screen '{other}' (pattern|instrument|sample|orders|arranger|grid|jam|help|tutorial|vis)"
         )),
     }
 }

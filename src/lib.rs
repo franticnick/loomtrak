@@ -4,8 +4,10 @@
 
 pub mod audio;
 pub mod demo;
+pub mod drumsynth;
 pub mod engine;
 pub mod error;
+pub mod grid;
 pub mod it;
 pub mod midi;
 pub mod model;
