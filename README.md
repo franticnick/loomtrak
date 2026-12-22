@@ -136,7 +136,7 @@ mode.
 - **Contextual visual help (`F1` / `?`)** — Bitwig-inspired overlay that
   explains exactly what is on screen: an annotated schematic with numbered
   pins, a plain-language legend for every region, and key/mouse shortcuts.
-  Works on all 8 screens and every dialog (each dialog header has a **`?`**
+  Works on all 10 screens and every dialog (each dialog header has a **`?`**
   button); opening help preserves the dialog underneath, `Esc`/`F1` returns,
   and `Left`/`Right`/wheel browse topics. The **`MANUAL`** tab keeps the full
   static key reference.

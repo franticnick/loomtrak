@@ -15,8 +15,8 @@ details, test coverage and known differences from the original trackers.
 
 1. [Command line](#command-line) — GUI flags, examples and WAV export behavior
 2. [Controls](#controls) — global keys, contextual help, MIDI keyboard, tutorial, Song Info, dual engine,
-   pattern editing, FX Assist, instruments/samples, Orders, Song Arranger and
-   Live Jam
+   pattern editing, FX Assist, instruments/samples, GRID, Orders, Song Arranger
+   and Live Jam
 3. [Supported effects](#supported-effects) — the 38 XM effect entries
 4. [ProTracker MOD support](#protracker-mod-support) — loading, playback and
    [4-channel MOD export](#protracker-mod-export)
@@ -294,8 +294,10 @@ the visual context help overlay. It stays on top of the current screen/dialog
 
 Dialog topics cover File (open/save/project/WAV export/MOD export/import),
 FX Assist, Pattern Tools, Sound Lab, WAV export progress, Lane Source picker,
-Song Info, Import Notes, Confirm, Prompt and Message dialogs. `--dialog help` opens the
-overlay for the selected `--screen` in headless screenshots.
+GRID instrument picker, Add Instrument chooser, Song / Songs in Folder, Song
+Info, Import Notes, Audio Monitor & Limiter, Confirm, Prompt and Message
+dialogs. `--dialog help` opens the overlay for the selected `--screen` in
+headless screenshots.
 
 ### Song info and author metadata
 
@@ -325,7 +327,7 @@ loaded song starts playing too in the same mode (Song from order 0, Pattern
 loop, or Jam); if the previous song was paused or stopped, the new one loads
 silent.
 
-![Songs in Folder picker](../assets/screenshots/song-list.png)
+![Song / Songs in Folder dialog](../assets/screenshots/song-list.png)
 
 XM has no dedicated author field: it stores a 20-character module name and a
 20-character tracker string, and many XM authors put their name in the tracker

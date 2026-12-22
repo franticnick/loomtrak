@@ -74,9 +74,9 @@ pause/resume, and **`F8`** to stop.
   - *Channels panel*: 10 VU/note meters per page; click a row to mute,
     Shift+click to solo, wheel to page.
 - **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `S-F5 GRID` (`Shift+F5` or
-  `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam), `MANUAL` (full key
-  reference). The guided tour is available from `Ctrl+T` and listed on the
-  MANUAL screen.
+  `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam),
+  `MANUAL` (full key reference) and `VIS` (Visualizer, `Ctrl+K`). The guided
+  tour is available from `Ctrl+T` and listed on the MANUAL screen.
 - **Main editor (left, 686 px logical):** the active screen.
 - **Persistent right sidebar:**
   - **INSTRUMENTS** — scrollable list of all 128 instrument slots (`01`–`80`
@@ -131,7 +131,7 @@ screen or dialog you are looking at instead of dumping a generic key list.
 - **What you see:** the left side is an annotated **SCREEN MAP** of the current
   screen/device with numbered pins, plus a **KEY SHORTCUTS** list. The right
   side gives a short summary and a numbered plain-language legend matching each
-  pin. Current topic and position (`TOPIC 03/09`) appear in the header.
+  pin. Current topic and position (`TOPIC 03/10`) appear in the header.
 - **Browse:** use **`< PREV`** / **`NEXT >`**, `Left`/`Right` (also
   `Up`/`Down`/`PgUp`/`PgDn`) or the mouse wheel to cycle all 10 screen topics
   (and the current dialog topic when help was opened over a dialog).
@@ -141,10 +141,12 @@ screen or dialog you are looking at instead of dumping a generic key list.
 - **Full manual / tour:** on a screen (not over a dialog) the footer also has
   **`MANUAL`** (opens the full-screen cheat sheet on the `MANUAL` tab) and
   **`TOUR`** (opens LoomTrak Academy).
-- **Coverage:** Pattern, Instrument, Sample, Orders, Live Jam, Song Arranger,
-  MANUAL, Tutorial, all file open/save/project/WAV/MOD/import dialogs, FX Assist,
-  Pattern Tools, Sound Lab, WAV export progress, Lane Source picker, Song Info,
-  Audio Monitor & Limiter, Confirm, Prompt and Message dialogs.
+- **Coverage:** all 10 screens (Pattern, Instrument, Sample, Orders, Song
+  Arranger, Live Jam, GRID, MANUAL, Tutorial, Visualizer) and File open/save/
+  project/WAV/MOD/import, FX Assist, Pattern Tools, Sound Lab, WAV export
+  progress, Lane Source picker, GRID instrument picker, Add Instrument chooser,
+  Song / Songs in Folder, Song Info, Import Notes, Audio Monitor & Limiter,
+  Confirm, Prompt and Message dialogs.
 
 ---
 
@@ -1020,8 +1022,9 @@ LoomTrak includes eight built-in palette presets:
   patterns/orders, instruments/samples, arranger overrides and estimated
   length. Buttons **< PREV** / **NEXT >** browse other songs in the same
   folder; **Rename Name** and **Edit Author** (`N`/`T` shortcuts while open).
-  Clicking the carved yellow song title in the top bar opens the **SONGS IN
-  FOLDER** picker instead (its **INFO** button or `I` opens Song Info). XM
+  Clicking the carved yellow song title in the top bar opens the **SONG /
+  SONGS IN FOLDER** dialog with Open/New/Save/Save As/Project/Export actions
+  and the folder list (its **INFO** button or `I` opens Song Info). XM
   stores a 20-char module name and 20-char **tracker/author** string;
   LoomTrak's `.loomtrak` projects keep both. MOD has only a 20-char title.
   For imported S3M/IT songs the Format row reads *Scream Tracker 3 S3M* or
