@@ -10,7 +10,7 @@ impl App {
         (pat_idx, rows)
     }
 
-    pub(super) fn grid_ensure_col_scroll(&mut self, col: usize, total_cols: usize) {
+    pub(crate) fn grid_ensure_col_scroll(&mut self, col: usize, total_cols: usize) {
         if col < self.grid_col_scroll {
             self.grid_col_scroll = col;
         } else if col >= self.grid_col_scroll + crate::grid::GRID_VISIBLE_COLS {
@@ -172,6 +172,10 @@ impl App {
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
                 self.grid_target_channel = None;
+                self.grid_sel = None;
+                self.grid_clip = None;
+                self.grid_drag_active = false;
+                self.grid_drag_moved = false;
                 self.selected_group = None;
                 let info = {
                     let eng = self.lock();
@@ -206,6 +210,10 @@ impl App {
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
                 self.grid_target_channel = None;
+                self.grid_sel = None;
+                self.grid_clip = None;
+                self.grid_drag_active = false;
+                self.grid_drag_moved = false;
                 self.selected_group = None;
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
@@ -305,6 +313,242 @@ impl App {
         }
     }
 
+    /// Copy the selected GRID beat block into the GRID clipboard; `cut` also
+    /// clears the source steps (one undo step). Selection is page-local and is
+    /// created with Shift+drag or Shift+arrows.
+    pub fn grid_copy_selection(&mut self, cut: bool) {
+        let Some(sel) = self.grid_sel else {
+            self.set_status("Shift-drag to select GRID steps first");
+            return;
+        };
+        let (c0, c1, r0, r1) = sel.bounds();
+        let info = {
+            let eng = self.lock();
+            if let Some(grid) = eng.module.grid.as_ref() {
+                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
+                let pages = crate::grid::page_count(rows);
+                let page = self.grid_page.min(pages.saturating_sub(1));
+                Some((pat_idx, rows, page, grid.columns.len()))
+            } else {
+                None
+            }
+        };
+        let Some((pat_idx, rows, page, total_cols)) = info else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        if total_cols == 0 {
+            self.set_status("GRID has no columns");
+            return;
+        }
+        let c1 = c1.min(total_cols - 1);
+        let page_start = page * crate::grid::GRID_STEPS;
+        if page_start >= rows {
+            self.set_status("That GRID page is past the end of the pattern");
+            return;
+        }
+        let valid_steps = (rows - page_start).min(crate::grid::GRID_STEPS);
+        let r1 = r1.min(valid_steps - 1);
+        if c0 > c1 || r0 > r1 {
+            self.set_status("Selection is outside the GRID");
+            return;
+        }
+        let mut cells = Vec::with_capacity(r1 - r0 + 1);
+        let mut on_count = 0usize;
+        {
+            let eng = self.lock();
+            for r in r0..=r1 {
+                let mut row = Vec::with_capacity(c1 - c0 + 1);
+                for c in c0..=c1 {
+                    let on = crate::grid::read_step(&eng.module, pat_idx, c, page, r);
+                    if on {
+                        on_count += 1;
+                    }
+                    row.push(on);
+                }
+                cells.push(row);
+            }
+        }
+        let clip_rows = cells.len();
+        let clip_cols = cells.first().map(|r| r.len()).unwrap_or(0);
+        self.grid_clip = Some(GridClip {
+            rows: clip_rows,
+            cols: clip_cols,
+            cells,
+        });
+        if cut && on_count > 0 {
+            let (before, cleared) = {
+                let mut eng = self.lock();
+                let before = eng.module.patterns.get(pat_idx).cloned();
+                let mut cleared = 0usize;
+                for r in r0..=r1 {
+                    for c in c0..=c1 {
+                        let on = crate::grid::read_step(&eng.module, pat_idx, c, page, r);
+                        if on
+                            && crate::grid::write_step(&mut eng.module, pat_idx, c, page, r, false)
+                        {
+                            cleared += 1;
+                        }
+                    }
+                }
+                (before, cleared)
+            };
+            if cleared > 0 {
+                if let Some(before) = before {
+                    self.push_undo_labeled(pat_idx, &before, "GRID cut");
+                }
+            }
+        }
+        self.grid_sel = Some(GridSelection {
+            anchor_col: c0,
+            anchor_row: r0,
+            col: c1,
+            row: r1,
+        });
+        let action = if cut { "Cut" } else { "Copied" };
+        self.set_status(format!(
+            "{action} {clip_cols} cols x {clip_rows} steps GRID block ({on_count} on steps; click a cell to paste)"
+        ));
+    }
+
+    /// Paste the GRID clipboard anchored at `(anchor_col, anchor_step)` (a
+    /// clicked cell or the current GRID cursor). On steps write ordinary C-4
+    /// hits with the destination column's instrument; off steps clear matching
+    /// destination steps inside the pasted block. Clipped to the current page
+    /// and visible/all columns, and one undo step when something changes.
+    pub fn grid_paste_at(&mut self, anchor_col: usize, anchor_step: usize) {
+        let Some(clip) = self.grid_clip.clone() else {
+            self.set_status("GRID clipboard is empty - select steps and press Ctrl+C");
+            return;
+        };
+        let info = {
+            let eng = self.lock();
+            if let Some(grid) = eng.module.grid.as_ref() {
+                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
+                let pages = crate::grid::page_count(rows);
+                let page = self.grid_page.min(pages.saturating_sub(1));
+                Some((pat_idx, rows, page, grid.columns.len()))
+            } else {
+                None
+            }
+        };
+        let Some((pat_idx, rows, page, total_cols)) = info else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        if total_cols == 0 || anchor_col >= total_cols {
+            self.set_status("That GRID column is outside the grid");
+            return;
+        }
+        let page_start = page * crate::grid::GRID_STEPS;
+        let valid_steps = rows.saturating_sub(page_start).min(crate::grid::GRID_STEPS);
+        if anchor_step >= valid_steps {
+            self.set_status("That step is past the end of the pattern");
+            return;
+        }
+        let clip_on: usize = clip.cells.iter().flatten().filter(|&&on| on).count();
+        let (before, changed, pasted, end_col, end_step) = {
+            let mut eng = self.lock();
+            let before = eng.module.patterns.get(pat_idx).cloned();
+            let mut pasted = 0usize;
+            let mut end_col = anchor_col;
+            let mut end_step = anchor_step;
+            for dr in 0..clip.rows {
+                let dst_step = anchor_step + dr;
+                if dst_step >= crate::grid::GRID_STEPS || dst_step >= valid_steps {
+                    break;
+                }
+                for dc in 0..clip.cols {
+                    let dst_col = anchor_col + dc;
+                    if dst_col >= total_cols {
+                        break;
+                    }
+                    let on = clip
+                        .cells
+                        .get(dr)
+                        .and_then(|row| row.get(dc))
+                        .copied()
+                        .unwrap_or(false);
+                    crate::grid::write_step(&mut eng.module, pat_idx, dst_col, page, dst_step, on);
+                    end_col = end_col.max(dst_col);
+                    end_step = end_step.max(dst_step);
+                    pasted += 1;
+                }
+            }
+            let changed = before
+                .as_ref()
+                .and_then(|b| eng.module.patterns.get(pat_idx).map(|a| b.cells != a.cells))
+                .unwrap_or(false);
+            (before, changed, pasted, end_col, end_step)
+        };
+        if pasted == 0 {
+            self.set_status("Nothing pasted - target is outside the pattern");
+            return;
+        }
+        if changed {
+            if let Some(before) = before {
+                self.push_undo_labeled(pat_idx, &before, "GRID paste");
+            }
+        }
+        self.grid_sel = Some(GridSelection {
+            anchor_col,
+            anchor_row: anchor_step,
+            col: end_col,
+            row: end_step,
+        });
+        self.grid_col = anchor_col;
+        self.grid_row = anchor_step;
+        self.grid_ensure_col_scroll(anchor_col, total_cols);
+        self.set_status(format!(
+            "Pasted {} cols x {} steps GRID block at col {} row {:02X} ({} on steps; click another cell or Esc)",
+            clip.cols,
+            clip.rows,
+            anchor_col + 1,
+            crate::grid::step_row(page, anchor_step),
+            clip_on
+        ));
+    }
+
+    /// Paste the GRID clipboard at the current GRID cursor (Ctrl+V).
+    pub fn grid_paste(&mut self) {
+        let (col, row) = (self.grid_col, self.grid_row);
+        self.grid_paste_at(col, row);
+    }
+
+    /// Select the whole current GRID page (all columns and valid steps).
+    pub fn grid_select_all(&mut self) {
+        let info = {
+            let eng = self.lock();
+            if let Some(grid) = eng.module.grid.as_ref() {
+                let (_, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
+                let pages = crate::grid::page_count(rows);
+                let page = self.grid_page.min(pages.saturating_sub(1));
+                let page_start = page * crate::grid::GRID_STEPS;
+                let valid_steps = rows.saturating_sub(page_start).min(crate::grid::GRID_STEPS);
+                Some((grid.columns.len(), valid_steps))
+            } else {
+                None
+            }
+        };
+        let Some((cols, steps)) = info else {
+            self.set_status("Create a GRID device first");
+            return;
+        };
+        if cols == 0 || steps == 0 {
+            self.set_status("That GRID page is past the end of the pattern");
+            return;
+        }
+        self.grid_sel = Some(GridSelection {
+            anchor_col: 0,
+            anchor_row: 0,
+            col: cols - 1,
+            row: steps - 1,
+        });
+        self.set_status(format!(
+            "Selected whole GRID page ({cols} cols x {steps} steps)"
+        ));
+    }
+
     pub fn grid_append_column(&mut self) {
         let instrument = self.current_instrument_number();
         let (before, res) = {
@@ -353,6 +597,9 @@ impl App {
         match res {
             Ok((_removed_col, ins)) => {
                 self.record_module_undo_labeled(before, "GRID remove column");
+                self.grid_sel = None;
+                self.grid_drag_active = false;
+                self.grid_drag_moved = false;
                 self.clamp_all();
                 let total = self
                     .lock()
@@ -495,6 +742,9 @@ impl App {
         let next = (self.grid_page as isize + delta).clamp(0, pages as isize - 1) as usize;
         if next != self.grid_page {
             self.grid_page = next;
+            self.grid_sel = None;
+            self.grid_drag_active = false;
+            self.grid_drag_moved = false;
             self.set_status(format!("GRID page {}/{}", next + 1, pages));
         }
     }

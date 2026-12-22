@@ -754,6 +754,42 @@ impl PatternSelection {
     }
 }
 
+/// Rectangular block selection in the GRID editor, in page-local coordinates:
+/// inclusive column and top-to-bottom step-row indices, stored as (anchor,
+/// active end) so the block can be dragged in any direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridSelection {
+    pub anchor_col: usize,
+    pub anchor_row: usize,
+    pub col: usize,
+    pub row: usize,
+}
+
+impl GridSelection {
+    /// Normalized inclusive bounds as `(col0, col1, row0, row1)`.
+    pub fn bounds(&self) -> (usize, usize, usize, usize) {
+        (
+            self.anchor_col.min(self.col),
+            self.anchor_col.max(self.col),
+            self.anchor_row.min(self.row),
+            self.anchor_row.max(self.row),
+        )
+    }
+
+    pub fn contains(&self, col: usize, row: usize) -> bool {
+        let (c0, c1, r0, r1) = self.bounds();
+        col >= c0 && col <= c1 && row >= r0 && row <= r1
+    }
+}
+
+/// Copied GRID beat block: on/off steps stored row-major (`cells[step][col]`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridClip {
+    pub rows: usize,
+    pub cols: usize,
+    pub cells: Vec<Vec<bool>>,
+}
+
 /// Which cell fields a clipboard operation copies/cuts/pastes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyScope {
@@ -947,6 +983,11 @@ pub struct App {
     /// GRID setup target start channel (0-based); `None` appends at the end.
     /// Choosing existing channels overwrites them when the GRID is created.
     pub grid_target_channel: Option<usize>,
+    /// GRID beat-block selection and clipboard (page-local columns/steps).
+    pub grid_sel: Option<GridSelection>,
+    pub grid_clip: Option<GridClip>,
+    pub grid_drag_active: bool,
+    pub grid_drag_moved: bool,
     /// First channel shown in the deck's channel/mixer panel (page of 10).
     pub ch_page: usize,
 
@@ -1127,6 +1168,10 @@ impl App {
             grid_page: 0,
             grid_col_scroll: 0,
             grid_target_channel: None,
+            grid_sel: None,
+            grid_clip: None,
+            grid_drag_active: false,
+            grid_drag_moved: false,
             ch_page: 0,
             env_edit: EnvKind::Vol,
             env_point_sel: None,
@@ -1315,11 +1360,25 @@ impl App {
             }
             let max_scroll = cols.saturating_sub(crate::grid::GRID_VISIBLE_COLS);
             self.grid_col_scroll = self.grid_col_scroll.min(max_scroll);
+            if let Some(sel) = self.grid_sel {
+                let steps = crate::grid::GRID_STEPS;
+                if cols == 0
+                    || sel.anchor_col >= cols
+                    || sel.col >= cols
+                    || sel.anchor_row >= steps
+                    || sel.row >= steps
+                {
+                    self.grid_sel = None;
+                }
+            }
         } else {
             self.grid_row = 0;
             self.grid_col = 0;
             self.grid_page = 0;
             self.grid_col_scroll = 0;
+            self.grid_sel = None;
+            self.grid_drag_active = false;
+            self.grid_drag_moved = false;
         }
         if self.screen == Screen::Pattern {
             let lanes = eng.module.pattern_lanes();

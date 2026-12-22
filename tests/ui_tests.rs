@@ -59,6 +59,18 @@ fn click_spot(app: &mut App, action: Action) -> bool {
     false
 }
 
+fn grid_cell_center(app: &App, col: usize, row: usize) -> (i32, i32) {
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(app, &eng)
+    };
+    let h = spots
+        .iter()
+        .find(|h| h.action == Action::GridStep(col, row))
+        .expect("visible GRID step hotspot");
+    (h.x + h.w / 2, h.y + h.h / 2)
+}
+
 #[test]
 fn pattern_note_entry_hex_editing_and_undo() {
     let mut app = make_app(Module::new(4));
@@ -7288,6 +7300,202 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     app.grid_scroll_columns(-1);
     assert_eq!(app.grid_col_scroll, 1);
     assert_eq!(app.grid_col, 10);
+}
+
+#[test]
+fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+
+    // Seed a kick/snare beat plus one destination hit that the copied block's
+    // off-cell must clear when pasted.
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert!(click_spot(&mut app, Action::GridStep(0, 2)));
+    assert!(click_spot(&mut app, Action::GridStep(1, 2)));
+    assert!(click_spot(&mut app, Action::GridStep(0, 4)));
+    assert!(click_spot(&mut app, Action::GridStep(2, 5)));
+    let before_drag = app.lock().module.patterns[0].cells.clone();
+
+    // Shift+drag selects columns 0-1 x steps 0-2 without toggling any step.
+    let (x0, y0) = grid_cell_center(&app, 0, 0);
+    let (x1, y1) = grid_cell_center(&app, 1, 2);
+    app.handle_mouse(x0, y0, true, true, None);
+    app.handle_mouse(x1, y1, true, true, None);
+    app.handle_mouse(x1, y1, false, true, None);
+    assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 0, 2));
+    assert_eq!(app.lock().module.patterns[0].cells, before_drag);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Selected 2 cols x 3 steps GRID block"));
+
+    // Ctrl+C copies the 3-row x 2-column on/off pattern.
+    app.handle_keys(&[Key::C], false, true);
+    {
+        let clip = app.grid_clip.as_ref().expect("copied GRID block");
+        assert_eq!((clip.rows, clip.cols), (3, 2));
+        assert_eq!(
+            clip.cells,
+            vec![vec![true, false], vec![false, false], vec![true, true],]
+        );
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Copied 2 cols x 3 steps GRID block (3 on steps"));
+
+    // Plain left click on another cell pastes the block anchored there.
+    let (px, py) = grid_cell_center(&app, 2, 4);
+    app.handle_mouse(px, py, true, false, None);
+    app.handle_mouse(px, py, false, false, None);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        // On cells write C-4 hits with each destination column's instrument.
+        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 4));
+        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 6));
+        assert!(loomtrak::grid::read_step(m, 0, 3, 0, 6));
+        // Off cells clear matching destination steps inside the block.
+        assert!(!loomtrak::grid::read_step(m, 0, 2, 0, 5));
+        assert!(!loomtrak::grid::read_step(m, 0, 3, 0, 4));
+        assert!(!loomtrak::grid::read_step(m, 0, 3, 0, 5));
+        // Source and unrelated steps stay intact.
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 4));
+        let kick = m.patterns[0].get(4, 10, m.channels);
+        assert_eq!(kick.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(kick.instrument, 3);
+        let snare = m.patterns[0].get(6, 11, m.channels);
+        assert_eq!(snare.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(snare.instrument, 4);
+    }
+    assert_eq!(app.grid_sel.unwrap().bounds(), (2, 3, 4, 6));
+
+    // The paste is one undoable step.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert!(!loomtrak::grid::read_step(m, 0, 2, 0, 4));
+        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 5));
+        assert!(loomtrak::grid::read_step(m, 0, 3, 0, 6) == false);
+    }
+    app.do_redo();
+    {
+        let eng = app.lock();
+        assert!(loomtrak::grid::read_step(&eng.module, 0, 2, 0, 4));
+        assert!(!loomtrak::grid::read_step(&eng.module, 0, 2, 0, 5));
+    }
+
+    // Selection stays on the pasted block, so another click stamps it again.
+    let (qx, qy) = grid_cell_center(&app, 0, 8);
+    app.handle_mouse(qx, qy, true, false, None);
+    app.handle_mouse(qx, qy, false, false, None);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 8));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 10));
+        assert!(loomtrak::grid::read_step(m, 0, 1, 0, 10));
+        assert!(!loomtrak::grid::read_step(m, 0, 1, 0, 8));
+    }
+    assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 8, 10));
+
+    // Esc clears the selection (staying on GRID); the next click toggles.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.grid_sel.is_none());
+    assert_eq!(app.screen, Screen::Grid);
+    app.handle_mouse(qx, qy, true, false, None);
+    app.handle_mouse(qx, qy, false, false, None);
+    assert!(!loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 8));
+    assert!(app.grid_sel.is_none());
+    assert!(
+        app.grid_clip.is_some(),
+        "clipboard survives clearing selection"
+    );
+}
+
+#[test]
+fn grid_keyboard_selection_cut_paste_and_page_clipping() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+
+    // Shift+arrows extend a keyboard block selection from the cursor.
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert!(click_spot(&mut app, Action::GridStep(1, 1)));
+    app.grid_sel = None;
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::Right], true, false);
+    app.handle_keys(&[Key::Down], true, false);
+    assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 0, 1));
+
+    // Ctrl+X copies and clears the selected steps.
+    app.handle_keys(&[Key::X], false, true);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 0, 0));
+        assert!(!loomtrak::grid::read_step(m, 0, 1, 0, 1));
+    }
+    {
+        let clip = app.grid_clip.as_ref().expect("cut GRID block");
+        assert_eq!((clip.rows, clip.cols), (2, 2));
+        assert_eq!(clip.cells, vec![vec![true, false], vec![false, true]]);
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Cut 2 cols x 2 steps"));
+
+    // Ctrl+V pastes at the GRID cursor.
+    app.grid_col = 2;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::V], false, true);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 0));
+        assert!(loomtrak::grid::read_step(m, 0, 3, 0, 1));
+        assert!(!loomtrak::grid::read_step(m, 0, 3, 0, 0));
+    }
+    assert_eq!(app.grid_sel.unwrap().bounds(), (2, 3, 0, 1));
+
+    // Pasting at the page bottom clips to the 16-step page.
+    app.grid_col = 0;
+    app.grid_row = 15;
+    app.handle_keys(&[Key::V], false, true);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 15));
+        assert_eq!(
+            m.patterns[0].get(16, m.grid.as_ref().unwrap().base_channel, m.channels),
+            Cell::default()
+        );
+    }
+    assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 15, 15));
+
+    // Ctrl+A selects the visible/whole page; page change clears the selection.
+    app.handle_keys(&[Key::A], false, true);
+    let (_, _, r0, r1) = app.grid_sel.unwrap().bounds();
+    assert_eq!((r0, r1), (0, 15));
+    app.handle_keys(&[Key::PageDown], false, false);
+    assert_eq!(app.grid_page, 1);
+    assert!(app.grid_sel.is_none());
+
+    // Escape clears a selection before it navigates back to Pattern.
+    let (cx, cy) = grid_cell_center(&app, 0, 0);
+    app.handle_mouse(cx, cy, true, true, None);
+    let (dx, dy) = grid_cell_center(&app, 1, 1);
+    app.handle_mouse(dx, dy, true, true, None);
+    app.handle_mouse(dx, dy, false, true, None);
+    assert!(app.grid_sel.is_some());
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.grid_sel.is_none());
+    assert_eq!(app.screen, Screen::Grid);
 }
 
 #[test]

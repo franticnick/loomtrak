@@ -25,6 +25,9 @@ impl App {
                 self.pattern_sel = None;
                 self.pattern_drag_active = false;
                 self.pattern_drag_moved = false;
+                self.grid_sel = None;
+                self.grid_drag_active = false;
+                self.grid_drag_moved = false;
                 self.map_drag_active = false;
                 self.map_drag_moved = false;
                 self.map_drag_changed = false;

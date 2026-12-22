@@ -83,8 +83,9 @@ discoverable.
     Choose the target start channel on setup (occupied channels are overwritten),
     start from the demo groups or five built-in procedural drum kits, toggle C-4
     notes straight into the pattern, swap column instruments independently, and
-    append/remove only the last column. Steps are ordinary pattern data and export
-    to XM/MOD normally.
+    append/remove only the last column, and Shift-drag a beat block to copy it
+    and left-click another cell to paste it there. Steps are ordinary pattern
+    data and export to XM/MOD normally.
 
     [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-shiftf5-ctrlshiftb)
 

@@ -28,6 +28,15 @@ Highlights and license footer).
     removes only the last one (minimum one column, tail-only to keep channels
     aligned); 16-row pages (`PgUp`/`PgDn`/wheel) cover bars; ten columns fit at
     once with horizontal scroll; `NEW PAT` starts a fresh pattern/order.
+  - **Beat copy/paste:** `Shift`+drag (or `Shift`+arrows) selects a rectangular
+    block of GRID steps without toggling them, highlighted blue/cyan.
+    `Ctrl+C`/`Ctrl+X` copy/cut the on/off beat pattern and `Ctrl+V` pastes at
+    the cursor; after copying, a plain left click on another cell pastes the
+    block anchored there (on steps write `C-4` + destination column instrument,
+    off steps clear matching destination hits; the selection follows the pasted
+    block so clicks keep stamping until `Esc`). Paste clips to the current
+    16-step page and last column, is one undoable pattern edit when cells
+    change, and `Esc` clears the selection before leaving the screen.
   - **Preview:** while on GRID, `F5` / top-bar `PLAY` loops only the current
     16-step page with only GRID channels audible; `F6` / top-bar `PTN` / the
     **PLAY PAT** button loops the full current pattern with all channels;
@@ -100,7 +109,7 @@ Highlights and license footer).
 - **Docs, help and tests:** updated contextual F1 help, MANUAL hints, tutorial
   text, CLI help, README, User Guide, Reference and docs site; refreshed all
   screenshots and added GRID setup/editor, channel/instrument groups, Add
-  Instrument and song dialog screenshots. Suite: **206 tests (112 library + 94
+  Instrument and song dialog screenshots. Suite: **208 tests (112 library + 96
   UI)**.
 
 ## v0.8.0 — 2026-12-21

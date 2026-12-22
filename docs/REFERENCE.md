@@ -720,6 +720,10 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 | Click setup group | Create GRID from that sidebar instrument group at the target start channel (overwrites occupied channels; creates matching channel group) |
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/channel group/GRID |
 | Click a step / `Space` / `Enter` | Toggle a C-4 note + column instrument in the current pattern |
+| `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (page-local columns x steps) |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` at cursor) |
+| Left click after copying | Paste the copied block anchored at the clicked cell (selection follows the pasted block; click again to stamp) |
+| `Esc` | Clear the GRID selection before leaving the screen |
 | Column header (`CHxx-II`) / `PICK` / `I` | Open the instrument picker for that column |
 | `+ COL` / `Insert` | Append one column at the right end using the selected instrument (appends one channel) |
 | `- LAST` / `Delete` / `Backspace` | Remove the last (rightmost) column and trailing channel (only at the end; at least one column remains) |
@@ -763,6 +767,17 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   writes/clears an ordinary `C-4` note + the column instrument on the column's
   channel (existing unrelated effects are preserved; steps belonging to another
   instrument are left alone when turning off). All step edits are undoable.
+- **Beat selection & clipboard:** `Shift`+drag (or `Shift`+arrows) selects a
+  page-local block without toggling steps. `Ctrl+C`/`Ctrl+X` store the on/off
+  step pattern (`GridClip`) and optionally clear the source hits as one pattern
+  undo step; `Ctrl+V` pastes at the cursor, and a plain left click on another
+  cell pastes anchored there (the selection moves to the pasted block so clicks
+  keep stamping). On steps write `C-4` + the destination column's instrument
+  (preserving destination effects); off steps clear matching destination hits
+  inside the block and leave unrelated events alone. Paste clips to the current
+  16-step page and last column and records a single `GRID paste` undo step when
+  cells change. `Esc` clears the selection first, the clipboard persists, and
+  changing pages/tabs/grids clears the selection.
 - **Column instruments:** the picker lists all 128 slots; applying a new
   instrument remaps existing hits on that column's channel to the new instrument
   and updates the GRID column without altering sidebar instrument groups.
@@ -1184,7 +1199,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (206 tests)
+cargo test                 # library unit tests + UI integration tests (208 tests)
 cargo build --release
 ```
 

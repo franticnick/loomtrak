@@ -1054,6 +1054,27 @@ impl App {
                 }
                 return;
             }
+            if self.screen == Screen::Grid {
+                match key {
+                    Key::C => {
+                        self.grid_copy_selection(false);
+                        return;
+                    }
+                    Key::X => {
+                        self.grid_copy_selection(true);
+                        return;
+                    }
+                    Key::V => {
+                        self.grid_paste();
+                        return;
+                    }
+                    Key::A => {
+                        self.grid_select_all();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             if self.screen == Screen::Pattern {
                 if key == Key::P {
                     self.open_pattern_tools();
@@ -1204,6 +1225,13 @@ impl App {
             if self.num_edit.is_some() || self.selected_field.is_some() {
                 self.num_edit = None;
                 self.selected_field = None;
+                return;
+            }
+            if self.screen == Screen::Grid && (self.grid_sel.is_some() || self.grid_drag_active) {
+                self.grid_sel = None;
+                self.grid_drag_active = false;
+                self.grid_drag_moved = false;
+                self.set_status("GRID selection cleared");
                 return;
             }
             if self.pattern_sel.is_some() {
@@ -2795,6 +2823,13 @@ impl App {
             return;
         }
 
+        if self.dialog.is_none() && self.screen == Screen::Grid {
+            if self.handle_grid_mouse(x, y, down, clicked, released, shift) {
+                self.mouse_prev_down = down;
+                return;
+            }
+        }
+
         if self.handle_scrollbar_mouse(x, y, down, clicked, released) {
             self.mouse_prev_down = down;
             return;
@@ -3382,7 +3417,7 @@ impl App {
         }
     }
 
-    fn handle_grid_key(&mut self, key: Key, _shift: bool, ctrl: bool) {
+    fn handle_grid_key(&mut self, key: Key, shift: bool, ctrl: bool) {
         if ctrl {
             return;
         }
@@ -3395,11 +3430,36 @@ impl App {
             }
             return;
         }
+        let delta = match key {
+            Key::Up => Some((-1, 0)),
+            Key::Down => Some((1, 0)),
+            Key::Left => Some((0, -1)),
+            Key::Right => Some((0, 1)),
+            _ => None,
+        };
+        if let Some((dr, dc)) = delta {
+            if shift {
+                if self.grid_sel.is_none() {
+                    let (col, row) = (self.grid_col, self.grid_row);
+                    self.grid_sel = Some(GridSelection {
+                        anchor_col: col,
+                        anchor_row: row,
+                        col,
+                        row,
+                    });
+                }
+                self.grid_move_selection(dr, dc);
+                if let Some(sel) = self.grid_sel.as_mut() {
+                    sel.col = self.grid_col;
+                    sel.row = self.grid_row;
+                }
+            } else {
+                self.grid_sel = None;
+                self.grid_move_selection(dr, dc);
+            }
+            return;
+        }
         match key {
-            Key::Up => self.grid_move_selection(-1, 0),
-            Key::Down => self.grid_move_selection(1, 0),
-            Key::Left => self.grid_move_selection(0, -1),
-            Key::Right => self.grid_move_selection(0, 1),
             Key::Space | Key::Enter => {
                 let (col, row) = (self.grid_col, self.grid_row);
                 self.grid_toggle_step(col, row);
@@ -3411,6 +3471,138 @@ impl App {
             Key::PageDown => self.grid_page_step(1),
             _ => {}
         }
+    }
+
+    /// Map a screen coordinate to a visible GRID `(column, step)` cell.
+    fn grid_cell_at(&self, x: i32, y: i32) -> Option<(usize, usize)> {
+        let eng = self.lock();
+        let grid = eng.module.grid.as_ref()?;
+        let total_cols = grid.columns.len();
+        if total_cols == 0 {
+            return None;
+        }
+        let visible_cols = total_cols.min(crate::grid::GRID_VISIBLE_COLS);
+        let rows_h = crate::grid::GRID_STEPS as i32 * GRID_ROW_H;
+        if x < GRID_COL_X
+            || x >= GRID_COL_X + visible_cols as i32 * GRID_COL_PITCH
+            || y < GRID_ROWS_Y
+            || y >= GRID_ROWS_Y + rows_h
+        {
+            return None;
+        }
+        let step = ((y - GRID_ROWS_Y) / GRID_ROW_H) as usize;
+        let vis = ((x - GRID_COL_X) / GRID_COL_PITCH) as usize;
+        let scroll = self
+            .grid_col_scroll
+            .min(total_cols.saturating_sub(crate::grid::GRID_VISIBLE_COLS));
+        let col = (scroll + vis).min(total_cols - 1);
+        Some((col, step))
+    }
+
+    /// Shift+drag selects a GRID beat block; after Ctrl+C a plain left click on
+    /// another cell pastes the copied block there. Returns true when the event
+    /// was consumed by GRID selection/paste/step handling.
+    fn handle_grid_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+        shift: bool,
+    ) -> bool {
+        if self.screen != Screen::Grid || self.lock().module.grid.is_none() {
+            self.grid_drag_active = false;
+            self.grid_drag_moved = false;
+            return false;
+        }
+        if self.grid_drag_active {
+            if down {
+                if let Some((col, row)) = self.grid_cell_at(x, y) {
+                    let mut moved = false;
+                    if let Some(sel) = self.grid_sel.as_mut() {
+                        if sel.col != col || sel.row != row {
+                            sel.col = col;
+                            sel.row = row;
+                            moved = true;
+                        }
+                    }
+                    self.grid_col = col;
+                    self.grid_row = row;
+                    let total_cols = self
+                        .lock()
+                        .module
+                        .grid
+                        .as_ref()
+                        .map(|g| g.columns.len())
+                        .unwrap_or(0);
+                    self.grid_ensure_col_scroll(col, total_cols);
+                    if moved {
+                        self.grid_drag_moved = true;
+                    }
+                }
+            }
+            if released {
+                if self.grid_drag_moved {
+                    if let Some(sel) = self.grid_sel {
+                        let (c0, c1, r0, r1) = sel.bounds();
+                        self.set_status(format!(
+                            "Selected {} cols x {} steps GRID block (Ctrl+C copy, Ctrl+X cut, click to paste)",
+                            c1 - c0 + 1,
+                            r1 - r0 + 1
+                        ));
+                    }
+                } else {
+                    self.grid_sel = None;
+                }
+                self.grid_drag_active = false;
+                self.grid_drag_moved = false;
+            }
+            return true;
+        }
+        if !clicked {
+            return false;
+        }
+        let Some((col, row)) = self.grid_cell_at(x, y) else {
+            return false;
+        };
+        let total_cols = self
+            .lock()
+            .module
+            .grid
+            .as_ref()
+            .map(|g| g.columns.len())
+            .unwrap_or(0);
+        if total_cols == 0 {
+            return false;
+        }
+        if shift {
+            let (anchor_col, anchor_row) = match self.grid_sel {
+                Some(sel) => (sel.anchor_col, sel.anchor_row),
+                None => (col, row),
+            };
+            self.grid_sel = Some(GridSelection {
+                anchor_col,
+                anchor_row,
+                col,
+                row,
+            });
+            self.grid_drag_active = true;
+            self.grid_drag_moved = anchor_col != col || anchor_row != row;
+            self.grid_col = col;
+            self.grid_row = row;
+            self.grid_ensure_col_scroll(col, total_cols);
+            return true;
+        }
+        if self.grid_sel.is_some() && self.grid_clip.is_some() {
+            self.grid_paste_at(col, row);
+            return true;
+        }
+        if self.grid_sel.is_some() {
+            self.grid_sel = None;
+        }
+        self.grid_toggle_step(col, row);
+        true
     }
 
     fn handle_arranger_mouse(

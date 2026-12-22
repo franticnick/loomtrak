@@ -130,6 +130,16 @@ pub fn pat_channel_from_thumb_x(thumb_x: i32, total_channels: usize) -> usize {
     ((rel as f32 / span as f32) * max_scroll as f32).round() as usize
 }
 
+// GRID screen geometry (shared by rendering and mouse hit-testing).
+pub const GRID_COL_X: i32 = 54;
+pub const GRID_COL_PITCH: i32 = 60;
+pub const GRID_COL_W: i32 = 58;
+pub const GRID_COL_HEADER_Y: i32 = 202;
+pub const GRID_COL_HEADER_H: i32 = 14;
+pub const GRID_ROWS_Y: i32 = 218;
+pub const GRID_ROW_H: i32 = 16;
+pub const GRID_CELL_H: i32 = 14;
+
 // Instrument editor.
 pub const INS_GRAPH_X: i32 = 8;
 pub const INS_GRAPH_Y: i32 = 178;

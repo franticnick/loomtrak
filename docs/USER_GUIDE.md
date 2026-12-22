@@ -782,6 +782,10 @@ and export to XM/MOD like any other tracker data — no special playback engine.
 |---|---|
 | **GRID CHANNELS** `<` / `>` / **AUTO** (setup) | Choose the target start channel (`Left`/`Right`, `Home` resets AUTO); occupied target channels are overwritten |
 | Click a step cell | Toggle a C-4 note + the column's instrument at that pattern row (undoable) |
+| `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (blue/cyan highlight) |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` pastes at the cursor) |
+| Left click after copying | Paste the copied block anchored at the clicked cell (the selection moves to the pasted block, so clicks stamp it again until `Esc`) |
+| `Esc` | Clear the GRID selection (stays on GRID; `Esc` again returns to Pattern) |
 | Column header (`CHxx-II`) / **PICK** / `I` | Open the instrument picker for that column (click a slot or press Enter; Esc cancels) |
 | **`+ COL`** / `Insert` | Append one column at the right end of the grid using the currently selected instrument |
 | **`- LAST`** / `Delete` / `Backspace` | Remove the **last** (rightmost) column and its trailing channel |
@@ -804,6 +808,17 @@ and export to XM/MOD like any other tracker data — no special playback engine.
   together with the whole pattern, press **F6** / top-bar **PTN** / the GRID
   **`PLAY PAT`** button instead: that loops the full pattern with every channel
   audible and no row filter.
+- **Beat copy/paste:** hold `Shift` and drag across step cells to select a
+  block of columns and steps (no steps toggle while selecting; `Shift`+arrows
+  extends from the cursor too). `Ctrl+C` copies the block's on/off beat pattern
+  and `Ctrl+X` cuts it (clearing the selected hits in one undo step). After
+  copying, a plain **left click** on another cell pastes the block anchored
+  there: on steps write C-4 hits using each destination column's instrument, and
+  off steps clear matching destination steps inside the block (unrelated
+  events are left alone). The selection follows the pasted block, so clicking
+  other cells stamps the beat again; `Esc` clears the selection (the clipboard
+  remains for `Ctrl+V`). Pasting clips at the current 16-step page and last
+  column, and is a single undoable pattern edit.
 - **Layout & headers:** the step gutter lists ordinary pattern row numbers
   (`00`–`0F` per page) top-to-bottom with beat bands every four rows; each
   column header shows `CHxx-II` (channel and instrument slot), and the strip

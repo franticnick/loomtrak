@@ -552,20 +552,20 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
     i("GRID controls", "Setup: set start channel with < >/AUTO, then pick a group or kit (occupied channels are overwritten). Editor: +COL/-LAST, PICK, pages, NEW PAT; F5/Play=grid page, F6/PTN or PLAY PAT=full pattern."),
-    i("Column grid", "Each column = one channel + instrument (header CHxx-II); click a 16-step cell to toggle a C-4 pattern note. Column headers open the instrument picker."),
-    i("Rows & columns", "Rows run top-to-bottom like Pattern. Columns append/remove only at the last (rightmost) column; each maps to a contiguous grouped channel. All edits are ordinary undoable pattern/module changes."),
-    i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and the selected GRID column/row."),
+    i("Column grid", "Each column = one channel + instrument (header CHxx-II); click a 16-step cell to toggle a C-4 pattern note. Shift+drag selects a beat block; after Ctrl+C, left-click another cell to paste it there (off steps clear matching destination steps). Column headers open the instrument picker."),
+    i("Rows & columns", "Rows run top-to-bottom like Pattern. Columns append/remove only at the last (rightmost) column; each maps to a contiguous grouped channel. Copy/cut/paste blocks with Ctrl+C/X/V (clipped to the page); all edits are ordinary undoable pattern/module changes."),
+    i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and the selected GRID column/row. Esc clears a GRID selection before leaving the screen."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
     k("F5 / Play", "Preview GRID page only"),
     k("F6 / PTN", "Play full pattern"),
-    k("Left/Right", "Target / editor column"),
-    k("Up/Down", "Move step row"),
+    k("Arrows", "Move; Shift = select block"),
     k("Space / Enter", "Toggle selected step"),
+    k("Ctrl+C / X / V", "Copy/cut/paste; click places"),
     k("I", "Pick column instrument"),
     k("Ins / Del", "Append / remove last column"),
-    k("PgUp / PgDn", "Previous / next page"),
+    k("PgUp / PgDn", "Page; Esc clears selection"),
 ];
 
 static VIS_BLOCKS: &[HelpBlock] = &[

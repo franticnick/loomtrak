@@ -205,7 +205,10 @@ mode.
   appended or removed at the last (rightmost) column to avoid channel
   shuffling; ten columns fit on screen at once and wider grids scroll
   horizontally (Shift+wheel, horizontal scroll, or moving the selection);
-  pages navigate 16-row bars; changes are undoable. Pressing PLAY/F5 on GRID
+  pages navigate 16-row bars; Shift+drag (or Shift+arrows) selects a beat
+  block, Ctrl+C/X/V copies/cuts/pastes it, and left-clicking another cell
+  pastes the copied block there (Esc clears the selection); changes are
+  undoable. Pressing PLAY/F5 on GRID
   loop-previews only the current 16-step page with only the GRID channels
   audible (other channels/song order stay silent; STOP ends it). F6/PTN or the
   GRID **PLAY PAT** button loops the full current pattern with all channels
@@ -432,7 +435,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 206 tests: 112 unit + 94 UI integration
+cargo test                     # 208 tests: 112 unit + 96 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -567,7 +570,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    94 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    96 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -601,7 +604,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 206 tests: 112 library unit tests + 94 UI integration tests
+cargo test          # 208 tests: 112 library unit tests + 96 UI integration tests
 cargo test --release
 cargo build --release
 ```

@@ -9,14 +9,6 @@ const GRID_PANEL_X: i32 = 8;
 const GRID_PANEL_Y: i32 = 146;
 const GRID_PANEL_W: i32 = MAIN_W - 16;
 const GRID_PANEL_H: i32 = 348;
-const GRID_COL_X: i32 = 54;
-const GRID_COL_PITCH: i32 = 60;
-const GRID_COL_W: i32 = 58;
-const GRID_COL_HEADER_Y: i32 = 202;
-const GRID_COL_HEADER_H: i32 = 14;
-const GRID_ROWS_Y: i32 = 218;
-const GRID_ROW_H: i32 = 16;
-const GRID_CELL_H: i32 = 14;
 
 fn instrument_display_name(ins: &Instrument) -> &str {
     if !ins.name.is_empty() {
@@ -201,6 +193,7 @@ fn draw_grid_editor(
     let y0 = GRID_PANEL_Y + 14;
     let total_cols = grid.columns.len();
     let sel_col = app.grid_col.min(total_cols.saturating_sub(1));
+    let sel_bounds = app.grid_sel.map(|s| s.bounds());
 
     f.text(
         x0,
@@ -383,6 +376,9 @@ fn draw_grid_editor(
             let sy = ry + 1;
             let on = grid_dom::read_step(module, pat_idx, col_idx, page, row);
             let selected_cell = selected_row && col_idx == sel_col;
+            let in_sel = sel_bounds.is_some_and(|(c0, c1, r0, r1)| {
+                col_idx >= c0 && col_idx <= c1 && row >= r0 && row <= r1
+            });
             let base = if !valid {
                 0x04080C
             } else if row % 4 == 0 {
@@ -396,13 +392,21 @@ fn draw_grid_editor(
             } else {
                 0x0C1828
             };
-            let bg = if on { 0x123D2B } else { base };
+            let bg = if on {
+                0x123D2B
+            } else if in_sel {
+                0x0D2B55
+            } else {
+                base
+            };
             f.fill(sx, sy, GRID_COL_W, GRID_CELL_H, bg);
             if on {
                 f.fill(sx + 4, sy + 3, GRID_COL_W - 8, GRID_CELL_H - 6, LGREEN);
             }
             let border = if selected_cell {
                 YELLOW
+            } else if in_sel {
+                LCYAN
             } else if on {
                 LGREEN
             } else if !valid {
@@ -427,13 +431,13 @@ fn draw_grid_editor(
     f.text(
         x0,
         GRID_PANEL_Y + GRID_PANEL_H + 4,
-        "Click=step Arrows=row/col Play=page I=pick Ins=+col Del=-last Pg=page",
+        "Click=step  Shift+Drag=select  Ctrl+C/X/V=copy/cut/paste  Esc=clear",
         DGRAY,
     );
     f.text(
         x0,
         GRID_PANEL_Y + GRID_PANEL_H + 16,
-        "Shift+Wheel=columns  F6=full pattern",
+        "Arrows=row/col Pg=page I=pick Ins/Del=col Shift+Wheel=cols F6=full pat",
         DGRAY,
     );
     let credit = "Kits: ShAIWhisperer's LoomTrak fork (MIT)";
