@@ -57,7 +57,8 @@ pause/resume, and **`F8`** to stop.
 ## 2. The screen at a glance
 
 - **Top bar:** LoomTrak logo, engine badge (`XM-LIN` / `PT-AMI`), song name
-  (click the title to open the **Songs in Folder** picker; press `I` for Song
+  (click the title to open the **Song / Songs in Folder** dialog with new/save/
+  save-as/project/export actions and the folder picker; press `I` for Song
   Info), transport buttons **PLAY**, **PTN**,
   **STOP**, **PAUSE/RESUME**, **REC**, transport state, **`RESCAN`** (reconnect
   MIDI inputs), **`PAT WAV`** (export the current pattern as WAV once) and the
@@ -1028,17 +1029,22 @@ LoomTrak includes eight built-in palette presets:
 - **`F9` Open:** file browser lists `.xm`, `.mod`, `.s3m`, `.it` and
   `.loomtrak`. Enter or click opens; Backspace goes to parent; Tab switches
   list/filename in save dialogs.
-- **Previous / next song in the folder:** when the song has a file path, click
-  the song title in the top bar to open the **SONGS IN FOLDER** picker and click a row
-  (or press `Enter`) to load it — `*` marks the loaded song; `I` or **INFO**
-  opens Song Info. You can also use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>`
-  buttons just before **PLAY** in the top bar, or **< PREV** / **NEXT >** in
-  Song Info to step through every supported module/project in the same folder
-  (`.xm`, `.mod`, `.s3m`, `.it`, `.loomtrak`). Navigation wraps around; Song
-  Info shows `song 4 of 12` and the status bar shows the position after loading.
-  Unsaved changes are confirmed first. If a song is playing when you step or
-  pick, the new song starts playing too in the same mode (Song, Pattern loop or
-  Jam); a paused or stopped song stays silent.
+- **Song dialog & previous / next song in the folder:** click the song title in
+  the top bar to open the **SONG / SONGS IN FOLDER** dialog. It works for
+  unsaved songs too and provides **NEW SONG** (`N`, confirms discarding
+  unsaved edits), **SAVE** (`S`, quick-saves to the current path/format or opens
+  Save XM), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`, `.loomtrak`),
+  **EXPORT WAV** (`W`), **EXPORT MOD** (`M`) and **PAT WAV** (`T`), alongside
+  the folder list: when the song has a saved path, click a row (or press
+  `Enter`) to load it — `*` marks the loaded song; `I` or **INFO** opens Song
+  Info. You can also use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>` buttons just
+  before **PLAY** in the top bar, or **< PREV** / **NEXT >** in Song Info to
+  step through every supported module/project in the same folder (`.xm`,
+  `.mod`, `.s3m`, `.it`, `.loomtrak`). Navigation wraps around; Song Info shows
+  `song 4 of 12` and the status bar shows the position after loading. Unsaved
+  changes are confirmed first. If a song is playing when you step or pick, the
+  new song starts playing too in the same mode (Song, Pattern loop or Jam); a
+  paused or stopped song stays silent.
 - **Opening S3M and IT songs:** Scream Tracker 3 and Impulse Tracker modules
   are converted into LoomTrak's XM engine as they load: notes, instruments,
   samples (including IT 2.14/2.15 compressed ones), envelopes, channel panning

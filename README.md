@@ -278,14 +278,16 @@ mode.
   `--theme NAME` for a single launch. Presets are original palette interpretations with
   neutral names — no logos, fonts, artwork or UI layouts are copied, and
   LoomTrak is independent of any classic hardware or tracker rights holders.
-- **Folder song browsing** — click the song title in the top bar to open the
-  **SONGS IN FOLDER** picker and click any row to load it; `Ctrl+PgUp` /
-  `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY**, or **< PREV** /
-  **NEXT >** in Song Info (`I`) step through every supported module/project in
-  the same folder (wraps around; position shown in Song Info and the status bar;
-  unsaved changes are confirmed first). If a song is playing when you step or
-  pick, the new song starts playing too (same Song/Pattern/Jam mode; paused or
-  stopped stays silent).
+- **Song dialog & folder browsing** — click the song title in the top bar to
+  open the **SONG / SONGS IN FOLDER** dialog (also for unsaved songs) with
+  **NEW SONG**, **SAVE**, **SAVE AS XM**, **SAVE PROJECT**, **EXPORT WAV**,
+  **EXPORT MOD** and **PAT WAV** actions plus the folder song picker: click any
+  row to load it, or use `Ctrl+PgUp` / `Ctrl+PgDn`, the `<` / `>` buttons just
+  before **PLAY**, or **< PREV** / **NEXT >** in Song Info (`I`) to step
+  through every supported module/project in the same folder (wraps around;
+  position shown in Song Info and the status bar; unsaved changes are confirmed
+  first). If a song is playing when you step or pick, the new song starts
+  playing too (same Song/Pattern/Jam mode; paused or stopped stays silent).
 - **Instant order jumps** — while playing, double-click an order in the deck
   ORDER list or the F12 Orders screen to switch playback immediately: Song
   jumps to that order from row 0, Pattern loop switches to that order's
@@ -340,7 +342,7 @@ mode.
 | ![Visualizer](assets/screenshots/visualizer.png) | ![Lane Source picker](assets/screenshots/lane-picker.png) |
 | Visualizer: channel scopes, 40-band spectrum and stereo vectorscope | Song Arranger lane source picker |
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
-| Songs in Folder picker: click the top-bar title to switch songs in the same folder | Import Notes: S3M/IT conversion notes opened from Song Info |
+| Song/folder dialog: new, save, save as, project, export + folder picker | Import Notes: S3M/IT conversion notes opened from Song Info |
 
 **Eight built-in colour themes** (top row: Classic VGA, Green Phosphor, Amber
 Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,

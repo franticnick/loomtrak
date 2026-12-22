@@ -115,7 +115,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `F5` / `F6` / `F7` / `F8` | Play song / Play pattern / Play from cursor order+row / Stop |
 | `P` or `Pause`, or top-bar `PAUSE`/`RESUME` | Pause / resume playback in place (position, row, tick, envelopes and sample offsets freeze; audio goes silent until resumed) |
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
-| Click the song title in the top bar | Open the **Songs in Folder** picker: sorted supported modules/projects in the current folder; click a row or press Enter to load it (same auto-play/unsaved rules as folder stepping); its **INFO** button or `I` opens Song Info |
+| Click the song title in the top bar | Open the **Song / Songs in Folder** dialog (also for unsaved songs): **NEW SONG** (`N`), **SAVE** (`S`), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`), **PAT WAV** (`T`), plus the sorted folder song list (click a row or press Enter to load; same auto-play/unsaved rules); **INFO**/`I` opens Song Info |
 | `Ctrl+Shift+T` | Cycle the colour theme preset (also the top-bar **THEME** button before `? F1`); status bar shows the name |
 | `F9` / `F10` / `F11` | Open module / Save module as XM / Export song to WAV |
 | `Ctrl+Shift+W` or top-bar `PAT WAV` | Export only the current pattern to WAV once |
@@ -300,7 +300,8 @@ overlay for the selected `--screen` in headless screenshots.
 ### Song info and author metadata
 
 Press `I` to open **Song Info** (clicking the song title in the top bar opens
-the **Songs in Folder** picker instead; its INFO button or `I` opens Song Info). It
+the **Song / Songs in Folder** dialog instead; its INFO button or `I` opens
+Song Info). It
 shows the module name, author/tracker field, format (`.xm`, `.mod`, `.s3m`,
 `.it`, `.loomtrak` or unsaved), source path and file size, modified state, frequency
 engine, channel count, speed/BPM, pattern/order counts, used instruments and
@@ -313,9 +314,10 @@ reachable with `--dialog notes`).
 When the loaded song has a file path, the **Folder** row shows its position
 among the supported modules/projects in the same folder (for example
 `song 4 of 12`), and **< PREV** / **NEXT >** step through them. Clicking the
-song title in the top bar opens the **Songs in Folder** picker (list sorted
-like the file browser, `*` marks the loaded song; click a row or press Enter to
-load it), while the `<` / `>` buttons just before **PLAY** and
+song title in the top bar opens the **Song / Songs in Folder** dialog (new,
+save, save-as/project and export actions plus the folder list sorted like the
+file browser, `*` marks the loaded song; click a row or press Enter to load
+it), while the `<` / `>` buttons just before **PLAY** and
 `Ctrl+PageUp` / `Ctrl+PageDown` step through the folder directly; navigation
 wraps around, rescans the folder on each step, and asks before
 discarding unsaved changes. If the current song is actively playing, the newly

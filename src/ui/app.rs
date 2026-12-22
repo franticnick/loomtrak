@@ -446,6 +446,20 @@ pub enum Action {
     SongListOpen(usize),
     SongListInfo,
     SongListClose,
+    /// Start a new empty module from the song/title dialog.
+    SongListNew,
+    /// Quick-save the current module/path from the song/title dialog.
+    SongListSave,
+    /// Open Save As (XM) from the song/title dialog.
+    SongListSaveAs,
+    /// Open Save Project (.loomtrak) from the song/title dialog.
+    SongListSaveProject,
+    /// Open song WAV export from the song/title dialog.
+    SongListExportWav,
+    /// Open song MOD export from the song/title dialog.
+    SongListExportMod,
+    /// Open current-pattern WAV export from the song/title dialog.
+    SongListExportPatternWav,
     OpenTutorial,
     TutorialPrev,
     TutorialNext,

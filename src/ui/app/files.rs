@@ -603,6 +603,21 @@ impl App {
         }
     }
 
+    /// Create a new empty song, asking first when the current module has
+    /// unsaved edits. Used by Ctrl+N and the song/title dialog.
+    pub fn request_new_module(&mut self) {
+        self.dialog = None;
+        if self.module_modified() {
+            self.dialog = Some(Dialog::Confirm {
+                title: "New module".into(),
+                message: "Discard unsaved changes and start a new module?".into(),
+                action: ConfirmAction::NewModule,
+            });
+        } else {
+            self.new_module();
+        }
+    }
+
     pub fn new_module(&mut self) {
         let module = Module::new(4);
         {
@@ -683,19 +698,29 @@ impl App {
         }));
     }
 
-    /// Open the folder song picker (clicking the top-bar song title).
+    /// Open the song/folder dialog (clicking the top-bar song title): song
+    /// actions plus the folder picker when the module has a saved path.
     pub fn open_song_list(&mut self) {
-        let Some(path) = self.lock().module.path.clone() else {
-            // An unsaved module has no folder to browse; keep Song Info here.
-            self.open_song_info();
-            return;
+        let path = self.lock().module.path.clone();
+        let (files, current, selected, scroll, dir) = if let Some(path) = &path {
+            let files = sibling_module_files(path);
+            let pos = sibling_module_position(&files, path);
+            let selected = pos.unwrap_or(0);
+            let scroll = visible_scroll_offset(0, selected, files.len(), SONG_LIST_VISIBLE);
+            let dir = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf();
+            (files, pos, selected, scroll, dir)
+        } else {
+            let dir = if self.last_dir.is_dir() {
+                self.last_dir.clone()
+            } else {
+                std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+            };
+            (Vec::new(), None, 0, 0, dir)
         };
-        let files = sibling_module_files(&path);
-        if files.is_empty() {
-            self.open_song_info();
-            return;
-        }
-        let pos = sibling_module_position(&files, &path);
         let names = files
             .iter()
             .map(|p| {
@@ -704,17 +729,10 @@ impl App {
                     .unwrap_or_else(|| p.display().to_string())
             })
             .collect();
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .to_path_buf();
-        let selected = pos.unwrap_or(0);
-        let scroll = visible_scroll_offset(0, selected, files.len(), SONG_LIST_VISIBLE);
         self.dialog = Some(Dialog::SongList(SongListState {
             entries: files,
             names,
-            current: pos,
+            current,
             selected,
             scroll,
             dir,

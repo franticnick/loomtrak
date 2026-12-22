@@ -344,6 +344,31 @@ impl App {
                 self.dialog = None;
                 self.set_status("Song list closed");
             }
+            Action::SongListNew => self.request_new_module(),
+            Action::SongListSave => {
+                self.dialog = None;
+                self.quick_save();
+            }
+            Action::SongListSaveAs => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::SaveModule);
+            }
+            Action::SongListSaveProject => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::SaveProject);
+            }
+            Action::SongListExportWav => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::ExportWav);
+            }
+            Action::SongListExportMod => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::ExportMod);
+            }
+            Action::SongListExportPatternWav => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::ExportPatternWav);
+            }
             Action::OpenTutorial => {
                 let total = tutorial::step_count();
                 if total > 0 {

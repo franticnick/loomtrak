@@ -520,34 +520,71 @@ pub(super) fn draw_import_notes_modal(
 
 pub(super) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: &mut Vec<Hotspot>) {
     let w = 520;
-    let h = 300;
+    let h = 350;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
-    modal_frame(f, spots, x, y, w, h, "SONGS IN FOLDER");
+    modal_frame(f, spots, x, y, w, h, "SONG / SONGS IN FOLDER");
     let total = state.entries.len();
     let visible = SONG_LIST_VISIBLE;
     let scroll = visible_scroll_offset(state.scroll, state.selected, total, visible);
     let first = if total == 0 { 0 } else { scroll + 1 };
     let last = (scroll + visible).min(total);
-    f.text_lim(
-        x + 10,
-        y + 22,
-        &format!(
+    let header = if total == 0 {
+        format!(
+            "{}   -   no folder songs   (use SAVE / SAVE AS)",
+            state.dir.display()
+        )
+    } else {
+        format!(
             "{}   -   {}-{} of {}   (click a song or Enter)",
             state.dir.display(),
             first,
             last,
             total
-        ),
-        LGRAY,
-        ((w - 20) / 8) as usize,
-    );
+        )
+    };
+    f.text_lim(x + 10, y + 22, &header, LGRAY, ((w - 20) / 8) as usize);
+
+    // Song file actions, available even before the module has a saved path.
+    let mut ax = x + 10;
+    for (label, action) in [
+        ("NEW SONG [N]", Action::SongListNew),
+        ("SAVE [S]", Action::SongListSave),
+        ("SAVE AS XM [A]", Action::SongListSaveAs),
+        ("SAVE PROJECT [P]", Action::SongListSaveProject),
+    ] {
+        let bw = label.chars().count() as i32 * 8 + 8;
+        f.button(ax, y + 38, bw, 16, label, WHITE, 0x000066, false);
+        spot(spots, ax, y + 38, bw, 16, action);
+        ax += bw + 6;
+    }
+    let mut ax = x + 10;
+    for (label, action) in [
+        ("EXPORT WAV [W]", Action::SongListExportWav),
+        ("EXPORT MOD [M]", Action::SongListExportMod),
+        ("PAT WAV [T]", Action::SongListExportPatternWav),
+    ] {
+        let bw = label.chars().count() as i32 * 8 + 8;
+        f.button(ax, y + 58, bw, 16, label, WHITE, 0x000066, false);
+        spot(spots, ax, y + 58, bw, 16, action);
+        ax += bw + 6;
+    }
+
     let lx = x + 10;
-    let ly = y + 36;
+    let ly = y + 84;
     let lw = w - 20;
     let lh = visible as i32 * SONG_LIST_ROW_H;
     f.fill(lx, ly, lw, lh, 0x000008);
     f.rect(lx, ly, lw, lh, PANEL_LINE_DIM);
+    if total == 0 {
+        f.text_lim(
+            lx + 12,
+            ly + lh / 2 - 4,
+            "No folder songs - use SAVE, SAVE AS or NEW.",
+            DGRAY,
+            ((lw - 24) / 8) as usize,
+        );
+    }
     for i in 0..visible {
         let idx = scroll + i;
         if idx >= total {

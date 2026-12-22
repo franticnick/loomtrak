@@ -291,7 +291,7 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.90, 0.715, 0.10, "STATUS BAR", Tone::Status),
 ];
 static PATTERN_ITEMS: &[HelpItem] = &[
-    i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME palettes; ? F1 help; title click = folder songs."),
+    i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME palettes; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, GRID, F12 Orders, MATRIX, JAM."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream through a soft red playhead band. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track; PLAY SEL or right-click plays the selected rows/channels."),
@@ -440,7 +440,7 @@ static ORDERS_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static ORDERS_ITEMS: &[HelpItem] = &[
-    i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck summary; F12 opens this Orders screen. Click the song title for the folder song picker."),
+    i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck summary; F12 opens this Orders screen. Click the song title for song actions and the folder picker."),
     i("Order list", "Slots show order, pattern, rows, events; * selected, > playing. Click/wheel; double-click while playing jumps (Song), loops the pattern (Pattern) or launches (Jam)."),
     i("Name", "Song name and Rename Module button. XM/MOD store 20 chars; .loomtrak projects keep the full name."),
     i("Timing & engine", "Channels/Speed/BPM/Restart steppers; click the engine button (or top badge) to switch XM linear / PT Amiga."),
@@ -864,35 +864,39 @@ static SONG_LIST_BLOCKS: &[HelpBlock] = &[
         0.00,
         0.00,
         1.00,
-        0.12,
-        "SONGS IN FOLDER HEADER + ?",
+        0.08,
+        "SONG / FOLDER HEADER + ?",
         Tone::Header,
     ),
-    b(0.00, 0.14, 1.00, 0.10, "FOLDER + POSITION", Tone::Accent),
+    b(0.00, 0.07, 1.00, 0.07, "FOLDER + POSITION", Tone::Accent),
+    b(0.00, 0.16, 1.00, 0.11, "SONG ACTIONS", Tone::Accent),
     b(
         0.00,
-        0.25,
+        0.29,
         1.00,
-        0.57,
+        0.60,
         "SONG LIST (click = open)",
         Tone::Panel,
     ),
-    b(0.00, 0.85, 1.00, 0.12, "INFO / CLOSE", Tone::Header),
+    b(0.00, 0.90, 1.00, 0.08, "INFO / CLOSE", Tone::Header),
 ];
 static SONG_LIST_ITEMS: &[HelpItem] = &[
-    i("Header", "Songs in Folder picker; opened by clicking the song title in the top bar (or F1 here); ? opens this help."),
-    i("Folder + position", "Current folder, visible row range and total supported modules/projects (.xm .mod .s3m .it .loomtrak)."),
-    i("Song list", "Sorted like the file browser; * marks the loaded song and the highlighted row is selected. Click a row or Enter opens it; keeps playing if music was playing."),
-    i("Footer actions", "INFO (I) opens Song Info for the loaded song; CLOSE (Esc) dismisses; Up/Down/PgUp/PgDn/Home/End move selection."),
+    i("Header", "Song actions + folder picker; opened by clicking the top-bar title (or F1 here); ? opens this help."),
+    i("Folder + position", "Current folder, row range and supported modules/projects; an unsaved song shows a save hint."),
+    i("Song actions", "NEW SONG (N), SAVE (S), SAVE AS XM (A), SAVE PROJECT (P), EXPORT WAV / MOD / PAT WAV."),
+    i("Song list", "Sorted like the file browser; * marks the loaded song. Click a row or Enter opens it; keeps playing if music was playing."),
+    i("Footer actions", "INFO (I) opens Song Info for the loaded song; CLOSE (Esc) dismisses; arrows/PgUp/PgDn/Home/End move selection."),
 ];
 static SONG_LIST_KEYS: &[HelpKey] = &[
     k("Up / Down", "Move selection"),
     k("PgUp / PgDn", "Page through songs"),
     k("Enter / click", "Open selected song"),
+    k("N / S / A", "New / Save / Save As XM"),
+    k("P / W / M / T", "Project / WAV / MOD / Pat WAV"),
     k("I", "Song Info of loaded song"),
     k("Esc", "Close list"),
 ];
-static SONG_LIST_SUMMARY: &str = "Pick another supported song from the current folder. Opening a song asks before discarding unsaved changes and keeps playing if music is playing.";
+static SONG_LIST_SUMMARY: &str = "Song actions (new, save, save as, project, export) plus a folder picker for switching songs. Opening a song asks before discarding unsaved changes and keeps playing if music is playing.";
 
 static IMPORT_NOTES_BLOCKS: &[HelpBlock] = &[
     b(
@@ -989,7 +993,7 @@ static INFO_BLOCKS: &[HelpBlock] = &[
     ),
 ];
 static INFO_ITEMS: &[HelpItem] = &[
-    i("Header", "SONG INFO overview and `?` help; opens with I (clicking the top-bar song title opens the folder song list)."),
+    i("Header", "SONG INFO overview and `?` help; opens with I (clicking the top-bar song title opens song actions and the folder picker)."),
     i("Identity", "Name, Author/Tracker, Format, Source path, file size/state and Folder position. XM/MOD store 20-char name and tracker fields."),
     i("Music stats", "Engine, channels/ticks/BPM, patterns used/orders/restart, instruments/samples/overrides and estimated length."),
     i("Footer actions", "Prev/Next (top-bar < > buttons, Ctrl+PgUp/PgDn) browse songs in the folder; NOTES shows S3M/IT import notes; Rename Name (N), Edit Author (T), Close (Esc/Enter/Space)."),
@@ -1331,8 +1335,8 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             keys: IMPORT_NOTES_KEYS,
         },
         HelpTarget::SongList => HelpTopic {
-            title: "SONGS IN FOLDER",
-            tagline: "Quick song picker for this folder",
+            title: "SONG / SONGS IN FOLDER",
+            tagline: "Song actions and folder picker",
             summary: SONG_LIST_SUMMARY,
             blocks: SONG_LIST_BLOCKS,
             items: SONG_LIST_ITEMS,

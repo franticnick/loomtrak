@@ -1194,12 +1194,14 @@ fn song_info_dialog_shows_metadata_and_edits_author_tracker() {
     assert!(app.dialog.is_none());
     assert_eq!(app.lock().module.name, "Info Song");
 
-    // Top-bar title click (no path -> Song Info fallback) and Esc/Close dismiss.
+    // Top-bar title click opens the song/folder dialog even without a path.
     assert!(click_spot(&mut app, Action::SongList));
-    assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
+    assert!(matches!(app.dialog, Some(Dialog::SongList(_))));
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
     assert!(click_spot(&mut app, Action::SongList));
+    assert!(click_spot(&mut app, Action::SongListInfo));
+    assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
     assert!(click_spot(&mut app, Action::SongInfoClose));
     assert!(app.dialog.is_none());
 }
@@ -6202,6 +6204,20 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     assert!(spots.iter().any(|h| h.action == Action::SongListOpen(2)));
     assert!(spots.iter().any(|h| h.action == Action::SongListInfo));
     assert!(spots.iter().any(|h| h.action == Action::SongListClose));
+    for action in [
+        Action::SongListNew,
+        Action::SongListSave,
+        Action::SongListSaveAs,
+        Action::SongListSaveProject,
+        Action::SongListExportWav,
+        Action::SongListExportMod,
+        Action::SongListExportPatternWav,
+    ] {
+        assert!(
+            spots.iter().any(|h| h.action == action),
+            "missing title/dialog action {action:?}"
+        );
+    }
 
     // Click a row to load it immediately (dialog closes).
     assert!(click_spot(&mut app, Action::SongListOpen(2)));
@@ -6262,13 +6278,108 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     assert!(matches!(app.dialog, Some(Dialog::SongInfo)));
     app.dialog = None;
 
-    // Esc closes the picker; no-path modules fall back to Song Info.
+    // Esc closes the dialog.
     app.execute_action(Action::SongList);
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
+
+    // Song actions: SAVE quick-saves the current path and closes the dialog.
+    app.lock().module.modified = true;
+    assert!(click_spot(&mut app, Action::SongList));
+    assert!(click_spot(&mut app, Action::SongListSave));
+    assert!(app.dialog.is_none());
+    assert!(!app.lock().module.modified);
+    assert!(app.status_message().unwrap_or("").contains("Saved"));
+
+    // SAVE AS XM and SAVE PROJECT open their file browsers.
+    assert!(click_spot(&mut app, Action::SongList));
+    assert!(click_spot(&mut app, Action::SongListSaveAs));
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.mode, FileMode::SaveModule);
+            assert!(st.filename.ends_with(".xm"));
+        }
+        other => panic!("expected Save XM dialog, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(click_spot(&mut app, Action::SongList));
+    assert!(click_spot(&mut app, Action::SongListSaveProject));
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::File(st)) if st.mode == FileMode::SaveProject
+    ));
+    app.handle_keys(&[Key::Escape], false, false);
+
+    // Export shortcuts open the matching file browsers.
+    for (key, mode) in [
+        (Key::W, FileMode::ExportWav),
+        (Key::M, FileMode::ExportMod),
+        (Key::T, FileMode::ExportPatternWav),
+    ] {
+        app.execute_action(Action::SongList);
+        app.handle_keys(&[key], false, false);
+        match &app.dialog {
+            Some(Dialog::File(st)) => assert_eq!(st.mode, mode),
+            other => panic!("expected export dialog for {mode:?}, got {other:?}"),
+        }
+        app.handle_keys(&[Key::Escape], false, false);
+    }
+
+    // NEW SONG asks before discarding modified work, then starts fresh.
+    app.lock().module.modified = true;
+    app.execute_action(Action::SongList);
+    assert!(click_spot(&mut app, Action::SongListNew));
+    match &app.dialog {
+        Some(Dialog::Confirm {
+            action: ConfirmAction::NewModule,
+            ..
+        }) => {}
+        other => panic!("expected New module confirmation, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert_eq!(app.lock().module.name, "List B");
+
+    // Unsaved modules open the same dialog with a save hint and no file rows.
     let mut unsaved = make_app(Module::new(4));
     assert!(click_spot(&mut unsaved, Action::SongList));
-    assert!(matches!(unsaved.dialog, Some(Dialog::SongInfo)));
+    match &unsaved.dialog {
+        Some(Dialog::SongList(st)) => {
+            assert!(st.entries.is_empty());
+            assert!(st.current.is_none());
+        }
+        other => panic!("expected song dialog for unsaved module, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = unsaved.lock();
+        render::render(&unsaved, &eng)
+    };
+    for action in [
+        Action::SongListNew,
+        Action::SongListSave,
+        Action::SongListSaveAs,
+        Action::SongListSaveProject,
+        Action::SongListExportWav,
+        Action::SongListExportMod,
+        Action::SongListExportPatternWav,
+    ] {
+        assert!(spots.iter().any(|h| h.action == action));
+    }
+    // SAVE on an unsaved module opens the Save XM browser with a default name.
+    assert!(click_spot(&mut unsaved, Action::SongListSave));
+    match &unsaved.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.mode, FileMode::SaveModule);
+            assert!(st.filename.ends_with(".xm"));
+        }
+        other => panic!("expected Save XM dialog, got {other:?}"),
+    }
+    unsaved.handle_keys(&[Key::Escape], false, false);
+    // NEW SONG on an unmodified module starts a fresh 4-channel module.
+    assert!(click_spot(&mut unsaved, Action::SongList));
+    assert!(click_spot(&mut unsaved, Action::SongListNew));
+    assert!(unsaved.dialog.is_none());
+    assert_eq!(unsaved.lock().module.channels, 4);
+    assert!(unsaved.status_message().unwrap_or("").contains("New empty"));
 }
 
 #[test]
@@ -6499,12 +6610,12 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x7ff6_7964_5b6d_6e80),
-        ("help", 0xc410_3535_34e4_1466),
+        ("help", 0xd48f_73c6_5202_b858),
         ("tutorial", 0x5aaa_9a8e_ee53_f269),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
         ("dialog_song_info", 0xeea0_60ef_ac64_7e5d),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
-        ("context_help_pattern", 0xd6e9_0404_cb66_be11),
+        ("context_help_pattern", 0x598b_e662_a005_0217),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();

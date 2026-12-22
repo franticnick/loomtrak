@@ -1140,15 +1140,7 @@ impl App {
                     return;
                 }
                 Key::N => {
-                    if self.module_modified() {
-                        self.dialog = Some(Dialog::Confirm {
-                            title: "New module".into(),
-                            message: "Discard unsaved changes and start a new module?".into(),
-                            action: ConfirmAction::NewModule,
-                        });
-                    } else {
-                        self.new_module();
-                    }
+                    self.request_new_module();
                     return;
                 }
                 Key::I => {
@@ -2390,6 +2382,13 @@ impl App {
                 self.open_song_list_entry(idx);
             }
             Key::I => self.open_song_info(),
+            Key::N => self.execute_action(Action::SongListNew),
+            Key::S => self.execute_action(Action::SongListSave),
+            Key::A => self.execute_action(Action::SongListSaveAs),
+            Key::P => self.execute_action(Action::SongListSaveProject),
+            Key::W => self.execute_action(Action::SongListExportWav),
+            Key::M => self.execute_action(Action::SongListExportMod),
+            Key::T => self.execute_action(Action::SongListExportPatternWav),
             Key::Up => self.song_list_move(-1),
             Key::Down => self.song_list_move(1),
             Key::PageUp => self.song_list_move(-(SONG_LIST_VISIBLE as i32)),

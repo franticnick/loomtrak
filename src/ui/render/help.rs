@@ -18,7 +18,7 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("I Info  P Pause/Resume  Esc Stop", LGRAY),
         ("", BLACK),
         ("MOUSE", YELLOW),
-        ("Title click=folder songs; tabs click.", LGRAY),
+        ("Title click=song actions + folder.", LGRAY),
         ("Pattern: click cell; wheel scrolls rows.", LGRAY),
         ("Channel header: click selects, Shift mutes.", LGRAY),
         ("Channels panel: wheel pages; click mutes,", LGRAY),
