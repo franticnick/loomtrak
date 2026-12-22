@@ -72,6 +72,10 @@ Highlights and license footer).
     segmented LED activity meter driven by the aggregate level of its unmuted
     member channels while playing, with subtle header/lane brightening. Stopped
     tracks show only a dim tinted meter track.
+  - Expanding/collapsing a group in Pattern view keeps its header and first
+    revealed member lane in the viewport (shifting minimally at the right edge)
+    and keeps the cursor on a visible channel, instead of leaving expanded lanes
+    off-screen and snapping the view back.
   - Groups are stored in `.loomtrak` projects as a trailing `GRPS` chunk
     (names, ranges, collapsed state); XM/MOD export ignores them. Existing
     project files remain compatible and default `Classic VGA` rendering without

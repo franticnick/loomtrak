@@ -20,10 +20,11 @@ use loomtrak::ui::layout::{
     LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y, LANE_PICKER_VISIBLE,
     ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE, PATTERN_ROWS_SCROLL_H,
     PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W,
-    PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_ROWS,
-    SIDEBAR_INSTRUMENTS_SCROLL_H, SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y,
-    SIDEBAR_INSTRUMENTS_VISIBLE, SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y,
-    SIDEBAR_MIX_ROW_H, SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
+    PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_CHANNELS,
+    PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H, SIDEBAR_INSTRUMENTS_SCROLL_X,
+    SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE, SIDEBAR_MASTER_BAR_W,
+    SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H, SIDEBAR_MIX_VOL_BAR_W,
+    SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
 };
 use loomtrak::ui::render;
 use loomtrak::ui::theme::{self, Theme};
@@ -6989,6 +6990,73 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
         lanes.dedup();
         assert_eq!(lanes.len(), 10, "each column owns its own channel");
     }
+    // Toggling the BOOM channel group in Pattern view keeps its header and
+    // newly expanded member lanes in the viewport, with the cursor visible.
+    let gi = app
+        .lock()
+        .module
+        .channel_groups
+        .iter()
+        .position(|g| g.name == "BOOM")
+        .unwrap();
+    app.screen = Screen::Pattern;
+    app.set_pattern_channel_scroll(1);
+    app.toggle_channel_group(gi);
+    assert!(app.lock().module.channel_groups[gi].collapsed);
+    {
+        let eng = app.lock();
+        let lanes = eng.module.pattern_lanes();
+        let h = lanes
+            .iter()
+            .position(|l| *l == PatternLane::Group(gi))
+            .unwrap();
+        assert!(h >= app.scroll_channel && h < app.scroll_channel + PAT_VISIBLE_CHANNELS);
+        let visible = eng
+            .module
+            .visible_channels_in_lane_window(app.scroll_channel, PAT_VISIBLE_CHANNELS);
+        assert!(visible.contains(&app.cursor_channel));
+    }
+    app.toggle_channel_group(gi);
+    assert!(!app.lock().module.channel_groups[gi].collapsed);
+    {
+        let eng = app.lock();
+        let lanes = eng.module.pattern_lanes();
+        let h = lanes
+            .iter()
+            .position(|l| *l == PatternLane::Group(gi))
+            .unwrap();
+        assert_eq!(lanes[h + 1], PatternLane::Channel(8));
+        assert!(
+            h >= app.scroll_channel && h + 1 < app.scroll_channel + PAT_VISIBLE_CHANNELS,
+            "expanded header and first member column should both be visible (h={h}, scroll={}, lanes={})",
+            app.scroll_channel,
+            lanes.len()
+        );
+        let visible = eng
+            .module
+            .visible_channels_in_lane_window(app.scroll_channel, PAT_VISIBLE_CHANNELS);
+        assert!(visible.contains(&app.cursor_channel));
+    }
+    // Same check when collapsing from a viewport deep inside the group.
+    app.set_pattern_channel_scroll(8);
+    app.toggle_channel_group(gi);
+    assert!(app.lock().module.channel_groups[gi].collapsed);
+    app.toggle_channel_group(gi);
+    assert!(!app.lock().module.channel_groups[gi].collapsed);
+    {
+        let eng = app.lock();
+        let lanes = eng.module.pattern_lanes();
+        let h = lanes
+            .iter()
+            .position(|l| *l == PatternLane::Group(gi))
+            .unwrap();
+        assert!(h >= app.scroll_channel && h + 1 < app.scroll_channel + PAT_VISIBLE_CHANNELS);
+        let visible = eng
+            .module
+            .visible_channels_in_lane_window(app.scroll_channel, PAT_VISIBLE_CHANNELS);
+        assert!(visible.contains(&app.cursor_channel));
+    }
+    app.screen = Screen::Grid;
     let before_patterns = app.lock().module.patterns.len();
     assert!(click_spot(&mut app, Action::NewPattern));
     assert_eq!(app.lock().module.patterns.len(), before_patterns + 1);

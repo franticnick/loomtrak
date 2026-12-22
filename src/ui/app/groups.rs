@@ -139,7 +139,7 @@ impl App {
                 }
             }
         }
-        self.ensure_cursor_visible();
+        self.ensure_toggled_group_visible(idx, !collapsed);
         self.set_status(format!(
             "Group '{}' {} (CH{:02}-CH{:02})",
             name,
@@ -147,6 +147,69 @@ impl App {
             start + 1,
             start + count
         ));
+    }
+
+    /// Keep a toggled group's header lane in view; when it expands, also show
+    /// at least its first member channel so the view does not sit on a header
+    /// with the newly revealed lanes hidden off-screen. Then keep the cursor on
+    /// a visible channel.
+    fn ensure_toggled_group_visible(&mut self, idx: usize, expanded: bool) {
+        let (scroll, moved_cursor) = {
+            let eng = self.lock();
+            let lanes = eng.module.pattern_lanes();
+            let Some(h) = lanes
+                .iter()
+                .position(|lane| *lane == PatternLane::Group(idx))
+            else {
+                return;
+            };
+            let total = lanes.len().max(1);
+            let visible_slots = crate::ui::layout::PAT_VISIBLE_CHANNELS;
+            let max_scroll = total.saturating_sub(visible_slots);
+            let mut s = self.scroll_channel.min(max_scroll);
+            let has_next_member = expanded
+                && lanes
+                    .get(h + 1)
+                    .is_some_and(|lane| matches!(lane, PatternLane::Channel(_)));
+            if h < s {
+                s = h;
+            } else if has_next_member && h + 1 >= s + visible_slots {
+                s = (h + 2 - visible_slots).min(max_scroll);
+            } else if h >= s + visible_slots {
+                s = (h + 1 - visible_slots).min(max_scroll);
+            }
+            // If the minimal shift scrolled the cursor just out of the window,
+            // pull it to the nearest visible channel in the new window instead
+            // of letting ensure_cursor_visible() undo the shift.
+            let cursor_lane = lanes.iter().position(
+                |lane| matches!(lane, PatternLane::Channel(ch) if *ch == self.cursor_channel),
+            );
+            let moved_cursor = cursor_lane.and_then(|lane_idx| {
+                if (s..s + visible_slots).contains(&lane_idx) {
+                    return None;
+                }
+                let window: Vec<usize> = lanes
+                    .iter()
+                    .skip(s)
+                    .take(visible_slots)
+                    .filter_map(|lane| match lane {
+                        PatternLane::Channel(ch) => Some(*ch),
+                        PatternLane::Group(_) => None,
+                    })
+                    .collect();
+                if lane_idx < s {
+                    window.first().copied()
+                } else {
+                    window.last().copied()
+                }
+            });
+            (s, moved_cursor)
+        };
+        self.scroll_channel = scroll;
+        if let Some(ch) = moved_cursor {
+            self.cursor_channel = ch;
+        }
+        self.ensure_cursor_visible();
     }
 
     /// Collapse/expand the selected group header or the group containing the
