@@ -72,9 +72,9 @@ pause/resume, and **`F8`** to stop.
     `P-`/`P+` assign the previous/next pattern to the selected order).
   - *Channels panel*: 10 VU/note meters per page; click a row to mute,
     Shift+click to solo, wheel to page.
-- **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `F12 ORDERS`, `MATRIX`
-  (Song Arranger), `GRID` (`Ctrl+Shift+B`), `JAM` (Live Jam), `MANUAL` (full
-  key reference). The guided tour is available from `Ctrl+T` and listed on the
+- **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `GRID` (`Ctrl+Shift+B`),
+  `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam), `MANUAL` (full key
+  reference). The guided tour is available from `Ctrl+T` and listed on the
   MANUAL screen.
 - **Main editor (left, 686 px logical):** the active screen.
 - **Persistent right sidebar:**

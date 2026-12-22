@@ -632,10 +632,10 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         (Screen::Pattern, "F2 PATTERN", 84),
         (Screen::Instrument, "F3 INST", 60),
         (Screen::Sample, "F4 SAMPLE", 76),
+        (Screen::Grid, "GRID", 36),
         (Screen::Orders, "F12 ORDERS", 84),
         (Screen::Arranger, "MATRIX", 52),
         (Screen::Jam, "JAM", 28),
-        (Screen::Grid, "GRID", 36),
         (Screen::Help, "MANUAL", 52),
         (Screen::Visualizer, "VIS", 28),
     ];

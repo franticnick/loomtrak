@@ -170,6 +170,19 @@ fn note_off_and_octave_and_edit_mode() {
 #[test]
 fn transport_hotspots_and_tabs() {
     let mut app = make_app(build_demo_song());
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let tab_x = |scr: Screen| {
+        spots
+            .iter()
+            .find(|h| h.action == Action::Tab(scr))
+            .map(|h| h.x)
+            .expect("tab hotspot")
+    };
+    assert!(tab_x(Screen::Sample) < tab_x(Screen::Grid));
+    assert!(tab_x(Screen::Grid) < tab_x(Screen::Orders));
     // Click the instrument tab via rendered hotspots.
     assert!(click_spot(&mut app, Action::Tab(Screen::Instrument)));
     assert_eq!(app.screen, Screen::Instrument);
@@ -6377,18 +6390,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xfe0c_3ca2_4956_8668),
-        ("instrument", 0x02f5_6c54_8dce_05f4),
-        ("sample", 0x4c20_b4ee_f1f4_e6f2),
-        ("orders", 0xd5e4_a546_d09c_5bb9),
-        ("arranger", 0xfb30_6907_5bdd_3468),
-        ("jam", 0x5ea6_f4c1_a643_8ff8),
-        ("help", 0x3288_33d4_52a6_8362),
-        ("tutorial", 0x1883_8f01_7a8a_d319),
-        ("visualizer", 0xb3fa_fe63_3336_3210),
-        ("dialog_song_info", 0xb0bd_87ad_d4dd_4131),
+        ("pattern", 0x54a4_fe45_89d7_6350),
+        ("instrument", 0x6574_17ac_292c_e77c),
+        ("sample", 0x6300_fac0_276f_38da),
+        ("orders", 0x5f0f_28bc_2e70_d0e5),
+        ("arranger", 0xbf5e_75c9_138b_39dc),
+        ("jam", 0x7426_db3c_ecac_162c),
+        ("help", 0x72ab_7007_356f_0b1a),
+        ("tutorial", 0x0341_3377_044f_cfd1),
+        ("visualizer", 0x55a5_879a_42cb_c988),
+        ("dialog_song_info", 0x9f3d_3546_2402_d171),
         ("dialog_import_notes", 0x164f_2b3b_379d_4955),
-        ("context_help_pattern", 0x4a7e_34f2_4abe_e3e9),
+        ("context_help_pattern", 0x700d_0da1_3931_9291),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
