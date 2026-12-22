@@ -44,6 +44,16 @@ impl App {
         }
     }
 
+    /// Select a sample; when one-shot sample preview is already playing, restart
+    /// preview on the newly selected sample so browsing keeps auditioning.
+    pub fn select_sample_previewing(&mut self, idx: usize) {
+        let was_previewing = self.sample_preview_active;
+        self.select_sample(idx);
+        if was_previewing {
+            self.start_sample_preview();
+        }
+    }
+
     /// Select and audition the current instrument's C-4 mapped sample (or its
     /// first non-empty sample). Used by double-clicking a sidebar instrument.
     pub fn preview_current_instrument(&mut self) {
@@ -180,6 +190,7 @@ impl App {
             self.set_status("Drag-select a pattern block, then right-click or PLAY SEL");
             return;
         };
+        self.stop_preview_if_active();
         self.clear_live_record_state();
         let info = {
             let eng = self.lock();
@@ -205,7 +216,7 @@ impl App {
             eng.play_selection_preview(pat_idx, r0, r1 + 1, c0, c1 + 1);
         }
         self.set_status(format!(
-            "Selection preview (loop): rows {:02X}-{:02X}, CH{:02X}-CH{:02X} - F8 stops",
+            "Selection preview (loop): rows {:02X}-{:02X}, CH{:02}-CH{:02} - F8 stops",
             r0,
             r1,
             c0 + 1,

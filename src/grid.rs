@@ -34,12 +34,6 @@ fn grow_channels(module: &mut Module, need: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn instrument_slot_is_empty(ins: &Instrument) -> bool {
-    !ins.has_samples()
-        && ins.name.trim().is_empty()
-        && ins.samples.iter().all(|s| s.name.trim().is_empty())
-}
-
 fn group_overlaps_instrument(group: &InstrumentGroup, start: usize, count: usize) -> bool {
     let end = start + count;
     let g_end = group.start.saturating_add(group.count);
@@ -169,9 +163,15 @@ pub fn create_from_instrument_group(
 
 fn kit_free_slot(module: &Module, kit_name: &str) -> Result<usize, String> {
     let total = module.instruments.len().min(MAX_INSTRUMENTS);
-    for start in 0..=total.saturating_sub(VOICE_COUNT) {
+    if total < VOICE_COUNT {
+        return Err(format!(
+            "No {} free consecutive instrument slots for the {} kit",
+            VOICE_COUNT, kit_name
+        ));
+    }
+    for start in 0..=total - VOICE_COUNT {
         let empty = (start..start + VOICE_COUNT).all(|i| {
-            instrument_slot_is_empty(&module.instruments[i])
+            module.instruments[i].is_unused_slot()
                 && !module
                     .instrument_groups
                     .iter()
@@ -201,21 +201,23 @@ fn render_kit_instruments(module: &mut Module, kit_idx: usize, start: usize) {
 }
 
 fn unique_instrument_group_name(module: &Module, base: &str) -> String {
-    if !module
-        .instrument_groups
-        .iter()
-        .any(|g| g.name.eq_ignore_ascii_case(base))
-    {
+    let taken = |name: &str| {
+        module
+            .instrument_groups
+            .iter()
+            .any(|g| g.name.eq_ignore_ascii_case(name))
+            || module
+                .channel_groups
+                .iter()
+                .any(|g| g.name.eq_ignore_ascii_case(name))
+    };
+    if !taken(base) {
         return base.to_string();
     }
     let mut n = 2usize;
     loop {
         let candidate = format!("{base} {n}");
-        if !module
-            .instrument_groups
-            .iter()
-            .any(|g| g.name.eq_ignore_ascii_case(&candidate))
-        {
+        if !taken(&candidate) {
             return candidate;
         }
         n += 1;
@@ -261,10 +263,11 @@ pub fn create_from_kit(
     let kit = &KITS[kit_idx % KITS.len()];
     let start = kit_free_slot(module, kit.name)?;
     let instruments: Vec<u8> = (0..VOICE_COUNT).map(|i| (start + i + 1) as u8).collect();
-    let layout = grid_layout(module, kit.name.to_string(), &instruments, base_channel)?;
+    let group_name = unique_instrument_group_name(module, kit.name);
+    let layout = grid_layout(module, group_name.clone(), &instruments, base_channel)?;
     render_kit_instruments(module, kit_idx, start);
     module.instrument_groups.push(InstrumentGroup {
-        name: kit.name.to_string(),
+        name: group_name,
         start,
         count: VOICE_COUNT,
         collapsed: false,
@@ -601,11 +604,44 @@ mod tests {
         assert_eq!(appended, 4);
         assert_eq!(m.channels, base + 1);
         assert_eq!(m.grid.as_ref().unwrap().columns.last().copied(), Some(2));
+        // Put data across several rows so a channel-count resize keeps every
+        // remaining cell aligned.
+        let before_channels = m.channels;
+        for r in 0..4 {
+            for c in 0..before_channels - 1 {
+                m.patterns[0].set(
+                    r,
+                    c,
+                    before_channels,
+                    Cell {
+                        note: 16 + (r * 12 + c) as u8,
+                        instrument: (c + 1) as u8,
+                        ..Cell::default()
+                    },
+                );
+            }
+        }
+        let before_cells: Vec<Vec<Cell>> = (0..4)
+            .map(|r| {
+                (0..before_channels - 1)
+                    .map(|c| m.patterns[0].get(r, c, before_channels))
+                    .collect()
+            })
+            .collect();
         let (removed_col, ins) = remove_last_column(&mut m).unwrap();
         assert_eq!(removed_col, 4);
         assert_eq!(ins, 2);
         assert_eq!(m.channels, base);
         assert_eq!(m.grid.as_ref().unwrap().columns.len(), 4);
+        for r in 0..4 {
+            for c in 0..before_channels - 1 {
+                assert_eq!(
+                    m.patterns[0].get(r, c, m.channels),
+                    before_cells[r][c],
+                    "cell shifted after removing last GRID column at row {r} ch {c}"
+                );
+            }
+        }
         // Refuses to remove the last remaining column.
         for _ in 0..3 {
             remove_last_column(&mut m).unwrap();
@@ -677,5 +713,35 @@ mod tests {
         let err = create_from_kit(&mut m2, 0, Some(MAX_CHANNELS - 4)).unwrap_err();
         assert!(err.contains("module limit"));
         assert!(m2.grid.is_none());
+    }
+
+    #[test]
+    fn grid_kit_skips_configured_slots_and_names_duplicate_kits() {
+        let mut m = Module::new(4);
+        // Slot 0 has envelope configuration but no samples: not a free slot.
+        m.instruments[0].vol_env.points = vec![(0, 64), (10, 0)];
+        let (first_group, first_start, count) = create_instruments_from_kit(&mut m, 0).unwrap();
+        assert_eq!(first_group, "BOOM");
+        assert_eq!((first_start, count), (1, VOICE_COUNT));
+        assert!(m.instruments[0].samples.is_empty());
+        assert_eq!(m.instruments[0].vol_env.points.len(), 2);
+
+        // Creating a GRID from the same kit later picks fresh slots and uses a
+        // distinct group/grid/channel-group name instead of colliding with the
+        // sidebar group already named BOOM.
+        create_from_kit(&mut m, 0, None).unwrap();
+        let grid = m.grid.clone().unwrap();
+        assert_eq!(grid.name, "BOOM 2");
+        assert_eq!(grid.base_channel, 4);
+        assert_eq!(grid.columns.len(), VOICE_COUNT);
+        assert_eq!(grid.columns[0] as usize, first_start + VOICE_COUNT + 1);
+        assert!(m
+            .instrument_groups
+            .iter()
+            .any(|g| g.name == "BOOM 2" && g.start == first_start + VOICE_COUNT));
+        assert!(m
+            .channel_groups
+            .iter()
+            .any(|g| g.name == "BOOM 2" && g.start == 4 && g.count == VOICE_COUNT));
     }
 }

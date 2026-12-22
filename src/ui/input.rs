@@ -238,7 +238,7 @@ impl App {
         }
     }
 
-    fn stop_preview_if_active(&mut self) {
+    pub(super) fn stop_preview_if_active(&mut self) {
         if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
             self.lock().stop_preview();
             self.preview_active = false;
@@ -959,36 +959,6 @@ impl App {
                 return;
             }
             _ => {}
-        }
-        if !ctrl {
-            if let Some(_gi) = self.selected_instrument_group {
-                match key {
-                    Key::Enter | Key::Space => {
-                        self.execute_action(Action::InstrumentGroupToggleSelected);
-                        return;
-                    }
-                    Key::Delete | Key::Backspace => {
-                        self.execute_action(Action::InstrumentGroupRemoveSelected);
-                        return;
-                    }
-                    Key::R if !shift => {
-                        self.execute_action(Action::InstrumentGroupRenameSelected);
-                        return;
-                    }
-                    Key::Up
-                    | Key::Down
-                    | Key::Left
-                    | Key::Right
-                    | Key::PageUp
-                    | Key::PageDown
-                    | Key::Home
-                    | Key::End
-                    | Key::Tab => {
-                        self.selected_instrument_group = None;
-                    }
-                    _ => {}
-                }
-            }
         }
         if !ctrl && matches!(key, Key::P | Key::Pause) {
             self.execute_action(Action::PauseResume);
@@ -1920,6 +1890,36 @@ impl App {
     fn handle_instrument_key(&mut self, key: Key, shift: bool, ctrl: bool) {
         if ctrl {
             return;
+        }
+        // Sidebar group-header shortcuts are scoped to the Instrument screen so
+        // selecting a group header cannot hijack Pattern/Sample/GRID keys.
+        if let Some(_gi) = self.selected_instrument_group {
+            match key {
+                Key::Enter | Key::Space => {
+                    self.execute_action(Action::InstrumentGroupToggleSelected);
+                    return;
+                }
+                Key::Delete | Key::Backspace => {
+                    self.execute_action(Action::InstrumentGroupRemoveSelected);
+                    return;
+                }
+                Key::R if !shift => {
+                    self.execute_action(Action::InstrumentGroupRenameSelected);
+                    return;
+                }
+                Key::Up
+                | Key::Down
+                | Key::Left
+                | Key::Right
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End
+                | Key::Tab => {
+                    self.selected_instrument_group = None;
+                }
+                _ => {}
+            }
         }
         if self.selected_field.is_some() {
             match key {
@@ -3680,7 +3680,7 @@ impl App {
                     if count > 0 {
                         let n =
                             (self.selected_sample as i32 + dir).rem_euclid(count as i32) as usize;
-                        self.select_sample(n);
+                        self.select_sample_previewing(n);
                     }
                 }
             }

@@ -69,6 +69,7 @@ impl App {
                     self.play_grid_preview();
                     return;
                 }
+                self.stop_preview_if_active();
                 self.clear_live_record_state();
                 self.follow_playback = true;
                 let (order, _) = {
@@ -84,6 +85,7 @@ impl App {
                 self.set_status("Playing song");
             }
             Action::PlayPattern => {
+                self.stop_preview_if_active();
                 self.clear_live_record_state();
                 self.follow_playback = true;
                 let pat = {
@@ -101,6 +103,7 @@ impl App {
             }
             Action::PlaySelection => self.play_selection_preview(),
             Action::PlayFromCursor => {
+                self.stop_preview_if_active();
                 self.clear_live_record_state();
                 self.follow_playback = true;
                 let (order, row) = (self.selected_order, self.cursor_row);
@@ -183,7 +186,7 @@ impl App {
                     } else {
                         self.selected_sample - 1
                     };
-                    self.select_sample(n);
+                    self.select_sample_previewing(n);
                 }
             }
             Action::SampleNext => {
@@ -196,7 +199,7 @@ impl App {
                     .unwrap_or(0);
                 if count > 0 {
                     let n = (self.selected_sample + 1) % count;
-                    self.select_sample(n);
+                    self.select_sample_previewing(n);
                 }
             }
             Action::OrderSelect(order) => {

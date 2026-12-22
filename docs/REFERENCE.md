@@ -545,7 +545,9 @@ FX Assist edits the effect column; volume-column shortcuts (`V`, `D/U`, `F/G`,
 The Instrument and Sample screen headers include a **`Starter Kit`** button.
 On a fresh module it immediately loads 28 procedurally synthesized instruments
 into slots 01–28; on a non-empty module it asks for confirmation and replaces
-only slots 01–28 (patterns, orders and later instruments are kept).
+only slots 01–28 (patterns, orders and later instruments are kept). Instrument
+groups inside slots 01–28 are dropped, and a group spanning past slot 28 is
+trimmed to its kept slots.
 
 - 01–12 Drums: Kick Tight, Kick Deep, Snare, Clap, Rimshot, Closed Hat, Open Hat,
   Ride, Crash, Tom Low, Tom Mid, Tom High
@@ -612,9 +614,11 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   show `--`. Instrument names include MOD sample names, making embedded module
   author messages easy to read. Shift-click rows to select a range, then
   `Ctrl+G` on `F3` (or with a sidebar range selected anywhere) creates a
-  named collapsible instrument group; click a header to select it, click its
-  arrow or `Ctrl+Shift+G`/`Enter`/`Space` to toggle, `R` renames and `Del`
-  ungroups. Groups use a trailing `IGRP` chunk in `.loomtrak` projects and are
+  named collapsible instrument group; click a header to select it and click its
+  arrow or use `Ctrl+Shift+G` to toggle. With a header selected on the
+  Instrument screen (`F3`), `Enter`/`Space` toggles, `R` renames and `Del`
+  ungroups (other screens keep their own Space/Delete/R key behavior). Groups
+  use a trailing `IGRP` chunk in `.loomtrak` projects and are
   ignored by XM/MOD export. The panel header also has **+** and **-** buttons:
   **+** opens the **Add Instrument** chooser — **new blank** (first empty
   slot), **import WAV as new instrument** (empty slot + WAV browser), **Starter
@@ -1165,7 +1169,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (202 tests)
+cargo test                 # library unit tests + UI integration tests (204 tests)
 cargo build --release
 ```
 

@@ -3830,6 +3830,10 @@ fn starter_kit_loads_from_ui_and_confirms_when_instruments_exist() {
         assert_eq!(eng.module.instruments[27].name, "Impact");
         assert_eq!(eng.module.patterns[0], before_pattern);
         assert_eq!(eng.module.name, "Neon Circuit");
+        assert!(
+            eng.module.instrument_groups.is_empty(),
+            "demo groups inside replaced slots are dropped"
+        );
     }
 
     // The Sample editor also exposes the button on a fresh module.
@@ -3845,6 +3849,49 @@ fn starter_kit_loads_from_ui_and_confirms_when_instruments_exist() {
     app.handle_keys(&[Key::Escape], false, false);
     assert!(!app.lock().module.instruments[0].name.is_empty());
     assert_ne!(app.lock().module.instruments[0].name, "Kick Tight");
+}
+
+#[test]
+fn starter_kit_clears_overlapping_instrument_groups() {
+    let mut m = Module::new(4);
+    m.instruments[0].name = "Old".into();
+    m.instrument_groups = vec![
+        InstrumentGroup {
+            name: "INSIDE".into(),
+            start: 0,
+            count: 4,
+            collapsed: false,
+        },
+        InstrumentGroup {
+            name: "SPAN".into(),
+            start: 10,
+            count: 25,
+            collapsed: true,
+        },
+        InstrumentGroup {
+            name: "KEEP".into(),
+            start: 40,
+            count: 2,
+            collapsed: false,
+        },
+    ];
+    let mut app = make_app(m);
+    app.load_starter_kit();
+    let groups = app.lock().module.instrument_groups.clone();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(
+        (
+            groups[0].name.as_str(),
+            groups[0].start,
+            groups[0].count,
+            groups[0].collapsed
+        ),
+        ("SPAN", 28, 7, true)
+    );
+    assert_eq!(
+        (groups[1].name.as_str(), groups[1].start, groups[1].count),
+        ("KEEP", 40, 2)
+    );
 }
 
 #[test]
@@ -4546,6 +4593,28 @@ fn instrument_sample_list_click_previews_sample() {
     assert!(click_spot(&mut app, Action::SampleSelect(1)));
     assert!(app.sample_preview_active);
     assert!(app.lock().preview_sample_pos(1, 1).is_some());
+
+    // Prev/Next arrows keep auditioning the newly selected sample.
+    app.execute_action(Action::SamplePrev);
+    assert_eq!(app.selected_sample, 0);
+    assert!(app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_some());
+    assert!(app.lock().preview_sample_pos(1, 1).is_none());
+    app.execute_action(Action::SampleNext);
+    assert_eq!(app.selected_sample, 1);
+    assert!(app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 1).is_some());
+
+    // Deleting the previewed sample index stops a lingering preview voice even
+    // when the selection clamps to the same index (old sample 0 -> new sample 0).
+    app.select_sample(0);
+    app.start_sample_preview();
+    assert!(app.lock().preview_sample_pos(1, 0).is_some());
+    app.delete_selected_sample();
+    assert_eq!(app.lock().module.instruments[0].samples.len(), 1);
+    assert!(!app.sample_preview_active);
+    assert!(!app.preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_none());
 }
 
 #[test]
@@ -6765,6 +6834,20 @@ fn channel_groups_create_select_collapse_rename_remove_and_undo() {
     app.handle_keys(&[Key::G], true, true);
     assert!(app.lock().module.channel_groups[0].collapsed);
     assert_eq!(app.cursor_channel, 4);
+
+    // Reducing the channel count clamps stored channel-group ranges.
+    app.adjust_song_param("channels", -5);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.channels, 3);
+        assert_eq!(
+            (
+                eng.module.channel_groups[0].start,
+                eng.module.channel_groups[0].count
+            ),
+            (1, 2)
+        );
+    }
 }
 
 #[test]
@@ -7437,6 +7520,42 @@ fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
         let g2 = &eng.module.instrument_groups[1];
         assert_eq!((g2.start, g2.count), (9, 3));
     }
+
+    // A selected sidebar group header must not hijack keys on other screens.
+    app.screen = Screen::Pattern;
+    app.selected_group = None;
+    app.selected_instrument_group = Some(0);
+    app.edit_mode = false;
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.edit_mode, "Space toggles Pattern edit mode");
+    assert_eq!(app.lock().module.instrument_groups.len(), 2);
+    {
+        let mut eng = app.lock();
+        let channels = eng.module.channels;
+        eng.module.patterns[0].set(
+            0,
+            0,
+            channels,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+    }
+    app.handle_keys(&[Key::Delete], false, false);
+    assert_eq!(
+        app.lock().module.instrument_groups.len(),
+        2,
+        "Delete must edit pattern data, not ungroup instruments"
+    );
+    app.screen = Screen::Sample;
+    app.selected_instrument_group = Some(0);
+    app.handle_keys(&[Key::R], false, false);
+    assert!(app.dialog.is_none(), "R on Sample must not open rename");
+    assert!(app.preview_active, "R is a piano key on Sample");
+    assert_eq!(app.lock().module.instrument_groups.len(), 2);
+    app.update_preview_hold(&[]);
 }
 
 #[test]

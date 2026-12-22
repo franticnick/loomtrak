@@ -2,9 +2,10 @@
 //!
 //! A project embeds a standard XM image (all patterns, samples and instruments)
 //! plus non-destructive metadata that XM/MOD cannot store: the Song Arranger
-//! lane matrix, Pattern editor channel groups (trailing `GRPS` chunk) and
-//! sidebar instrument groups (trailing `IGRP` chunk). Files remain
-//! self-contained: nothing else is needed to reopen a project.
+//! lane matrix, Pattern editor channel groups (trailing `GRPS` chunk),
+//! sidebar instrument groups (trailing `IGRP` chunk) and the GRID step device
+//! (trailing `GRID` chunk). Files remain self-contained: nothing else is needed
+//! to reopen a project.
 
 use std::fs;
 use std::path::Path;

@@ -628,6 +628,22 @@ impl App {
                     eng.module.instruments[i] = ins;
                 }
             }
+            // Sidebar groups that lived inside the replaced slots would now
+            // label unrelated Starter Kit instruments. Drop fully replaced
+            // groups and trim a group that continues into kept slots.
+            let replaced_end = count.min(eng.module.instruments.len());
+            let old_groups = std::mem::take(&mut eng.module.instrument_groups);
+            for mut g in old_groups {
+                let g_end = g.start.saturating_add(g.count);
+                if g.start >= replaced_end {
+                    eng.module.instrument_groups.push(g);
+                } else if g_end > replaced_end {
+                    g.start = replaced_end;
+                    g.count = g_end - replaced_end;
+                    eng.module.instrument_groups.push(g);
+                }
+            }
+            eng.module.sanitize_instrument_groups();
             eng.module.modified = true;
             eng.stop_preview();
             before
@@ -742,6 +758,14 @@ impl App {
             if let Some(before) = before {
                 self.record_module_undo_labeled(before, "delete sample");
             }
+            if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
+                self.lock().stop_preview();
+            }
+            self.preview_active = false;
+            self.sample_preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
         }
         self.wave_sel = None;
         self.clamp_selection();
@@ -750,18 +774,7 @@ impl App {
 
     /// True when an instrument slot has no user content.
     pub(super) fn instrument_is_empty(ins: &Instrument) -> bool {
-        ins.samples.is_empty()
-            && ins.name.is_empty()
-            && ins.sample_map.iter().all(|&v| v == 0)
-            && ins.vol_env.points.is_empty()
-            && ins.pan_env.points.is_empty()
-            && ins.vol_env.flags == 0
-            && ins.pan_env.flags == 0
-            && ins.fadeout == 0
-            && ins.vibrato.kind == 0
-            && ins.vibrato.sweep == 0
-            && ins.vibrato.depth == 0
-            && ins.vibrato.rate == 0
+        ins.is_unused_slot()
     }
 
     pub(super) fn copy_name(base: &str, fallback: &str) -> String {

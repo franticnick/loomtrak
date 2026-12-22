@@ -616,7 +616,9 @@ snapshot.
 
   On a fresh module it loads immediately; if any instrument already has samples
   or a name, a confirmation asks before replacing slots 01–28 (patterns, orders
-  and instruments beyond 28 are kept). All sounds are generated in code — no
+  and instruments beyond 28 are kept). Instrument groups fully inside slots
+  01–28 are dropped and a group spanning past slot 28 is trimmed to the kept
+  slots. All sounds are generated in code — no
   external audio assets. From a terminal, `loomtrak samplepack DIR` exports the
   same kit as mono WAV files plus a loadable `starter.xm`.
 - **Sound Lab (`Ctrl+Shift+D` or the `Sound Lab` header button):** an offline
@@ -673,7 +675,8 @@ you can see them on first launch.
     browser; the loaded file becomes a new instrument mapped to all notes
     (`W`).
   - **Starter Kit** loads the 28-instrument procedural bank (confirm before
-    replacing non-empty slots; `S`).
+    replacing non-empty slots; `S`; overlapping sidebar groups are dropped or
+    trimmed).
   - **Default drum kits** (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH; keys `1`–`5`)
     render their ten kit instruments into free consecutive slots and add a
     sidebar instrument group only — no channels or GRID device are created; map
@@ -688,10 +691,11 @@ you can see them on first launch.
   ungroup first.
 - **Header rows:** expanded groups show `v NAME` plus their hex slot range;
   collapsed groups show only `> NAME`. Click a header to select it, or click the
-  arrow area to toggle collapse/expand. Selected headers respond to
-  `Enter`/`Space` (toggle), `R` (rename) and `Delete`/`Backspace` (ungroup);
-  `Ctrl+Shift+G` toggles the selected group or the group at the selected
-  instrument; `Esc` clears selection.
+  arrow area to toggle collapse/expand. With a header selected on the Instrument
+  screen (`F3`), `Enter`/`Space` toggles, `R` renames and
+  `Delete`/`Backspace` ungroups; other screens keep their own Space/Delete/R
+  editing keys. `Ctrl+Shift+G` toggles the selected group or the group at the
+  selected instrument from any screen; `Esc` clears selection.
 - **Visuals & navigation:** group headers and expanded member rows use a
   cycling accent colour and left stripe; expanded member rows are subtly
   tinted. Collapsed members are hidden and `Ctrl+Up/Down` plus sidebar wheel

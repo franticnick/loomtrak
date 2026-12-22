@@ -6,6 +6,16 @@ Highlights and license footer).
 
 ## Unreleased
 
+- **Review fixes:** sidebar instrument-group header shortcuts (`Enter`/`Space`/
+  `R`/`Del`) are now scoped to the Instrument screen so a selected header cannot
+  hijack Pattern/Sample editing keys; F4/deck sample arrows keep auditioning
+  the newly selected sample and deleting a sample stops its preview voice;
+  starting song/pattern/GRID/selection playback clears stale sample-preview
+  state; drum-kit free-slot selection respects configured (envelope/map-only)
+  instruments and duplicate kits get unique GRID/channel-group names; Starter
+  Kit drops/trims overlapping sidebar groups; channel-count changes clamp
+  channel groups; GRID creation clears stale group-header selections. Added
+  regression tests (suite now 204 total: 112 library + 92 UI).
 - **GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)**: generic tracker-style 16-step grid
   over ordinary pattern channels — instruments are columns left-to-right and
   time runs top-to-bottom. Create it from any sidebar instrument group (one

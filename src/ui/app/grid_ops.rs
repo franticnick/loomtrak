@@ -172,6 +172,7 @@ impl App {
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
                 self.grid_target_channel = None;
+                self.selected_group = None;
                 let info = {
                     let eng = self.lock();
                     eng.module
@@ -205,6 +206,9 @@ impl App {
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
                 self.grid_target_channel = None;
+                self.selected_group = None;
+                self.selected_instrument_group = None;
+                self.instrument_sel = None;
                 let info = {
                     let eng = self.lock();
                     eng.module
@@ -499,6 +503,7 @@ impl App {
     /// GRID device channels audible (song/pattern order and other channels do
     /// not play).
     pub fn play_grid_preview(&mut self) {
+        self.stop_preview_if_active();
         self.clear_live_record_state();
         let info = {
             let eng = self.lock();
@@ -533,7 +538,7 @@ impl App {
         drop(eng);
         self.grid_page = page;
         self.set_status(format!(
-            "GRID preview: page {}/{} rows {:02X}-{:02X}, CH{:02X}-CH{:02X} only",
+            "GRID preview: page {}/{} rows {:02X}-{:02X}, CH{:02}-CH{:02} only",
             page + 1,
             pages,
             start,

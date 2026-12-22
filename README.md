@@ -8,7 +8,7 @@
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Version 0.8.0](https://img.shields.io/badge/version-0.8.0-informational.svg)](Cargo.toml)
-[![Tests: 202 passing](https://img.shields.io/badge/tests-202%20passing-brightgreen.svg)](#testing)
+[![Tests: 204 passing](https://img.shields.io/badge/tests-204%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -174,9 +174,11 @@ mode.
 - **Instrument groups (`.loomtrak`)** — organize contiguous instrument slots in
   the sidebar into named, collapsible groups. Shift-click a range in the
   **INSTRUMENTS** list and press `Ctrl+G` on the Instrument screen (or with a
-  sidebar range selected anywhere); click a header to select it, toggle with its
-  arrow, `Ctrl+Shift+G` or `Enter`/`Space`; `R` renames and `Del` ungroups.
-  Collapsed members are hidden and navigation skips them. Stored as an `IGRP`
+  sidebar range selected anywhere); click a header to select it and click its
+  arrow or `Ctrl+Shift+G` to toggle. With a header selected on the Instrument
+  screen (`F3`), `Enter`/`Space` toggles, `R` renames and `Del` ungroups (these
+  keys do not hijack Pattern/Sample editing). Collapsed members are hidden and
+  navigation skips them. Stored as an `IGRP`
   chunk in `.loomtrak`; independent of channels and ignored by XM/MOD export.
   The built-in Neon Circuit demo starts with `DRUMS`, `SYNTH` and `ACCENTS`
   groups expanded so the feature is visible immediately.
@@ -420,7 +422,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 202 tests: 111 unit + 91 UI integration
+cargo test                     # 204 tests: 112 unit + 92 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -555,7 +557,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    91 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    92 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -589,7 +591,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 202 tests: 111 library unit tests + 91 UI integration tests
+cargo test          # 204 tests: 112 library unit tests + 92 UI integration tests
 cargo test --release
 cargo build --release
 ```

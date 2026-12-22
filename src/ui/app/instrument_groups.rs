@@ -166,12 +166,18 @@ impl App {
         self.instrument_sel = None;
         self.selected_group = None;
         self.ensure_instrument_scroll();
+        let keys = if self.screen == Screen::Instrument {
+            "Enter fold/expand, R rename, Del ungroup"
+        } else {
+            "click arrow to fold; F3 for Enter/R/Del"
+        };
         self.set_status(format!(
-            "Group '{}' I{:02X}-I{:02X} ({}) - Enter fold/expand, R rename, Del ungroup",
+            "Group '{}' I{:02X}-I{:02X} ({}) - {}",
             name,
             start + 1,
             start + count,
-            if collapsed { "collapsed" } else { "expanded" }
+            if collapsed { "collapsed" } else { "expanded" },
+            keys
         ));
     }
 

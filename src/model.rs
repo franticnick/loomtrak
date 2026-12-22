@@ -481,6 +481,24 @@ impl Instrument {
         !self.samples.is_empty() && self.samples.iter().any(|s| !s.is_empty())
     }
 
+    /// True when the slot has never been configured (no samples, name, map,
+    /// envelopes or vibrato). Used when choosing free instrument slots for
+    /// new instruments or drum kits.
+    pub fn is_unused_slot(&self) -> bool {
+        self.samples.is_empty()
+            && self.name.is_empty()
+            && self.sample_map.iter().all(|&v| v == 0)
+            && self.vol_env.points.is_empty()
+            && self.pan_env.points.is_empty()
+            && self.vol_env.flags == 0
+            && self.pan_env.flags == 0
+            && self.fadeout == 0
+            && self.vibrato.kind == 0
+            && self.vibrato.sweep == 0
+            && self.vibrato.depth == 0
+            && self.vibrato.rate == 0
+    }
+
     /// Sample index selected for a given XM note byte (1..=96).
     pub fn sample_for_note(&self, note: u8) -> Option<usize> {
         if note == 0 || note > 96 || self.samples.is_empty() {
