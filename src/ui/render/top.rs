@@ -737,8 +737,8 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
                     .unwrap_or(DEFAULT_ROWS);
                 let pages = crate::grid::page_count(rows);
                 format!(
-                    "GRD {:02X}R PG{}/{}",
-                    grid.rows.len(),
+                    "GRD {:02}C PG{}/{}",
+                    grid.columns.len(),
                     app.grid_page.min(pages - 1) + 1,
                     pages
                 )
@@ -771,7 +771,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
         Screen::Orders => "Up/Dn order  L/R pattern  Ins/Del add/rm  dbl-click play",
         Screen::Arranger => "Enter pick  Del prim  O off  Ins +slot  U new pat  Ctrl+Del -slot",
         Screen::Jam => "Space play/stop  Enter launch  Click=queue  Shift+click=now",
-        Screen::Grid => "Click=step  Play=grid page  I=pick  Ins=+row  Del=-last  Pg=page",
+        Screen::Grid => "Click=step  Play=grid page  I=pick  Ins=+col  Del=-last  Pg=page",
         Screen::Help => "F2-F4 editors  F12 Orders  F9 Open  F10 Save  F11 Export",
         Screen::Tutorial => "Left/Right lessons  Enter next  Esc exit  Ctrl+T tour",
         Screen::Visualizer => "Click scope=mute  Deck SCOPE=spectrum  Ctrl+K VIS",
@@ -839,11 +839,20 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
         }
         Screen::Grid => match eng.module.grid.as_ref() {
             Some(grid) => {
+                let pat_idx = app.current_pattern_index(&eng.module);
+                let rows = eng
+                    .module
+                    .pattern_at(pat_idx)
+                    .map(|p| p.rows)
+                    .unwrap_or(DEFAULT_ROWS);
+                let pages = crate::grid::page_count(rows);
+                let page = app.grid_page.min(pages.saturating_sub(1));
+                let row =
+                    (page * crate::grid::GRID_STEPS + app.grid_row).min(rows.saturating_sub(1));
                 format!(
-                    "GRD {:02X}/{:02X} S{:02X}",
-                    app.grid_row.min(grid.rows.len().saturating_sub(1)) + 1,
-                    grid.rows.len(),
-                    app.grid_step + 1
+                    "GRD C{:02} R{:02X}",
+                    app.grid_col.min(grid.columns.len().saturating_sub(1)) + 1,
+                    row
                 )
             }
             None => "GRD setup".to_string(),

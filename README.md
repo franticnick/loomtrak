@@ -176,20 +176,25 @@ mode.
   The built-in Neon Circuit demo starts with `DRUMS`, `SYNTH` and `ACCENTS`
   groups expanded so the feature is visible immediately.
 - **GRID (`Ctrl+Shift+B`)** — a generic 16-step sequencer page over ordinary
-  pattern data. Create a GRID from any sidebar instrument group (or one of five
-  built-in procedural drum kits: BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH, adapted
-  from ShAIWhisperer's LoomTrak fork with credit). Each row owns one freshly
-  allocated channel in a matching channel group named after the source group;
-  top-to-bottom rows map in order (kits put Kick on the bottom row and Cymbal
-  on top, with every sound on its own channel). Steps write standard C-4 notes
-  and instruments into the selected pattern, so playback and XM/MOD export work
-  unchanged. Row instruments can be changed independently with the instrument
-  picker; rows can only be appended or removed at the last row to avoid channel
-  shuffling; pages navigate 16-row bars; changes are undoable. Pressing PLAY/F5
-  on GRID loop-previews only the current 16-step page with only the GRID
-  channels audible (other channels/song order stay silent; STOP ends it).
-  GRID setup is stored in `.loomtrak` (`GRID` chunk); XM/MOD export keeps
-  resulting notes and channels and drops the device binding.
+  pattern data, laid out like a tracker: instruments are columns left-to-right
+  and time runs top-to-bottom. Create a GRID from any sidebar instrument group
+  (or one of five built-in procedural drum kits: BOOM, PUNCH, LO-FI, ELECTRO,
+  CRUNCH, adapted from ShAIWhisperer's LoomTrak fork with credit). Each column
+  owns one freshly allocated channel in a matching channel group named after
+  the source group; columns map left-to-right in instrument-slot order (kits
+  put Kick on the leftmost column and Cymbal on the rightmost, with every sound
+  on its own channel). Column headers read `CHxx-II` (channel + instrument
+  slot). Steps write standard C-4 notes and instruments into the selected
+  pattern, so playback and XM/MOD export work unchanged. Column instruments can
+  be changed independently with the instrument picker; columns can only be
+  appended or removed at the last (rightmost) column to avoid channel
+  shuffling; ten columns fit on screen at once and wider grids scroll
+  horizontally (Shift+wheel, horizontal scroll, or moving the selection);
+  pages navigate 16-row bars; changes are undoable. Pressing PLAY/F5 on GRID
+  loop-previews only the current 16-step page with only the GRID channels
+  audible (other channels/song order stay silent; STOP ends it). GRID setup is
+  stored in `.loomtrak` (`GRID` chunk); XM/MOD export keeps resulting notes and
+  channels and drops the device binding.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
   chips, presets, mouse wheel or keyboard, and see the resulting hex byte and
@@ -510,7 +515,7 @@ src/
   midi.rs        Channel-aware MIDI parsing, port classification, Launchkey DAW setup, CC64 sustain
   demo.rs        Procedural samples and the built-in "Neon Circuit" demo module
   drumsynth.rs   Procedural drum-voice synthesis and five default kits (adapted from ShAIWhisperer's fork, MIT)
-  grid.rs        GRID domain model: instrument-group/kit setup, row channels, step <-> pattern cells
+  grid.rs        GRID domain model: instrument-group/kit setup, column channels, step <-> pattern cells
   starter.rs     Procedural 28-instrument Starter Kit bank (drums, bass, leads, pads/keys, FX)
   synth.rs       Offline Sound Lab synthesizer (Synth/Drum/FX generation + presets)
   audio.rs       CPAL real-time output stream (f32/i16/u16 device formats)
@@ -535,7 +540,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    89 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/steps/pages/row limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    89 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference

@@ -6,29 +6,32 @@ Highlights and license footer).
 
 ## Unreleased
 
-- **GRID step sequencer (`Ctrl+Shift+B`)**: generic 16-step grid over ordinary
-  pattern channels. Create it from any sidebar instrument group (one row = one
-  freshly appended channel, with a matching channel group named after the
-  group) or from five built-in procedural drum kits (`BOOM`, `PUNCH`, `LO-FI`,
-  `ELECTRO`, `CRUNCH`), whose synthesis and kits are adapted from
+- **GRID step sequencer (`Ctrl+Shift+B`)**: generic tracker-style 16-step grid
+  over ordinary pattern channels — instruments are columns left-to-right and
+  time runs top-to-bottom. Create it from any sidebar instrument group (one
+  column = one freshly appended channel, with a matching channel group named
+  after the group) or from five built-in procedural drum kits (`BOOM`, `PUNCH`,
+  `LO-FI`, `ELECTRO`, `CRUNCH`), whose synthesis and kits are adapted from
   **ShAIWhisperer's LoomTrak fork (MIT)** with credit. Kits place **Kick on the
-  bottom row** and **Cymbal on the top row**, and every voice gets its own
-  channel (no shared tom/hat lane or choke restriction). Toggling steps writes
-  ordinary `C-4` notes + instruments into the current pattern; 16-step pages
-  cover 16-row bars; row labels/`PICK`/`I` open a 128-slot instrument picker
-  that remaps existing hits on that row's channel independently of sidebar
-  groups; `+ ROW`/`Insert` appends and `- LAST`/`Del` removes only the last
-  row/channel (minimum one row, channel block must stay at the tail) to avoid
-  column shifts. `NEW PAT` starts a fresh pattern/order; edits are undoable;
-  `.loomtrak` persists the device in a trailing `GRID` chunk (XM/MOD keep the
-  resulting notes/channels and drop the binding). Added 7 drum-synthesis, 4
-  GRID-domain, 1 project and 2 UI tests plus GRID contextual help/docs (suite
-  now 198 total: 110 library + 88 UI). Updated GRID preview: pressing
-  PLAY/F5 (or F6/F7) while on GRID loops only the current 16-step page with
-  only GRID channels audible — other channels and song/order playback stay
-  silent; STOP/F8 clears the preview filter and normal playback on other
-  screens is unchanged. Added a UI test (suite now 199 total: 110 library + 89
-  UI).
+  leftmost column** and **Cymbal on the rightmost column**, and every voice gets
+  its own channel (no shared tom/hat lane or choke restriction). Column headers
+  read `CHxx-II` (channel + instrument slot); column headers/`PICK`/`I` open a
+  128-slot instrument picker that remaps existing hits on that column's channel
+  independently of sidebar groups; `+ COL`/`Insert` appends and `- LAST`/`Del`
+  removes only the last (rightmost) column/channel (minimum one column, channel
+  block must stay at the tail) to avoid shifting pattern channels. Toggling
+  steps writes ordinary `C-4` notes + instruments into the current pattern;
+  16-step pages cover 16-row bars; ten columns fit at once and wider grids
+  scroll horizontally (horizontal gesture, Shift+wheel, or selection follow).
+  `NEW PAT` starts a fresh pattern/order; edits are undoable; `.loomtrak`
+  persists the device in a trailing `GRID` chunk (XM/MOD keep the resulting
+  notes/channels and drop the binding). Added 7 drum-synthesis, 4 GRID-domain,
+  1 project and 2 UI tests plus GRID contextual help/docs (suite now 198 total:
+  110 library + 88 UI). Updated GRID preview: pressing PLAY/F5 (or F6/F7) while
+  on GRID loops only the current 16-step page with only GRID channels audible —
+  other channels and song/order playback stay silent; STOP/F8 clears the
+  preview filter and normal playback on other screens is unchanged. Added a UI
+  test (suite now 199 total: 110 library + 89 UI).
 - **Select-to-preview audio**: in the Instrument (`F3`) window, clicking a
   sample cell selects it and starts/restarts its C-4 audition; in the sidebar
   **INSTRUMENTS** list, clicking an instrument row selects it and previews its

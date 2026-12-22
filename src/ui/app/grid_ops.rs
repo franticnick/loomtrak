@@ -1,4 +1,4 @@
-//! App-level GRID device operations (creation, step edits, row management).
+//! App-level GRID device operations (creation, step edits, column management).
 
 use super::*;
 
@@ -10,47 +10,71 @@ impl App {
         (pat_idx, rows)
     }
 
-    pub(super) fn grid_ensure_row_scroll(&mut self, row: usize, total_rows: usize) {
-        if row < self.grid_row_scroll {
-            self.grid_row_scroll = row;
-        } else if row >= self.grid_row_scroll + crate::grid::GRID_ROWS_VISIBLE {
-            self.grid_row_scroll = row + 1 - crate::grid::GRID_ROWS_VISIBLE;
+    pub(super) fn grid_ensure_col_scroll(&mut self, col: usize, total_cols: usize) {
+        if col < self.grid_col_scroll {
+            self.grid_col_scroll = col;
+        } else if col >= self.grid_col_scroll + crate::grid::GRID_VISIBLE_COLS {
+            self.grid_col_scroll = col + 1 - crate::grid::GRID_VISIBLE_COLS;
         }
-        let max_scroll = total_rows.saturating_sub(crate::grid::GRID_ROWS_VISIBLE);
-        self.grid_row_scroll = self.grid_row_scroll.min(max_scroll);
+        let max_scroll = total_cols.saturating_sub(crate::grid::GRID_VISIBLE_COLS);
+        self.grid_col_scroll = self.grid_col_scroll.min(max_scroll);
     }
 
-    pub fn grid_select_row(&mut self, row: usize) {
+    pub fn grid_select_column(&mut self, col: usize) {
         let total = self
             .lock()
             .module
             .grid
             .as_ref()
-            .map(|g| g.rows.len())
+            .map(|g| g.columns.len())
             .unwrap_or(0);
         if total == 0 {
             return;
         }
-        self.grid_row = row.min(total - 1);
-        self.grid_ensure_row_scroll(self.grid_row, total);
+        self.grid_col = col.min(total - 1);
+        self.grid_ensure_col_scroll(self.grid_col, total);
     }
 
-    pub fn grid_move_selection(&mut self, row_delta: isize, step_delta: isize) {
-        let total_rows = self
+    pub fn grid_move_selection(&mut self, row_delta: isize, col_delta: isize) {
+        let total_cols = self
             .lock()
             .module
             .grid
             .as_ref()
-            .map(|g| g.rows.len())
+            .map(|g| g.columns.len())
             .unwrap_or(0);
-        if total_rows > 0 {
+        if total_cols > 0 {
             let next =
-                (self.grid_row as isize + row_delta).clamp(0, total_rows as isize - 1) as usize;
-            self.grid_row = next;
-            self.grid_ensure_row_scroll(next, total_rows);
+                (self.grid_col as isize + col_delta).clamp(0, total_cols as isize - 1) as usize;
+            self.grid_col = next;
+            self.grid_ensure_col_scroll(next, total_cols);
         }
-        self.grid_step = (self.grid_step as isize + step_delta)
+        self.grid_row = (self.grid_row as isize + row_delta)
             .rem_euclid(crate::grid::GRID_STEPS as isize) as usize;
+    }
+
+    pub fn grid_scroll_columns(&mut self, delta: isize) {
+        let total = self
+            .lock()
+            .module
+            .grid
+            .as_ref()
+            .map(|g| g.columns.len())
+            .unwrap_or(0);
+        if total <= crate::grid::GRID_VISIBLE_COLS {
+            return;
+        }
+        let max = total - crate::grid::GRID_VISIBLE_COLS;
+        let next = (self.grid_col_scroll as isize + delta).clamp(0, max as isize) as usize;
+        if next == self.grid_col_scroll {
+            return;
+        }
+        self.grid_col_scroll = next;
+        if self.grid_col < next {
+            self.grid_col = next;
+        } else if self.grid_col >= next + crate::grid::GRID_VISIBLE_COLS {
+            self.grid_col = next + crate::grid::GRID_VISIBLE_COLS - 1;
+        }
     }
 
     pub fn create_grid_from_group(&mut self, group_idx: usize) {
@@ -64,19 +88,19 @@ impl App {
             Ok(()) => {
                 self.record_module_undo_labeled(before, "create GRID");
                 self.grid_row = 0;
-                self.grid_step = 0;
+                self.grid_col = 0;
                 self.grid_page = 0;
-                self.grid_row_scroll = 0;
+                self.grid_col_scroll = 0;
                 let info = {
                     let eng = self.lock();
                     eng.module
                         .grid
                         .as_ref()
-                        .map(|g| (g.name.clone(), g.base_channel, g.rows.len()))
+                        .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
                 };
                 if let Some((name, base, n)) = info {
                     self.set_status(format!(
-                        "GRID '{}' created on CH{:02}-CH{:02} ({} rows)",
+                        "GRID '{}' created on CH{:02}-CH{:02} ({} columns)",
                         name,
                         base + 1,
                         base + n,
@@ -99,19 +123,19 @@ impl App {
             Ok(()) => {
                 self.record_module_undo_labeled(before, "create GRID kit");
                 self.grid_row = 0;
-                self.grid_step = 0;
+                self.grid_col = 0;
                 self.grid_page = 0;
-                self.grid_row_scroll = 0;
+                self.grid_col_scroll = 0;
                 let info = {
                     let eng = self.lock();
                     eng.module
                         .grid
                         .as_ref()
-                        .map(|g| (g.name.clone(), g.base_channel, g.rows.len()))
+                        .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
                 };
                 if let Some((name, base, n)) = info {
                     self.set_status(format!(
-                        "GRID kit '{}' created on CH{:02}-CH{:02} ({} rows)",
+                        "GRID kit '{}' created on CH{:02}-CH{:02} ({} columns)",
                         name,
                         base + 1,
                         base + n,
@@ -123,9 +147,11 @@ impl App {
         }
     }
 
-    pub fn grid_toggle_step(&mut self, row: usize, step: usize) {
-        let step = step.min(crate::grid::GRID_STEPS - 1);
-        let (pat_idx, rows, page, total_rows) = {
+    /// Toggle one cell: `col` selects the instrument column, `row` is the
+    /// top-to-bottom step row within the current page.
+    pub fn grid_toggle_step(&mut self, col: usize, row: usize) {
+        let row = row.min(crate::grid::GRID_STEPS - 1);
+        let (pat_idx, rows, page, total_cols) = {
             let eng = self.lock();
             let Some(grid) = eng.module.grid.as_ref() else {
                 return;
@@ -133,26 +159,26 @@ impl App {
             let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
             let pages = crate::grid::page_count(rows);
             let page = self.grid_page.min(pages - 1);
-            (pat_idx, rows, page, grid.rows.len())
+            (pat_idx, rows, page, grid.columns.len())
         };
-        if total_rows == 0 {
+        if total_cols == 0 {
             return;
         }
-        let row = row.min(total_rows - 1);
-        let pattern_row = crate::grid::step_row(page, step);
+        let col = col.min(total_cols - 1);
+        let pattern_row = crate::grid::step_row(page, row);
         if pattern_row >= rows {
             self.set_status("That step is past the end of the pattern");
             return;
         }
+        self.grid_col = col;
         self.grid_row = row;
-        self.grid_step = step;
         self.grid_page = page;
-        self.grid_ensure_row_scroll(row, total_rows);
+        self.grid_ensure_col_scroll(col, total_cols);
         let (before, on, ok) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
-            let on = crate::grid::read_step(&eng.module, pat_idx, row, page, step);
-            let ok = crate::grid::write_step(&mut eng.module, pat_idx, row, page, step, !on);
+            let on = crate::grid::read_step(&eng.module, pat_idx, col, page, row);
+            let ok = crate::grid::write_step(&mut eng.module, pat_idx, col, page, row, !on);
             (before, on, ok)
         };
         if ok {
@@ -160,44 +186,44 @@ impl App {
                 self.push_undo_labeled(pat_idx, &before, "GRID step");
             }
             self.set_status(format!(
-                "GRID row {} step {} {}",
-                row + 1,
-                step + 1,
+                "GRID column {} row {:02X} {}",
+                col + 1,
+                pattern_row,
                 if on { "off" } else { "on" }
             ));
         }
     }
 
-    pub fn grid_append_row(&mut self) {
+    pub fn grid_append_column(&mut self) {
         let instrument = self.current_instrument_number();
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::append_row(&mut eng.module, instrument);
+            let res = crate::grid::append_column(&mut eng.module, instrument);
             (before, res)
         };
         match res {
-            Ok(new_row) => {
-                self.record_module_undo_labeled(before, "GRID add row");
+            Ok(new_col) => {
+                self.record_module_undo_labeled(before, "GRID add column");
                 let total = self
                     .lock()
                     .module
                     .grid
                     .as_ref()
-                    .map(|g| g.rows.len())
-                    .unwrap_or(new_row + 1);
-                self.grid_row = new_row.min(total.saturating_sub(1));
-                self.grid_ensure_row_scroll(self.grid_row, total);
+                    .map(|g| g.columns.len())
+                    .unwrap_or(new_col + 1);
+                self.grid_col = new_col.min(total.saturating_sub(1));
+                self.grid_ensure_col_scroll(self.grid_col, total);
                 let ch = self
                     .lock()
                     .module
                     .grid
                     .as_ref()
-                    .map(|g| g.channel_for_row(self.grid_row) + 1)
+                    .map(|g| g.channel_for_column(self.grid_col) + 1)
                     .unwrap_or(0);
                 self.set_status(format!(
-                    "Added GRID row {} on CH{:02} using instrument {:02X} - click the row to change it",
-                    self.grid_row + 1,
+                    "Added GRID column {} on CH{:02} using instrument {:02X} - click the header to change it",
+                    self.grid_col + 1,
                     ch,
                     instrument
                 ));
@@ -206,52 +232,60 @@ impl App {
         }
     }
 
-    pub fn grid_remove_last_row(&mut self) {
+    pub fn grid_remove_last_column(&mut self) {
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::remove_last_row(&mut eng.module);
+            let res = crate::grid::remove_last_column(&mut eng.module);
             (before, res)
         };
         match res {
-            Ok((_removed_row, ins)) => {
-                self.record_module_undo_labeled(before, "GRID remove row");
+            Ok((_removed_col, ins)) => {
+                self.record_module_undo_labeled(before, "GRID remove column");
                 self.clamp_all();
                 let total = self
                     .lock()
                     .module
                     .grid
                     .as_ref()
-                    .map(|g| g.rows.len())
+                    .map(|g| g.columns.len())
                     .unwrap_or(1);
-                self.grid_row = self.grid_row.min(total.saturating_sub(1));
-                self.grid_ensure_row_scroll(self.grid_row, total);
-                self.set_status(format!("Removed last GRID row (instrument {:02X})", ins));
+                self.grid_col = self.grid_col.min(total.saturating_sub(1));
+                self.grid_ensure_col_scroll(self.grid_col, total);
+                self.set_status(format!("Removed last GRID column (instrument {:02X})", ins));
             }
             Err(msg) => self.set_status(msg),
         }
     }
 
-    pub fn grid_open_picker(&mut self, row: usize) {
+    pub fn grid_open_picker(&mut self, column: usize) {
         let info = {
             let eng = self.lock();
             eng.module
                 .grid
                 .as_ref()
-                .and_then(|g| g.rows.get(row).copied())
+                .and_then(|g| g.columns.get(column).copied())
                 .map(|ins| {
                     (
-                        row,
+                        column,
                         (ins.saturating_sub(1) as usize).min(MAX_INSTRUMENTS - 1),
                     )
                 })
         };
-        let Some((row, selected)) = info else {
+        let Some((column, selected)) = info else {
             return;
         };
-        self.grid_row = row;
+        let total = self
+            .lock()
+            .module
+            .grid
+            .as_ref()
+            .map(|g| g.columns.len())
+            .unwrap_or(0);
+        self.grid_col = column;
+        self.grid_ensure_col_scroll(column, total);
         self.dialog = Some(Dialog::GridInstrument(GridPickerState {
-            row,
+            column,
             selected,
             scroll: selected.saturating_sub(crate::grid::GRID_PICKER_VISIBLE - 1),
         }));
@@ -272,23 +306,31 @@ impl App {
             eng.module
                 .grid
                 .as_ref()
-                .and_then(|g| g.rows.get(state.row).copied())
+                .and_then(|g| g.columns.get(state.column).copied())
         };
         if current == Some(instrument) {
             self.dialog = None;
-            self.set_status("GRID row instrument unchanged");
+            self.set_status("GRID column instrument unchanged");
             return;
         }
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::set_row_instrument(&mut eng.module, state.row, instrument);
+            let res = crate::grid::set_column_instrument(&mut eng.module, state.column, instrument);
             (before, res)
         };
         match res {
             Ok(()) => {
                 self.record_module_undo_labeled(before, "GRID instrument");
-                self.grid_row = state.row;
+                let total = self
+                    .lock()
+                    .module
+                    .grid
+                    .as_ref()
+                    .map(|g| g.columns.len())
+                    .unwrap_or(0);
+                self.grid_col = state.column;
+                self.grid_ensure_col_scroll(self.grid_col, total);
                 let name = {
                     let eng = self.lock();
                     eng.module
@@ -306,8 +348,8 @@ impl App {
                         .unwrap_or_else(|| "(unnamed)".to_string())
                 };
                 self.set_status(format!(
-                    "GRID row {} -> instrument {:02X} {}",
-                    state.row + 1,
+                    "GRID column {} -> instrument {:02X} {}",
+                    state.column + 1,
                     instrument,
                     name
                 ));
@@ -366,7 +408,7 @@ impl App {
                     start,
                     end,
                     grid.base_channel,
-                    grid.rows.len(),
+                    grid.columns.len(),
                 )
             })
         };

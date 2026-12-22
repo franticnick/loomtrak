@@ -241,7 +241,7 @@ tutorial, contextual help topics/maps/dialog `?`/navigation, visualizer FFT/
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
 import notes dialog, colour theme presets/cycle/top-bar button/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),
-GRID setup/step/page/row-limit/instrument-picker editing and default procedural drum kits,
+GRID setup/step/page/column-limit/instrument-picker editing and default procedural drum kits,
 golden-pixel and deterministic-audio regression smoke checks, interactive
 scrollbars, mixer volume/master scaling and fader drag/reset, Launchkey
 mapping/LED feedback, background WAV export progress/cancel, aspect-fit mouse

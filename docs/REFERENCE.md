@@ -686,37 +686,44 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 |---|---|
 | Click setup group | Create GRID from that sidebar instrument group (appends channels, creates matching channel group) |
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) + instrument group/channel group/GRID |
-| Click a step / `Space` / `Enter` | Toggle a C-4 note + row instrument in the current pattern |
-| Row label / `PICK` / `I` | Open the instrument picker for that row |
-| `+ ROW` / `Insert` | Append one row at the end using the selected instrument (appends one channel) |
-| `- LAST` / `Delete` / `Backspace` | Remove the last row and trailing channel (only at the end; at least one row remains) |
+| Click a step / `Space` / `Enter` | Toggle a C-4 note + column instrument in the current pattern |
+| Column header (`CHxx-II`) / `PICK` / `I` | Open the instrument picker for that column |
+| `+ COL` / `Insert` | Append one column at the right end using the selected instrument (appends one channel) |
+| `- LAST` / `Delete` / `Backspace` | Remove the last (rightmost) column and trailing channel (only at the end; at least one column remains) |
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
+| Horizontal scroll / `Shift`+wheel | Scroll columns when the GRID has more than ten columns |
 | `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
 | `F5` / top-bar `PLAY` (also `F6`/`F7` on GRID) | Loop-preview only the current 16-step GRID page with only GRID channels audible |
 | `F8` / top-bar `STOP` | End the GRID preview |
-| Arrows | Move the GRID row/step cursor |
+| Arrows | Move the GRID row/column cursor |
 
-- **Setup:** GRID appends one channel per row at the end of the module (32-channel
-  cap) and adds a channel group named after the source instrument group/kit.
-  Rows are stored top-to-bottom and map 1:1 to `base_channel + row`. The lowest
-  source instrument becomes the bottom row; default kits place **Kick on the
-  bottom row** and **Cymbal on the top row**, with every voice on its own
-  channel (hats/toms are not forced onto shared lanes).
+- **Setup:** GRID appends one channel per column at the end of the module
+  (32-channel cap) and adds a channel group named after the source instrument
+  group/kit. Columns are stored left-to-right and map 1:1 to
+  `base_channel + column`; rows run top-to-bottom like the Pattern editor. The
+  lowest source instrument becomes the leftmost column; default kits place
+  **Kick on the leftmost column** and **Cymbal on the rightmost column**, with
+  every voice on its own channel (hats/toms are not forced onto shared lanes).
+  Headers show `CHxx-II` (channel + instrument slot); the selected-column strip
+  shows the instrument name. Ten columns fit on screen at once; wider grids
+  show `COLS a-b/n` and scroll horizontally (horizontal gesture, `Shift`+wheel,
+  or automatic follow when moving the column selection).
 - **Grid-only preview:** while on GRID, Play/`F5` (and `F6`/`F7`) calls
   `Engine::play_grid_preview` to loop the current page's row range and mute all
   channels outside the GRID device range in the mixer; `Stop`/`F8` clears the
   range and filter, and normal Play from other screens clears it automatically.
   The GRID page playhead highlights the currently sounding step.
 - **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Toggling
-  writes/clears an ordinary `C-4` note + the row instrument on the row's channel
-  (existing unrelated effects are preserved; steps belonging to another
+  writes/clears an ordinary `C-4` note + the column instrument on the column's
+  channel (existing unrelated effects are preserved; steps belonging to another
   instrument are left alone when turning off). All step edits are undoable.
-- **Row instruments:** the picker lists all 128 slots; applying a new instrument
-  remaps existing hits on that row's channel to the new instrument and updates
-  the GRID row without altering sidebar instrument groups.
-- **Row limits:** append/remove only at the last row; append requires the GRID
-  channel block to remain at the end of the channel list and removal also
-  requires it to be at the tail. This avoids shifting pattern columns.
+- **Column instruments:** the picker lists all 128 slots; applying a new
+  instrument remaps existing hits on that column's channel to the new instrument
+  and updates the GRID column without altering sidebar instrument groups.
+- **Column limits:** append/remove only at the last (rightmost) column; append
+  requires the GRID channel block to remain at the end of the channel list and
+  removal also requires it to be at the tail. This avoids shifting pattern
+  columns.
 - **Default kits:** five procedural drum kits and synthesis adapted from
   ShAIWhisperer's LoomTrak fork (MIT); generated instruments use free contiguous
   slots and are grouped in the sidebar under the kit name.
@@ -1147,7 +1154,7 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID device setup from instrument groups and five procedural drum kits (kick bottom / cymbal top, separate channels), step/page editing, row append/remove limits, row instrument picker remapping and `.loomtrak` GRID persistence, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID device setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), vertical row/column step/page editing, column append/remove limits, column instrument picker remapping and `.loomtrak` GRID persistence, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,

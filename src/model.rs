@@ -685,27 +685,29 @@ pub enum InstrumentLane {
     Instrument(usize),
 }
 
-/// Step-grid device over ordinary pattern channels. Each row owns one channel
-/// in a contiguous block starting at `base_channel` and triggers one instrument
-/// as C-4 notes in the pattern. Stored in `.loomtrak` projects; XM/MOD export
-/// keeps the resulting pattern notes/channels and ignores the device binding.
+/// Step-grid device over ordinary pattern channels. Each column owns one
+/// channel in a contiguous block starting at `base_channel` and triggers one
+/// instrument as C-4 notes in the pattern. Stored in `.loomtrak` projects;
+/// XM/MOD export keeps the resulting pattern notes/channels and ignores the
+/// device binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridDevice {
     pub name: String,
     /// First channel (0-based) owned by the GRID device.
     pub base_channel: usize,
-    /// Instrument number (1-based) per row, displayed top-to-bottom. Row `i`
-    /// owns channel `base_channel + i`; the last row is the bottom row.
-    pub rows: Vec<u8>,
+    /// Instrument number (1-based) per column, displayed left-to-right.
+    /// Column `i` owns channel `base_channel + i`; the last column is the
+    /// rightmost (removable/appended) column.
+    pub columns: Vec<u8>,
 }
 
 impl GridDevice {
-    pub fn channel_for_row(&self, row: usize) -> usize {
-        self.base_channel + row
+    pub fn channel_for_column(&self, col: usize) -> usize {
+        self.base_channel + col
     }
 
-    pub fn row_count(&self) -> usize {
-        self.rows.len()
+    pub fn column_count(&self) -> usize {
+        self.columns.len()
     }
 }
 
@@ -1328,11 +1330,11 @@ impl Module {
             return;
         };
         let channels = self.channels.clamp(1, MAX_CHANNELS);
-        if grid.base_channel >= channels || grid.rows.is_empty() {
+        if grid.base_channel >= channels || grid.columns.is_empty() {
             return;
         }
-        grid.rows.truncate(channels - grid.base_channel);
-        if grid.rows.is_empty() {
+        grid.columns.truncate(channels - grid.base_channel);
+        if grid.columns.is_empty() {
             return;
         }
         grid.name = grid
@@ -1344,7 +1346,7 @@ impl Module {
         if grid.name.is_empty() {
             grid.name = "GRID".into();
         }
-        for ins in &mut grid.rows {
+        for ins in &mut grid.columns {
             *ins = (*ins).clamp(1, MAX_INSTRUMENTS as u8);
         }
         self.grid = Some(grid);

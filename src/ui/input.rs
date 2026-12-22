@@ -992,7 +992,7 @@ impl App {
         }
         if !ctrl && key == Key::I {
             if self.screen == Screen::Grid {
-                self.grid_open_picker(self.grid_row);
+                self.grid_open_picker(self.grid_col);
             } else {
                 self.execute_action(Action::SongInfo);
             }
@@ -2751,7 +2751,7 @@ impl App {
         let released = !down && self.mouse_prev_down;
 
         if let Some((sx, sy)) = scroll {
-            self.handle_scroll(x, y, sx, sy);
+            self.handle_scroll(x, y, sx, sy, shift);
         }
 
         if self.context_help.is_some() {
@@ -3358,12 +3358,12 @@ impl App {
             Key::Left => self.grid_move_selection(0, -1),
             Key::Right => self.grid_move_selection(0, 1),
             Key::Space | Key::Enter => {
-                let (row, step) = (self.grid_row, self.grid_step);
-                self.grid_toggle_step(row, step);
+                let (col, row) = (self.grid_col, self.grid_row);
+                self.grid_toggle_step(col, row);
             }
-            Key::I => self.grid_open_picker(self.grid_row),
-            Key::Insert => self.grid_append_row(),
-            Key::Delete | Key::Backspace => self.grid_remove_last_row(),
+            Key::I => self.grid_open_picker(self.grid_col),
+            Key::Insert => self.grid_append_column(),
+            Key::Delete | Key::Backspace => self.grid_remove_last_column(),
             Key::PageUp => self.grid_page_step(-1),
             Key::PageDown => self.grid_page_step(1),
             _ => {}
@@ -3414,7 +3414,7 @@ impl App {
         }
     }
 
-    fn handle_scroll(&mut self, x: i32, y: i32, sx: f32, sy: f32) {
+    fn handle_scroll(&mut self, x: i32, y: i32, sx: f32, sy: f32, shift: bool) {
         if sx == 0.0 && sy == 0.0 {
             return;
         }
@@ -3424,6 +3424,18 @@ impl App {
                 self.cycle_context_help(delta);
             }
             return;
+        }
+        if self.dialog.is_none() && self.screen == Screen::Grid {
+            if sx != 0.0 {
+                let dir = if sx > 0.0 { 1 } else { -1 };
+                self.grid_scroll_columns(dir);
+                return;
+            }
+            if shift && sy != 0.0 {
+                let dir = if sy > 0.0 { -1 } else { 1 };
+                self.grid_scroll_columns(dir);
+                return;
+            }
         }
         let over_channel_grid = (self.screen == Screen::Pattern
             && x >= PAT_GUTTER

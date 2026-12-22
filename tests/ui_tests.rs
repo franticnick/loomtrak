@@ -6829,7 +6829,7 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
         let grid = eng.module.grid.as_ref().expect("grid created");
         assert_eq!(grid.name, "DRUMS");
         assert_eq!(grid.base_channel, 8);
-        assert_eq!(grid.rows, vec![4, 3, 2, 1]);
+        assert_eq!(grid.columns, vec![1, 2, 3, 4]);
         assert_eq!(eng.module.channels, 12);
         let cg = eng
             .module
@@ -6845,43 +6845,43 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
         let eng = app.lock();
         render::render(&app, &eng)
     };
-    assert!(spots.iter().any(|h| h.action == Action::GridRowAdd));
-    assert!(spots.iter().any(|h| h.action == Action::GridRowRemove));
-    assert!(spots.iter().any(|h| h.action == Action::GridStep(3, 0)));
+    assert!(spots.iter().any(|h| h.action == Action::GridColumnAdd));
+    assert!(spots.iter().any(|h| h.action == Action::GridColumnRemove));
+    assert!(spots.iter().any(|h| h.action == Action::GridStep(0, 0)));
 
-    // Bottom row step 1 toggles note + instrument on CH12 at row 0.
-    assert!(click_spot(&mut app, Action::GridStep(3, 0)));
+    // Step 1 of the Kick column toggles a note on CH09 at row 0.
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
     {
         let eng = app.lock();
-        let cell = eng.module.patterns[0].get(0, 11, 12);
+        let cell = eng.module.patterns[0].get(0, 8, 12);
         assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
         assert_eq!(cell.instrument, 1);
     }
-    assert!(click_spot(&mut app, Action::GridStep(3, 0)));
-    assert_eq!(app.lock().module.patterns[0].get(0, 11, 12).note, 0);
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert_eq!(app.lock().module.patterns[0].get(0, 8, 12).note, 0);
 
-    // Page 2 maps steps to rows 16..31.
+    // Page 2 maps step row 3 to pattern row 18.
     assert!(click_spot(&mut app, Action::GridPageNext));
     assert_eq!(app.grid_page, 1);
-    assert!(click_spot(&mut app, Action::GridStep(0, 2)));
+    assert!(click_spot(&mut app, Action::GridStep(3, 2)));
     {
         let eng = app.lock();
-        let cell = eng.module.patterns[0].get(18, 8, 12);
+        let cell = eng.module.patterns[0].get(18, 11, 12);
         assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
         assert_eq!(cell.instrument, 4);
     }
     app.do_undo();
-    assert_eq!(app.lock().module.patterns[0].get(18, 8, 12).note, 0);
+    assert_eq!(app.lock().module.patterns[0].get(18, 11, 12).note, 0);
     assert!(click_spot(&mut app, Action::GridPagePrev));
     assert_eq!(app.grid_page, 0);
 
-    // Add and remove rows at the end (new channel appended).
-    assert!(click_spot(&mut app, Action::GridRowAdd));
+    // Add and remove instrument columns at the end (new channel appended).
+    assert!(click_spot(&mut app, Action::GridColumnAdd));
     {
         let eng = app.lock();
         let grid = eng.module.grid.as_ref().unwrap();
-        assert_eq!(grid.rows.len(), 5);
-        assert_eq!(grid.rows.last().copied(), Some(1));
+        assert_eq!(grid.columns.len(), 5);
+        assert_eq!(grid.columns.last().copied(), Some(1));
         assert_eq!(eng.module.channels, 13);
         let cg = eng
             .module
@@ -6891,50 +6891,64 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
             .unwrap();
         assert_eq!(cg.count, 5);
     }
-    assert!(click_spot(&mut app, Action::GridRowRemove));
+    assert!(click_spot(&mut app, Action::GridColumnRemove));
     {
         let eng = app.lock();
         let grid = eng.module.grid.as_ref().unwrap();
-        assert_eq!(grid.rows.len(), 4);
+        assert_eq!(grid.columns.len(), 4);
         assert_eq!(eng.module.channels, 12);
     }
 
-    // Row label opens the instrument picker; picking remaps existing row hits.
-    assert!(click_spot(&mut app, Action::GridStep(3, 0)));
-    assert!(click_spot(&mut app, Action::GridRowPick(3)));
+    // Column header opens the picker; picking remaps existing hits in that column.
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert!(click_spot(&mut app, Action::GridColumnPick(0)));
     assert!(matches!(app.dialog, Some(Dialog::GridInstrument(_))));
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
-    assert!(spots.iter().any(|h| h.action == Action::GridPickRow(4)));
+    assert!(spots.iter().any(|h| h.action == Action::GridPickColumn(4)));
     assert!(spots.iter().any(|h| h.action == Action::GridPickCancel));
-    assert!(click_spot(&mut app, Action::GridPickRow(4)));
+    assert!(click_spot(&mut app, Action::GridPickColumn(4)));
     assert!(app.dialog.is_none());
     {
         let eng = app.lock();
         let grid = eng.module.grid.as_ref().unwrap();
-        assert_eq!(grid.rows[3], 5);
-        let cell = eng.module.patterns[0].get(0, 11, 12);
+        assert_eq!(grid.columns[0], 5);
+        let cell = eng.module.patterns[0].get(0, 8, 12);
         assert_eq!(cell.instrument, 5);
         assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
     }
 
     // Keyboard navigation/step toggle and picker cancel.
     app.grid_row = 0;
-    app.grid_step = 0;
+    app.grid_col = 0;
     app.handle_keys(&[Key::Right], false, false);
-    assert_eq!(app.grid_step, 1);
+    assert_eq!(app.grid_col, 1);
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.grid_row, 1);
     app.handle_keys(&[Key::Space], false, false);
     {
         let eng = app.lock();
-        let cell = eng.module.patterns[0].get(1, 8, 12);
+        let cell = eng.module.patterns[0].get(1, 9, 12);
         assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(cell.instrument, 2);
     }
     app.handle_keys(&[Key::I], false, false);
     assert!(matches!(app.dialog, Some(Dialog::GridInstrument(_))));
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
+
+    // Wider grids keep the selected column scrolling into a 10-column window.
+    for _ in 0..8 {
+        app.grid_append_column();
+    }
+    assert_eq!(app.lock().module.grid.as_ref().unwrap().columns.len(), 12);
+    assert_eq!(app.grid_col, 11);
+    assert_eq!(app.grid_col_scroll, 2);
+    app.grid_scroll_columns(-1);
+    assert_eq!(app.grid_col_scroll, 1);
+    assert_eq!(app.grid_col, 10);
 }
 
 #[test]
@@ -6946,10 +6960,10 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
         let eng = app.lock();
         let grid = eng.module.grid.as_ref().expect("kit grid");
         assert_eq!(grid.name, "BOOM");
-        assert_eq!(grid.rows.len(), 10);
+        assert_eq!(grid.columns.len(), 10);
         assert_eq!(eng.module.channels, 18);
-        let kick_ins = grid.rows[9] as usize;
-        let cymbal_ins = grid.rows[0] as usize;
+        let kick_ins = grid.columns[0] as usize;
+        let cymbal_ins = grid.columns[9] as usize;
         assert!(eng.module.instruments[kick_ins - 1].name.ends_with("Kick"));
         assert!(eng.module.instruments[cymbal_ins - 1]
             .name
@@ -6968,12 +6982,12 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
             .find(|g| g.name == "BOOM")
             .unwrap();
         assert_eq!(ig.count, 10);
-        let mut lanes: Vec<usize> = (0..grid.rows.len())
-            .map(|r| grid.channel_for_row(r))
+        let mut lanes: Vec<usize> = (0..grid.columns.len())
+            .map(|c| grid.channel_for_column(c))
             .collect();
         lanes.sort_unstable();
         lanes.dedup();
-        assert_eq!(lanes.len(), 10, "each row owns its own channel");
+        assert_eq!(lanes.len(), 10, "each column owns its own channel");
     }
     let before_patterns = app.lock().module.patterns.len();
     assert!(click_spot(&mut app, Action::NewPattern));
@@ -7014,8 +7028,8 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
     let mut app = make_app(m);
     app.screen = Screen::Grid;
     assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
-    // Bottom row step 1 plays instrument 1 on newly appended channel 6 (idx 5).
-    assert!(click_spot(&mut app, Action::GridStep(1, 0)));
+    // Step 1 of the Kick column plays instrument 1 on appended channel 5 (idx 4).
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
     assert!(click_spot(&mut app, Action::PlaySong));
     {
         let mut eng = app.lock();
@@ -7027,9 +7041,9 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
         let mut buf = vec![0.0f32; 2048 * 2];
         eng.render(&mut buf);
         assert!(
-            eng.vu_l[5] > 0.01,
+            eng.vu_l[4] > 0.01,
             "grid channel should be audible: {}",
-            eng.vu_l[5]
+            eng.vu_l[4]
         );
         assert_eq!(
             eng.vu_l[0], 0.0,

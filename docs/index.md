@@ -77,11 +77,12 @@ discoverable.
 
     ---
 
-    Turn any sidebar instrument group into a 16-step grid where each row owns one
-    channel in a matching channel group. Start from the demo groups or five
-    built-in procedural drum kits, toggle C-4 notes straight into the pattern,
-    swap row instruments independently, and append/remove only the last row.
-    Steps are ordinary pattern data and export to XM/MOD normally.
+    Turn any sidebar instrument group into a tracker-style 16-step grid where each
+    column owns one channel in a matching channel group and rows run top-to-bottom.
+    Start from the demo groups or five built-in procedural drum kits, toggle C-4
+    notes straight into the pattern, swap column instruments independently, and
+    append/remove only the last column. Steps are ordinary pattern data and export
+    to XM/MOD normally.
 
     [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-ctrlshiftb)
 

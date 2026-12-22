@@ -1,5 +1,6 @@
-//! GRID device: a generic step grid that maps one row to one pattern channel
-//! in a channel group named after its instrument group. Steps are ordinary
+//! GRID device: a generic vertical step sequencer that maps one instrument
+//! column to one pattern channel in a channel group named after its instrument
+//! group. Time runs top-to-bottom like the Pattern editor; steps are ordinary
 //! C-4 notes / instruments in the current pattern, so playback, WAV rendering
 //! and XM/MOD export work without any engine special-casing.
 
@@ -10,8 +11,8 @@ use crate::model::*;
 pub const GRID_STEPS: usize = 16;
 /// Note written for every GRID step (C-4).
 pub const GRID_NOTE: u8 = 49;
-/// Maximum rows shown on the GRID screen at once.
-pub const GRID_ROWS_VISIBLE: usize = 20;
+/// Instrument columns visible on the GRID screen at once.
+pub const GRID_VISIBLE_COLS: usize = 10;
 /// Instrument-picker rows visible in the GRID modal.
 pub const GRID_PICKER_VISIBLE: usize = 12;
 
@@ -46,8 +47,8 @@ fn group_overlaps_instrument(group: &InstrumentGroup, start: usize, count: usize
 }
 
 fn grid_layout(module: &Module, name: String, instruments: &[u8]) -> Result<GridDevice, String> {
-    let rows: Vec<u8> = instruments.iter().rev().copied().collect();
-    let n = rows.len();
+    let columns: Vec<u8> = instruments.to_vec();
+    let n = columns.len();
     if n == 0 {
         return Err("Choose a non-empty instrument group for GRID".to_string());
     }
@@ -67,7 +68,7 @@ fn grid_layout(module: &Module, name: String, instruments: &[u8]) -> Result<Grid
     Ok(GridDevice {
         name,
         base_channel: base,
-        rows,
+        columns,
     })
 }
 
@@ -75,29 +76,29 @@ fn install_grid(
     module: &mut Module,
     name: String,
     base_channel: usize,
-    rows: Vec<u8>,
+    columns: Vec<u8>,
 ) -> Result<(), String> {
-    let need = base_channel + rows.len();
+    let need = base_channel + columns.len();
     grow_channels(module, need)?;
     module.channel_groups.push(ChannelGroup {
         name: name.clone(),
         start: base_channel,
-        count: rows.len(),
+        count: columns.len(),
         collapsed: false,
     });
     module.sanitize_channel_groups();
     module.grid = Some(GridDevice {
         name,
         base_channel,
-        rows,
+        columns,
     });
     module.modified = true;
     Ok(())
 }
 
 /// Create a GRID device from a sidebar instrument group. All members become
-/// rows (the lowest slot is the bottom row, the highest slot the top row) and
-/// own freshly appended, contiguous channels in a matching channel group.
+/// columns in ascending slot order (lowest slot leftmost) and own freshly
+/// appended, contiguous channels in a matching channel group.
 pub fn create_from_instrument_group(module: &mut Module, group_idx: usize) -> Result<(), String> {
     if module.grid.is_some() {
         return Err("A GRID device already exists".to_string());
@@ -115,13 +116,13 @@ pub fn create_from_instrument_group(module: &mut Module, group_idx: usize) -> Re
     }
     let instruments: Vec<u8> = (start..end).map(|i| (i + 1) as u8).collect();
     let layout = grid_layout(module, group.name.clone(), &instruments)?;
-    install_grid(module, layout.name, layout.base_channel, layout.rows)?;
-    Ok(())
+    install_grid(module, layout.name, layout.base_channel, layout.columns)
 }
 
 /// Create a built-in drum kit (samples rendered procedurally by
 /// [`crate::drumsynth`]) in free instrument slots, plus an instrument group,
-/// matching channel group and GRID device.
+/// matching channel group and GRID device. Kick is the leftmost column and
+/// Cymbal the rightmost; every voice owns a separate channel.
 pub fn create_from_kit(module: &mut Module, kit_idx: usize) -> Result<(), String> {
     if module.grid.is_some() {
         return Err("A GRID device already exists".to_string());
@@ -167,7 +168,7 @@ pub fn create_from_kit(module: &mut Module, kit_idx: usize) -> Result<(), String
         collapsed: false,
     });
     module.sanitize_instrument_groups();
-    install_grid(module, layout.name, layout.base_channel, layout.rows)
+    install_grid(module, layout.name, layout.base_channel, layout.columns)
 }
 
 fn voice_display_name(voice: DrumVoice) -> &'static str {
@@ -186,22 +187,22 @@ fn voice_display_name(voice: DrumVoice) -> &'static str {
 }
 
 fn grid_channel_group_bounds(grid: &GridDevice) -> (usize, usize) {
-    (grid.base_channel, grid.base_channel + grid.rows.len())
+    (grid.base_channel, grid.base_channel + grid.columns.len())
 }
 
-/// Append one row at the end (bottom) of the GRID. Only allowed when the GRID
-/// channel block is still at the end of the module's channel list so channel
-/// indices never shift.
-pub fn append_row(module: &mut Module, instrument: u8) -> Result<usize, String> {
+/// Append one column at the end (rightmost) of the GRID. Only allowed when the
+/// GRID channel block is still at the end of the module's channel list so
+/// channel indices never shift.
+pub fn append_column(module: &mut Module, instrument: u8) -> Result<usize, String> {
     let grid = module
         .grid
         .clone()
         .ok_or_else(|| "Create a GRID device first".to_string())?;
-    let old_len = grid.rows.len();
+    let old_len = grid.columns.len();
     let base = grid.base_channel;
     if old_len >= MAX_CHANNELS - base {
         return Err(format!(
-            "GRID channel limit reached ({} rows / {} channels)",
+            "GRID channel limit reached ({} columns / {} channels)",
             old_len, MAX_CHANNELS
         ));
     }
@@ -227,28 +228,30 @@ pub fn append_row(module: &mut Module, instrument: u8) -> Result<usize, String> 
         module.sanitize_channel_groups();
     }
     let grid = module.grid.as_mut().expect("grid checked above");
-    grid.rows.push(instrument.clamp(1, MAX_INSTRUMENTS as u8));
+    grid.columns
+        .push(instrument.clamp(1, MAX_INSTRUMENTS as u8));
     module.modified = true;
     Ok(old_len)
 }
 
-/// Remove the last (bottom) row and its trailing channel. Refuses to remove
-/// the final remaining row or when the GRID block is no longer at the end.
-pub fn remove_last_row(module: &mut Module) -> Result<(usize, u8), String> {
+/// Remove the last (rightmost) column and its trailing channel. Refuses to
+/// remove the final remaining column or when the GRID block is no longer at
+/// the end of the channel list.
+pub fn remove_last_column(module: &mut Module) -> Result<(usize, u8), String> {
     let grid = module
         .grid
         .clone()
         .ok_or_else(|| "No GRID device".to_string())?;
-    let old_len = grid.rows.len();
+    let old_len = grid.columns.len();
     if old_len <= 1 {
-        return Err("GRID must keep at least one row".to_string());
+        return Err("GRID must keep at least one column".to_string());
     }
     let base = grid.base_channel;
     if base + old_len != module.channels {
         return Err("GRID channels are not at the end of the channel list".to_string());
     }
-    let removed_row = old_len - 1;
-    let removed_ins = grid.rows[removed_row];
+    let removed_col = old_len - 1;
+    let removed_ins = grid.columns[removed_col];
     let new_channels = module.channels - 1;
     let old_channels = module.channels;
     for pat in &mut module.patterns {
@@ -266,29 +269,33 @@ pub fn remove_last_row(module: &mut Module) -> Result<(usize, u8), String> {
     }
     module.sanitize_channel_groups();
     if let Some(grid) = module.grid.as_mut() {
-        grid.rows.pop();
+        grid.columns.pop();
     }
     module.modified = true;
-    Ok((removed_row, removed_ins))
+    Ok((removed_col, removed_ins))
 }
 
-/// Change the instrument assigned to one GRID row. Existing note hits on that
-/// row's channel are remapped to the new instrument so the whole row plays the
-/// chosen sound immediately.
-pub fn set_row_instrument(module: &mut Module, row: usize, instrument: u8) -> Result<(), String> {
+/// Change the instrument assigned to one GRID column. Existing note hits on
+/// that column's channel are remapped to the new instrument so the whole
+/// column plays the chosen sound immediately.
+pub fn set_column_instrument(
+    module: &mut Module,
+    column: usize,
+    instrument: u8,
+) -> Result<(), String> {
     let grid = module
         .grid
         .clone()
         .ok_or_else(|| "No GRID device".to_string())?;
-    if row >= grid.rows.len() {
-        return Err("GRID row out of range".to_string());
+    if column >= grid.columns.len() {
+        return Err("GRID column out of range".to_string());
     }
     let new_ins = instrument.clamp(1, MAX_INSTRUMENTS as u8);
-    let old_ins = grid.rows[row];
+    let old_ins = grid.columns[column];
     if old_ins == new_ins {
         return Ok(());
     }
-    let ch = grid.channel_for_row(row);
+    let ch = grid.channel_for_column(column);
     if ch >= module.channels {
         return Err("GRID channel is outside the module".to_string());
     }
@@ -303,7 +310,7 @@ pub fn set_row_instrument(module: &mut Module, row: usize, instrument: u8) -> Re
         }
     }
     if let Some(grid) = module.grid.as_mut() {
-        grid.rows[row] = new_ins;
+        grid.columns[column] = new_ins;
     }
     module.modified = true;
     Ok(())
@@ -319,16 +326,16 @@ pub fn page_count(rows: usize) -> usize {
     rows.div_ceil(GRID_STEPS).max(1)
 }
 
-/// Read whether the grid step is lit and/or accented. Accents use a high
-/// volume-column value above the sample's normal volume.
-pub fn read_step(module: &Module, pat_idx: usize, row: usize, page: usize, step: usize) -> bool {
+/// Read whether the grid step is lit. `column` is the instrument column and
+/// `step` is the row within `page` (top-to-bottom).
+pub fn read_step(module: &Module, pat_idx: usize, column: usize, page: usize, step: usize) -> bool {
     let Some(grid) = module.grid.as_ref() else {
         return false;
     };
-    let Some(&ins) = grid.rows.get(row) else {
+    let Some(&ins) = grid.columns.get(column) else {
         return false;
     };
-    let ch = grid.channel_for_row(row);
+    let ch = grid.channel_for_column(column);
     if ch >= module.channels {
         return false;
     }
@@ -344,12 +351,12 @@ pub fn read_step(module: &Module, pat_idx: usize, row: usize, page: usize, step:
 }
 
 /// Toggle/write one GRID step as an ordinary pattern cell. Turning a step off
-/// clears it only when it belongs to that row's instrument, leaving unrelated
-/// user events alone.
+/// clears it only when it belongs to that column's instrument, leaving
+/// unrelated user events alone.
 pub fn write_step(
     module: &mut Module,
     pat_idx: usize,
-    row: usize,
+    column: usize,
     page: usize,
     step: usize,
     on: bool,
@@ -357,11 +364,11 @@ pub fn write_step(
     let Some(grid) = module.grid.as_ref() else {
         return false;
     };
-    if row >= grid.rows.len() {
+    if column >= grid.columns.len() {
         return false;
     }
-    let ins = grid.rows[row];
-    let ch = grid.channel_for_row(row);
+    let ins = grid.columns[column];
+    let ch = grid.channel_for_column(column);
     let channels = module.channels;
     if ch >= channels {
         return false;
@@ -403,14 +410,14 @@ mod tests {
     use crate::demo::build_demo_song;
 
     #[test]
-    fn grid_from_instrument_group_allocates_channels_and_reverses_rows() {
+    fn grid_from_instrument_group_maps_columns_left_to_right() {
         let mut m = build_demo_song();
         let old_channels = m.channels;
         create_from_instrument_group(&mut m, 0).unwrap();
         let grid = m.grid.clone().unwrap();
         assert_eq!(grid.name, "DRUMS");
         assert_eq!(grid.base_channel, old_channels);
-        assert_eq!(grid.rows, vec![4, 3, 2, 1]);
+        assert_eq!(grid.columns, vec![1, 2, 3, 4]);
         assert_eq!(m.channels, old_channels + 4);
         let group = m
             .channel_groups
@@ -418,9 +425,9 @@ mod tests {
             .find(|g| g.name == "DRUMS")
             .expect("matching channel group");
         assert_eq!((group.start, group.count), (old_channels, 4));
-        // Kick (instrument 1) is the bottom row, Open Hat (4) the top row.
-        assert_eq!(grid.rows.last().copied(), Some(1));
-        assert_eq!(grid.rows.first().copied(), Some(4));
+        // Kick (instrument 1) is the leftmost column, Open Hat (4) rightmost.
+        assert_eq!(grid.columns.first().copied(), Some(1));
+        assert_eq!(grid.columns.last().copied(), Some(4));
     }
 
     #[test]
@@ -430,7 +437,7 @@ mod tests {
         create_from_kit(&mut m, 0).unwrap();
         let grid = m.grid.clone().unwrap();
         assert_eq!(grid.name, "BOOM");
-        assert_eq!(grid.rows.len(), VOICE_COUNT);
+        assert_eq!(grid.columns.len(), VOICE_COUNT);
         assert_eq!(m.channels, old_channels + VOICE_COUNT);
         let kit_group = m
             .instrument_groups
@@ -438,19 +445,19 @@ mod tests {
             .find(|g| g.name == "BOOM")
             .expect("kit instrument group");
         assert_eq!(kit_group.count, VOICE_COUNT);
-        let kick_ins = grid.rows.last().copied().unwrap() as usize;
-        let cymbal_ins = grid.rows.first().copied().unwrap() as usize;
+        let kick_ins = grid.columns.first().copied().unwrap() as usize;
+        let cymbal_ins = grid.columns.last().copied().unwrap() as usize;
         assert!(m.instruments[kick_ins - 1].name.ends_with("Kick"));
         assert!(m.instruments[cymbal_ins - 1].name.ends_with("Cymbal"));
         for voice in DrumVoice::ALL {
             let ins_num = kit_group.start + voice.index() + 1;
-            assert!(grid.rows.contains(&(ins_num as u8)));
+            assert!(grid.columns.contains(&(ins_num as u8)));
             let ins = &m.instruments[ins_num - 1];
             assert!(ins.has_samples());
         }
-        // Every row owns a distinct channel (no shared tom/hat lanes).
-        let mut channels: Vec<usize> = (0..grid.rows.len())
-            .map(|r| grid.channel_for_row(r))
+        // Every column owns a distinct channel (no shared tom/hat lanes).
+        let mut channels: Vec<usize> = (0..grid.columns.len())
+            .map(|c| grid.channel_for_column(c))
             .collect();
         channels.sort_unstable();
         channels.dedup();
@@ -458,57 +465,57 @@ mod tests {
     }
 
     #[test]
-    fn grid_step_read_write_and_row_instrument_change() {
+    fn grid_step_read_write_and_column_instrument_change() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0).unwrap();
         let grid = m.grid.clone().unwrap();
-        let row = grid.rows.len() - 1; // kick bottom row
-        assert!(!read_step(&m, 0, row, 0, 0));
-        assert!(write_step(&mut m, 0, row, 0, 0, true));
-        assert!(read_step(&m, 0, row, 0, 0));
-        let ch = grid.channel_for_row(row);
+        let col = 0; // kick left column
+        assert!(!read_step(&m, 0, col, 0, 0));
+        assert!(write_step(&mut m, 0, col, 0, 0, true));
+        assert!(read_step(&m, 0, col, 0, 0));
+        let ch = grid.channel_for_column(col);
         let cell = m.patterns[0].get(0, ch, m.channels);
         assert_eq!(cell.note, GRID_NOTE);
-        assert_eq!(cell.instrument, grid.rows[row]);
-        assert!(write_step(&mut m, 0, row, 1, 3, true));
-        assert!(read_step(&m, 0, row, 1, 3));
-        // Change the row instrument: existing hits are remapped.
-        set_row_instrument(&mut m, row, 9).unwrap();
-        assert!(read_step(&m, 0, row, 0, 0));
+        assert_eq!(cell.instrument, grid.columns[col]);
+        assert!(write_step(&mut m, 0, col, 1, 3, true));
+        assert!(read_step(&m, 0, col, 1, 3));
+        // Change the column instrument: existing hits are remapped.
+        set_column_instrument(&mut m, col, 9).unwrap();
+        assert!(read_step(&m, 0, col, 0, 0));
         assert_eq!(m.patterns[0].get(0, ch, m.channels).instrument, 9);
-        assert_eq!(m.grid.as_ref().unwrap().rows[row], 9);
-        // Turning the step off clears only that row's hit.
-        assert!(write_step(&mut m, 0, row, 0, 0, false));
-        assert!(!read_step(&m, 0, row, 0, 0));
-        assert!(read_step(&m, 0, row, 1, 3));
+        assert_eq!(m.grid.as_ref().unwrap().columns[col], 9);
+        // Turning the step off clears only that column's hit.
+        assert!(write_step(&mut m, 0, col, 0, 0, false));
+        assert!(!read_step(&m, 0, col, 0, 0));
+        assert!(read_step(&m, 0, col, 1, 3));
     }
 
     #[test]
-    fn grid_rows_only_append_and_remove_at_the_end() {
+    fn grid_columns_only_append_and_remove_at_the_end() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0).unwrap();
         let base = m.channels;
-        let appended = append_row(&mut m, 2).unwrap();
+        let appended = append_column(&mut m, 2).unwrap();
         assert_eq!(appended, 4);
         assert_eq!(m.channels, base + 1);
-        assert_eq!(m.grid.as_ref().unwrap().rows.last().copied(), Some(2));
-        let (removed_row, ins) = remove_last_row(&mut m).unwrap();
-        assert_eq!(removed_row, 4);
+        assert_eq!(m.grid.as_ref().unwrap().columns.last().copied(), Some(2));
+        let (removed_col, ins) = remove_last_column(&mut m).unwrap();
+        assert_eq!(removed_col, 4);
         assert_eq!(ins, 2);
         assert_eq!(m.channels, base);
-        assert_eq!(m.grid.as_ref().unwrap().rows.len(), 4);
-        // Refuses to remove the last remaining row.
+        assert_eq!(m.grid.as_ref().unwrap().columns.len(), 4);
+        // Refuses to remove the last remaining column.
         for _ in 0..3 {
-            remove_last_row(&mut m).unwrap();
+            remove_last_column(&mut m).unwrap();
         }
-        assert_eq!(m.grid.as_ref().unwrap().rows.len(), 1);
-        assert!(remove_last_row(&mut m).is_err());
+        assert_eq!(m.grid.as_ref().unwrap().columns.len(), 1);
+        assert!(remove_last_column(&mut m).is_err());
         // Refuses append when the GRID channel block is not at the channel tail.
         let old = m.channels;
         m.channels += 1;
         for pat in &mut m.patterns {
             pat.resize_channels(m.channels, old);
         }
-        assert!(append_row(&mut m, 1).is_err());
+        assert!(append_column(&mut m, 1).is_err());
     }
 }

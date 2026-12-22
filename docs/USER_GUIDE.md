@@ -698,10 +698,10 @@ you can see them on first launch.
 
 ## 6b. GRID step sequencer (`Ctrl+Shift+B`)
 
-**GRID** is a generic 16-step drum/trigger sequencer whose rows are ordinary
-pattern channels. It writes standard C-4 notes and instrument numbers into the
-current pattern — no special playback engine — so GRID patterns play, render to
-WAV and export to XM/MOD like any other tracker data.
+**GRID** is a generic 16-step drum/trigger sequencer laid out like a tracker:
+instruments are columns left-to-right and time runs top-to-bottom. Each column
+writes into one ordinary pattern channel, so GRID patterns play, render to WAV
+and export to XM/MOD like any other tracker data — no special playback engine.
 
 ### Creating a GRID
 
@@ -709,15 +709,15 @@ WAV and export to XM/MOD like any other tracker data.
 - **From an instrument group:** click a group under **INSTRUMENT GROUPS** (the
   demo starts with `DRUMS`, `SYNTH`, `ACCENTS`). GRID appends one channel per
   member instrument, creates a channel group named after the source group, and
-  maps rows one-to-one to those channels. The lowest instrument slot becomes the
-  **bottom** row (e.g. Kick), the highest the **top** row.
+  maps columns one-to-one to those channels. The lowest instrument slot becomes
+  the **leftmost** column (e.g. Kick), the highest the **rightmost** column.
 - **From a built-in kit:** click **BOOM**, **PUNCH**, **LO-FI**, **ELECTRO** or
   **CRUNCH** under **DEFAULT DRUM KITS**. GRID renders ten procedural instruments
   into free slots, adds a matching instrument group, channel group and GRID
-  device. Every voice gets its own row/channel (hats and toms are independent —
-  no shared-lane choke restriction). Kick is the bottom row (`10`), Cymbal the
-  top row (`1`). These five kits and their drum synthesis are adapted from
-  **ShAIWhisperer's LoomTrak fork (MIT)**, with thanks.
+  device. Every voice gets its own column/channel (hats and toms are
+  independent — no shared-lane choke restriction). Kick is the leftmost column,
+  Cymbal the rightmost. These five kits and their drum synthesis are adapted
+  from **ShAIWhisperer's LoomTrak fork (MIT)**, with thanks.
 - Channels are appended at the end of the module (up to the 32-channel limit);
   GRID needs free channels and, for kits, free instrument slots. Creation is
   undoable.
@@ -726,13 +726,14 @@ WAV and export to XM/MOD like any other tracker data.
 
 | Control | Action |
 |---|---|
-| Click a step cell | Toggle a C-4 note + the row's instrument at that pattern row (undoable) |
-| Row label / **PICK** / `I` | Open the instrument picker for that row (click a slot or press Enter; Esc cancels) |
-| **`+ ROW`** / `Insert` | Append one row at the end of the grid using the currently selected instrument |
-| **`- LAST`** / `Delete` / `Backspace` | Remove the **last** row and its trailing channel |
+| Click a step cell | Toggle a C-4 note + the column's instrument at that pattern row (undoable) |
+| Column header (`CHxx-II`) / **PICK** / `I` | Open the instrument picker for that column (click a slot or press Enter; Esc cancels) |
+| **`+ COL`** / `Insert` | Append one column at the right end of the grid using the currently selected instrument |
+| **`- LAST`** / `Delete` / `Backspace` | Remove the **last** (rightmost) column and its trailing channel |
 | **`< PAGE`** / **`PAGE >`** / `PgUp`/`PgDn` | Previous / next 16-row bar page (wheel over the grid also pages) |
 | **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
-| Arrows / `Space` / `Enter` | Move the row/step cursor / toggle the selected step |
+| Arrows / `Space` / `Enter` | Move the row/column cursor / toggle the selected step |
+| Horizontal scroll / `Shift`+wheel | Scroll columns when the grid has more than ten columns |
 | **F5 / top-bar PLAY** (also `F6`/`F7` on GRID) | Preview only the current GRID page in a loop with only the GRID channels audible |
 | **F8 / top-bar STOP** | End the GRID preview |
 
@@ -743,13 +744,23 @@ WAV and export to XM/MOD like any other tracker data.
   playing step is highlighted in cyan. Press STOP/F8 to end it, or start normal
   playback from another screen (which clears the filter). Editing steps while
   the preview loops changes what you hear on the next pass.
-- **Rows only change at the end:** appending adds the last row (and one trailing
-  channel); removing always removes the last row/channel and is refused when
-  only one row remains or when the GRID block is no longer at the channel tail.
-  This prevents channel-column shifts in existing patterns.
-- **Independent row instruments:** changing a row's instrument remaps existing
-  note hits on that row's channel to the new instrument, so the whole row plays
-  the chosen sound immediately; the sidebar instrument group is not mutated.
+- **Layout & headers:** the step gutter lists ordinary pattern row numbers
+  (`00`–`0F` per page) top-to-bottom with beat bands every four rows; each
+  column header shows `CHxx-II` (channel and instrument slot), and the strip
+  below the controls names the selected column's channel, instrument and
+  sample. The playing row is highlighted in cyan.
+- **Columns only change at the end:** appending adds the last (rightmost) column
+  and one trailing channel; removing always removes the last column/channel and
+  is refused when only one column remains or when the GRID block is no longer
+  at the channel tail. This prevents channel-column shifts in existing patterns.
+- **Independent column instruments:** changing a column's instrument remaps
+  existing note hits on that column's channel to the new instrument, so the
+  whole column plays the chosen sound immediately; the sidebar instrument group
+  is not mutated.
+- **Horizontal scrolling:** ten columns fit on screen at once. Grids with more
+  columns show a `COLS a-b/n` indicator; scroll with a horizontal wheel/trackpad
+  gesture, `Shift`+wheel, or simply move the selection with Left/Right — the
+  view follows the selected column automatically.
 - **Pages:** 16 steps map to 16 consecutive pattern rows (`page * 16 + step`).
   A 64-row pattern has four pages; steps beyond a shorter pattern are disabled.
 - **Channel group:** the created channel group is named after the source

@@ -857,16 +857,25 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         }
         Screen::Grid => {
             if let Some(grid) = module.grid.as_ref() {
+                let pat_idx = app.current_pattern_index(module);
+                let rows = module
+                    .pattern_at(pat_idx)
+                    .map(|p| p.rows)
+                    .unwrap_or(DEFAULT_ROWS);
+                let pages = crate::grid::page_count(rows);
+                let page = app.grid_page.min(pages.saturating_sub(1));
+                let row =
+                    (page * crate::grid::GRID_STEPS + app.grid_row).min(rows.saturating_sub(1));
                 info.push(format!(
-                    "GRID {}  ROWS {:02X}",
+                    "GRID {}  COLS {:02}",
                     take_chars(&grid.name, 12),
-                    grid.rows.len()
+                    grid.columns.len()
                 ));
                 info.push(format!(
-                    "CH{:02X}-CH{:02X}  STEP {:02X}",
+                    "CH{:02}-CH{:02}  ROW {:02X}",
                     grid.base_channel + 1,
-                    grid.base_channel + grid.rows.len(),
-                    app.grid_step + 1
+                    grid.base_channel + grid.columns.len(),
+                    row
                 ));
             } else {
                 info.push("GRID setup".to_string());
@@ -874,8 +883,8 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             &[
                 "F5/Play previews grid page",
                 "Click steps to toggle notes",
-                "I picks row instrument",
-                "Ins/Del last row",
+                "I picks column instrument",
+                "Ins/Del last column",
                 "F1 opens contextual help",
             ]
         }

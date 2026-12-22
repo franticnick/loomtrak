@@ -2469,7 +2469,7 @@ impl Engine {
             self.module
                 .grid
                 .as_ref()
-                .map(|g| (g.base_channel, g.base_channel + g.rows.len()))
+                .map(|g| (g.base_channel, g.base_channel + g.columns.len()))
         } else {
             None
         };

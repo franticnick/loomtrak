@@ -393,9 +393,9 @@ impl App {
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
                 self.grid_row = 0;
-                self.grid_step = 0;
+                self.grid_col = 0;
                 self.grid_page = 0;
-                self.grid_row_scroll = 0;
+                self.grid_col_scroll = 0;
                 self.selected_order = 0;
                 self.order_scroll = 0;
                 self.deck_order_scroll = 0;
@@ -618,9 +618,9 @@ impl App {
         self.selected_instrument_group = None;
         self.instrument_sel = None;
         self.grid_row = 0;
-        self.grid_step = 0;
+        self.grid_col = 0;
         self.grid_page = 0;
-        self.grid_row_scroll = 0;
+        self.grid_col_scroll = 0;
         self.selected_order = 0;
         self.order_scroll = 0;
         self.deck_order_scroll = 0;

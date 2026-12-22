@@ -108,8 +108,8 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         push_u32(&mut out, name.len() as u32);
         out.extend_from_slice(name);
         push_u32(&mut out, grid.base_channel as u32);
-        push_u32(&mut out, grid.rows.len() as u32);
-        out.extend_from_slice(&grid.rows);
+        push_u32(&mut out, grid.columns.len() as u32);
+        out.extend_from_slice(&grid.columns);
     }
     Ok(out)
 }
@@ -250,30 +250,30 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 .map_err(|_| crate::error::Ft2Error::Format("invalid GRID name".into()))?;
             pos += name_len;
             let base_channel = read_u32(data, &mut pos)? as usize;
-            let row_count = read_u32(data, &mut pos)? as usize;
+            let column_count = read_u32(data, &mut pos)? as usize;
             if base_channel >= MAX_CHANNELS
-                || row_count == 0
-                || row_count > MAX_CHANNELS
-                || base_channel + row_count > MAX_CHANNELS
+                || column_count == 0
+                || column_count > MAX_CHANNELS
+                || base_channel + column_count > MAX_CHANNELS
             {
                 return format_err("invalid LoomTrak project GRID channels");
             }
-            if pos + row_count > data.len() {
-                return format_err("truncated LoomTrak project GRID rows");
+            if pos + column_count > data.len() {
+                return format_err("truncated LoomTrak project GRID columns");
             }
-            let mut rows = Vec::with_capacity(row_count);
-            for _ in 0..row_count {
+            let mut columns = Vec::with_capacity(column_count);
+            for _ in 0..column_count {
                 let ins = data[pos];
                 pos += 1;
                 if ins == 0 || ins as usize > MAX_INSTRUMENTS {
                     return format_err("invalid LoomTrak project GRID instrument");
                 }
-                rows.push(ins);
+                columns.push(ins);
             }
             module.grid = Some(GridDevice {
                 name,
                 base_channel,
-                rows,
+                columns,
             });
             saw_grid = true;
         } else {
@@ -400,7 +400,7 @@ mod tests {
         m.grid = Some(GridDevice {
             name: "KIT".into(),
             base_channel: 4,
-            rows: vec![3, 2, 1],
+            columns: vec![1, 2, 3],
         });
         let bytes = encode_project(&m).unwrap();
         assert!(bytes.windows(4).any(|w| w == b"GRID"));

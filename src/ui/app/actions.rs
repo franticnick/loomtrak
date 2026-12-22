@@ -43,11 +43,11 @@ impl App {
             Action::InstrumentGroupRenameSelected => self.open_rename_instrument_group(),
             Action::GridCreateGroup(idx) => self.create_grid_from_group(idx),
             Action::GridCreateKit(idx) => self.create_grid_from_kit(idx),
-            Action::GridStep(row, step) => self.grid_toggle_step(row, step),
-            Action::GridRowAdd => self.grid_append_row(),
-            Action::GridRowRemove => self.grid_remove_last_row(),
-            Action::GridRowPick(row) => self.grid_open_picker(row),
-            Action::GridPickRow(idx) => self.grid_apply_picker(idx),
+            Action::GridStep(col, row) => self.grid_toggle_step(col, row),
+            Action::GridColumnAdd => self.grid_append_column(),
+            Action::GridColumnRemove => self.grid_remove_last_column(),
+            Action::GridColumnPick(col) => self.grid_open_picker(col),
+            Action::GridPickColumn(idx) => self.grid_apply_picker(idx),
             Action::GridPickCancel => {
                 self.dialog = None;
             }

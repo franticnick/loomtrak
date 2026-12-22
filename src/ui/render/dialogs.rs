@@ -624,7 +624,7 @@ pub(super) fn draw_grid_picker_modal(
     let h = 330;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
-    let title = format!("GRID ROW {} INSTRUMENT", state.row + 1);
+    let title = format!("GRID COLUMN {} INSTRUMENT", state.column + 1);
     modal_frame(f, spots, x, y, w, h, &title);
     let total = MAX_INSTRUMENTS;
     let visible = crate::grid::GRID_PICKER_VISIBLE;
@@ -634,7 +634,7 @@ pub(super) fn draw_grid_picker_modal(
     let current = module
         .grid
         .as_ref()
-        .and_then(|g| g.rows.get(state.row))
+        .and_then(|g| g.columns.get(state.column))
         .copied();
     let cur_txt = current
         .map(|i| format!("I{:02X}", i))
@@ -696,7 +696,7 @@ pub(super) fn draw_grid_picker_modal(
             DGRAY
         };
         f.text_lim(lx + 17, ry + 3, &text, col, 56);
-        spot(spots, lx, ry, lw - 2, row_h, Action::GridPickRow(idx));
+        spot(spots, lx, ry, lw - 2, row_h, Action::GridPickColumn(idx));
     }
     f.text(
         x + 10,
