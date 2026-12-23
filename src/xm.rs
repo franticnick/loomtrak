@@ -447,7 +447,7 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
         arranger: None,
         channel_groups: Vec::new(),
         instrument_groups: Vec::new(),
-        grid: None,
+        grids: Vec::new(),
         path: None,
         modified: false,
     };

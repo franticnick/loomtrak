@@ -551,15 +551,15 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: < >/AUTO sets start channel, then pick a group or kit (occupied channels overwrite). Editor: +COL/-LAST, PICK, ROOT, pages, NEW PAT; F5=grid page, F6/PLAY PAT=full pattern."),
-    i("Column grid", "Each column = one channel + instrument (CHxx-II); click a step to toggle a hit. Hits are ordinary pattern cells: velocity 1..8 lives in the XM volume column (bar width), piano keys write real notes, ROOT latches the column default note, and beat copy/paste carries note+velocity."),
+    i("GRID controls", "Setup (+GRID): < >/AUTO sets start channel, then pick a group or kit; nothing is cleared. Editor: < >/Tab switch GRID instruments; +COL/-LAST, PICK, ROOT, pages, NEW PAT; F5=grid page, F6/PLAY PAT=full pattern."),
+    i("Column grid", "Each column maps one channel (CHxx-II); existing pattern notes show as steps regardless of instrument. Clicks toggle notes; velocity 1..8 lives in the XM volume column (bar width), piano keys write notes, ROOT latches the column default, and beat copy/paste carries note+velocity."),
     i("Rhythm tools", "Ctrl+E opens the generator (EUCLIDEAN pulses/cycle/rotate or RANDOM fill density) for the selection or current column x page. Ctrl+Up/Down rotates time, F flips time, Ctrl+Left/Right mirrors columns, O inverts on/off, Ctrl+D duplicates to the next page. Each tool is one undo step."),
-    i("Rows & status", "Rows run top-to-bottom; columns append/remove only at the last column. Blocks clip to the page; root notes persist in .loomtrak and export keeps notes/volume. Status shows hints and selection; Esc clears latch then selection."),
+    i("Rows & status", "Rows run top-to-bottom; columns extend/detach at the last column without deleting channels. Multiple GRIDs use non-overlapping channel spans. Blocks clip to the page; root notes persist in .loomtrak. Esc clears latch then selection."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
     k("F5 / F6", "Preview page / full pattern"),
-    k("Arrows / Shift", "Move / select block"),
+    k("Arrows/Tab", "Move/cross/select (Shift)"),
     k("Space / Enter", "Toggle selected step"),
     k("Piano keys [ ]", "Write note; octave down/up"),
     k("- / =", "Velocity level 1..8"),

@@ -263,10 +263,20 @@ pub enum Action {
     InstrumentGroupRemoveSelected,
     /// Rename the selected instrument group via prompt.
     InstrumentGroupRenameSelected,
-    /// Create a GRID device from instrument group `idx`.
+    /// Create a GRID instrument from instrument group `idx`.
     GridCreateGroup(usize),
-    /// Create a built-in kit + GRID device from `drumsynth::KITS[idx]`.
+    /// Create a built-in kit + GRID instrument from `drumsynth::KITS[idx]`.
     GridCreateKit(usize),
+    /// Switch the active GRID instrument to index `idx`.
+    GridSelect(usize),
+    /// Switch to the previous GRID instrument in channel order.
+    GridPrev,
+    /// Switch to the next GRID instrument in channel order.
+    GridNext,
+    /// Open the GRID setup chooser (to add another GRID instrument).
+    GridSetupOpen,
+    /// Close the GRID setup chooser and return to the editor.
+    GridSetupClose,
     /// Step the GRID setup target start channel backward.
     GridTargetPrev,
     /// Step the GRID setup target start channel forward.
@@ -275,9 +285,9 @@ pub enum Action {
     GridTargetAuto,
     /// Toggle one step cell (column, step row) on the current GRID page.
     GridStep(usize, usize),
-    /// Append one instrument column (and channel) at the end of the GRID.
+    /// Extend the active GRID by one channel/column without clearing data.
     GridColumnAdd,
-    /// Remove the last instrument column (and its trailing channel) from the GRID.
+    /// Detach the last GRID column; channel data is kept.
     GridColumnRemove,
     /// Open the instrument picker for GRID column `idx`.
     GridColumnPick(usize),
@@ -625,6 +635,7 @@ pub struct SongListState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridPickerState {
+    pub grid: usize,
     pub column: usize,
     pub selected: usize,
     pub scroll: usize,
@@ -651,6 +662,7 @@ pub enum GridGenField {
 /// captured when the dialog opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridGenState {
+    pub grid: usize,
     pub pat_idx: usize,
     pub page: usize,
     pub col0: usize,
@@ -1116,13 +1128,17 @@ pub struct App {
     pub selected_instrument: u8,
     pub selected_sample: usize,
     pub inst_list_scroll: usize,
-    /// GRID screen interaction state (view-only; device lives in Module).
-    /// `grid_row` is the selected time-row within the page; `grid_col` is the
-    /// selected instrument column.
+    /// GRID screen interaction state (view-only; GRID instruments live in Module).
+    /// `grid_index` selects the active GRID instrument; `grid_row` is the
+    /// selected time-row within the page; `grid_col` is the selected column
+    /// within the active GRID instrument.
+    pub grid_index: usize,
     pub grid_row: usize,
     pub grid_col: usize,
     pub grid_page: usize,
     pub grid_col_scroll: usize,
+    /// True while the GRID setup chooser is shown even though GRID devices exist.
+    pub grid_setup_mode: bool,
     /// GRID setup target start channel (0-based); `None` appends at the end.
     /// Choosing existing channels overwrites them when the GRID is created.
     pub grid_target_channel: Option<usize>,
@@ -1308,10 +1324,12 @@ impl App {
             selected_instrument: 1,
             selected_sample: 0,
             inst_list_scroll: 0,
+            grid_index: 0,
             grid_row: 0,
             grid_col: 0,
             grid_page: 0,
             grid_col_scroll: 0,
+            grid_setup_mode: false,
             grid_target_channel: None,
             grid_sel: None,
             grid_clip: None,
@@ -1489,8 +1507,21 @@ impl App {
         if self.cursor_row >= rows {
             self.cursor_row = rows.saturating_sub(1);
         }
-        if let Some(grid) = eng.module.grid.as_ref() {
-            let cols = grid.columns.len();
+        if eng.module.grids.is_empty() {
+            self.grid_index = 0;
+            self.grid_row = 0;
+            self.grid_col = 0;
+            self.grid_page = 0;
+            self.grid_col_scroll = 0;
+            self.grid_sel = None;
+            self.grid_drag_active = false;
+            self.grid_drag_moved = false;
+            self.grid_note_latch = false;
+        } else {
+            if self.grid_index >= eng.module.grids.len() {
+                self.grid_index = eng.module.grids.len() - 1;
+            }
+            let cols = eng.module.grids[self.grid_index].columns.len();
             if self.grid_col >= cols {
                 self.grid_col = cols.saturating_sub(1);
             }
@@ -1517,15 +1548,6 @@ impl App {
                     self.grid_sel = None;
                 }
             }
-        } else {
-            self.grid_row = 0;
-            self.grid_col = 0;
-            self.grid_page = 0;
-            self.grid_col_scroll = 0;
-            self.grid_sel = None;
-            self.grid_drag_active = false;
-            self.grid_drag_moved = false;
-            self.grid_note_latch = false;
         }
         if self.screen == Screen::Pattern {
             let lanes = eng.module.pattern_lanes();

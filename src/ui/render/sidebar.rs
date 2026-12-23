@@ -863,7 +863,15 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             ]
         }
         Screen::Grid => {
-            if let Some(grid) = module.grid.as_ref() {
+            if app.grid_setup_visible(module) {
+                info.push(format!(
+                    "GRID setup  {} instrument{}",
+                    module.grids.len(),
+                    if module.grids.len() == 1 { "" } else { "s" }
+                ));
+            } else {
+                let grid_idx = app.grid_index.min(module.grids.len() - 1);
+                let grid = &module.grids[grid_idx];
                 let pat_idx = app.current_pattern_index(module);
                 let rows = module
                     .pattern_at(pat_idx)
@@ -874,18 +882,18 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 let row =
                     (page * crate::grid::GRID_STEPS + app.grid_row).min(rows.saturating_sub(1));
                 info.push(format!(
-                    "GRID {}  COLS {:02}",
+                    "GRID {}/{} {}  COLS {:02}",
+                    grid_idx + 1,
+                    module.grids.len(),
                     take_chars(&grid.name, 12),
                     grid.columns.len()
                 ));
                 info.push(format!(
                     "CH{:02}-CH{:02}  ROW {:02X}",
                     grid.base_channel + 1,
-                    grid.base_channel + grid.columns.len(),
+                    grid.end_channel(),
                     row
                 ));
-            } else {
-                info.push("GRID setup".to_string());
             }
             &[
                 "F5=grid page F6=full pattern",

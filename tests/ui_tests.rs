@@ -6733,10 +6733,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x7ff6_7964_5b6d_6e80),
-        ("help", 0x3bf5_ce63_f13f_aea9),
+        ("help", 0x2f05_5419_d940_873d),
         ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0xebc6_04ca_5b10_c3b0),
+        ("dialog_song_info", 0xf8d7_2fb9_89d5_61a0),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
         ("context_help_pattern", 0x598b_e662_a005_0217),
     ];
@@ -7177,7 +7177,7 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
     {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().expect("grid created");
+        let grid = eng.module.grids.first().expect("grid created");
         assert_eq!(grid.name, "DRUMS");
         assert_eq!(grid.base_channel, 8);
         assert_eq!(grid.columns, vec![1, 2, 3, 4]);
@@ -7187,8 +7187,8 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
             .channel_groups
             .iter()
             .find(|g| g.name == "DRUMS")
-            .expect("channel group");
-        assert_eq!((cg.start, cg.count), (8, 4));
+            .expect("collapsible GRID channel group");
+        assert_eq!((cg.start, cg.count, cg.collapsed), (8, 4, false));
     }
     assert!(app.lock().module.channels > 8);
     // Dashboard exposes the editor controls.
@@ -7226,11 +7226,12 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     assert!(click_spot(&mut app, Action::GridPagePrev));
     assert_eq!(app.grid_page, 0);
 
-    // Add and remove instrument columns at the end (new channel appended).
+    // Extend and detach a column: extending grows channels, detaching keeps
+    // the channel and its data (no channel groups are rewritten).
     assert!(click_spot(&mut app, Action::GridColumnAdd));
     {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().unwrap();
+        let grid = eng.module.grids.first().unwrap();
         assert_eq!(grid.columns.len(), 5);
         assert_eq!(grid.columns.last().copied(), Some(1));
         assert_eq!(eng.module.channels, 13);
@@ -7238,16 +7239,23 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
             .module
             .channel_groups
             .iter()
-            .find(|g| g.start == 8)
-            .unwrap();
-        assert_eq!(cg.count, 5);
+            .find(|g| g.name == "DRUMS")
+            .expect("GRID-owned channel group");
+        assert_eq!((cg.start, cg.count), (8, 5));
     }
     assert!(click_spot(&mut app, Action::GridColumnRemove));
     {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().unwrap();
+        let grid = eng.module.grids.first().unwrap();
         assert_eq!(grid.columns.len(), 4);
-        assert_eq!(eng.module.channels, 12);
+        assert_eq!(eng.module.channels, 13);
+        let cg = eng
+            .module
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "DRUMS")
+            .expect("GRID-owned channel group");
+        assert_eq!((cg.start, cg.count), (8, 4));
     }
 
     // Column header opens the picker; picking remaps existing hits in that column.
@@ -7264,9 +7272,9 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     assert!(app.dialog.is_none());
     {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().unwrap();
+        let grid = eng.module.grids.first().unwrap();
         assert_eq!(grid.columns[0], 5);
-        let cell = eng.module.patterns[0].get(0, 8, 12);
+        let cell = eng.module.patterns[0].get(0, 8, 13);
         assert_eq!(cell.instrument, 5);
         assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
     }
@@ -7281,7 +7289,7 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     app.handle_keys(&[Key::Space], false, false);
     {
         let eng = app.lock();
-        let cell = eng.module.patterns[0].get(1, 9, 12);
+        let cell = eng.module.patterns[0].get(1, 9, 13);
         assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
         assert_eq!(cell.instrument, 2);
     }
@@ -7294,7 +7302,7 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     for _ in 0..8 {
         app.grid_append_column();
     }
-    assert_eq!(app.lock().module.grid.as_ref().unwrap().columns.len(), 12);
+    assert_eq!(app.lock().module.grids.first().unwrap().columns.len(), 12);
     assert_eq!(app.grid_col, 11);
     assert_eq!(app.grid_col_scroll, 2);
     app.grid_scroll_columns(-1);
@@ -7358,16 +7366,16 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
         let eng = app.lock();
         let m = &eng.module;
         // On cells write C-4 hits with each destination column's instrument.
-        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 4));
-        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 6));
-        assert!(loomtrak::grid::read_step(m, 0, 3, 0, 6));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 4));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 6));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 3, 0, 6));
         // Off cells clear matching destination steps inside the block.
-        assert!(!loomtrak::grid::read_step(m, 0, 2, 0, 5));
-        assert!(!loomtrak::grid::read_step(m, 0, 3, 0, 4));
-        assert!(!loomtrak::grid::read_step(m, 0, 3, 0, 5));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 2, 0, 5));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 3, 0, 4));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 3, 0, 5));
         // Source and unrelated steps stay intact.
-        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0));
-        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 4));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0, 0));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0, 4));
         let kick = m.patterns[0].get(4, 10, m.channels);
         assert_eq!(kick.note, loomtrak::grid::GRID_NOTE);
         assert_eq!(kick.instrument, 3);
@@ -7382,15 +7390,15 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     {
         let eng = app.lock();
         let m = &eng.module;
-        assert!(!loomtrak::grid::read_step(m, 0, 2, 0, 4));
-        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 5));
-        assert!(loomtrak::grid::read_step(m, 0, 3, 0, 6) == false);
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 2, 0, 4));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 5));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 3, 0, 6) == false);
     }
     app.do_redo();
     {
         let eng = app.lock();
-        assert!(loomtrak::grid::read_step(&eng.module, 0, 2, 0, 4));
-        assert!(!loomtrak::grid::read_step(&eng.module, 0, 2, 0, 5));
+        assert!(loomtrak::grid::read_step(&eng.module, 0, 0, 2, 0, 4));
+        assert!(!loomtrak::grid::read_step(&eng.module, 0, 0, 2, 0, 5));
     }
 
     // Selection stays on the pasted block, so another click stamps it again.
@@ -7400,10 +7408,10 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     {
         let eng = app.lock();
         let m = &eng.module;
-        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 8));
-        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 10));
-        assert!(loomtrak::grid::read_step(m, 0, 1, 0, 10));
-        assert!(!loomtrak::grid::read_step(m, 0, 1, 0, 8));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0, 8));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0, 10));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 1, 0, 10));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 1, 0, 8));
     }
     assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 8, 10));
 
@@ -7413,7 +7421,14 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     assert_eq!(app.screen, Screen::Grid);
     app.handle_mouse(qx, qy, true, false, None);
     app.handle_mouse(qx, qy, false, false, None);
-    assert!(!loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 8));
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        8
+    ));
     assert!(app.grid_sel.is_none());
     assert!(
         app.grid_clip.is_some(),
@@ -7442,8 +7457,8 @@ fn grid_keyboard_selection_cut_paste_and_page_clipping() {
     {
         let eng = app.lock();
         let m = &eng.module;
-        assert!(!loomtrak::grid::read_step(m, 0, 0, 0, 0));
-        assert!(!loomtrak::grid::read_step(m, 0, 1, 0, 1));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 0, 0, 0));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 1, 0, 1));
     }
     {
         let clip = app.grid_clip.as_ref().expect("cut GRID block");
@@ -7467,9 +7482,9 @@ fn grid_keyboard_selection_cut_paste_and_page_clipping() {
     {
         let eng = app.lock();
         let m = &eng.module;
-        assert!(loomtrak::grid::read_step(m, 0, 2, 0, 0));
-        assert!(loomtrak::grid::read_step(m, 0, 3, 0, 1));
-        assert!(!loomtrak::grid::read_step(m, 0, 3, 0, 0));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 0));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 3, 0, 1));
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 3, 0, 0));
     }
     assert_eq!(app.grid_sel.unwrap().bounds(), (2, 3, 0, 1));
 
@@ -7480,9 +7495,9 @@ fn grid_keyboard_selection_cut_paste_and_page_clipping() {
     {
         let eng = app.lock();
         let m = &eng.module;
-        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 15));
+        assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0, 15));
         assert_eq!(
-            m.patterns[0].get(16, m.grid.as_ref().unwrap().base_channel, m.channels),
+            m.patterns[0].get(16, m.grids.first().unwrap().base_channel, m.channels),
             Cell::default()
         );
     }
@@ -7515,7 +7530,7 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
     assert!(click_spot(&mut app, Action::GridCreateKit(0)));
     {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().expect("kit grid");
+        let grid = eng.module.grids.first().expect("kit grid");
         assert_eq!(grid.name, "BOOM");
         assert_eq!(grid.columns.len(), 10);
         assert_eq!(eng.module.channels, 18);
@@ -7530,7 +7545,7 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
             .channel_groups
             .iter()
             .find(|g| g.name == "BOOM")
-            .unwrap();
+            .expect("BOOM channel group");
         assert_eq!((cg.start, cg.count), (8, 10));
         let ig = eng
             .module
@@ -7618,6 +7633,162 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
     assert_eq!(app.lock().module.patterns.len(), before_patterns + 1);
     assert_eq!(app.selected_order, 1);
     assert_eq!(app.screen, Screen::Grid);
+}
+
+#[test]
+fn grid_multiple_instruments_attach_navigate_and_preview_independently() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    // First GRID instrument from the DRUMS group appends on CH09-CH12.
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.grids.len(), 1);
+        assert_eq!(
+            (
+                eng.module.grids[0].base_channel,
+                eng.module.grids[0].columns.len()
+            ),
+            (8, 4)
+        );
+        assert_eq!(eng.module.channels, 12);
+    }
+    // Seed a pattern note in an existing channel before attaching a second
+    // non-destructive GRID over it.
+    {
+        let mut eng = app.lock();
+        let chs = eng.module.channels;
+        eng.module.patterns[0].set(
+            5,
+            1,
+            chs,
+            Cell {
+                note: 55,
+                instrument: 2,
+                ..Cell::default()
+            },
+        );
+        eng.module.patterns[0].set(
+            0,
+            2,
+            chs,
+            Cell {
+                note: 56,
+                instrument: 3,
+                ..Cell::default()
+            },
+        );
+    }
+    let before_channels = app.lock().module.channels;
+    // Open setup from the editor and add a second GRID instrument from SYNTH
+    // attached to existing channels 1..4 (overlapping demo data).
+    assert!(click_spot(&mut app, Action::GridSetupOpen));
+    assert!(app.grid_setup_mode);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridSetupClose));
+    assert!(spots.iter().any(|h| h.action == Action::GridSelect(0)));
+    app.grid_target_channel = Some(1);
+    assert!(click_spot(&mut app, Action::GridCreateGroup(1)));
+    assert!(!app.grid_setup_mode);
+    assert_eq!(app.grid_index, 1);
+    assert_eq!(app.lock().module.channels, before_channels);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.grids.len(), 2);
+        assert_eq!(m.grids[1].name, "SYNTH");
+        assert_eq!(m.grids[1].base_channel, 1);
+        assert_eq!(m.grids[1].columns, vec![5, 6, 7]);
+        // Existing notes survive non-destructive attach and show as steps.
+        assert_eq!(m.patterns[0].get(5, 1, m.channels).note, 55);
+        assert_eq!(m.patterns[0].get(0, 2, m.channels).note, 56);
+        assert!(loomtrak::grid::read_step(m, 1, 0, 0, 0, 5));
+        assert_eq!(loomtrak::grid::read_step_data(m, 1, 0, 0, 0, 5).note, 55);
+        assert!(loomtrak::grid::read_step(m, 1, 0, 1, 0, 0));
+        // Each GRID instrument owns a collapsible channel group for its span.
+        assert_eq!(m.channel_groups.len(), 2);
+        assert!(m
+            .channel_groups
+            .iter()
+            .any(|g| g.name == "DRUMS" && g.start == 8 && g.count == 4));
+        assert!(m
+            .channel_groups
+            .iter()
+            .any(|g| g.name == "SYNTH" && g.start == 1 && g.count == 3));
+    }
+    // Left/Right cross between GRID instruments in channel order at edges
+    // (SYNTH CH02-04 -> DRUMS CH09-12), and Tab steps through them.
+    // Sorted by channel: SYNTH (base 1) is before DRUMS (base 8).
+    app.grid_index = 0; // DRUMS (last in channel order)
+    app.grid_col = 3; // last DRUMS column
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(app.grid_index, 0, "DRUMS is last in channel order");
+    assert_eq!(app.grid_col, 3);
+    app.grid_col = 0;
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(app.grid_index, 1);
+    assert_eq!(app.grid_col, 2);
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(app.grid_index, 0);
+    assert_eq!(app.grid_col, 0);
+    app.handle_keys(&[Key::Tab], false, false);
+    assert_eq!(app.grid_index, 0, "DRUMS is the last GRID in channel order");
+    app.handle_keys(&[Key::Tab], true, false);
+    assert_eq!(app.grid_index, 1);
+    app.handle_keys(&[Key::Tab], false, false);
+    assert_eq!(app.grid_index, 0);
+
+    // GRID page preview filters only the active GRID instrument's channels.
+    app.grid_index = 0;
+    assert!(click_spot(&mut app, Action::PlaySong));
+    {
+        let eng = app.lock();
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.preview_grid_channels, Some((8, 12)));
+    }
+    app.execute_action(Action::Stop);
+    app.grid_index = 1;
+    assert!(click_spot(&mut app, Action::PlaySong));
+    {
+        let eng = app.lock();
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.preview_grid_channels, Some((1, 4)));
+    }
+    app.execute_action(Action::Stop);
+
+    // Rendering exposes prev/next/setup controls and the active grid's cells.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridPrev));
+    assert!(spots.iter().any(|h| h.action == Action::GridNext));
+    assert!(spots.iter().any(|h| h.action == Action::GridSetupOpen));
+    assert!(spots.iter().any(|h| h.action == Action::GridStep(0, 0)));
+
+    // Detaching all columns of one GRID removes only that instrument; both
+    // its channel data and the other GRID remain.
+    app.grid_index = 1;
+    for _ in 0..3 {
+        assert!(click_spot(&mut app, Action::GridColumnRemove));
+    }
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.grids.len(), 1);
+        assert_eq!(eng.module.grids[0].name, "DRUMS");
+        assert_eq!(eng.module.channels, before_channels);
+        assert_eq!(
+            eng.module.patterns[0].get(5, 1, eng.module.channels).note,
+            55
+        );
+        // Detaching the removed GRID instrument also drops its owned group;
+        // the remaining GRID's group stays.
+        assert_eq!(eng.module.channel_groups.len(), 1);
+        assert_eq!(eng.module.channel_groups[0].name, "DRUMS");
+    }
 }
 
 #[test]
@@ -8141,55 +8312,49 @@ fn grid_setup_target_channel_overwrite_and_selectors() {
 
     assert!(click_spot(&mut app, Action::GridCreateKit(0)));
     assert!(app.grid_target_channel.is_none());
-    assert!(app
-        .status_message()
-        .unwrap_or("")
-        .contains("overwrote 6 existing channels"));
+    assert!(app.status_message().unwrap_or("").contains("attached"));
     {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().expect("kit grid");
+        let grid = eng.module.grids.first().expect("kit grid");
         assert_eq!(grid.name, "BOOM");
         assert_eq!(grid.base_channel, 2);
         assert_eq!(grid.columns.len(), 10);
         assert_eq!(eng.module.channels, 12);
-        // Overwritten channel cells are cleared across all patterns.
-        for pat in &eng.module.patterns {
-            for r in 0..pat.rows {
-                for ch in 2..12 {
-                    assert_eq!(pat.get(r, ch, eng.module.channels), Cell::default());
-                }
-            }
-        }
-        // Untouched channel 0 data survives; OLD group is trimmed to 0..2 and
-        // BOOM owns 2..12; the arranger lane override on CH03 is reset.
+        // Non-destructive attach: existing notes inside and outside the span
+        // stay in place across every pattern.
         assert_eq!(
             eng.module.patterns[0].get(5, 0, eng.module.channels).note,
             49
         );
-        let old = eng
-            .module
-            .channel_groups
-            .iter()
-            .find(|g| g.name == "OLD")
-            .expect("trimmed old group");
-        assert_eq!((old.start, old.count), (0, 2));
-        let boom = eng
-            .module
-            .channel_groups
-            .iter()
-            .find(|g| g.name == "BOOM")
-            .expect("BOOM group");
-        assert_eq!((boom.start, boom.count), (2, 10));
+        assert_eq!(
+            eng.module.patterns[0].get(0, 2, eng.module.channels).note,
+            50
+        );
+        assert_eq!(
+            eng.module.patterns[0].get(7, 3, eng.module.channels).note,
+            51
+        );
+        // Existing channel groups and arranger lane overrides are untouched;
+        // no BOOM channel group is invented.
+        assert_eq!(eng.module.channel_groups.len(), 1);
+        assert_eq!(eng.module.channel_groups[0].name, "OLD");
+        assert_eq!(
+            (
+                eng.module.channel_groups[0].start,
+                eng.module.channel_groups[0].count
+            ),
+            (0, 8)
+        );
         assert_eq!(
             eng.module.arranger.as_ref().unwrap().slots[0][2],
-            LaneRef::Primary
+            LaneRef::Off
         );
     }
     // Creation is undoable as one module snapshot.
     app.do_undo();
     {
         let eng = app.lock();
-        assert!(eng.module.grid.is_none());
+        assert!(eng.module.grids.is_empty());
         assert_eq!(eng.module.channels, 8);
         assert_eq!(eng.module.patterns[0].get(0, 2, 8).note, 50);
         assert_eq!(eng.module.channel_groups.len(), 1);
@@ -8273,7 +8438,7 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
     {
         let eng = kit_app.lock();
         assert_eq!(eng.module.channels, 4);
-        assert!(eng.module.grid.is_none());
+        assert!(eng.module.grids.is_empty());
         assert!(eng.module.channel_groups.is_empty());
         assert_eq!(eng.module.instruments[0].name, "BOOM Kick");
         assert!(eng.module.instruments[0].has_samples());
@@ -8370,7 +8535,7 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
     assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
     let (ch0, ins0, ins1) = {
         let eng = app.lock();
-        let grid = eng.module.grid.as_ref().unwrap();
+        let grid = eng.module.grids.first().unwrap();
         (grid.channel_for_column(0), grid.columns[0], grid.columns[1])
     };
     // Velocity: toggle step on then lower its level with '-' (2 -> 6/8).
@@ -8380,7 +8545,7 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
         let eng = app.lock();
         let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
         assert_eq!(
-            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 0, 0),
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 0, 0, 0),
             Some(6)
         );
         assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
@@ -8425,7 +8590,7 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
     assert_eq!(app.octave, 3);
     {
         let eng = app.lock();
-        assert_eq!(eng.module.grid.as_ref().unwrap().root_note(0), 37);
+        assert_eq!(eng.module.grids.first().unwrap().root_note(0), 37);
         assert_eq!(
             eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
             61
@@ -8438,7 +8603,7 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
         let eng = app.lock();
         let cell = eng.module.patterns[0].get(1, ch0, eng.module.channels);
         assert_eq!(cell.note, 37);
-        assert_eq!(eng.module.grid.as_ref().unwrap().root_note(0), 37);
+        assert_eq!(eng.module.grids.first().unwrap().root_note(0), 37);
     }
 
     // Copy the 1-col x 2-step block and paste it into column 2: source note
@@ -8463,18 +8628,21 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
         let c1 = m.patterns[0].get(1, ch0 + 1, m.channels);
         assert_eq!(c1.note, 37);
         assert_eq!(c1.instrument, ins1);
-        assert_eq!(loomtrak::grid::read_step_velocity(m, 0, 1, 0, 1), Some(8));
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(m, 0, 0, 1, 0, 1),
+            Some(8)
+        );
     }
     // Selection now spans the pasted block: '-' lowers both lit steps at once.
     app.handle_keys(&[Key::Minus], false, false);
     {
         let eng = app.lock();
         assert_eq!(
-            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 0),
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 1, 0, 0),
             Some(5)
         );
         assert_eq!(
-            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 1),
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 1, 0, 1),
             Some(7)
         );
     }
@@ -8483,11 +8651,11 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
     {
         let eng = app.lock();
         assert_eq!(
-            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 0),
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 1, 0, 0),
             Some(6)
         );
         assert_eq!(
-            loomtrak::grid::read_step_velocity(&eng.module, 0, 1, 0, 1),
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 1, 0, 1),
             Some(8)
         );
     }
@@ -8530,7 +8698,7 @@ fn grid_generator_dialog_euclid_and_random_tools() {
     assert!(app.dialog.is_none());
     for col in 0..4 {
         for step in 0..16 {
-            let on = loomtrak::grid::read_step_data(&app.lock().module, 0, col, 0, step).on;
+            let on = loomtrak::grid::read_step_data(&app.lock().module, 0, 0, col, 0, step).on;
             assert_eq!(on, matches!(step, 1 | 5 | 9 | 13), "col {col} step {step}");
         }
     }
@@ -8540,7 +8708,14 @@ fn grid_generator_dialog_euclid_and_random_tools() {
         .contains("Euclidean 4 pulses / 16 steps"));
     // Undo removes the generated Euclidean pattern in one step.
     app.do_undo();
-    assert!(!loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 1));
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        1
+    ));
 
     // Open again, switch MODE to RANDOM, set DENSITY 8/8, apply -> all on.
     app.handle_keys(&[Key::E], false, true);
@@ -8570,7 +8745,7 @@ fn grid_generator_dialog_euclid_and_random_tools() {
     assert!(app.dialog.is_none());
     for col in 0..4 {
         for step in 0..16 {
-            let data = loomtrak::grid::read_step_data(&app.lock().module, 0, col, 0, step);
+            let data = loomtrak::grid::read_step_data(&app.lock().module, 0, 0, col, 0, step);
             assert!(data.on, "random 8/8 should light col {col} step {step}");
             assert_eq!(data.note, loomtrak::grid::GRID_NOTE);
             assert_eq!(data.level, 8);
@@ -8600,7 +8775,7 @@ fn grid_rhythm_transform_shortcuts_duplicate_and_undo() {
         let mut out = Vec::new();
         for col in 0..2 {
             for step in 0..4 {
-                if loomtrak::grid::read_step(&eng.module, 0, col, page, step) {
+                if loomtrak::grid::read_step(&eng.module, 0, 0, col, page, step) {
                     out.push((col, step));
                 }
             }

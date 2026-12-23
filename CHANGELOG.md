@@ -4,6 +4,32 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.3 — 2026-12-23
+
+- **GRID as a non-destructive view over channel lines:** attaching a GRID
+  instrument no longer clears pattern cells, rewrites existing channel groups
+  or resets arranger lane overrides. Existing notes in the channel span appear
+  as steps, and velocity/piano edits preserve existing instruments. A matching
+  collapsible Pattern channel group is added when the span is free of existing
+  groups and stays in sync as columns extend/detach.
+- **Multiple GRID instruments:** each sidebar instrument group/kit becomes one
+  GRID instrument/unit; several can coexist over non-overlapping channel spans.
+  Setup lists existing GRIDs as clickable tabs, `+ GRID` reopens setup from the
+  editor, and editor `<`/`>`/`Tab`/`Shift+Tab` or Left/Right at grid edges
+  switch instruments in channel order. GRID-only preview filters the active
+  instrument's channel range.
+- **Columns extend/detach non-destructively:** `+ COL` attaches the next
+  channel (existing or appended) and `- LAST` detaches a column without deleting
+  channels or their data; removing the final column removes the GRID instrument.
+- **Persistence:** multiple GRIDs serialize to a trailing `GRDS` list chunk;
+  single-GRID projects keep the legacy `GRID` chunk and older projects still
+  load.
+- **Docs, help and tests:** GRID setup/editor, contextual help, User Guide,
+  Reference, README and changelog updated for multiple non-destructive GRID
+  instruments; unit and UI coverage added for non-destructive attach, multiple
+  GRID navigation/preview, column extend/detach and `GRDS` persistence. Suite:
+  **220 tests (120 library + 100 UI)**.
+
 ## v0.9.2 — 2026-12-22
 
 - **GRID expression:** every GRID hit now carries a per-step **velocity** level

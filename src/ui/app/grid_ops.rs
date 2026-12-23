@@ -20,14 +20,29 @@ impl App {
         self.grid_col_scroll = self.grid_col_scroll.min(max_scroll);
     }
 
+    /// Clamped active GRID index helper shared by view operations.
+    fn active_grid_index(module: &Module, index: usize) -> Option<usize> {
+        if module.grids.is_empty() {
+            None
+        } else {
+            Some(index.min(module.grids.len() - 1))
+        }
+    }
+
+    /// True when the GRID screen should show the setup chooser instead of the
+    /// editor: when no GRID instrument exists yet, or the user opened setup to
+    /// add another one.
+    pub fn grid_setup_visible(&self, module: &Module) -> bool {
+        module.grids.is_empty() || self.grid_setup_mode
+    }
+
     pub fn grid_select_column(&mut self, col: usize) {
-        let total = self
-            .lock()
-            .module
-            .grid
-            .as_ref()
-            .map(|g| g.columns.len())
-            .unwrap_or(0);
+        let total = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+                .map(|idx| eng.module.grids[idx].columns.len())
+                .unwrap_or(0)
+        };
         if total == 0 {
             return;
         }
@@ -35,14 +50,120 @@ impl App {
         self.grid_ensure_col_scroll(self.grid_col, total);
     }
 
+    /// Switch the active GRID instrument to `next_idx`, landing on `landing`
+    /// (first column when None) and clearing page-local selection state.
+    fn grid_switch_to(&mut self, next_idx: usize, landing: Option<usize>, row_delta: isize) {
+        let info = {
+            let eng = self.lock();
+            let total_grids = eng.module.grids.len();
+            eng.module.grids.get(next_idx).map(|g| {
+                (
+                    g.name.clone(),
+                    g.base_channel,
+                    g.end_channel(),
+                    g.columns.len(),
+                    total_grids,
+                )
+            })
+        };
+        let Some((name, base, end, total, total_grids)) = info else {
+            return;
+        };
+        self.grid_index = next_idx;
+        self.grid_setup_mode = false;
+        self.grid_sel = None;
+        self.grid_drag_active = false;
+        self.grid_drag_moved = false;
+        self.grid_note_latch = false;
+        let col = landing.unwrap_or(0).min(total.saturating_sub(1));
+        self.grid_col = col;
+        self.grid_col_scroll = 0;
+        self.grid_ensure_col_scroll(col, total);
+        if row_delta != 0 {
+            self.grid_row = (self.grid_row as isize + row_delta)
+                .rem_euclid(crate::grid::GRID_STEPS as isize) as usize;
+        }
+        self.set_status(format!(
+            "GRID '{}' CH{:02}-CH{:02} ({} columns, {}/{})",
+            name,
+            base + 1,
+            end,
+            total,
+            next_idx + 1,
+            total_grids
+        ));
+    }
+
+    /// Select one GRID instrument by index (clicking a selector button).
+    pub fn grid_select_grid(&mut self, idx: usize) {
+        let exists = { self.lock().module.grids.get(idx).is_some() };
+        if !exists {
+            self.set_status("No such GRID instrument");
+            return;
+        }
+        self.grid_switch_to(idx, Some(0), 0);
+    }
+
+    /// Move to the previous (`delta < 0`) or next (`delta > 0`) GRID
+    /// instrument in channel order.
+    pub fn grid_cycle_grid(&mut self, delta: isize) {
+        let cur = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+        };
+        let Some(cur) = cur else {
+            self.set_status("Create a GRID instrument first");
+            return;
+        };
+        let next = {
+            let eng = self.lock();
+            crate::grid::neighbor_grid(&eng.module, cur, delta.signum())
+        };
+        match next {
+            Some(idx) => {
+                let landing = if delta > 0 { Some(0) } else { None };
+                self.grid_switch_to(idx, landing, 0);
+            }
+            None => self.set_status(if delta < 0 {
+                "Already at the first GRID instrument"
+            } else {
+                "Already at the last GRID instrument"
+            }),
+        }
+    }
+
     pub fn grid_move_selection(&mut self, row_delta: isize, col_delta: isize) {
-        let total_cols = self
-            .lock()
-            .module
-            .grid
-            .as_ref()
-            .map(|g| g.columns.len())
-            .unwrap_or(0);
+        let info = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index).map(|grid_idx| {
+                let total_cols = eng.module.grids[grid_idx].columns.len();
+                let neighbor = if col_delta != 0 && self.grid_sel.is_none() {
+                    let target = self.grid_col as isize + col_delta;
+                    if target < 0 || target >= total_cols as isize {
+                        let dir = if col_delta > 0 { 1 } else { -1 };
+                        crate::grid::neighbor_grid(&eng.module, grid_idx, dir)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                (total_cols, neighbor)
+            })
+        };
+        let Some((total_cols, neighbor)) = info else {
+            return;
+        };
+        if let Some(next_idx) = neighbor {
+            let landing = if col_delta > 0 {
+                Some(0)
+            } else {
+                Some(usize::MAX)
+            };
+            // usize::MAX clamps to the last column in grid_switch_to.
+            self.grid_switch_to(next_idx, landing, row_delta);
+            return;
+        }
         if total_cols > 0 {
             let next =
                 (self.grid_col as isize + col_delta).clamp(0, total_cols as isize - 1) as usize;
@@ -54,13 +175,12 @@ impl App {
     }
 
     pub fn grid_scroll_columns(&mut self, delta: isize) {
-        let total = self
-            .lock()
-            .module
-            .grid
-            .as_ref()
-            .map(|g| g.columns.len())
-            .unwrap_or(0);
+        let total = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+                .map(|idx| eng.module.grids[idx].columns.len())
+                .unwrap_or(0)
+        };
         if total <= crate::grid::GRID_VISIBLE_COLS {
             return;
         }
@@ -93,7 +213,7 @@ impl App {
         let next = (current as isize + delta).clamp(0, MAX_CHANNELS as isize - 1) as usize;
         self.grid_target_channel = Some(next);
         let mode = if next < channels {
-            "overwrites existing channels"
+            "attaches to existing channels (notes preserved)"
         } else if next == channels {
             "appends at the end"
         } else {
@@ -115,7 +235,9 @@ impl App {
                 next + 1
             ));
         } else {
-            self.set_status("GRID target: append (module already has 32 channels - choose a start to overwrite)");
+            self.set_status(
+                "GRID target: append (module already has 32 channels - choose a start to attach)",
+            );
         }
     }
 
@@ -126,26 +248,19 @@ impl App {
         n: usize,
         kit: bool,
     ) -> String {
-        let end_ch = base.min(before_channels);
-        let overwritten = if base < before_channels {
-            before_channels.min(base + n).saturating_sub(end_ch)
-        } else {
-            0
-        };
         let kind = if kit { "kit " } else { "" };
-        if overwritten > 0 {
+        if base < before_channels {
             format!(
-                "GRID {}'{}' created on CH{:02}-CH{:02} ({} columns; overwrote {} existing channels)",
+                "GRID {}'{}' on CH{:02}-CH{:02} ({} columns; attached, existing notes shown)",
                 kind,
                 name,
                 base + 1,
                 base + n,
-                n,
-                overwritten
+                n
             )
         } else {
             format!(
-                "GRID {}'{}' created on CH{:02}-CH{:02} ({} columns)",
+                "GRID {}'{}' on CH{:02}-CH{:02} ({} columns)",
                 kind,
                 name,
                 base + 1,
@@ -164,9 +279,11 @@ impl App {
             (before, res)
         };
         match res {
-            Ok(()) => {
+            Ok(grid_idx) => {
                 let before_channels = before.channels;
                 self.record_module_undo_labeled(before, "create GRID");
+                self.grid_index = grid_idx;
+                self.grid_setup_mode = false;
                 self.grid_row = 0;
                 self.grid_col = 0;
                 self.grid_page = 0;
@@ -176,12 +293,13 @@ impl App {
                 self.grid_clip = None;
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
+                self.grid_note_latch = false;
                 self.selected_group = None;
                 let info = {
                     let eng = self.lock();
                     eng.module
-                        .grid
-                        .as_ref()
+                        .grids
+                        .get(grid_idx)
                         .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
                 };
                 if let Some((name, base, n)) = info {
@@ -202,9 +320,11 @@ impl App {
             (before, res)
         };
         match res {
-            Ok(()) => {
+            Ok(grid_idx) => {
                 let before_channels = before.channels;
                 self.record_module_undo_labeled(before, "create GRID kit");
+                self.grid_index = grid_idx;
+                self.grid_setup_mode = false;
                 self.grid_row = 0;
                 self.grid_col = 0;
                 self.grid_page = 0;
@@ -214,14 +334,15 @@ impl App {
                 self.grid_clip = None;
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
+                self.grid_note_latch = false;
                 self.selected_group = None;
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
                 let info = {
                     let eng = self.lock();
                     eng.module
-                        .grid
-                        .as_ref()
+                        .grids
+                        .get(grid_idx)
                         .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
                 };
                 if let Some((name, base, n)) = info {
@@ -231,6 +352,27 @@ impl App {
             }
             Err(msg) => self.set_status(msg),
         }
+    }
+
+    /// Open the setup chooser to add another GRID instrument.
+    pub fn grid_open_setup(&mut self) {
+        self.grid_setup_mode = true;
+        self.grid_sel = None;
+        self.grid_drag_active = false;
+        self.grid_drag_moved = false;
+        self.grid_note_latch = false;
+        self.set_status("GRID setup: choose an instrument group or kit for a new GRID instrument");
+    }
+
+    /// Close setup and return to the active GRID editor.
+    pub fn grid_close_setup(&mut self) {
+        if self.lock().module.grids.is_empty() {
+            self.set_status("Create a GRID instrument first");
+            return;
+        }
+        self.grid_setup_mode = false;
+        self.grid_target_channel = None;
+        self.set_status("GRID setup closed");
     }
 
     /// Add only the ten instruments of a built-in drum kit into free slots and
@@ -270,15 +412,16 @@ impl App {
     /// top-to-bottom step row within the current page.
     pub fn grid_toggle_step(&mut self, col: usize, row: usize) {
         let row = row.min(crate::grid::GRID_STEPS - 1);
-        let (pat_idx, rows, page, total_cols) = {
+        let (pat_idx, rows, page, grid_idx, total_cols) = {
             let eng = self.lock();
-            let Some(grid) = eng.module.grid.as_ref() else {
+            let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) else {
                 return;
             };
+            let grid = &eng.module.grids[grid_idx];
             let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
             let pages = crate::grid::page_count(rows);
             let page = self.grid_page.min(pages - 1);
-            (pat_idx, rows, page, grid.columns.len())
+            (pat_idx, rows, page, grid_idx, grid.columns.len())
         };
         if total_cols == 0 {
             return;
@@ -296,8 +439,9 @@ impl App {
         let (before, on, ok) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
-            let on = crate::grid::read_step(&eng.module, pat_idx, col, page, row);
-            let ok = crate::grid::write_step(&mut eng.module, pat_idx, col, page, row, !on);
+            let on = crate::grid::read_step(&eng.module, grid_idx, pat_idx, col, page, row);
+            let ok =
+                crate::grid::write_step(&mut eng.module, grid_idx, pat_idx, col, page, row, !on);
             (before, on, ok)
         };
         if ok {
@@ -324,17 +468,18 @@ impl App {
         let (c0, c1, r0, r1) = sel.bounds();
         let info = {
             let eng = self.lock();
-            if let Some(grid) = eng.module.grid.as_ref() {
+            if let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) {
+                let grid = &eng.module.grids[grid_idx];
                 let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
-                Some((pat_idx, rows, page, grid.columns.len()))
+                Some((pat_idx, rows, page, grid_idx, grid.columns.len()))
             } else {
                 None
             }
         };
-        let Some((pat_idx, rows, page, total_cols)) = info else {
-            self.set_status("Create a GRID device first");
+        let Some((pat_idx, rows, page, grid_idx, total_cols)) = info else {
+            self.set_status("Create a GRID instrument first");
             return;
         };
         if total_cols == 0 {
@@ -360,7 +505,8 @@ impl App {
             for r in r0..=r1 {
                 let mut row = Vec::with_capacity(c1 - c0 + 1);
                 for c in c0..=c1 {
-                    let data = crate::grid::read_step_data(&eng.module, pat_idx, c, page, r);
+                    let data =
+                        crate::grid::read_step_data(&eng.module, grid_idx, pat_idx, c, page, r);
                     if data.on {
                         on_count += 1;
                     }
@@ -383,10 +529,12 @@ impl App {
                 let mut cleared = 0usize;
                 for r in r0..=r1 {
                     for c in c0..=c1 {
-                        let data = crate::grid::read_step_data(&eng.module, pat_idx, c, page, r);
+                        let data =
+                            crate::grid::read_step_data(&eng.module, grid_idx, pat_idx, c, page, r);
                         if data.on
                             && crate::grid::write_step_data(
                                 &mut eng.module,
+                                grid_idx,
                                 pat_idx,
                                 c,
                                 page,
@@ -430,17 +578,18 @@ impl App {
         };
         let info = {
             let eng = self.lock();
-            if let Some(grid) = eng.module.grid.as_ref() {
+            if let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) {
+                let grid = &eng.module.grids[grid_idx];
                 let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
-                Some((pat_idx, rows, page, grid.columns.len()))
+                Some((pat_idx, rows, page, grid_idx, grid.columns.len()))
             } else {
                 None
             }
         };
-        let Some((pat_idx, rows, page, total_cols)) = info else {
-            self.set_status("Create a GRID device first");
+        let Some((pat_idx, rows, page, grid_idx, total_cols)) = info else {
+            self.set_status("Create a GRID instrument first");
             return;
         };
         if total_cols == 0 || anchor_col >= total_cols {
@@ -478,6 +627,7 @@ impl App {
                         .unwrap_or_default();
                     crate::grid::write_step_data(
                         &mut eng.module,
+                        grid_idx,
                         pat_idx,
                         dst_col,
                         page,
@@ -533,7 +683,8 @@ impl App {
     pub fn grid_select_all(&mut self) {
         let info = {
             let eng = self.lock();
-            if let Some(grid) = eng.module.grid.as_ref() {
+            if let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) {
+                let grid = &eng.module.grids[grid_idx];
                 let (_, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
@@ -545,7 +696,7 @@ impl App {
             }
         };
         let Some((cols, steps)) = info else {
-            self.set_status("Create a GRID device first");
+            self.set_status("Create a GRID instrument first");
             return;
         };
         if cols == 0 || steps == 0 {
@@ -565,33 +716,35 @@ impl App {
 
     pub fn grid_append_column(&mut self) {
         let instrument = self.current_instrument_number();
+        let grid_idx = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+        };
+        let Some(grid_idx) = grid_idx else {
+            self.set_status("Create a GRID instrument first");
+            return;
+        };
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::append_column(&mut eng.module, instrument);
+            let res = crate::grid::append_column(&mut eng.module, grid_idx, instrument);
             (before, res)
         };
         match res {
             Ok(new_col) => {
                 self.record_module_undo_labeled(before, "GRID add column");
-                let total = self
-                    .lock()
-                    .module
-                    .grid
-                    .as_ref()
-                    .map(|g| g.columns.len())
-                    .unwrap_or(new_col + 1);
+                let (total, ch) = {
+                    let eng = self.lock();
+                    eng.module
+                        .grids
+                        .get(grid_idx)
+                        .map(|g| (g.columns.len(), g.channel_for_column(new_col) + 1))
+                        .unwrap_or((new_col + 1, 0))
+                };
                 self.grid_col = new_col.min(total.saturating_sub(1));
                 self.grid_ensure_col_scroll(self.grid_col, total);
-                let ch = self
-                    .lock()
-                    .module
-                    .grid
-                    .as_ref()
-                    .map(|g| g.channel_for_column(self.grid_col) + 1)
-                    .unwrap_or(0);
                 self.set_status(format!(
-                    "Added GRID column {} on CH{:02} using instrument {:02X} - click the header to change it",
+                    "Extended GRID to column {} on CH{:02} using instrument {:02X} (existing notes kept)",
                     self.grid_col + 1,
                     ch,
                     instrument
@@ -602,10 +755,26 @@ impl App {
     }
 
     pub fn grid_remove_last_column(&mut self) {
+        let grid_idx = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+        };
+        let Some(grid_idx) = grid_idx else {
+            self.set_status("No GRID instrument to detach a column from");
+            return;
+        };
+        let was_only_column = {
+            let eng = self.lock();
+            eng.module
+                .grids
+                .get(grid_idx)
+                .map(|g| g.columns.len() == 1)
+                .unwrap_or(true)
+        };
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::remove_last_column(&mut eng.module);
+            let res = crate::grid::remove_last_column(&mut eng.module, grid_idx);
             (before, res)
         };
         match res {
@@ -615,16 +784,26 @@ impl App {
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
                 self.clamp_all();
-                let total = self
-                    .lock()
-                    .module
-                    .grid
-                    .as_ref()
-                    .map(|g| g.columns.len())
-                    .unwrap_or(1);
-                self.grid_col = self.grid_col.min(total.saturating_sub(1));
-                self.grid_ensure_col_scroll(self.grid_col, total);
-                self.set_status(format!("Removed last GRID column (instrument {:02X})", ins));
+                if was_only_column {
+                    self.grid_setup_mode = false;
+                    self.set_status(format!(
+                        "Removed GRID instrument (last column instrument {:02X}); channel data kept",
+                        ins
+                    ));
+                } else {
+                    let total = {
+                        let eng = self.lock();
+                        Self::active_grid_index(&eng.module, self.grid_index)
+                            .map(|idx| eng.module.grids[idx].columns.len())
+                            .unwrap_or(1)
+                    };
+                    self.grid_col = self.grid_col.min(total.saturating_sub(1));
+                    self.grid_ensure_col_scroll(self.grid_col, total);
+                    self.set_status(format!(
+                        "Detached last GRID column (instrument {:02X}); channel data kept",
+                        ins
+                    ));
+                }
             }
             Err(msg) => self.set_status(msg),
         }
@@ -633,31 +812,32 @@ impl App {
     pub fn grid_open_picker(&mut self, column: usize) {
         let info = {
             let eng = self.lock();
-            eng.module
-                .grid
-                .as_ref()
-                .and_then(|g| g.columns.get(column).copied())
-                .map(|ins| {
-                    (
-                        column,
-                        (ins.saturating_sub(1) as usize).min(MAX_INSTRUMENTS - 1),
-                    )
-                })
+            Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
+                eng.module.grids[grid_idx]
+                    .columns
+                    .get(column)
+                    .copied()
+                    .map(|ins| {
+                        (
+                            grid_idx,
+                            column,
+                            (ins.saturating_sub(1) as usize).min(MAX_INSTRUMENTS - 1),
+                        )
+                    })
+            })
         };
-        let Some((column, selected)) = info else {
+        let Some((grid_idx, column, selected)) = info else {
             return;
         };
-        let total = self
-            .lock()
-            .module
-            .grid
-            .as_ref()
-            .map(|g| g.columns.len())
-            .unwrap_or(0);
+        let total = {
+            let eng = self.lock();
+            eng.module.grids[grid_idx].columns.len()
+        };
         self.grid_col = column;
         self.grid_ensure_col_scroll(column, total);
         self.grid_note_latch = false;
         self.dialog = Some(Dialog::GridInstrument(GridPickerState {
+            grid: grid_idx,
             column,
             selected,
             scroll: selected.saturating_sub(crate::grid::GRID_PICKER_VISIBLE - 1),
@@ -677,8 +857,8 @@ impl App {
         let current = {
             let eng = self.lock();
             eng.module
-                .grid
-                .as_ref()
+                .grids
+                .get(state.grid)
                 .and_then(|g| g.columns.get(state.column).copied())
         };
         if current == Some(instrument) {
@@ -689,19 +869,29 @@ impl App {
         let (before, res) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            let res = crate::grid::set_column_instrument(&mut eng.module, state.column, instrument);
+            let res = crate::grid::set_column_instrument(
+                &mut eng.module,
+                state.grid,
+                state.column,
+                instrument,
+            );
             (before, res)
         };
         match res {
             Ok(()) => {
                 self.record_module_undo_labeled(before, "GRID instrument");
-                let total = self
-                    .lock()
-                    .module
-                    .grid
-                    .as_ref()
-                    .map(|g| g.columns.len())
-                    .unwrap_or(0);
+                let (total, grids_len) = {
+                    let eng = self.lock();
+                    (
+                        eng.module
+                            .grids
+                            .get(state.grid)
+                            .map(|g| g.columns.len())
+                            .unwrap_or(0),
+                        eng.module.grids.len(),
+                    )
+                };
+                self.grid_index = state.grid.min(grids_len.saturating_sub(1));
                 self.grid_col = state.column;
                 self.grid_ensure_col_scroll(self.grid_col, total);
                 let name = {
@@ -770,6 +960,7 @@ impl App {
     /// current column across the whole page or a single cursor cell.
     fn grid_area_target(
         module: &Module,
+        grid_index: usize,
         selected_order: usize,
         grid_page: usize,
         grid_col: usize,
@@ -777,7 +968,8 @@ impl App {
         grid_sel: Option<GridSelection>,
         single_cell_fallback: bool,
     ) -> Option<GridAreaTarget> {
-        let grid = module.grid.as_ref()?;
+        let grid_idx = Self::active_grid_index(module, grid_index)?;
+        let grid = module.grids.get(grid_idx)?;
         let total_cols = grid.columns.len();
         if total_cols == 0 {
             return None;
@@ -798,6 +990,7 @@ impl App {
             let r1 = r1.min(valid_steps - 1);
             if c0 <= c1 && r0 <= r1 {
                 return Some(GridAreaTarget {
+                    grid: grid_idx,
                     pat_idx,
                     rows,
                     page,
@@ -818,6 +1011,7 @@ impl App {
             (0, valid_steps - 1)
         };
         Some(GridAreaTarget {
+            grid: grid_idx,
             pat_idx,
             rows,
             page,
@@ -832,19 +1026,14 @@ impl App {
 
     /// Arm/cancel the root-note latch for the selected GRID column.
     pub fn grid_toggle_root_latch(&mut self) {
-        let (has_grid, cols) = {
+        let cols = {
             let eng = self.lock();
-            (
-                eng.module.grid.is_some(),
-                eng.module
-                    .grid
-                    .as_ref()
-                    .map(|g| g.columns.len())
-                    .unwrap_or(0),
-            )
+            Self::active_grid_index(&eng.module, self.grid_index)
+                .map(|idx| eng.module.grids[idx].columns.len())
+                .unwrap_or(0)
         };
-        if !has_grid || cols == 0 {
-            self.set_status("Create a GRID device first");
+        if cols == 0 {
+            self.set_status("Create a GRID instrument first");
             return;
         }
         self.grid_note_latch = !self.grid_note_latch;
@@ -869,13 +1058,16 @@ impl App {
         let col = self.grid_col;
         let (before, old, res) = {
             let mut eng = self.lock();
-            let old = eng
-                .module
-                .grid
-                .as_ref()
-                .and_then(|g| g.columns.get(col).map(|_| g.root_note(col)));
+            let grid_idx = Self::active_grid_index(&eng.module, self.grid_index);
+            let old = grid_idx.and_then(|idx| {
+                let g = &eng.module.grids[idx];
+                g.columns.get(col).map(|_| g.root_note(col))
+            });
             let before = eng.module.clone();
-            let res = crate::grid::set_column_root_note(&mut eng.module, col, note);
+            let res = match grid_idx {
+                Some(idx) => crate::grid::set_column_root_note(&mut eng.module, idx, col, note),
+                None => Err("No GRID instrument".to_string()),
+            };
             (before, old, res)
         };
         match res {
@@ -898,8 +1090,8 @@ impl App {
     pub fn grid_set_step_note(&mut self, note: u8) {
         let info = {
             let eng = self.lock();
-            eng.module.grid.as_ref().and_then(|grid| {
-                let total_cols = grid.columns.len();
+            Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
+                let total_cols = eng.module.grids[grid_idx].columns.len();
                 if total_cols == 0 {
                     return None;
                 }
@@ -912,6 +1104,7 @@ impl App {
                     return None;
                 }
                 Some((
+                    grid_idx,
                     pat_idx,
                     page,
                     self.grid_col.min(total_cols - 1),
@@ -919,8 +1112,8 @@ impl App {
                 ))
             })
         };
-        let Some((pat_idx, page, col, row)) = info else {
-            self.set_status("Create a GRID device first (or that step is outside the pattern)");
+        let Some((grid_idx, pat_idx, page, col, row)) = info else {
+            self.set_status("Create a GRID instrument first (or that step is outside the pattern)");
             return;
         };
         self.grid_col = col;
@@ -928,7 +1121,15 @@ impl App {
         let (before, changed) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
-            let wrote = crate::grid::set_step_note(&mut eng.module, pat_idx, col, page, row, note);
+            let wrote = crate::grid::set_step_note(
+                &mut eng.module,
+                grid_idx,
+                pat_idx,
+                col,
+                page,
+                row,
+                note,
+            );
             let changed = wrote
                 && before
                     .as_ref()
@@ -956,6 +1157,7 @@ impl App {
             let eng = self.lock();
             Self::grid_area_target(
                 &eng.module,
+                self.grid_index,
                 self.selected_order,
                 self.grid_page,
                 self.grid_col,
@@ -965,7 +1167,7 @@ impl App {
             )
         };
         let Some(t) = target else {
-            self.set_status("Create a GRID device first");
+            self.set_status("Create a GRID instrument first");
             return;
         };
         let single = t.col0 == t.col1 && t.step0 == t.step1;
@@ -975,6 +1177,7 @@ impl App {
             let data_before = if single {
                 Some(crate::grid::read_step_data(
                     &eng.module,
+                    t.grid,
                     t.pat_idx,
                     t.col0,
                     t.page,
@@ -985,6 +1188,7 @@ impl App {
             };
             let changed = crate::grid::adjust_velocity_area(
                 &mut eng.module,
+                t.grid,
                 t.pat_idx,
                 t.page,
                 t.col0,
@@ -1002,8 +1206,15 @@ impl App {
             if single {
                 let level = {
                     let eng = self.lock();
-                    crate::grid::read_step_velocity(&eng.module, t.pat_idx, t.col0, t.page, t.step0)
-                        .unwrap_or(crate::grid::GRID_VEL_LEVELS)
+                    crate::grid::read_step_velocity(
+                        &eng.module,
+                        t.grid,
+                        t.pat_idx,
+                        t.col0,
+                        t.page,
+                        t.step0,
+                    )
+                    .unwrap_or(crate::grid::GRID_VEL_LEVELS)
                 };
                 self.set_status(format!(
                     "GRID step velocity {}/8 (volume {:02X})",
@@ -1024,8 +1235,15 @@ impl App {
             } else {
                 let level = {
                     let eng = self.lock();
-                    crate::grid::read_step_velocity(&eng.module, t.pat_idx, t.col0, t.page, t.step0)
-                        .unwrap_or(crate::grid::GRID_VEL_LEVELS)
+                    crate::grid::read_step_velocity(
+                        &eng.module,
+                        t.grid,
+                        t.pat_idx,
+                        t.col0,
+                        t.page,
+                        t.step0,
+                    )
+                    .unwrap_or(crate::grid::GRID_VEL_LEVELS)
                 };
                 self.set_status(format!("GRID step velocity already {}/8", level));
             }
@@ -1042,6 +1260,7 @@ impl App {
         let eng = self.lock();
         let target = Self::grid_area_target(
             &eng.module,
+            self.grid_index,
             self.selected_order,
             self.grid_page,
             self.grid_col,
@@ -1069,7 +1288,7 @@ impl App {
     pub fn grid_rotate_selection(&mut self, delta: i32) {
         let result = self.grid_area_edit("GRID rotate", |module, t| {
             crate::grid::rotate_area(
-                module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1, delta,
+                module, t.grid, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1, delta,
             )
         });
         match result {
@@ -1085,14 +1304,16 @@ impl App {
                 n
             )),
             Some(_) => self.set_status("Nothing to rotate in the GRID target"),
-            None => self.set_status("Create a GRID device first"),
+            None => self.set_status("Create a GRID instrument first"),
         }
     }
 
     /// Reverse the target GRID block vertically (time mirror).
     pub fn grid_flip_selection(&mut self) {
         let result = self.grid_area_edit("GRID flip", |module, t| {
-            crate::grid::flip_area(module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1)
+            crate::grid::flip_area(
+                module, t.grid, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1,
+            )
         });
         match result {
             Some((t, n)) if n > 0 => self.set_status(format!(
@@ -1102,7 +1323,7 @@ impl App {
                 n
             )),
             Some(_) => self.set_status("Nothing to flip in the GRID target"),
-            None => self.set_status("Create a GRID device first"),
+            None => self.set_status("Create a GRID instrument first"),
         }
     }
 
@@ -1110,7 +1331,7 @@ impl App {
     pub fn grid_mirror_selection(&mut self) {
         let result = self.grid_area_edit("GRID mirror", |module, t| {
             crate::grid::mirror_columns_area(
-                module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1,
+                module, t.grid, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1,
             )
         });
         match result {
@@ -1124,14 +1345,16 @@ impl App {
                 n
             )),
             Some(_) => self.set_status("Nothing to mirror in the GRID target"),
-            None => self.set_status("Create a GRID device first"),
+            None => self.set_status("Create a GRID instrument first"),
         }
     }
 
     /// Invert on/off steps across the target GRID block.
     pub fn grid_invert_selection(&mut self) {
         let result = self.grid_area_edit("GRID invert", |module, t| {
-            crate::grid::invert_area(module, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1)
+            crate::grid::invert_area(
+                module, t.grid, t.pat_idx, t.page, t.col0, t.col1, t.step0, t.step1,
+            )
         });
         match result {
             Some((t, n)) if n > 0 => self.set_status(format!(
@@ -1141,7 +1364,7 @@ impl App {
                 n
             )),
             Some(_) => self.set_status("Nothing to invert in the GRID target"),
-            None => self.set_status("Create a GRID device first"),
+            None => self.set_status("Create a GRID instrument first"),
         }
     }
 
@@ -1152,6 +1375,7 @@ impl App {
             let eng = self.lock();
             Self::grid_area_target(
                 &eng.module,
+                self.grid_index,
                 self.selected_order,
                 self.grid_page,
                 self.grid_col,
@@ -1161,7 +1385,7 @@ impl App {
             )
         };
         let Some(t) = target else {
-            self.set_status("Create a GRID device first");
+            self.set_status("Create a GRID instrument first");
             return;
         };
         let pages = crate::grid::page_count(t.rows);
@@ -1184,6 +1408,7 @@ impl App {
             let before = eng.module.patterns.get(t.pat_idx).cloned();
             let changed = crate::grid::copy_area_to_page(
                 &mut eng.module,
+                t.grid,
                 t.pat_idx,
                 t.page,
                 dst_page,
@@ -1233,6 +1458,7 @@ impl App {
             let eng = self.lock();
             Self::grid_area_target(
                 &eng.module,
+                self.grid_index,
                 self.selected_order,
                 self.grid_page,
                 self.grid_col,
@@ -1242,12 +1468,13 @@ impl App {
             )
         };
         let Some(t) = target else {
-            self.set_status("Create a GRID device first");
+            self.set_status("Create a GRID instrument first");
             return;
         };
         let cycle = t.steps().clamp(1, crate::grid::GRID_STEPS);
         let pulses = (cycle / 4).max(1).min(cycle);
         self.dialog = Some(Dialog::GridGen(GridGenState {
+            grid: t.grid,
             pat_idx: t.pat_idx,
             page: t.page,
             col0: t.col0,
@@ -1299,6 +1526,7 @@ impl App {
                 let changed = match st.mode {
                     GridGenMode::Euclid => crate::grid::euclid_area(
                         &mut eng.module,
+                        st.grid,
                         st.pat_idx,
                         st.page,
                         st.col0,
@@ -1311,6 +1539,7 @@ impl App {
                     ),
                     GridGenMode::Random => crate::grid::random_area(
                         &mut eng.module,
+                        st.grid,
                         st.pat_idx,
                         st.page,
                         st.col0,
@@ -1373,25 +1602,27 @@ impl App {
         self.clear_live_record_state();
         let info = {
             let eng = self.lock();
-            eng.module.grid.as_ref().map(|grid| {
+            Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
+                let grid = &eng.module.grids[grid_idx];
                 let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
                 let start = page * crate::grid::GRID_STEPS;
                 let end = (start + crate::grid::GRID_STEPS).min(rows);
-                (
+                Some((
                     pat_idx,
                     pages,
                     page,
                     start,
                     end,
                     grid.base_channel,
-                    grid.columns.len(),
-                )
+                    grid.end_channel(),
+                    grid.name.clone(),
+                ))
             })
         };
-        let Some((pat_idx, pages, page, start, end, base, count)) = info else {
-            self.set_status("Create a GRID device first");
+        let Some((pat_idx, pages, page, start, end, base, end_ch, name)) = info else {
+            self.set_status("Create a GRID instrument first");
             return;
         };
         if start >= end {
@@ -1400,17 +1631,18 @@ impl App {
         }
         let mut eng = self.lock();
         eng.stop();
-        eng.play_grid_preview(pat_idx, start, end);
+        eng.play_grid_preview(pat_idx, start, end, base, end_ch);
         drop(eng);
         self.grid_page = page;
         self.set_status(format!(
-            "GRID preview: page {}/{} rows {:02X}-{:02X}, CH{:02}-CH{:02} only",
+            "GRID '{}' preview: page {}/{} rows {:02X}-{:02X}, CH{:02}-CH{:02} only",
+            name,
             page + 1,
             pages,
             start,
             end - 1,
             base + 1,
-            base + count
+            end_ch
         ));
     }
 }
@@ -1418,6 +1650,7 @@ impl App {
 /// Clamped GRID edit target used by the rhythm tools.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GridAreaTarget {
+    grid: usize,
     pat_idx: usize,
     rows: usize,
     page: usize,

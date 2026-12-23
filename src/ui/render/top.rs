@@ -735,8 +735,11 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
                 total
             )
         }
-        Screen::Grid => match module.grid.as_ref() {
-            Some(grid) => {
+        Screen::Grid => {
+            if app.grid_setup_visible(module) {
+                "GRD SETUP".to_string()
+            } else {
+                let grid = &module.grids[app.grid_index.min(module.grids.len() - 1)];
                 let pat_idx = app.current_pattern_index(module);
                 let rows = module
                     .pattern_at(pat_idx)
@@ -744,14 +747,15 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
                     .unwrap_or(DEFAULT_ROWS);
                 let pages = crate::grid::page_count(rows);
                 format!(
-                    "GRD {:02}C PG{}/{}",
+                    "GRD {}/{} {:02}C PG{}/{}",
+                    app.grid_index.min(module.grids.len() - 1) + 1,
+                    module.grids.len(),
                     grid.columns.len(),
                     app.grid_page.min(pages - 1) + 1,
                     pages
                 )
             }
-            None => "GRD SETUP".to_string(),
-        },
+        }
         Screen::Help => format!("LoomTrak {}", env!("CARGO_PKG_VERSION")),
         Screen::Visualizer => format!("VIS COR {:+.2}", app.vis.correlation),
         Screen::Tutorial => {
@@ -848,8 +852,11 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
                 pages
             )
         }
-        Screen::Grid => match eng.module.grid.as_ref() {
-            Some(grid) => {
+        Screen::Grid => {
+            if app.grid_setup_visible(&eng.module) {
+                "GRD setup".to_string()
+            } else {
+                let grid = &eng.module.grids[app.grid_index.min(eng.module.grids.len() - 1)];
                 let pat_idx = app.current_pattern_index(&eng.module);
                 let rows = eng
                     .module
@@ -861,13 +868,14 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
                 let row =
                     (page * crate::grid::GRID_STEPS + app.grid_row).min(rows.saturating_sub(1));
                 format!(
-                    "GRD C{:02} R{:02X}",
+                    "GRD {}/{} C{:02} R{:02X}",
+                    app.grid_index.min(eng.module.grids.len() - 1) + 1,
+                    eng.module.grids.len(),
                     app.grid_col.min(grid.columns.len().saturating_sub(1)) + 1,
                     row
                 )
             }
-            None => "GRD setup".to_string(),
-        },
+        }
         Screen::Help => "Ctrl+T guided tour".to_string(),
         Screen::Visualizer => format!("VIS COR {:+.2}", app.vis.correlation),
         Screen::Tutorial => {

@@ -416,10 +416,12 @@ impl App {
                 self.selected_group = None;
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.grid_index = 0;
                 self.grid_row = 0;
                 self.grid_col = 0;
                 self.grid_page = 0;
                 self.grid_col_scroll = 0;
+                self.grid_setup_mode = false;
                 self.grid_target_channel = None;
                 self.grid_note_latch = false;
                 self.selected_order = 0;
@@ -658,10 +660,12 @@ impl App {
         self.selected_group = None;
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.grid_index = 0;
         self.grid_row = 0;
         self.grid_col = 0;
         self.grid_page = 0;
         self.grid_col_scroll = 0;
+        self.grid_setup_mode = false;
         self.grid_target_channel = None;
         self.grid_note_latch = false;
         self.selected_order = 0;

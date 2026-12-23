@@ -103,7 +103,9 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             out.push(u8::from(g.collapsed));
         }
     }
-    if let Some(grid) = &module.grid {
+    if module.grids.len() == 1 {
+        // Keep the original single-GRID trailing chunk for compatibility.
+        let grid = &module.grids[0];
         out.extend_from_slice(b"GRID");
         let name = grid.name.as_bytes();
         push_u32(&mut out, name.len() as u32);
@@ -117,6 +119,21 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             && grid.notes.iter().any(|&n| n != DEFAULT_GRID_NOTE)
         {
             out.extend_from_slice(&grid.notes);
+        }
+    } else if !module.grids.is_empty() {
+        // Multiple GRID instruments use a self-describing list chunk.
+        out.extend_from_slice(b"GRDS");
+        push_u32(&mut out, module.grids.len() as u32);
+        for grid in &module.grids {
+            let name = grid.name.as_bytes();
+            push_u32(&mut out, name.len() as u32);
+            out.extend_from_slice(name);
+            push_u32(&mut out, grid.base_channel as u32);
+            push_u32(&mut out, grid.columns.len() as u32);
+            out.extend_from_slice(&grid.columns);
+            for col in 0..grid.columns.len() {
+                out.push(grid.root_note(col));
+            }
         }
     }
     Ok(out)
@@ -217,6 +234,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let mut saw_grps = false;
     let mut saw_igrp = false;
     let mut saw_grid = false;
+    let mut saw_grds = false;
     while pos < data.len() {
         if pos + 4 > data.len() {
             return format_err("unexpected trailing bytes in LoomTrak project");
@@ -291,13 +309,70 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     *note = n;
                 }
             }
-            module.grid = Some(GridDevice {
+            module.grids.push(GridDevice {
                 name,
                 base_channel,
                 columns,
                 notes,
             });
             saw_grid = true;
+        } else if tag == b"GRDS" && !saw_grds {
+            pos += 4;
+            let count = read_u32(data, &mut pos)? as usize;
+            if count == 0 || count > MAX_CHANNELS {
+                return format_err("invalid LoomTrak project GRID count");
+            }
+            let mut grids = Vec::with_capacity(count);
+            for _ in 0..count {
+                let name_len = read_u32(data, &mut pos)? as usize;
+                if name_len > 256 || pos + name_len > data.len() {
+                    return format_err("invalid LoomTrak project GRID name");
+                }
+                let name = String::from_utf8(data[pos..pos + name_len].to_vec())
+                    .map_err(|_| crate::error::Ft2Error::Format("invalid GRID name".into()))?;
+                pos += name_len;
+                let base_channel = read_u32(data, &mut pos)? as usize;
+                let column_count = read_u32(data, &mut pos)? as usize;
+                if base_channel >= MAX_CHANNELS
+                    || column_count == 0
+                    || column_count > MAX_CHANNELS
+                    || base_channel + column_count > MAX_CHANNELS
+                {
+                    return format_err("invalid LoomTrak project GRID channels");
+                }
+                if pos + column_count > data.len() {
+                    return format_err("truncated LoomTrak project GRID columns");
+                }
+                let mut columns = Vec::with_capacity(column_count);
+                for _ in 0..column_count {
+                    let ins = data[pos];
+                    pos += 1;
+                    if ins == 0 || ins as usize > MAX_INSTRUMENTS {
+                        return format_err("invalid LoomTrak project GRID instrument");
+                    }
+                    columns.push(ins);
+                }
+                if pos + column_count > data.len() {
+                    return format_err("truncated LoomTrak project GRID notes");
+                }
+                let mut notes = Vec::with_capacity(column_count);
+                for _ in 0..column_count {
+                    let n = data[pos];
+                    pos += 1;
+                    if !(1..=96).contains(&n) {
+                        return format_err("invalid LoomTrak project GRID note");
+                    }
+                    notes.push(n);
+                }
+                grids.push(GridDevice {
+                    name,
+                    base_channel,
+                    columns,
+                    notes,
+                });
+            }
+            module.grids = grids;
+            saw_grds = true;
         } else {
             return format_err("unexpected trailing data in LoomTrak project");
         }
@@ -419,35 +494,58 @@ mod tests {
             count: 3,
             collapsed: false,
         }];
-        m.grid = Some(GridDevice {
+        m.grids = vec![GridDevice {
             name: "KIT".into(),
             base_channel: 4,
             columns: vec![1, 2, 3],
             notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
-        });
+        }];
         let bytes = encode_project(&m).unwrap();
         assert!(bytes.windows(4).any(|w| w == b"GRID"));
         let loaded = parse_project(&bytes).unwrap();
-        assert_eq!(loaded.grid, m.grid);
+        assert_eq!(loaded.grids, m.grids);
         assert_eq!(loaded.channel_groups, m.channel_groups);
+    }
+
+    #[test]
+    fn project_roundtrip_preserves_multiple_grid_instruments() {
+        let mut m = Module::new(16);
+        m.grids = vec![
+            GridDevice {
+                name: "DRUMS".into(),
+                base_channel: 0,
+                columns: vec![1, 2, 3, 4],
+                notes: vec![DEFAULT_GRID_NOTE, 37, 38, 39],
+            },
+            GridDevice {
+                name: "SYNTH".into(),
+                base_channel: 8,
+                columns: vec![5, 6],
+                notes: vec![40, 41],
+            },
+        ];
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"GRDS"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.grids, m.grids);
     }
 
     #[test]
     fn project_legacy_grid_chunk_without_root_notes_defaults_to_c4() {
         let mut m = Module::new(12);
-        m.grid = Some(GridDevice {
+        m.grids = vec![GridDevice {
             name: "KIT".into(),
             base_channel: 4,
             columns: vec![1, 2, 3],
             notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
-        });
+        }];
         let bytes = encode_project(&m).unwrap();
         // Legacy GRID chunks end right after the column bytes; strip the three
         // appended root-note bytes to simulate one.
         let legacy = &bytes[..bytes.len() - 3];
         let loaded = parse_project(legacy).unwrap();
         assert_eq!(
-            loaded.grid.unwrap().notes,
+            loaded.grids[0].notes,
             vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE]
         );
     }
@@ -460,10 +558,11 @@ mod tests {
         assert!(!bytes.windows(4).any(|w| w == b"GRPS"));
         assert!(!bytes.windows(4).any(|w| w == b"IGRP"));
         assert!(!bytes.windows(4).any(|w| w == b"GRID"));
+        assert!(!bytes.windows(4).any(|w| w == b"GRDS"));
         let loaded = parse_project(&bytes).unwrap();
         assert!(loaded.channel_groups.is_empty());
         assert!(loaded.instrument_groups.is_empty());
-        assert!(loaded.grid.is_none());
+        assert!(loaded.grids.is_empty());
     }
 
     #[test]

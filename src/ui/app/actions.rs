@@ -29,6 +29,9 @@ impl App {
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
                 self.grid_note_latch = false;
+                if self.screen == Screen::Grid && s != Screen::Grid {
+                    self.grid_setup_mode = false;
+                }
                 self.map_drag_active = false;
                 self.map_drag_moved = false;
                 self.map_drag_changed = false;
@@ -53,6 +56,11 @@ impl App {
             Action::InstrumentGroupRenameSelected => self.open_rename_instrument_group(),
             Action::GridCreateGroup(idx) => self.create_grid_from_group(idx),
             Action::GridCreateKit(idx) => self.create_grid_from_kit(idx),
+            Action::GridSelect(idx) => self.grid_select_grid(idx),
+            Action::GridPrev => self.grid_cycle_grid(-1),
+            Action::GridNext => self.grid_cycle_grid(1),
+            Action::GridSetupOpen => self.grid_open_setup(),
+            Action::GridSetupClose => self.grid_close_setup(),
             Action::GridTargetPrev => self.grid_target_step(-1),
             Action::GridTargetNext => self.grid_target_step(1),
             Action::GridTargetAuto => self.grid_target_auto(),
@@ -82,7 +90,10 @@ impl App {
                 });
             }
             Action::PlaySong => {
-                if self.screen == Screen::Grid && self.lock().module.grid.is_some() {
+                if self.screen == Screen::Grid
+                    && !self.grid_setup_mode
+                    && !self.lock().module.grids.is_empty()
+                {
                     self.play_grid_preview();
                     return;
                 }

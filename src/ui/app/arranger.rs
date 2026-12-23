@@ -400,7 +400,7 @@ impl App {
                     eng.module.channels = new_ch;
                     eng.module.arranger_sync();
                     eng.module.sanitize_channel_groups();
-                    eng.module.sanitize_grid();
+                    eng.module.sanitize_grids();
                     changed = true;
                 }
             }

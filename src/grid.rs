@@ -1,8 +1,10 @@
-//! GRID device: a generic vertical step sequencer that maps one instrument
-//! column to one pattern channel in a channel group named after its instrument
-//! group. Time runs top-to-bottom like the Pattern editor; steps are ordinary
-//! C-4 notes / instruments in the current pattern, so playback, WAV rendering
-//! and XM/MOD export work without any engine special-casing.
+//! GRID instruments: non-destructive vertical step-sequencer views over
+//! ordinary pattern channels. Each GRID instrument covers a contiguous channel
+//! span; one column maps to one channel. Time runs top-to-bottom like the
+//! Pattern editor; steps are ordinary pattern cells, so playback, WAV rendering
+//! and XM/MOD export work without any engine special-casing. Multiple GRID
+//! instruments may coexist over non-overlapping spans, and attaching never
+//! clears pattern data or rewrites channel groups/arranger lanes.
 
 use crate::drumsynth::{self, DrumVoice, KITS, VOICE_COUNT};
 use crate::model::*;
@@ -74,82 +76,114 @@ fn grid_layout(
     })
 }
 
+/// Channel span `(start, end)` covered by a GRID instrument.
+pub fn grid_span(grid: &GridDevice) -> (usize, usize) {
+    (grid.base_channel, grid.end_channel())
+}
+
+/// Index of the first GRID instrument overlapping `[base, base + len)`.
+pub fn overlapping_grid(
+    module: &Module,
+    base: usize,
+    len: usize,
+    skip: Option<usize>,
+) -> Option<usize> {
+    let end = base + len;
+    module.grids.iter().enumerate().find_map(|(idx, grid)| {
+        if Some(idx) == skip {
+            return None;
+        }
+        let (g_start, g_end) = grid_span(grid);
+        (base < g_end && end > g_start).then_some(idx)
+    })
+}
+
+/// GRID instrument index at `channel`, if a channel belongs to any GRID.
+pub fn grid_index_at_channel(module: &Module, channel: usize) -> Option<usize> {
+    module
+        .grids
+        .iter()
+        .position(|grid| grid.contains_channel(channel))
+}
+
+/// Index of the GRID instrument before/after `current` in channel order.
+pub fn neighbor_grid(module: &Module, current: usize, delta: isize) -> Option<usize> {
+    if module.grids.get(current).is_none() {
+        return None;
+    }
+    let mut order: Vec<usize> = (0..module.grids.len()).collect();
+    order.sort_by_key(|&idx| module.grids[idx].base_channel);
+    let pos = order.iter().position(|&idx| idx == current)? as isize;
+    let next = pos + delta;
+    if next < 0 || next >= order.len() as isize {
+        return None;
+    }
+    Some(order[next as usize])
+}
+
 fn install_grid(
     module: &mut Module,
     name: String,
     base_channel: usize,
     columns: Vec<u8>,
-) -> Result<(), String> {
-    let need = base_channel + columns.len();
+) -> Result<usize, String> {
+    let n = columns.len();
+    let need = base_channel + n;
+    if let Some(other) = overlapping_grid(module, base_channel, n, None) {
+        let existing = &module.grids[other];
+        let (g_start, g_end) = grid_span(existing);
+        return Err(format!(
+            "GRID CH{:02}-CH{:02} overlaps GRID '{}' (CH{:02}-CH{:02})",
+            base_channel + 1,
+            need,
+            existing.name,
+            g_start + 1,
+            g_end
+        ));
+    }
+    // Non-destructive attach: only grow the channel list when the span runs
+    // past the current end. Existing pattern cells, channel groups and
+    // arranger lanes are left untouched.
     grow_channels(module, need)?;
-    // Occupied target channels are overwritten: clear their pattern data and
-    // reset any arranger lane overrides so the new GRID owns the range.
-    for pat in &mut module.patterns {
-        for ch in base_channel..need {
-            pat.clear_channel(ch, module.channels);
-        }
-    }
-    if let Some(arr) = module.arranger.as_mut() {
-        for lanes in &mut arr.slots {
-            for lane in lanes.iter_mut().take(need).skip(base_channel) {
-                *lane = LaneRef::Primary;
-            }
-        }
-    }
-    // Trim or drop any existing channel groups overlapped by the new range,
-    // then install the GRID's own channel group.
-    let mut kept = Vec::new();
-    for g in module.channel_groups.drain(..) {
-        let g_start = g.start;
+    let idx = module.grids.len();
+    // Give the new GRID instrument a collapsible Pattern-view group when the
+    // span is free of existing channel groups. Existing groups are never
+    // trimmed or replaced (non-destructive attach).
+    let overlaps_group = module.channel_groups.iter().any(|g| {
         let g_end = g.start.saturating_add(g.count);
-        if g_end <= base_channel || g_start >= need {
-            kept.push(g);
-            continue;
-        }
-        if g_start < base_channel {
-            let mut left = g.clone();
-            left.count = base_channel - g_start;
-            kept.push(left);
-        }
-        if g_end > need {
-            let mut right = g;
-            right.start = need;
-            right.count = g_end - need;
-            kept.push(right);
-        }
-    }
-    module.channel_groups = kept;
-    module.channel_groups.push(ChannelGroup {
-        name: name.clone(),
-        start: base_channel,
-        count: columns.len(),
-        collapsed: false,
+        base_channel < g_end && need > g.start
     });
-    module.sanitize_channel_groups();
-    let note_count = columns.len();
-    module.grid = Some(GridDevice {
+    let grid_name = name.clone();
+    module.grids.push(GridDevice {
         name,
         base_channel,
         columns,
-        notes: vec![DEFAULT_GRID_NOTE; note_count],
+        notes: vec![DEFAULT_GRID_NOTE; n],
     });
+    if !overlaps_group && module.channel_groups.len() < MAX_CHANNEL_GROUPS {
+        module.channel_groups.push(ChannelGroup {
+            name: grid_name,
+            start: base_channel,
+            count: n,
+            collapsed: false,
+        });
+        module.sanitize_channel_groups();
+    }
     module.modified = true;
-    Ok(())
+    Ok(idx)
 }
 
-/// Create a GRID device from a sidebar instrument group. All members become
-/// columns in ascending slot order (lowest slot leftmost) and occupy a
-/// contiguous channel block starting at `base_channel` (or appended at the end
-/// when `None`). Selecting occupied channels overwrites their pattern data and
-/// overlapping channel groups.
+/// Create a GRID instrument from a sidebar instrument group. The whole group
+/// is one GRID instrument/unit; all members become columns in ascending slot
+/// order (lowest slot leftmost) over a contiguous channel span starting at
+/// `base_channel` (or appended at the end when `None`). Attaching never clears
+/// existing pattern data, channel groups or arranger lanes; existing notes in
+/// the span show up as steps. Spans must not overlap another GRID instrument.
 pub fn create_from_instrument_group(
     module: &mut Module,
     group_idx: usize,
     base_channel: Option<usize>,
-) -> Result<(), String> {
-    if module.grid.is_some() {
-        return Err("A GRID device already exists".to_string());
-    }
+) -> Result<usize, String> {
     let group = module
         .instrument_groups
         .get(group_idx)
@@ -252,24 +286,36 @@ pub fn create_instruments_from_kit(
 }
 
 /// Create a built-in drum kit (samples rendered procedurally by
-/// [`crate::drumsynth`]) in free instrument slots, plus an instrument group,
-/// matching channel group and GRID device. Kick is the leftmost column and
-/// Cymbal the rightmost; every voice owns a separate channel. `base_channel`
-/// selects the starting channel (or appends at the end when `None`); occupied
-/// channels are overwritten.
+/// [`crate::drumsynth`]) in free instrument slots, plus an instrument group and
+/// one GRID instrument. Kick is the leftmost column and Cymbal the rightmost;
+/// every voice maps to its own channel. `base_channel` selects the starting
+/// channel (or appends at the end when `None`). Attaching is non-destructive:
+/// existing pattern data, channel groups and arranger lanes are left alone, and
+/// overlapping GRID instruments are rejected.
 pub fn create_from_kit(
     module: &mut Module,
     kit_idx: usize,
     base_channel: Option<usize>,
-) -> Result<(), String> {
-    if module.grid.is_some() {
-        return Err("A GRID device already exists".to_string());
-    }
+) -> Result<usize, String> {
     let kit = &KITS[kit_idx % KITS.len()];
     let start = kit_free_slot(module, kit.name)?;
     let instruments: Vec<u8> = (0..VOICE_COUNT).map(|i| (start + i + 1) as u8).collect();
     let group_name = unique_instrument_group_name(module, kit.name);
     let layout = grid_layout(module, group_name.clone(), &instruments, base_channel)?;
+    // Validate channel overlap before mutating instruments so a failed attach
+    // leaves the module untouched.
+    if let Some(other) = overlapping_grid(module, layout.base_channel, layout.columns.len(), None) {
+        let existing = &module.grids[other];
+        let (g_start, g_end) = grid_span(existing);
+        return Err(format!(
+            "GRID CH{:02}-CH{:02} overlaps GRID '{}' (CH{:02}-CH{:02})",
+            layout.base_channel + 1,
+            layout.base_channel + layout.columns.len(),
+            existing.name,
+            g_start + 1,
+            g_end
+        ));
+    }
     render_kit_instruments(module, kit_idx, start);
     module.instrument_groups.push(InstrumentGroup {
         name: group_name,
@@ -296,18 +342,21 @@ fn voice_display_name(voice: DrumVoice) -> &'static str {
     }
 }
 
-fn grid_channel_group_bounds(grid: &GridDevice) -> (usize, usize) {
-    (grid.base_channel, grid.base_channel + grid.columns.len())
-}
-
-/// Append one column at the end (rightmost) of the GRID. Only allowed when the
-/// GRID channel block is still at the end of the module's channel list so
-/// channel indices never shift.
-pub fn append_column(module: &mut Module, instrument: u8) -> Result<usize, String> {
+/// Append one column at the right end of a GRID instrument. The column spans
+/// the next channel after the current range: an existing channel is attached
+/// non-destructively (its notes stay), or a new empty trailing channel is
+/// created only when the span runs past the module's channel count. Refuses if
+/// the next channel belongs to another GRID instrument.
+pub fn append_column(
+    module: &mut Module,
+    grid_idx: usize,
+    instrument: u8,
+) -> Result<usize, String> {
     let grid = module
-        .grid
-        .clone()
-        .ok_or_else(|| "Create a GRID device first".to_string())?;
+        .grids
+        .get(grid_idx)
+        .cloned()
+        .ok_or_else(|| "Create a GRID instrument first".to_string())?;
     let old_len = grid.columns.len();
     let base = grid.base_channel;
     if old_len >= MAX_CHANNELS - base {
@@ -316,95 +365,111 @@ pub fn append_column(module: &mut Module, instrument: u8) -> Result<usize, Strin
             old_len, MAX_CHANNELS
         ));
     }
-    if base + old_len != module.channels {
-        return Err("GRID channels are not at the end of the channel list".to_string());
-    }
-    let new_channels = module.channels + 1;
-    grow_channels(module, new_channels)?;
-    let (g_start, g_end) = grid_channel_group_bounds(&grid);
-    if let Some(cg) = module
-        .channel_groups
-        .iter_mut()
-        .find(|g| g.start == g_start && g.start + g.count == g_end)
+    let new_ch = base + old_len;
+    if let Some(other) = module
+        .grids
+        .iter()
+        .enumerate()
+        .find_map(|(idx, g)| (idx != grid_idx && g.contains_channel(new_ch)).then_some(idx))
     {
-        cg.count += 1;
-    } else {
-        module.channel_groups.push(ChannelGroup {
-            name: grid.name.clone(),
-            start: g_start,
-            count: old_len + 1,
-            collapsed: false,
+        let other_name = module.grids[other].name.clone();
+        return Err(format!(
+            "CH{:02} belongs to GRID '{}' - append past a free channel instead",
+            new_ch + 1,
+            other_name
+        ));
+    }
+    if new_ch >= module.channels {
+        grow_channels(module, new_ch + 1)?;
+    }
+    let grid_name = grid.name.clone();
+    {
+        let grid = module.grids.get_mut(grid_idx).expect("grid checked above");
+        if grid.notes.len() != old_len {
+            grid.notes.resize(old_len, DEFAULT_GRID_NOTE);
+        }
+        grid.columns
+            .push(instrument.clamp(1, MAX_INSTRUMENTS as u8));
+        grid.notes.push(DEFAULT_GRID_NOTE);
+    }
+    // Keep a matching GRID-owned Pattern channel group in sync with the span.
+    let old_end = base + old_len;
+    let new_end = old_end + 1;
+    if let Some(gi) = module
+        .channel_groups
+        .iter()
+        .position(|g| g.name == grid_name && g.start == base && g.start + g.count == old_end)
+    {
+        let conflicts = module.channel_groups.iter().enumerate().any(|(i, g)| {
+            let g_end = g.start.saturating_add(g.count);
+            i != gi && base < g_end && new_end > g.start
         });
-        module.sanitize_channel_groups();
+        if !conflicts {
+            module.channel_groups[gi].count = old_len + 1;
+        }
     }
-    let grid = module.grid.as_mut().expect("grid checked above");
-    if grid.notes.len() != old_len {
-        grid.notes.resize(old_len, DEFAULT_GRID_NOTE);
-    }
-    grid.columns
-        .push(instrument.clamp(1, MAX_INSTRUMENTS as u8));
-    grid.notes.push(DEFAULT_GRID_NOTE);
     module.modified = true;
     Ok(old_len)
 }
 
-/// Remove the last (rightmost) column and its trailing channel. Refuses to
-/// remove the final remaining column or when the GRID block is no longer at
-/// the end of the channel list.
-pub fn remove_last_column(module: &mut Module) -> Result<(usize, u8), String> {
+/// Detach the last (rightmost) column from a GRID instrument. The channel and
+/// its pattern data are left untouched; removing the final column removes the
+/// GRID instrument itself.
+pub fn remove_last_column(module: &mut Module, grid_idx: usize) -> Result<(usize, u8), String> {
     let grid = module
-        .grid
-        .clone()
-        .ok_or_else(|| "No GRID device".to_string())?;
+        .grids
+        .get(grid_idx)
+        .cloned()
+        .ok_or_else(|| "No GRID instrument".to_string())?;
     let old_len = grid.columns.len();
-    if old_len <= 1 {
-        return Err("GRID must keep at least one column".to_string());
-    }
-    let base = grid.base_channel;
-    if base + old_len != module.channels {
-        return Err("GRID channels are not at the end of the channel list".to_string());
+    if old_len == 0 {
+        return Err("GRID has no columns".to_string());
     }
     let removed_col = old_len - 1;
     let removed_ins = grid.columns[removed_col];
-    let new_channels = module.channels - 1;
-    let old_channels = module.channels;
-    for pat in &mut module.patterns {
-        pat.resize_channels(new_channels, old_channels);
-    }
-    module.channels = new_channels;
-    module.arranger_sync();
-    let (g_start, g_end) = grid_channel_group_bounds(&grid);
-    if let Some(cg) = module
-        .channel_groups
-        .iter_mut()
-        .find(|g| g.start == g_start && g.start + g.count == g_end)
-    {
-        cg.count = cg.count.saturating_sub(1).max(1);
-    }
-    module.sanitize_channel_groups();
-    if let Some(grid) = module.grid.as_mut() {
+    let empty = {
+        let grid = module.grids.get_mut(grid_idx).expect("grid checked above");
         if grid.notes.len() != old_len {
             grid.notes.resize(old_len, DEFAULT_GRID_NOTE);
         }
         grid.columns.pop();
         grid.notes.pop();
+        grid.columns.is_empty()
+    };
+    if empty {
+        module.grids.remove(grid_idx);
+    }
+    // Shrink/remove the matching GRID-owned Pattern channel group only; other
+    // channel groups and channels themselves are left intact.
+    let old_end = grid.base_channel + old_len;
+    if let Some(gi) = module.channel_groups.iter().position(|g| {
+        g.name == grid.name && g.start == grid.base_channel && g.start + g.count == old_end
+    }) {
+        if old_len <= 1 {
+            module.channel_groups.remove(gi);
+        } else {
+            module.channel_groups[gi].count = old_len - 1;
+        }
+        module.sanitize_channel_groups();
     }
     module.modified = true;
     Ok((removed_col, removed_ins))
 }
 
-/// Change the instrument assigned to one GRID column. Existing note hits on
-/// that column's channel are remapped to the new instrument so the whole
-/// column plays the chosen sound immediately.
+/// Change the default instrument assigned to one GRID column. Existing note
+/// hits on that column's channel that used the old default instrument are
+/// remapped to the new instrument; notes from other instruments are preserved.
 pub fn set_column_instrument(
     module: &mut Module,
+    grid_idx: usize,
     column: usize,
     instrument: u8,
 ) -> Result<(), String> {
     let grid = module
-        .grid
-        .clone()
-        .ok_or_else(|| "No GRID device".to_string())?;
+        .grids
+        .get(grid_idx)
+        .cloned()
+        .ok_or_else(|| "No GRID instrument".to_string())?;
     if column >= grid.columns.len() {
         return Err("GRID column out of range".to_string());
     }
@@ -427,7 +492,7 @@ pub fn set_column_instrument(
             }
         }
     }
-    if let Some(grid) = module.grid.as_mut() {
+    if let Some(grid) = module.grids.get_mut(grid_idx) {
         grid.columns[column] = new_ins;
     }
     module.modified = true;
@@ -444,15 +509,22 @@ pub fn page_count(rows: usize) -> usize {
     rows.div_ceil(GRID_STEPS).max(1)
 }
 
-/// Read whether the grid step is lit. `column` is the instrument column and
-/// `step` is the row within `page` (top-to-bottom).
-pub fn read_step(module: &Module, pat_idx: usize, column: usize, page: usize, step: usize) -> bool {
-    let Some(grid) = module.grid.as_ref() else {
+/// Read whether the grid step is lit. `column` maps to one channel; any real
+/// note in that cell is shown as a lit step, regardless of instrument.
+pub fn read_step(
+    module: &Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+) -> bool {
+    let Some(grid) = module.grids.get(grid_idx) else {
         return false;
     };
-    let Some(&ins) = grid.columns.get(column) else {
+    if column >= grid.columns.len() {
         return false;
-    };
+    }
     let ch = grid.channel_for_column(column);
     if ch >= module.channels {
         return false;
@@ -465,21 +537,22 @@ pub fn read_step(module: &Module, pat_idx: usize, column: usize, page: usize, st
         return false;
     }
     let cell = pat.get(r, ch, module.channels);
-    cell.note != 0 && cell.note != NOTE_OFF && cell.instrument == ins
+    cell_is_grid_hit(&cell)
 }
 
-/// Toggle/write one GRID step as an ordinary pattern cell. Turning a step off
-/// clears it only when it belongs to that column's instrument, leaving
-/// unrelated user events alone.
+/// Toggle/write one GRID step as an ordinary pattern cell. Turning a step on
+/// writes the column's default root note/instrument (keeping an existing
+/// volume/effect); turning it off clears any real note in that channel cell.
 pub fn write_step(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
     step: usize,
     on: bool,
 ) -> bool {
-    let Some(grid) = module.grid.as_ref() else {
+    let Some(grid) = module.grids.get(grid_idx) else {
         return false;
     };
     if column >= grid.columns.len() {
@@ -520,7 +593,7 @@ pub fn write_step(
             cell.effect = fx;
             cell.param = param;
         }
-    } else if cell.instrument == ins && cell.note != 0 {
+    } else if cell_is_grid_hit(cell) {
         cell.clear();
     } else {
         return false;
@@ -565,19 +638,16 @@ pub fn cell_velocity_level(cell: &Cell) -> u8 {
 
 fn step_cell_mut(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
     step: usize,
 ) -> Option<(&mut Cell, u8, u8)> {
-    let (ins, root) = {
-        let grid = module.grid.as_ref()?;
+    let (ins, root, ch) = {
+        let grid = module.grids.get(grid_idx)?;
         let ins = *grid.columns.get(column)?;
-        (ins, grid.root_note(column))
-    };
-    let ch = {
-        let grid = module.grid.as_ref()?;
-        grid.channel_for_column(column)
+        (ins, grid.root_note(column), grid.channel_for_column(column))
     };
     let channels = module.channels;
     if ch >= channels {
@@ -592,19 +662,15 @@ fn step_cell_mut(
     Some((cell, ins, root))
 }
 
-fn cell_is_grid_hit(cell: &Cell, ins: u8) -> bool {
-    cell.instrument == ins && cell.note != 0 && cell.note != NOTE_OFF
-}
-
-/// A cell holding some other (non-GRID) pattern event that transforms should
-/// leave alone rather than overwrite.
-fn cell_is_foreign(cell: &Cell, ins: u8) -> bool {
-    !cell.is_empty() && cell.instrument != 0 && cell.instrument != ins && cell.note != 0
+/// Any real note in a GRID channel cell counts as a lit step, so GRID shows
+/// notes written in the Pattern editor too (not only column-default hits).
+fn cell_is_grid_hit(cell: &Cell) -> bool {
+    cell.note != 0 && cell.note != NOTE_OFF
 }
 
 /// Apply a GRID step value to a pattern cell. Returns true when the cell
-/// changed. On-steps keep any existing effect command; off-steps only clear a
-/// hit owned by this GRID column.
+/// changed. On-steps keep any existing effect command; off-steps clear real
+/// notes in the channel cell.
 fn apply_grid_data(cell: &mut Cell, ins: u8, root: u8, data: GridStepData) -> bool {
     if data.on {
         let keep_fx = cell.has_effect();
@@ -632,7 +698,7 @@ fn apply_grid_data(cell: &mut Cell, ins: u8, root: u8, data: GridStepData) -> bo
             *cell = new;
             true
         }
-    } else if cell.instrument == ins && cell.note != 0 {
+    } else if cell_is_grid_hit(cell) {
         cell.clear();
         true
     } else {
@@ -640,8 +706,8 @@ fn apply_grid_data(cell: &mut Cell, ins: u8, root: u8, data: GridStepData) -> bo
     }
 }
 
-fn read_cell_grid_data(cell: &Cell, ins: u8) -> GridStepData {
-    if cell_is_grid_hit(cell, ins) {
+fn read_cell_grid_data(cell: &Cell) -> GridStepData {
+    if cell_is_grid_hit(cell) {
         GridStepData {
             on: true,
             note: cell.note,
@@ -655,17 +721,18 @@ fn read_cell_grid_data(cell: &Cell, ins: u8) -> GridStepData {
 /// Read on/off, note and velocity level for one GRID step.
 pub fn read_step_data(
     module: &Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
     step: usize,
 ) -> GridStepData {
-    let Some(grid) = module.grid.as_ref() else {
+    let Some(grid) = module.grids.get(grid_idx) else {
         return GridStepData::default();
     };
-    let Some(&ins) = grid.columns.get(column) else {
+    if column >= grid.columns.len() {
         return GridStepData::default();
-    };
+    }
     let ch = grid.channel_for_column(column);
     if ch >= module.channels {
         return GridStepData::default();
@@ -677,7 +744,7 @@ pub fn read_step_data(
     if r >= pat.rows {
         return GridStepData::default();
     }
-    read_cell_grid_data(&pat.get(r, ch, module.channels), ins)
+    read_cell_grid_data(&pat.get(r, ch, module.channels))
 }
 
 /// Write a full GRID step value (on/off, note, velocity) as an ordinary
@@ -685,13 +752,15 @@ pub fn read_step_data(
 /// the column root note. Returns true when the pattern changed.
 pub fn write_step_data(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
     step: usize,
     data: GridStepData,
 ) -> bool {
-    let Some((cell, ins, root)) = step_cell_mut(module, pat_idx, column, page, step) else {
+    let Some((cell, ins, root)) = step_cell_mut(module, grid_idx, pat_idx, column, page, step)
+    else {
         return false;
     };
     let changed = apply_grid_data(cell, ins, root, data);
@@ -704,12 +773,13 @@ pub fn write_step_data(
 /// Read the velocity level of a lit GRID step, or None when it is off.
 pub fn read_step_velocity(
     module: &Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
     step: usize,
 ) -> Option<u8> {
-    let data = read_step_data(module, pat_idx, column, page, step);
+    let data = read_step_data(module, grid_idx, pat_idx, column, page, step);
     data.on.then_some(data.level)
 }
 
@@ -717,16 +787,18 @@ pub fn read_step_velocity(
 /// volume column; level 8 clears an explicit set-volume byte back to full.
 pub fn set_step_velocity(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
     step: usize,
     level: u8,
 ) -> bool {
-    let Some((cell, ins, _root)) = step_cell_mut(module, pat_idx, column, page, step) else {
+    let Some((cell, _ins, _root)) = step_cell_mut(module, grid_idx, pat_idx, column, page, step)
+    else {
         return false;
     };
-    if !cell_is_grid_hit(cell, ins) {
+    if !cell_is_grid_hit(cell) {
         return false;
     }
     let level = level.clamp(1, GRID_VEL_LEVELS);
@@ -748,6 +820,7 @@ pub fn set_step_velocity(
 /// Returns the number of steps whose velocity changed.
 pub fn adjust_velocity_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -762,12 +835,14 @@ pub fn adjust_velocity_area(
     let mut changed = 0usize;
     for col in col0..=col1 {
         for step in step0..=step1 {
-            let data = read_step_data(module, pat_idx, col, page, step);
+            let data = read_step_data(module, grid_idx, pat_idx, col, page, step);
             if !data.on {
                 continue;
             }
             let next = (data.level as i32 + delta).clamp(1, GRID_VEL_LEVELS as i32) as u8;
-            if next != data.level && set_step_velocity(module, pat_idx, col, page, step, next) {
+            if next != data.level
+                && set_step_velocity(module, grid_idx, pat_idx, col, page, step, next)
+            {
                 changed += 1;
             }
         }
@@ -776,9 +851,11 @@ pub fn adjust_velocity_area(
 }
 
 /// Set a real note on one GRID step (turning it on if needed) while keeping
-/// any existing grid velocity and effect.
+/// any existing instrument, grid velocity and effect. New cells use the
+/// column's default instrument.
 pub fn set_step_note(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     column: usize,
     page: usize,
@@ -788,19 +865,26 @@ pub fn set_step_note(
     if !(1..=96).contains(&note) {
         return false;
     }
-    let Some((cell, ins, _root)) = step_cell_mut(module, pat_idx, column, page, step) else {
+    let Some((cell, ins, _root)) = step_cell_mut(module, grid_idx, pat_idx, column, page, step)
+    else {
         return false;
     };
     let keep_fx = cell.has_effect();
     let (fx, param) = (cell.effect, cell.param);
-    let keep_vol = if cell_is_grid_hit(cell, ins) && (0x10..=0x50).contains(&cell.volume) {
+    let had_note = cell_is_grid_hit(cell);
+    let keep_ins = if cell.instrument != 0 {
+        cell.instrument
+    } else {
+        ins
+    };
+    let keep_vol = if had_note && (0x10..=0x50).contains(&cell.volume) {
         cell.volume
     } else {
         0
     };
     *cell = Cell {
         note,
-        instrument: ins,
+        instrument: keep_ins,
         volume: keep_vol,
         ..Cell::default()
     };
@@ -814,12 +898,17 @@ pub fn set_step_note(
 
 /// Change the default/root note written by clicks and generators for one
 /// GRID column. Existing pattern hits keep their own notes.
-pub fn set_column_root_note(module: &mut Module, column: usize, note: u8) -> Result<(), String> {
+pub fn set_column_root_note(
+    module: &mut Module,
+    grid_idx: usize,
+    column: usize,
+    note: u8,
+) -> Result<(), String> {
     if !(1..=96).contains(&note) {
         return Err("GRID root note must be C-0..B-7".to_string());
     }
-    let Some(grid) = module.grid.as_mut() else {
-        return Err("No GRID device".to_string());
+    let Some(grid) = module.grids.get_mut(grid_idx) else {
+        return Err("No GRID instrument".to_string());
     };
     if column >= grid.columns.len() {
         return Err("GRID column out of range".to_string());
@@ -855,6 +944,7 @@ impl GridArea {
 
 fn clamp_area(
     module: &Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -862,7 +952,7 @@ fn clamp_area(
     step0: usize,
     step1: usize,
 ) -> Option<GridArea> {
-    let grid = module.grid.as_ref()?;
+    let grid = module.grids.get(grid_idx)?;
     let cols = grid.columns.len();
     let pat = module.patterns.get(pat_idx)?;
     let page_start = page * GRID_STEPS;
@@ -886,13 +976,20 @@ fn clamp_area(
     })
 }
 
-fn area_cells(module: &Module, pat_idx: usize, area: GridArea) -> Option<Vec<Vec<GridStepData>>> {
-    let grid = module.grid.as_ref()?;
+fn area_cells(
+    module: &Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    area: GridArea,
+) -> Option<Vec<Vec<GridStepData>>> {
+    let grid = module.grids.get(grid_idx)?;
     let pat = module.patterns.get(pat_idx)?;
     let channels = module.channels;
     let mut out = Vec::with_capacity(area.cols());
     for col in area.col0..=area.col1 {
-        let ins = *grid.columns.get(col)?;
+        if col >= grid.columns.len() {
+            return None;
+        }
         let ch = grid.channel_for_column(col);
         if ch >= channels {
             return None;
@@ -903,7 +1000,7 @@ fn area_cells(module: &Module, pat_idx: usize, area: GridArea) -> Option<Vec<Vec
             if r >= pat.rows {
                 return None;
             }
-            steps.push(read_cell_grid_data(&pat.get(r, ch, channels), ins));
+            steps.push(read_cell_grid_data(&pat.get(r, ch, channels)));
         }
         out.push(steps);
     }
@@ -912,12 +1009,13 @@ fn area_cells(module: &Module, pat_idx: usize, area: GridArea) -> Option<Vec<Vec
 
 fn apply_area_data(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     area: GridArea,
     data: &[Vec<GridStepData>],
 ) -> usize {
     let cols: Vec<(usize, u8, u8, usize)> = {
-        let Some(grid) = module.grid.as_ref() else {
+        let Some(grid) = module.grids.get(grid_idx) else {
             return 0;
         };
         (area.col0..=area.col1)
@@ -950,9 +1048,6 @@ fn apply_area_data(
             let Some(cell) = pat.get_mut(r, ch, channels) else {
                 continue;
             };
-            if cell_is_foreign(cell, ins) {
-                continue;
-            }
             let Some(src) = col_data.get(si) else {
                 continue;
             };
@@ -969,6 +1064,7 @@ fn apply_area_data(
 /// within the selected step range.
 pub fn rotate_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -977,10 +1073,10 @@ pub fn rotate_area(
     step1: usize,
     delta: i32,
 ) -> usize {
-    let Some(area) = clamp_area(module, pat_idx, page, col0, col1, step0, step1) else {
+    let Some(area) = clamp_area(module, grid_idx, pat_idx, page, col0, col1, step0, step1) else {
         return 0;
     };
-    let Some(old) = area_cells(module, pat_idx, area) else {
+    let Some(old) = area_cells(module, grid_idx, pat_idx, area) else {
         return 0;
     };
     let h = area.steps() as i32;
@@ -997,7 +1093,7 @@ pub fn rotate_area(
         }
         new[ci] = rotated;
     }
-    let changed = apply_area_data(module, pat_idx, area, &new);
+    let changed = apply_area_data(module, grid_idx, pat_idx, area, &new);
     if changed > 0 {
         module.modified = true;
     }
@@ -1007,6 +1103,7 @@ pub fn rotate_area(
 /// Reverse the order of GRID steps vertically (time mirror) in an area.
 pub fn flip_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -1014,10 +1111,10 @@ pub fn flip_area(
     step0: usize,
     step1: usize,
 ) -> usize {
-    let Some(area) = clamp_area(module, pat_idx, page, col0, col1, step0, step1) else {
+    let Some(area) = clamp_area(module, grid_idx, pat_idx, page, col0, col1, step0, step1) else {
         return 0;
     };
-    let Some(old) = area_cells(module, pat_idx, area) else {
+    let Some(old) = area_cells(module, grid_idx, pat_idx, area) else {
         return 0;
     };
     let new: Vec<Vec<GridStepData>> = old
@@ -1028,7 +1125,7 @@ pub fn flip_area(
             rev
         })
         .collect();
-    let changed = apply_area_data(module, pat_idx, area, &new);
+    let changed = apply_area_data(module, grid_idx, pat_idx, area, &new);
     if changed > 0 {
         module.modified = true;
     }
@@ -1039,6 +1136,7 @@ pub fn flip_area(
 /// rewritten with the destination column's instrument.
 pub fn mirror_columns_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -1046,20 +1144,20 @@ pub fn mirror_columns_area(
     step0: usize,
     step1: usize,
 ) -> usize {
-    let Some(area) = clamp_area(module, pat_idx, page, col0, col1, step0, step1) else {
+    let Some(area) = clamp_area(module, grid_idx, pat_idx, page, col0, col1, step0, step1) else {
         return 0;
     };
     if area.cols() < 2 {
         return 0;
     }
-    let Some(old) = area_cells(module, pat_idx, area) else {
+    let Some(old) = area_cells(module, grid_idx, pat_idx, area) else {
         return 0;
     };
     let mut new = old.clone();
     for ci in 0..old.len() {
         new[old.len() - 1 - ci] = old[ci].clone();
     }
-    let changed = apply_area_data(module, pat_idx, area, &new);
+    let changed = apply_area_data(module, grid_idx, pat_idx, area, &new);
     if changed > 0 {
         module.modified = true;
     }
@@ -1070,6 +1168,7 @@ pub fn mirror_columns_area(
 /// note and full velocity.
 pub fn invert_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -1077,10 +1176,10 @@ pub fn invert_area(
     step0: usize,
     step1: usize,
 ) -> usize {
-    let Some(area) = clamp_area(module, pat_idx, page, col0, col1, step0, step1) else {
+    let Some(area) = clamp_area(module, grid_idx, pat_idx, page, col0, col1, step0, step1) else {
         return 0;
     };
-    let Some(old) = area_cells(module, pat_idx, area) else {
+    let Some(old) = area_cells(module, grid_idx, pat_idx, area) else {
         return 0;
     };
     let new: Vec<Vec<GridStepData>> = old
@@ -1095,7 +1194,7 @@ pub fn invert_area(
                 .collect()
         })
         .collect();
-    let changed = apply_area_data(module, pat_idx, area, &new);
+    let changed = apply_area_data(module, grid_idx, pat_idx, area, &new);
     if changed > 0 {
         module.modified = true;
     }
@@ -1118,6 +1217,7 @@ fn xorshift64(state: &mut u64) -> u64 {
 /// where 8 fills every step. Returns the number of cells changed.
 pub fn random_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -1127,7 +1227,7 @@ pub fn random_area(
     density: u8,
     seed: u64,
 ) -> usize {
-    let Some(area) = clamp_area(module, pat_idx, page, col0, col1, step0, step1) else {
+    let Some(area) = clamp_area(module, grid_idx, pat_idx, page, col0, col1, step0, step1) else {
         return 0;
     };
     let density = density.clamp(1, GRID_VEL_LEVELS);
@@ -1146,7 +1246,7 @@ pub fn random_area(
                 .collect()
         })
         .collect();
-    let changed = apply_area_data(module, pat_idx, area, &new);
+    let changed = apply_area_data(module, grid_idx, pat_idx, area, &new);
     if changed > 0 {
         module.modified = true;
     }
@@ -1170,6 +1270,7 @@ pub fn euclid_pattern(pulses: usize, cycle: usize, rotate: usize) -> Vec<bool> {
 /// Fill an area with a tiled Euclidean rhythm for every selected column.
 pub fn euclid_area(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     page: usize,
     col0: usize,
@@ -1180,7 +1281,7 @@ pub fn euclid_area(
     cycle: usize,
     rotate: usize,
 ) -> usize {
-    let Some(area) = clamp_area(module, pat_idx, page, col0, col1, step0, step1) else {
+    let Some(area) = clamp_area(module, grid_idx, pat_idx, page, col0, col1, step0, step1) else {
         return 0;
     };
     let pattern = euclid_pattern(pulses, cycle, rotate);
@@ -1198,7 +1299,7 @@ pub fn euclid_area(
                 .collect()
         })
         .collect();
-    let changed = apply_area_data(module, pat_idx, area, &new);
+    let changed = apply_area_data(module, grid_idx, pat_idx, area, &new);
     if changed > 0 {
         module.modified = true;
     }
@@ -1209,6 +1310,7 @@ pub fn euclid_area(
 /// offsets), e.g. duplicating a selected block to the next page.
 pub fn copy_area_to_page(
     module: &mut Module,
+    grid_idx: usize,
     pat_idx: usize,
     src_page: usize,
     dst_page: usize,
@@ -1220,13 +1322,17 @@ pub fn copy_area_to_page(
     if src_page == dst_page {
         return 0;
     }
-    let Some(src_area) = clamp_area(module, pat_idx, src_page, col0, col1, step0, step1) else {
+    let Some(src_area) = clamp_area(
+        module, grid_idx, pat_idx, src_page, col0, col1, step0, step1,
+    ) else {
         return 0;
     };
-    let Some(dst_area) = clamp_area(module, pat_idx, dst_page, col0, col1, step0, step1) else {
+    let Some(dst_area) = clamp_area(
+        module, grid_idx, pat_idx, dst_page, col0, col1, step0, step1,
+    ) else {
         return 0;
     };
-    let Some(data) = area_cells(module, pat_idx, src_area) else {
+    let Some(data) = area_cells(module, grid_idx, pat_idx, src_area) else {
         return 0;
     };
     // Copy safely even when the page lengths differ: pad/truncate each column
@@ -1238,7 +1344,7 @@ pub fn copy_area_to_page(
             col
         })
         .collect();
-    let changed = apply_area_data(module, pat_idx, dst_area, &data);
+    let changed = apply_area_data(module, grid_idx, pat_idx, dst_area, &data);
     if changed > 0 {
         module.modified = true;
     }
@@ -1250,16 +1356,27 @@ mod tests {
     use super::*;
     use crate::demo::build_demo_song;
 
+    fn mark(note: u8, instrument: u8) -> Cell {
+        Cell {
+            note,
+            instrument,
+            ..Cell::default()
+        }
+    }
+
     #[test]
     fn grid_from_instrument_group_maps_columns_left_to_right() {
         let mut m = build_demo_song();
         let old_channels = m.channels;
-        create_from_instrument_group(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
+        let idx = create_from_instrument_group(&mut m, 0, None).unwrap();
+        assert_eq!(idx, 0);
+        assert_eq!(m.grids.len(), 1);
+        let grid = m.grids[0].clone();
         assert_eq!(grid.name, "DRUMS");
         assert_eq!(grid.base_channel, old_channels);
         assert_eq!(grid.columns, vec![1, 2, 3, 4]);
         assert_eq!(m.channels, old_channels + 4);
+        // A collapsible Pattern-view channel group is created for the span.
         let group = m
             .channel_groups
             .iter()
@@ -1276,10 +1393,19 @@ mod tests {
         let mut m = build_demo_song();
         let old_channels = m.channels;
         create_from_kit(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
+        let grid = m.grids[0].clone();
         assert_eq!(grid.name, "BOOM");
         assert_eq!(grid.columns.len(), VOICE_COUNT);
         assert_eq!(m.channels, old_channels + VOICE_COUNT);
+        let channel_group = m
+            .channel_groups
+            .iter()
+            .find(|g| g.name == "BOOM")
+            .expect("kit channel group");
+        assert_eq!(
+            (channel_group.start, channel_group.count),
+            (old_channels, VOICE_COUNT)
+        );
         let kit_group = m
             .instrument_groups
             .iter()
@@ -1296,7 +1422,7 @@ mod tests {
             let ins = &m.instruments[ins_num - 1];
             assert!(ins.has_samples());
         }
-        // Every column owns a distinct channel (no shared tom/hat lanes).
+        // Every column maps to a distinct channel (no shared tom/hat lanes).
         let mut channels: Vec<usize> = (0..grid.columns.len())
             .map(|c| grid.channel_for_column(c))
             .collect();
@@ -1309,92 +1435,82 @@ mod tests {
     fn grid_step_read_write_and_column_instrument_change() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
-        let col = 0; // kick left column
-        assert!(!read_step(&m, 0, col, 0, 0));
-        assert!(write_step(&mut m, 0, col, 0, 0, true));
-        assert!(read_step(&m, 0, col, 0, 0));
+        let grid = m.grids[0].clone();
+        let col = 0;
+        assert!(!read_step(&m, 0, 0, col, 0, 0));
+        assert!(write_step(&mut m, 0, 0, col, 0, 0, true));
+        assert!(read_step(&m, 0, 0, col, 0, 0));
         let ch = grid.channel_for_column(col);
         let cell = m.patterns[0].get(0, ch, m.channels);
         assert_eq!(cell.note, GRID_NOTE);
         assert_eq!(cell.instrument, grid.columns[col]);
-        assert!(write_step(&mut m, 0, col, 1, 3, true));
-        assert!(read_step(&m, 0, col, 1, 3));
-        // Change the column instrument: existing hits are remapped.
-        set_column_instrument(&mut m, col, 9).unwrap();
-        assert!(read_step(&m, 0, col, 0, 0));
+        assert!(write_step(&mut m, 0, 0, col, 1, 3, true));
+        assert!(read_step(&m, 0, 0, col, 1, 3));
+        // Change the column instrument: existing hits from the old default are
+        // remapped; other notes stay untouched.
+        set_column_instrument(&mut m, 0, col, 9).unwrap();
+        assert!(read_step(&m, 0, 0, col, 0, 0));
         assert_eq!(m.patterns[0].get(0, ch, m.channels).instrument, 9);
-        assert_eq!(m.grid.as_ref().unwrap().columns[col], 9);
-        // Turning the step off clears only that column's hit.
-        assert!(write_step(&mut m, 0, col, 0, 0, false));
-        assert!(!read_step(&m, 0, col, 0, 0));
-        assert!(read_step(&m, 0, col, 1, 3));
+        assert_eq!(m.grids[0].columns[col], 9);
+        // Turning the step off clears that channel cell.
+        assert!(write_step(&mut m, 0, 0, col, 0, 0, false));
+        assert!(!read_step(&m, 0, 0, col, 0, 0));
+        assert!(read_step(&mut m, 0, 0, col, 1, 3));
     }
 
     #[test]
-    fn grid_columns_only_append_and_remove_at_the_end() {
+    fn grid_append_attaches_channels_and_remove_detaches_without_deleting_data() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0, None).unwrap();
         let base = m.channels;
-        let appended = append_column(&mut m, 2).unwrap();
+        // Append past the module tail grows the channel list by one.
+        let appended = append_column(&mut m, 0, 2).unwrap();
         assert_eq!(appended, 4);
         assert_eq!(m.channels, base + 1);
-        assert_eq!(m.grid.as_ref().unwrap().columns.last().copied(), Some(2));
-        // Put data across several rows so a channel-count resize keeps every
-        // remaining cell aligned.
+        assert_eq!(m.grids[0].columns.last().copied(), Some(2));
+        // Extending onto an already-existing channel attaches it without
+        // growing channels or clearing its notes.
+        {
+            let old = m.channels;
+            let new_ch = old + 2;
+            for pat in &mut m.patterns {
+                pat.resize_channels(new_ch, old);
+            }
+            m.channels = new_ch;
+            m.patterns[0].set(0, old, m.channels, mark(49, 9));
+            m.patterns[0].set(0, old + 1, m.channels, mark(50, 9));
+        }
+        let existing_channel = m.channels - 2;
+        append_column(&mut m, 0, 3).unwrap();
+        append_column(&mut m, 0, 3).unwrap();
+        assert_eq!(m.channels, base + 3);
+        assert_eq!(m.grids[0].columns.len(), 7);
+        assert_eq!(m.grids[0].columns[5], 3);
+        assert_eq!(m.grids[0].columns[6], 3);
+        assert_eq!(m.patterns[0].get(0, existing_channel, m.channels).note, 49);
+        // Detach the last column: the channel and its data stay.
         let before_channels = m.channels;
-        for r in 0..4 {
-            for c in 0..before_channels - 1 {
-                m.patterns[0].set(
-                    r,
-                    c,
-                    before_channels,
-                    Cell {
-                        note: 16 + (r * 12 + c) as u8,
-                        instrument: (c + 1) as u8,
-                        ..Cell::default()
-                    },
-                );
-            }
+        let detach_ch = m.grids[0].end_channel() - 1;
+        m.patterns[0].set(0, detach_ch, m.channels, mark(60, 3));
+        let (removed_col, ins) = remove_last_column(&mut m, 0).unwrap();
+        assert_eq!(removed_col, 6);
+        assert_eq!(ins, 3);
+        assert_eq!(m.channels, before_channels);
+        assert_eq!(m.grids[0].columns.len(), 6);
+        assert_eq!(m.patterns[0].get(0, detach_ch, m.channels).note, 60);
+        // Removing the final column removes the GRID instrument, not channels.
+        while !m.grids.is_empty() {
+            remove_last_column(&mut m, 0).unwrap();
         }
-        let before_cells: Vec<Vec<Cell>> = (0..4)
-            .map(|r| {
-                (0..before_channels - 1)
-                    .map(|c| m.patterns[0].get(r, c, before_channels))
-                    .collect()
-            })
-            .collect();
-        let (removed_col, ins) = remove_last_column(&mut m).unwrap();
-        assert_eq!(removed_col, 4);
-        assert_eq!(ins, 2);
-        assert_eq!(m.channels, base);
-        assert_eq!(m.grid.as_ref().unwrap().columns.len(), 4);
-        for r in 0..4 {
-            for c in 0..before_channels - 1 {
-                assert_eq!(
-                    m.patterns[0].get(r, c, m.channels),
-                    before_cells[r][c],
-                    "cell shifted after removing last GRID column at row {r} ch {c}"
-                );
-            }
-        }
-        // Refuses to remove the last remaining column.
-        for _ in 0..3 {
-            remove_last_column(&mut m).unwrap();
-        }
-        assert_eq!(m.grid.as_ref().unwrap().columns.len(), 1);
-        assert!(remove_last_column(&mut m).is_err());
-        // Refuses append when the GRID channel block is not at the channel tail.
-        let old = m.channels;
-        m.channels += 1;
-        for pat in &mut m.patterns {
-            pat.resize_channels(m.channels, old);
-        }
-        assert!(append_column(&mut m, 1).is_err());
+        assert!(m.grids.is_empty());
+        assert_eq!(m.channels, before_channels);
+        assert_eq!(m.patterns[0].get(0, existing_channel, m.channels).note, 49);
+        assert!(remove_last_column(&mut m, 0).is_err());
+        assert!(append_column(&mut m, 0, 1).is_err());
     }
 
     #[test]
-    fn grid_target_channel_overwrites_occupied_channels_and_groups() {
+    fn grid_attach_is_non_destructive_and_rejects_overlaps() {
         let mut m = build_demo_song();
         let old_channels = m.channels;
         let old_ins = m.instruments.len();
@@ -1404,69 +1520,63 @@ mod tests {
             count: 8,
             collapsed: false,
         }];
-        let mark = |note, ins| Cell {
-            note,
-            instrument: ins,
-            ..Cell::default()
-        };
-        m.patterns[0].set(0, 0, m.channels, mark(49, 1));
-        m.patterns[0].set(0, 1, m.channels, mark(50, 2));
-        m.patterns[0].set(0, 2, m.channels, mark(51, 3));
+        let mut arr = Arranger::identity(m.orders.len(), m.channels);
+        arr.slots[0][2] = LaneRef::Off;
+        m.arranger = Some(arr);
+        m.patterns[0].set(0, 2, m.channels, mark(50, 2));
         m.patterns[0].set(4, 5, m.channels, mark(52, 4));
-        // Overwrite channels 3..=12 (0-based 2..=11) with the 10-column kit.
+        // Attach the 10-column kit over channels 2..=11 (0-based 2..=11).
         create_from_kit(&mut m, 0, Some(2)).unwrap();
-        let grid = m.grid.clone().unwrap();
+        let grid = m.grids[0].clone();
         assert_eq!(grid.base_channel, 2);
         assert_eq!(grid.columns.len(), VOICE_COUNT);
         assert_eq!(m.channels, old_channels.max(2 + VOICE_COUNT));
         assert_eq!(m.instruments.len(), old_ins);
-        // Overwritten channel cells are cleared across all patterns.
-        for pat in &m.patterns {
-            for r in 0..pat.rows {
-                for ch in 2..(2 + VOICE_COUNT) {
-                    assert_eq!(pat.get(r, ch, m.channels), Cell::default());
-                }
-            }
-        }
-        // Earlier channels are untouched; overlapping OLD group is trimmed to
-        // its non-overwritten left part, and the kit owns channels 3..=12.
-        assert_eq!(m.patterns[0].get(0, 0, m.channels).note, 49);
-        assert_eq!(m.patterns[0].get(0, 1, m.channels).note, 50);
-        let old = m
-            .channel_groups
-            .iter()
-            .find(|g| g.name == "OLD")
-            .expect("trimmed old group");
-        assert_eq!((old.start, old.count), (0, 2));
-        let kit = m
-            .channel_groups
-            .iter()
-            .find(|g| g.name == "BOOM")
-            .expect("kit group");
-        assert_eq!((kit.start, kit.count), (2, VOICE_COUNT));
-        // Requesting a range past CH32 is rejected before creating the device.
+        // Existing pattern data is preserved, even inside the attached span.
+        assert_eq!(m.patterns[0].get(0, 2, m.channels).note, 50);
+        assert_eq!(m.patterns[0].get(4, 5, m.channels).note, 52);
+        // Existing notes show up as GRID steps regardless of instrument.
+        let col = 0; // channel 2
+        assert!(read_step(&m, 0, 0, col, 0, 0));
+        assert_eq!(read_step_data(&m, 0, 0, col, 0, 0).note, 50);
+        // Channel groups and arranger lanes are untouched.
+        assert_eq!(m.channel_groups.len(), 1);
+        assert_eq!(m.channel_groups[0].name, "OLD");
+        assert_eq!(
+            (m.channel_groups[0].start, m.channel_groups[0].count),
+            (0, 8)
+        );
+        assert_eq!(m.arranger.as_ref().unwrap().slots[0][2], LaneRef::Off);
+        // Overlapping another GRID is rejected without modifying MODULE data.
+        let before_grids = m.grids.clone();
+        let before_notes = m.patterns[0].cells.clone();
+        let err = create_from_instrument_group(&mut m, 0, Some(0)).unwrap_err();
+        assert!(err.contains("overlaps"), "{err}");
+        assert_eq!(m.grids, before_grids);
+        assert_eq!(m.patterns[0].cells, before_notes);
+        // Multiple non-overlapping GRID instruments are allowed.
+        let idx = create_from_instrument_group(&mut m, 0, None).unwrap();
+        assert_eq!(idx, 1);
+        assert_eq!(m.grids.len(), 2);
+        assert_eq!(m.grids[1].base_channel, m.channels - 4);
+        // Requesting a range past CH32 is rejected before creating a device.
         let mut m2 = build_demo_song();
         let err = create_from_kit(&mut m2, 0, Some(MAX_CHANNELS - 4)).unwrap_err();
         assert!(err.contains("module limit"));
-        assert!(m2.grid.is_none());
+        assert!(m2.grids.is_empty());
     }
 
     #[test]
     fn grid_kit_skips_configured_slots_and_names_duplicate_kits() {
         let mut m = Module::new(4);
-        // Slot 0 has envelope configuration but no samples: not a free slot.
         m.instruments[0].vol_env.points = vec![(0, 64), (10, 0)];
         let (first_group, first_start, count) = create_instruments_from_kit(&mut m, 0).unwrap();
         assert_eq!(first_group, "BOOM");
         assert_eq!((first_start, count), (1, VOICE_COUNT));
         assert!(m.instruments[0].samples.is_empty());
         assert_eq!(m.instruments[0].vol_env.points.len(), 2);
-
-        // Creating a GRID from the same kit later picks fresh slots and uses a
-        // distinct group/grid/channel-group name instead of colliding with the
-        // sidebar group already named BOOM.
         create_from_kit(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
+        let grid = m.grids[0].clone();
         assert_eq!(grid.name, "BOOM 2");
         assert_eq!(grid.base_channel, 4);
         assert_eq!(grid.columns.len(), VOICE_COUNT);
@@ -1482,17 +1592,51 @@ mod tests {
     }
 
     #[test]
+    fn grid_existing_pattern_notes_are_visible_and_edits_preserve_them() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        let ch = m.grids[0].channel_for_column(0);
+        let default_ins = m.grids[0].columns[0];
+        // A note written in the Pattern editor with another instrument shows
+        // up as a lit step.
+        let foreign = mark(64, 9);
+        m.patterns[0].set(0, ch, m.channels, foreign);
+        assert!(read_step(&m, 0, 0, 0, 0, 0));
+        let data = read_step_data(&m, 0, 0, 0, 0, 0);
+        assert!(data.on);
+        assert_eq!(data.note, 64);
+        // Velocity changes preserve the existing instrument and note.
+        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 0, 4));
+        let cell = m.patterns[0].get(0, ch, m.channels);
+        assert_eq!(cell.instrument, 9);
+        assert_eq!(cell.volume, velocity_byte(4));
+        // Note entry keeps the existing instrument and velocity.
+        assert!(set_step_note(&mut m, 0, 0, 0, 0, 0, 55));
+        let cell = m.patterns[0].get(0, ch, m.channels);
+        assert_eq!(cell.note, 55);
+        assert_eq!(cell.instrument, 9);
+        assert_eq!(cell.volume, velocity_byte(4));
+        // Toggling off clears the note in that channel cell.
+        assert!(write_step(&mut m, 0, 0, 0, 0, 0, false));
+        assert_eq!(m.patterns[0].get(0, ch, m.channels), Cell::default());
+        // A new step uses the column default instrument and root note.
+        assert!(write_step(&mut m, 0, 0, 0, 0, 1, true));
+        let cell = m.patterns[0].get(1, ch, m.channels);
+        assert_eq!(cell.note, GRID_NOTE);
+        assert_eq!(cell.instrument, default_ins);
+    }
+
+    #[test]
     fn grid_velocity_levels_use_volume_column_and_adjust() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
+        let grid = m.grids[0].clone();
         let ch = grid.channel_for_column(0);
-        assert!(write_step(&mut m, 0, 0, 0, 0, true));
-        // Full velocity is implicit (no volume-column byte).
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0), Some(8));
+        assert!(write_step(&mut m, 0, 0, 0, 0, 0, true));
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 0), Some(8));
         assert_eq!(m.patterns[0].get(0, ch, m.channels).volume, 0);
-        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 4));
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0), Some(4));
+        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 0, 4));
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 0), Some(4));
         assert_eq!(
             m.patterns[0].get(0, ch, m.channels).volume,
             velocity_byte(4)
@@ -1502,74 +1646,66 @@ mod tests {
             cell_velocity_level(&m.patterns[0].get(0, ch, m.channels)),
             4
         );
-        // Raising back to 8 clears the set-volume byte.
-        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 8));
+        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 0, 8));
         assert_eq!(m.patterns[0].get(0, ch, m.channels).volume, 0);
-        // Off steps cannot be adjusted.
-        assert!(!set_step_velocity(&mut m, 0, 0, 0, 1, 3));
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 1), None);
+        assert!(!set_step_velocity(&mut m, 0, 0, 0, 0, 1, 3));
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 1), None);
 
-        assert!(write_step(&mut m, 0, 0, 0, 1, true));
-        assert!(write_step(&mut m, 0, 0, 0, 2, true));
-        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 1, 2, -2), 2);
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 1), Some(6));
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 2), Some(6));
-        // Clamps at 1/8 and 8/8.
-        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 1, 1, -20), 1);
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 1), Some(1));
-        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 1, 1, -1), 0);
-        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 1, 1, 20), 1);
-        assert_eq!(read_step_velocity(&m, 0, 0, 0, 1), Some(8));
-        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 1, 1, 1), 0);
+        assert!(write_step(&mut m, 0, 0, 0, 0, 1, true));
+        assert!(write_step(&mut m, 0, 0, 0, 0, 2, true));
+        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 0, 1, 2, -2), 2);
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 1), Some(6));
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 2), Some(6));
+        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 0, 1, 1, -20), 1);
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 1), Some(1));
+        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 0, 1, 1, -1), 0);
+        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 0, 1, 1, 20), 1);
+        assert_eq!(read_step_velocity(&m, 0, 0, 0, 0, 1), Some(8));
+        assert_eq!(adjust_velocity_area(&mut m, 0, 0, 0, 0, 0, 1, 1, 1), 0);
     }
 
     #[test]
-    fn grid_note_entry_preserves_velocity_and_column_root_notes_persist() {
+    fn grid_note_entry_and_column_root_notes_persist() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
-        let ch = grid.channel_for_column(0);
-        let ins = grid.columns[0];
-        assert!(write_step(&mut m, 0, 0, 0, 0, true));
-        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 5));
-        assert!(set_step_note(&mut m, 0, 0, 0, 0, 60));
+        let ch = m.grids[0].channel_for_column(0);
+        let ins = m.grids[0].columns[0];
+        assert!(write_step(&mut m, 0, 0, 0, 0, 0, true));
+        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 0, 5));
+        assert!(set_step_note(&mut m, 0, 0, 0, 0, 0, 60));
         let cell = m.patterns[0].get(0, ch, m.channels);
         assert_eq!(cell.note, 60);
         assert_eq!(cell.instrument, ins);
         assert_eq!(cell.volume, velocity_byte(5));
-        // Invalid notes are refused.
-        assert!(!set_step_note(&mut m, 0, 0, 0, 0, 0));
-        assert!(set_column_root_note(&mut m, 0, 37).is_ok());
-        assert_eq!(m.grid.as_ref().unwrap().root_note(0), 37);
-        // Existing hit keeps its note; a new click/step uses the column root.
+        assert!(!set_step_note(&mut m, 0, 0, 0, 0, 0, 0));
+        assert!(set_column_root_note(&mut m, 0, 0, 37).is_ok());
+        assert_eq!(m.grids[0].root_note(0), 37);
         assert_eq!(m.patterns[0].get(0, ch, m.channels).note, 60);
-        assert!(write_step(&mut m, 0, 0, 0, 1, true));
+        assert!(write_step(&mut m, 0, 0, 0, 0, 1, true));
         assert_eq!(m.patterns[0].get(1, ch, m.channels).note, 37);
-        assert!(set_column_root_note(&mut m, 0, 0).is_err());
-        assert!(set_column_root_note(&mut m, 99, 49).is_err());
-        // Appending/removing columns keeps parallel root notes aligned.
-        append_column(&mut m, 2).unwrap();
-        assert_eq!(m.grid.as_ref().unwrap().notes.len(), 5);
-        assert_eq!(m.grid.as_ref().unwrap().root_note(4), DEFAULT_GRID_NOTE);
-        remove_last_column(&mut m).unwrap();
-        assert_eq!(m.grid.as_ref().unwrap().notes.len(), 4);
-        assert_eq!(m.grid.as_ref().unwrap().root_note(0), 37);
+        assert!(set_column_root_note(&mut m, 0, 0, 0).is_err());
+        assert!(set_column_root_note(&mut m, 0, 99, 49).is_err());
+        append_column(&mut m, 0, 2).unwrap();
+        assert_eq!(m.grids[0].notes.len(), 5);
+        assert_eq!(m.grids[0].root_note(4), DEFAULT_GRID_NOTE);
+        remove_last_column(&mut m, 0).unwrap();
+        assert_eq!(m.grids[0].notes.len(), 4);
+        assert_eq!(m.grids[0].root_note(0), 37);
     }
 
     #[test]
-    fn grid_step_data_roundtrips_note_velocity_and_foreign_cells_survive() {
+    fn grid_step_data_roundtrips_and_transforms_cover_existing_notes() {
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
-        let ch = grid.channel_for_column(0);
-        let ins = grid.columns[0];
+        let ch = m.grids[0].channel_for_column(0);
+        let ins = m.grids[0].columns[0];
         let data = GridStepData {
             on: true,
             note: 55,
             level: 3,
         };
-        assert!(write_step_data(&mut m, 0, 0, 0, 0, data));
-        assert_eq!(read_step_data(&m, 0, 0, 0, 0), data);
+        assert!(write_step_data(&mut m, 0, 0, 0, 0, 0, data));
+        assert_eq!(read_step_data(&m, 0, 0, 0, 0, 0), data);
         let cell = m.patterns[0].get(0, ch, m.channels);
         assert_eq!(cell.note, 55);
         assert_eq!(cell.instrument, ins);
@@ -1580,25 +1716,24 @@ mod tests {
             0,
             0,
             0,
+            0,
             GridStepData {
                 on: false,
                 note: 0,
                 level: 8,
             }
         ));
-        assert!(!read_step_data(&m, 0, 0, 0, 0).on);
+        assert!(!read_step_data(&m, 0, 0, 0, 0, 0).on);
         assert_eq!(m.patterns[0].get(0, ch, m.channels), Cell::default());
 
-        // A manual event on the GRID channel is not clobbered by transforms.
-        let foreign = Cell {
-            note: 64,
-            instrument: 9,
-            ..Cell::default()
-        };
-        m.patterns[0].set(5, ch, m.channels, foreign);
-        assert_eq!(invert_area(&mut m, 0, 0, 0, 0, 0, 5), 5);
-        assert_eq!(m.patterns[0].get(5, ch, m.channels), foreign);
-        assert!(!read_step_data(&m, 0, 0, 0, 5).on);
+        // Notes written outside GRID are part of the view and transforms act
+        // on them (unlike the old device-owned filtering).
+        m.patterns[0].set(5, ch, m.channels, mark(64, 9));
+        assert!(read_step_data(&m, 0, 0, 0, 0, 5).on);
+        assert_eq!(invert_area(&mut m, 0, 0, 0, 0, 0, 0, 5), 6);
+        assert!(!read_step_data(&m, 0, 0, 0, 0, 5).on);
+        assert!(read_step_data(&m, 0, 0, 0, 0, 0).on);
+        assert_eq!(m.patterns[0].get(0, ch, m.channels).note, GRID_NOTE);
     }
 
     #[test]
@@ -1606,16 +1741,14 @@ mod tests {
         let mut m = build_demo_song();
         assert!(m.patterns[0].rows >= 32);
         create_from_instrument_group(&mut m, 0, None).unwrap();
-        let grid = m.grid.clone().unwrap();
-        let ins0 = grid.columns[0];
-        let ins1 = grid.columns[1];
-        let ch0 = grid.channel_for_column(0);
-        let ch1 = grid.channel_for_column(1);
+        let ins0 = m.grids[0].columns[0];
+        let ins1 = m.grids[0].columns[1];
+        let ch0 = m.grids[0].channel_for_column(0);
+        let ch1 = m.grids[0].channel_for_column(1);
 
-        // Rotate: col0 hit at step 0 moves down to step 1 (with note/velocity),
-        // col1 hit at step 2 moves down to step 3; wrap around the block.
         write_step_data(
             &mut m,
+            0,
             0,
             0,
             0,
@@ -1629,6 +1762,7 @@ mod tests {
         write_step_data(
             &mut m,
             0,
+            0,
             1,
             0,
             2,
@@ -1638,8 +1772,8 @@ mod tests {
                 level: 7,
             },
         );
-        assert_eq!(rotate_area(&mut m, 0, 0, 0, 1, 0, 3, 1), 4);
-        let moved = read_step_data(&m, 0, 0, 0, 1);
+        assert_eq!(rotate_area(&mut m, 0, 0, 0, 0, 1, 0, 3, 1), 4);
+        let moved = read_step_data(&m, 0, 0, 0, 0, 1);
         assert_eq!(
             moved,
             GridStepData {
@@ -1648,57 +1782,50 @@ mod tests {
                 level: 4
             }
         );
-        assert!(read_step_data(&m, 0, 1, 0, 3).on);
-        assert!(!read_step_data(&m, 0, 0, 0, 0).on);
-        assert_eq!(rotate_area(&mut m, 0, 0, 0, 1, 0, 3, -1), 4);
-        assert!(read_step_data(&m, 0, 0, 0, 0).on);
-        assert!(read_step_data(&m, 0, 1, 0, 2).on);
+        assert!(read_step_data(&m, 0, 0, 1, 0, 3).on);
+        assert!(!read_step_data(&m, 0, 0, 0, 0, 0).on);
+        assert_eq!(rotate_area(&mut m, 0, 0, 0, 0, 1, 0, 3, -1), 4);
+        assert!(read_step_data(&m, 0, 0, 0, 0, 0).on);
+        assert!(read_step_data(&m, 0, 0, 1, 0, 2).on);
 
-        // Flip reverses step order inside the area.
-        assert_eq!(flip_area(&mut m, 0, 0, 0, 0, 0, 3), 2);
-        assert!(!read_step_data(&m, 0, 0, 0, 0).on);
-        assert!(read_step_data(&m, 0, 0, 0, 3).on);
-        assert_eq!(flip_area(&mut m, 0, 0, 0, 0, 0, 3), 2);
-        assert!(read_step_data(&m, 0, 0, 0, 0).on);
+        assert_eq!(flip_area(&mut m, 0, 0, 0, 0, 0, 0, 3), 2);
+        assert!(!read_step_data(&m, 0, 0, 0, 0, 0).on);
+        assert!(read_step_data(&m, 0, 0, 0, 0, 3).on);
+        assert_eq!(flip_area(&mut m, 0, 0, 0, 0, 0, 0, 3), 2);
+        assert!(read_step_data(&m, 0, 0, 0, 0, 0).on);
 
-        // Mirror swaps column order and remaps the instrument.
-        assert_eq!(mirror_columns_area(&mut m, 0, 0, 0, 1, 0, 3), 4);
-        // col1's step-2 hit moved to col0 (same step) with col0's instrument.
+        assert_eq!(mirror_columns_area(&mut m, 0, 0, 0, 0, 1, 0, 3), 4);
         let c0r2 = m.patterns[0].get(2, ch0, m.channels);
         assert_eq!(c0r2.note, GRID_NOTE);
         assert_eq!(c0r2.instrument, ins0);
         assert_eq!(c0r2.volume, velocity_byte(7));
-        // col0's step-0 pitched hit moved to col1 with col1's instrument.
         let c1r0 = m.patterns[0].get(0, ch1, m.channels);
         assert_eq!(c1r0.note, 52);
         assert_eq!(c1r0.instrument, ins1);
         assert_eq!(c1r0.volume, velocity_byte(4));
         assert_eq!(m.patterns[0].get(0, ch0, m.channels), Cell::default());
-        // Mirror back restores the original arrangement.
-        assert_eq!(mirror_columns_area(&mut m, 0, 0, 0, 1, 0, 3), 4);
+        assert_eq!(mirror_columns_area(&mut m, 0, 0, 0, 0, 1, 0, 3), 4);
         assert_eq!(m.patterns[0].get(0, ch0, m.channels).note, 52);
 
-        // Invert toggles every cell in the area (and clears first).
-        assert_eq!(invert_area(&mut m, 0, 0, 0, 0, 0, 3), 4);
-        assert!(!read_step_data(&m, 0, 0, 0, 0).on);
-        assert!(read_step_data(&m, 0, 0, 0, 1).on);
-        assert_eq!(read_step_data(&m, 0, 0, 0, 1).note, GRID_NOTE);
+        assert_eq!(invert_area(&mut m, 0, 0, 0, 0, 0, 0, 3), 4);
+        assert!(!read_step_data(&m, 0, 0, 0, 0, 0).on);
+        assert!(read_step_data(&m, 0, 0, 0, 0, 1).on);
+        assert_eq!(read_step_data(&m, 0, 0, 0, 0, 1).note, GRID_NOTE);
 
-        // Copy the 2x4 block to page 1 (rows +16).
-        let changed = copy_area_to_page(&mut m, 0, 0, 1, 0, 1, 0, 3);
+        let changed = copy_area_to_page(&mut m, 0, 0, 0, 1, 0, 1, 0, 3);
         assert!(changed > 0);
         assert_eq!(
-            read_step_data(&m, 0, 0, 1, 1).on,
-            read_step_data(&m, 0, 0, 0, 1).on
+            read_step_data(&m, 0, 0, 0, 1, 1).on,
+            read_step_data(&m, 0, 0, 0, 0, 1).on
         );
         assert_eq!(
-            read_step_data(&m, 0, 0, 1, 1).note,
-            read_step_data(&m, 0, 0, 0, 1).note
+            read_step_data(&m, 0, 0, 0, 1, 1).note,
+            read_step_data(&m, 0, 0, 0, 0, 1).note
         );
     }
 
     #[test]
-    fn grid_euclid_random_and_velocity_generators_are_deterministic() {
+    fn grid_euclid_random_and_neighbor_helpers_are_deterministic() {
         assert_eq!(
             euclid_pattern(4, 16, 0),
             vec![
@@ -1710,7 +1837,6 @@ mod tests {
             euclid_pattern(3, 8, 0),
             vec![true, false, false, true, false, false, true, false]
         );
-        // Rotate 2 shifts hits later by two steps (4-on-16 -> 2,6,10,14).
         assert_eq!(
             euclid_pattern(4, 16, 2),
             vec![
@@ -1721,34 +1847,37 @@ mod tests {
 
         let mut m = build_demo_song();
         create_from_instrument_group(&mut m, 0, None).unwrap();
-        assert_eq!(euclid_area(&mut m, 0, 0, 0, 0, 0, 15, 4, 16, 0), 4);
+        assert_eq!(euclid_area(&mut m, 0, 0, 0, 0, 0, 0, 15, 4, 16, 0), 4);
         for step in [0usize, 4, 8, 12] {
-            let d = read_step_data(&m, 0, 0, 0, step);
+            let d = read_step_data(&m, 0, 0, 0, 0, step);
             assert!(d.on);
             assert_eq!(d.note, GRID_NOTE);
             assert_eq!(d.level, 8);
         }
-        assert!(!read_step_data(&m, 0, 0, 0, 1).on);
+        assert!(!read_step_data(&m, 0, 0, 0, 0, 1).on);
 
-        // Random density 8/8 lights every target step deterministically.
         let mut m2 = build_demo_song();
         create_from_instrument_group(&mut m2, 0, None).unwrap();
-        assert_eq!(random_area(&mut m2, 0, 0, 0, 1, 0, 15, 8, 42), 32);
+        assert_eq!(random_area(&mut m2, 0, 0, 0, 0, 1, 0, 15, 8, 42), 32);
         for col in 0..2 {
             for step in 0..16 {
-                assert!(read_step_data(&m2, 0, col, 0, step).on);
+                assert!(read_step_data(&m2, 0, 0, col, 0, step).on);
             }
         }
-        // Partial random fill is deterministic for a fixed seed.
-        let mut a = build_demo_song();
-        create_from_instrument_group(&mut a, 0, None).unwrap();
-        let mut b = a.clone();
-        let ca = random_area(&mut a, 0, 0, 0, 0, 0, 15, 4, 123)
-            + random_area(&mut a, 0, 0, 1, 1, 0, 15, 4, 123);
-        let cb = random_area(&mut b, 0, 0, 0, 0, 0, 15, 4, 123)
-            + random_area(&mut b, 0, 0, 1, 1, 0, 15, 4, 123);
-        assert_eq!(ca, cb);
-        assert!(ca > 0 && ca < 32);
-        assert_eq!(a.patterns[0].cells, b.patterns[0].cells);
+
+        // Multiple GRID instruments navigate in channel order.
+        let second = create_from_instrument_group(&mut m2, 1, None).unwrap();
+        assert_eq!(m2.grids.len(), 2);
+        assert_eq!(neighbor_grid(&m2, 0, 1), Some(second));
+        assert_eq!(neighbor_grid(&m2, second, -1), Some(0));
+        assert_eq!(neighbor_grid(&m2, second, 1), None);
+        assert_eq!(
+            overlapping_grid(&m2, m2.grids[0].base_channel, 1, None),
+            Some(0)
+        );
+        // Sanitize drops overlapping devices and keeps sorted non-overlap.
+        m2.grids[1].base_channel = m2.grids[0].base_channel;
+        m2.sanitize_grids();
+        assert_eq!(m2.grids.len(), 1);
     }
 }

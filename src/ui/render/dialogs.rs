@@ -761,8 +761,8 @@ pub(super) fn draw_grid_picker_modal(
     let first = scroll + 1;
     let last = (scroll + visible).min(total);
     let current = module
-        .grid
-        .as_ref()
+        .grids
+        .get(state.grid)
         .and_then(|g| g.columns.get(state.column))
         .copied();
     let cur_txt = current

@@ -1251,6 +1251,13 @@ impl App {
                 self.selected_field = None;
                 return;
             }
+            if self.screen == Screen::Grid
+                && self.grid_setup_mode
+                && !self.lock().module.grids.is_empty()
+            {
+                self.grid_close_setup();
+                return;
+            }
             if self.screen == Screen::Grid && self.grid_note_latch {
                 self.grid_note_latch = false;
                 self.set_status("GRID root note edit cancelled");
@@ -3498,7 +3505,11 @@ impl App {
         if ctrl {
             return;
         }
-        if self.lock().module.grid.is_none() {
+        let show_setup = {
+            let eng = self.lock();
+            self.grid_setup_visible(&eng.module)
+        };
+        if show_setup {
             match key {
                 Key::Left => self.grid_target_step(-1),
                 Key::Right => self.grid_target_step(1),
@@ -3596,6 +3607,7 @@ impl App {
             Key::Delete | Key::Backspace => self.grid_remove_last_column(),
             Key::PageUp => self.grid_page_step(-1),
             Key::PageDown => self.grid_page_step(1),
+            Key::Tab => self.grid_cycle_grid(if shift { -1 } else { 1 }),
             _ => {}
         }
     }
@@ -3603,7 +3615,10 @@ impl App {
     /// Map a screen coordinate to a visible GRID `(column, step)` cell.
     fn grid_cell_at(&self, x: i32, y: i32) -> Option<(usize, usize)> {
         let eng = self.lock();
-        let grid = eng.module.grid.as_ref()?;
+        let grid = eng.module.grids.get(
+            self.grid_index
+                .min(eng.module.grids.len().saturating_sub(1)),
+        )?;
         let total_cols = grid.columns.len();
         if total_cols == 0 {
             return None;
@@ -3638,7 +3653,10 @@ impl App {
         released: bool,
         shift: bool,
     ) -> bool {
-        if self.screen != Screen::Grid || self.lock().module.grid.is_none() {
+        if self.screen != Screen::Grid
+            || self.grid_setup_mode
+            || self.lock().module.grids.is_empty()
+        {
             self.grid_drag_active = false;
             self.grid_drag_moved = false;
             return false;
@@ -3656,13 +3674,17 @@ impl App {
                     }
                     self.grid_col = col;
                     self.grid_row = row;
-                    let total_cols = self
-                        .lock()
-                        .module
-                        .grid
-                        .as_ref()
-                        .map(|g| g.columns.len())
-                        .unwrap_or(0);
+                    let total_cols = {
+                        let eng = self.lock();
+                        eng.module
+                            .grids
+                            .get(
+                                self.grid_index
+                                    .min(eng.module.grids.len().saturating_sub(1)),
+                            )
+                            .map(|g| g.columns.len())
+                            .unwrap_or(0)
+                    };
                     self.grid_ensure_col_scroll(col, total_cols);
                     if moved {
                         self.grid_drag_moved = true;
@@ -3694,13 +3716,17 @@ impl App {
             return false;
         };
         self.grid_note_latch = false;
-        let total_cols = self
-            .lock()
-            .module
-            .grid
-            .as_ref()
-            .map(|g| g.columns.len())
-            .unwrap_or(0);
+        let total_cols = {
+            let eng = self.lock();
+            eng.module
+                .grids
+                .get(
+                    self.grid_index
+                        .min(eng.module.grids.len().saturating_sub(1)),
+                )
+                .map(|g| g.columns.len())
+                .unwrap_or(0)
+        };
         if total_cols == 0 {
             return false;
         }

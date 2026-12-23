@@ -560,8 +560,10 @@ pub struct Engine {
     pub queued_jam_order: Option<usize>,
     /// When true, song playback stops when it would leave the last order.
     pub stop_at_end: bool,
-    /// GRID preview: only channels owned by the GRID device are audible.
+    /// GRID preview: only channels covered by the active GRID instrument are audible.
     pub preview_grid_only: bool,
+    /// Channel range `(start, end)` filtered by GRID page preview.
+    pub preview_grid_channels: Option<(usize, usize)>,
     /// Selection preview: only channels in this half-open range are audible.
     pub preview_channels: Option<(usize, usize)>,
     /// Optional inclusive-start / exclusive-end row loop range for previews.
@@ -643,6 +645,7 @@ impl Engine {
             queued_jam_order: None,
             stop_at_end: false,
             preview_grid_only: false,
+            preview_grid_channels: None,
             preview_channels: None,
             loop_rows: None,
             finished: false,
@@ -890,6 +893,7 @@ impl Engine {
         self.paused = false;
         self.queued_jam_order = None;
         self.preview_grid_only = false;
+        self.preview_grid_channels = None;
         self.preview_channels = None;
         self.loop_rows = None;
         self.vu_l = [0.0; MAX_CHANNELS];
@@ -910,10 +914,22 @@ impl Engine {
             .unwrap_or(64)
     }
 
-    /// Loop a slice of one pattern with only the GRID device channels audible.
-    pub fn play_grid_preview(&mut self, pattern: usize, row_start: usize, row_end: usize) {
+    /// Loop a slice of one pattern with only the active GRID instrument's
+    /// channel range audible.
+    pub fn play_grid_preview(
+        &mut self,
+        pattern: usize,
+        row_start: usize,
+        row_end: usize,
+        channel_start: usize,
+        channel_end: usize,
+    ) {
         self.play_pattern(pattern, row_start);
         self.preview_grid_only = true;
+        self.preview_grid_channels = Some((
+            channel_start,
+            channel_end.max(channel_start.saturating_add(1)),
+        ));
         self.preview_channels = None;
         self.loop_rows = Some((row_start, row_end.max(row_start.saturating_add(1))));
     }
@@ -930,6 +946,7 @@ impl Engine {
     ) {
         self.play_pattern(pattern, row_start);
         self.preview_grid_only = false;
+        self.preview_grid_channels = None;
         self.preview_channels = Some((
             channel_start,
             channel_end.max(channel_start.saturating_add(1)),
@@ -1014,6 +1031,7 @@ impl Engine {
         self.limiter.reset();
         self.queued_jam_order = None;
         self.preview_grid_only = false;
+        self.preview_grid_channels = None;
         self.preview_channels = None;
         self.loop_rows = None;
         self.preview = None;
@@ -2490,17 +2508,8 @@ impl Engine {
         let mut out_l = 0.0f32;
         let mut out_r = 0.0f32;
         let any_solo = self.solo.iter().take(ch_count).any(|&s| s);
-        let grid_range = if self.preview_grid_only {
-            self.module
-                .grid
-                .as_ref()
-                .map(|g| (g.base_channel, g.base_channel + g.columns.len()))
-        } else {
-            None
-        };
-
         let preview_range = if self.preview_grid_only {
-            grid_range
+            self.preview_grid_channels
         } else {
             self.preview_channels
         };

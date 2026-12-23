@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.2</span>
+<span class="lt-pill">v0.9.3</span>
 </div>
 
 </div>
@@ -78,16 +78,20 @@ discoverable.
 
     ---
 
-    Turn any sidebar instrument group into a tracker-style 16-step grid where each
-    column owns one channel in a matching channel group and rows run top-to-bottom.
-    Choose the target start channel on setup (occupied channels are overwritten),
-    start from the demo groups or five built-in procedural drum kits, toggle hits
-    straight into the pattern, set per-step velocity (XM volume column) and real
-    notes with per-column root notes, swap column instruments independently, and
-    append/remove only the last column. Shift-drag a beat block to copy/paste it
-    with notes and velocity; Ctrl+E runs a Euclidean/random-fill generator and
-    shortcuts rotate, flip, mirror, invert or duplicate blocks. Steps are ordinary
-    pattern data and export to XM/MOD normally.
+    Turn any sidebar instrument group into a tracker-style 16-step GRID
+    instrument over ordinary channel lines and rows running top-to-bottom. GRID
+    is a non-destructive view: attaching to existing channels keeps their notes,
+    channel groups and arranger lanes, and existing notes show as steps. Choose
+    the target start channel on setup, start from the demo groups or five
+    built-in procedural drum kits, and keep multiple GRID instruments over
+    non-overlapping channel spans (switch with `<`/`>`/`Tab` or edge arrows).
+    Toggle hits straight into the pattern, set per-step velocity (XM volume
+    column) and real notes with per-column root notes, swap column instruments,
+    and extend/detach the last column without deleting channels or data.
+    Shift-drag a beat block to copy/paste it with notes and velocity; Ctrl+E
+    runs a Euclidean/random-fill generator and shortcuts rotate, flip, mirror,
+    invert or duplicate blocks. Steps are ordinary pattern data and export to
+    XM/MOD normally.
 
     [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-shiftf5-ctrlshiftb)
 

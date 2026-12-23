@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.9.2](https://img.shields.io/badge/version-0.9.2-informational.svg)](Cargo.toml)
-[![Tests: 217 passing](https://img.shields.io/badge/tests-217%20passing-brightgreen.svg)](#testing)
+[![Version 0.9.3](https://img.shields.io/badge/version-0.9.3-informational.svg)](Cargo.toml)
+[![Tests: 220 passing](https://img.shields.io/badge/tests-220%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -184,42 +184,44 @@ mode.
   chunk in `.loomtrak`; independent of channels and ignored by XM/MOD export.
   The built-in Neon Circuit demo starts with `DRUMS`, `SYNTH` and `ACCENTS`
   groups expanded so the feature is visible immediately.
-- **GRID (`Shift+F5` / `Ctrl+Shift+B`)** — a generic 16-step sequencer page over ordinary
-  pattern data, laid out like a tracker: instruments are columns left-to-right
-  and time runs top-to-bottom. Create a GRID from any sidebar instrument group
-  (or one of five built-in procedural drum kits: BOOM, PUNCH, LO-FI, ELECTRO,
-  CRUNCH, adapted from ShAIWhisperer's LoomTrak fork with credit). Before
-  picking a group or kit, the setup **GRID CHANNELS** selector (`<` / `>` or
-  Left/Right; **AUTO**/Home resets) chooses the start channel. Default is AUTO
-  append after the last channel; choosing existing channels overwrites them —
-  their pattern data is cleared across all patterns, arranger lane overrides
-  reset, and overlapping channel groups are trimmed or replaced — and the
-  group/kit fills consecutively from the chosen start (up to CH32). Each column
-  occupies one channel in a matching channel group named after the source
-  group; columns map left-to-right in instrument-slot order (kits
-  put Kick on the leftmost column and Cymbal on the rightmost, with every sound
-  on its own channel). Column headers read `CHxx-II` (channel + instrument
-  slot). Steps write ordinary pattern cells: per-step velocity levels 1–8 live
-  in the XM volume column (shown as bar width), piano keys write real notes,
-  and the **ROOT** button sets each column's default/root note. Column
-  instruments can be changed independently with the instrument picker; columns
-  can only be appended or removed at the last (rightmost) column to avoid
-  channel shuffling; ten columns fit on screen at once and wider grids scroll
-  horizontally (Shift+wheel, horizontal scroll, or moving the selection);
-  pages navigate 16-row bars; Shift+drag (or Shift+arrows) selects a beat
-  block, Ctrl+C/X/V copies/cuts/pastes it with notes and velocity, and
-  left-clicking another cell pastes the copied block there (Esc clears the
-  selection). Rhythm tools target the selection or current column: **Ctrl+E**
-  opens a Euclidean/random-fill generator dialog, Ctrl+Up/Down rotate in time,
-  F flips time, O inverts, Ctrl+Left/Right mirror columns, and Ctrl+D
-  duplicates the block to the next page; every edit is undoable and XM/MOD
-  export/playback work unchanged. Pressing PLAY/F5 on GRID
-  loop-previews only the current 16-step page with only the GRID channels
-  audible (other channels/song order stay silent; STOP ends it). F6/PTN or the
-  GRID **PLAY PAT** button loops the full current pattern with all channels
-  including GRID; F7 plays the song from the cursor. GRID setup and root notes
-  are stored in `.loomtrak` (`GRID` chunk); XM/MOD export keeps resulting
-  notes, volume columns and channels and drops the device binding.
+- **GRID (`Shift+F5` / `Ctrl+Shift+B`)** — a non-destructive 16-step view over
+  ordinary channel lines, laid out like a tracker: instruments are columns
+  left-to-right and time runs top-to-bottom. Each sidebar instrument group/kit
+  becomes one GRID instrument unit; multiple GRID instruments can coexist over
+  non-overlapping channel spans (setup lists existing GRIDs as clickable tabs,
+  `+ GRID` reopens setup, and `<`/`>`/`Tab` or edge Left/Right switch units).
+  The setup **GRID CHANNELS** selector (`<` / `>` or Left/Right; **AUTO**/Home
+  resets) chooses the start channel; default is AUTO append after the last
+  channel. Attaching to existing channels is **non-destructive**: pattern
+  cells, existing channel groups and arranger lane overrides are left
+  untouched, and existing notes in the span simply show as steps. If the span
+  has no overlapping channel group, a matching collapsible channel group is
+  added for Pattern view (kept in sync as columns extend/detach). A span overlapping another
+  GRID is refused (up to CH32); missing trailing channels are added empty only
+  when the range runs past the current end. Columns map 1:1 to consecutive
+  channels in instrument-slot order (kits put Kick leftmost and Cymbal
+  rightmost, every sound on its own channel); headers read `CHxx-II` (channel +
+  default instrument slot). Columns extend/detach at the right end without
+  deleting channels or data (`+ COL` attaches the next channel; `- LAST`
+  detaches the column, and removing the final one removes the GRID unit). Steps
+  write ordinary pattern cells: per-step velocity levels 1–8 live in the XM
+  volume column (bar width), piano keys write real notes, and **ROOT** sets each
+  column's default/root note; velocity/note edits preserve existing
+  instruments. Ten columns fit on screen at once; wider grids scroll
+  horizontally (Shift+wheel, horizontal scroll, or moving the selection); pages
+  navigate 16-row bars; Shift+drag (or Shift+arrows) selects a beat block,
+  Ctrl+C/X/V copies/cuts/pastes it, and left-clicking another cell pastes the
+  copied block there (Esc clears selection). Rhythm tools target the selection
+  or current column: **Ctrl+E** opens a Euclidean/random-fill generator dialog,
+  Ctrl+Up/Down rotate in time, F flips time, O inverts, Ctrl+Left/Right mirror
+  columns, and Ctrl+D duplicates the block to the next page; every edit is
+  undoable and XM/MOD export/playback work unchanged. Pressing PLAY/F5 on GRID
+  loop-previews the current 16-step page with only the **active** GRID
+  instrument's channels audible (STOP ends it). F6/PTN or **PLAY PAT** loops the
+  full current pattern with all channels; F7 plays the song from the cursor.
+  GRID setup and root notes are stored in `.loomtrak` (`GRID` for one unit,
+  `GRDS` for multiple); XM/MOD export keeps resulting notes, volume columns and
+  channels and drops the view binding.
 - **FX Assist (`Enter`)** — a retro effect picker/editor overlay for all 38 XM
   effect entries. Browse by name and category, use sliders, steppers, quick
   chips, presets, mouse wheel or keyboard, and see the resulting hex byte and
@@ -440,7 +442,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 217 tests: 118 unit + 99 UI integration
+cargo test                     # 220 tests: 120 unit + 100 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -575,7 +577,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    99 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID setup/target-start overwrite/steps/pages/column limits/instrument picker/default kits/grid-only page preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    100 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -609,7 +611,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 217 tests: 118 library unit tests + 99 UI integration tests
+cargo test          # 220 tests: 120 library unit tests + 100 UI integration tests
 cargo test --release
 cargo build --release
 ```

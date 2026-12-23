@@ -32,7 +32,7 @@ pub(super) fn draw_grid(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         "GRID",
         YELLOW,
     );
-    if module.grid.is_none() {
+    if app.grid_setup_visible(module) {
         draw_grid_setup(f, app, module, spots);
     } else {
         draw_grid_editor(f, app, eng, module, spots);
@@ -42,21 +42,66 @@ pub(super) fn draw_grid(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
 fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
     let x0 = GRID_PANEL_X + 8;
     let y0 = GRID_PANEL_Y + 14;
+    if !module.grids.is_empty() {
+        f.button(
+            x0 + GRID_PANEL_W - 16 - 88,
+            y0 - 2,
+            88,
+            12,
+            "BACK TO GRID",
+            LGRAY,
+            0x000066,
+            false,
+        );
+        spot(
+            spots,
+            x0 + GRID_PANEL_W - 16 - 88,
+            y0 - 2,
+            88,
+            12,
+            Action::GridSetupClose,
+        );
+    }
     f.text(
         x0,
         y0,
-        "STEP GRID OF INSTRUMENT GROUPS  -  ONE COLUMN = ONE CHANNEL",
+        "GRID INSTRUMENTS  -  NON-DESTRUCTIVE VIEW OVER CHANNEL LINES",
         LCYAN,
     );
-    let intro = "Pick a sidebar instrument group to allocate its channels and channel group, or start from a built-in drum kit. Rows advance top-to-bottom; steps write ordinary pattern notes (velocity + pitch included).";
+    let intro = "Pick a sidebar instrument group or a built-in drum kit to create one GRID instrument per group/kit. GRID attaches to ordinary channels without clearing their notes or groups: existing notes show as steps, and multiple GRIDs use non-overlapping channel spans.";
     let intro_lines = wrap_text(intro, 82);
     for (i, line) in intro_lines.iter().enumerate() {
         f.text(x0, y0 + 12 + i as i32 * 10, line, LGRAY);
     }
+    let mut y_cursor = y0 + 12 + intro_lines.len() as i32 * 10 + 4;
 
-    // Target start-channel controls: the selected group/kit occupies
-    // start..start+columns-1, overwriting channels already in use.
-    let target_y = y0 + 12 + intro_lines.len() as i32 * 10 + 6;
+    // Existing GRID instruments as clickable tabs (one active unit each).
+    if !module.grids.is_empty() {
+        f.text(x0, y_cursor, "EXISTING GRID INSTRUMENTS", LBLUE);
+        let mut bx = x0;
+        let mut by = y_cursor + 12;
+        for (gi, grid) in module.grids.iter().enumerate() {
+            let label = format!(
+                "{} CH{:02}-{:02}",
+                take_chars(&grid.name, 10),
+                grid.base_channel + 1,
+                grid.end_channel()
+            );
+            let bw = (label.chars().count() as i32 * 8 + 10).max(60);
+            if bx + bw > x0 + GRID_PANEL_W - 16 {
+                bx = x0;
+                by += 14;
+            }
+            f.button(bx, by, bw, 12, &label, LGRAY, 0x000066, false);
+            spot(spots, bx, by, bw, 12, Action::GridSelect(gi));
+            bx += bw + 4;
+        }
+        y_cursor = by + 16;
+    }
+
+    // Target start-channel controls: the selected group/kit attaches to
+    // start..start+columns-1 without clearing existing data.
+    let target_y = y_cursor + 2;
     f.text(x0, target_y + 3, "GRID CHANNELS", LBLUE);
     let ctrl_x = x0 + 112;
     f.button(ctrl_x, target_y, 16, 14, "<", LGRAY, 0x000066, false);
@@ -87,7 +132,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     );
     spot(spots, auto_x, target_y, 38, 14, Action::GridTargetAuto);
     let target_hint = match app.grid_target_channel {
-        Some(base) if base < module.channels => "overwrites existing channels".to_string(),
+        Some(base) if base < module.channels => "attaches (existing notes shown)".to_string(),
         Some(base) if base == module.channels => "appends at end".to_string(),
         Some(_) => "adds empty channels before GRID".to_string(),
         None if module.channels < MAX_CHANNELS => "auto append".to_string(),
@@ -97,7 +142,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     f.text(
         x0,
         target_y + 16,
-        "Occupied channels are overwritten; the group/kit fills from the start channel.",
+        "Nothing is cleared: existing notes, channel groups and arranger lanes stay.",
         DGRAY,
     );
 
@@ -179,9 +224,12 @@ fn draw_grid_editor(
     module: &Module,
     spots: &mut Vec<Hotspot>,
 ) {
-    let Some(grid) = module.grid.as_ref() else {
+    if module.grids.is_empty() {
         return;
-    };
+    }
+    let total_grids = module.grids.len();
+    let grid_idx = app.grid_index.min(total_grids - 1);
+    let grid = &module.grids[grid_idx];
     let pat_idx = app.current_pattern_index(module);
     let rows = module
         .pattern_at(pat_idx)
@@ -195,12 +243,24 @@ fn draw_grid_editor(
     let sel_col = app.grid_col.min(total_cols.saturating_sub(1));
     let sel_bounds = app.grid_sel.map(|s| s.bounds());
 
-    f.text(
-        x0,
-        y0,
-        &format!("GRID: {}", take_chars(&grid.name, 24)),
-        YELLOW,
+    // GRID instrument selector: each instrument group/kit is one unit;
+    // Left/Right/Tab steps through GRID instruments in channel order.
+    let nav_y = y0 - 2;
+    f.button(x0, nav_y, 14, 12, "<", LGRAY, 0x000066, false);
+    spot(spots, x0, nav_y, 14, 12, Action::GridPrev);
+    let title = format!(
+        "GRID: {} ({}/{})",
+        take_chars(&grid.name, 14),
+        grid_idx + 1,
+        total_grids
     );
+    let title_x = x0 + 18;
+    f.text(title_x, y0, &title, YELLOW);
+    let next_x = title_x + title.chars().count() as i32 * 8 + 6;
+    f.button(next_x, nav_y, 14, 12, ">", LGRAY, 0x000066, false);
+    spot(spots, next_x, nav_y, 14, 12, Action::GridNext);
+    f.button(next_x + 18, nav_y, 48, 12, "+ GRID", LGRAY, 0x000066, false);
+    spot(spots, next_x + 18, nav_y, 48, 12, Action::GridSetupOpen);
     let ch_end = grid.base_channel + total_cols;
     let info = format!(
         "CH{:02}-CH{:02}  P{:02X}  PAGE {}/{}",
@@ -386,7 +446,7 @@ fn draw_grid_editor(
             }
             let sx = GRID_COL_X + vis_c as i32 * GRID_COL_PITCH;
             let sy = ry + 1;
-            let step_data = grid_dom::read_step_data(module, pat_idx, col_idx, page, row);
+            let step_data = grid_dom::read_step_data(module, grid_idx, pat_idx, col_idx, page, row);
             let on = step_data.on;
             let selected_cell = selected_row && col_idx == sel_col;
             let in_sel = sel_bounds.is_some_and(|(c0, c1, r0, r1)| {
@@ -470,7 +530,7 @@ fn draw_grid_editor(
     f.text(
         x0,
         hint_y + 20,
-        "Arrows Pg I=pick Ins/Del=col [ ]=oct F6=pat",
+        "Arrows/Tab=grid Pg I=pick Ins=+col Del=detach [ ]=oct F6=pat",
         DGRAY,
     );
     let credit = "GRID kits: ShAIWhisperer (MIT)";

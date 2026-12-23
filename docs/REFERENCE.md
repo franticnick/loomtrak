@@ -708,19 +708,26 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   while the sample sounds, and destructive edits restart an active preview so
   the edited result is auditioned from the start.
 
-### GRID device (`Shift+F5` / `Ctrl+Shift+B` / `GRID` tab)
+### GRID instruments (`Shift+F5` / `Ctrl+Shift+B` / `GRID` tab)
 
 ![GRID setup screen](../assets/screenshots/grid-setup.png)
 
 ![GRID editor screen](../assets/screenshots/grid-editor.png)
 
+GRID is a non-destructive step-sequencer view over ordinary pattern channels.
+One GRID instrument maps one column per channel over a contiguous channel span;
+multiple GRID instruments may coexist over non-overlapping spans. Attaching
+never clears pattern cells, rewrites channel groups or resets arranger lanes.
+
 | Input | Action |
 |---|---|
 | `GRID CHANNELS` `<`/`>` / `Left`/`Right` (setup) | Choose the target start channel; `AUTO` / `Home` resets to append after the last channel |
-| Click setup group | Create GRID from that sidebar instrument group at the target start channel (overwrites occupied channels; creates matching channel group) |
-| Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/channel group/GRID |
-| Click a step / `Space` / `Enter` | Toggle a hit (column root note + instrument) in the current pattern |
-| Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (keeps velocity) |
+| Click setup group | Create one GRID instrument from that sidebar instrument group at the target start channel (group members become columns; nothing is cleared) |
+| Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/GRID instrument |
+| Click setup grid / **BACK TO GRID** / `Esc` | Return to an existing GRID instrument; setup lists existing GRIDs as clickable tabs |
+| Editor `<`/`>` / `Tab`/`Shift+Tab` | Switch active GRID instrument in channel order (`+ GRID` reopens setup) |
+| Click a step / `Space` / `Enter` | Toggle a note in the current pattern channel cell (new hits use column root + default instrument) |
+| Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (preserves existing instrument/velocity) |
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
 | `-` / `=` | Velocity level 1..8 of cursor step (or all lit steps in the selection) |
 | **ROOT** button | Latch the selected column's default/root note; next piano key sets it (`Esc` cancels) |
@@ -733,108 +740,111 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
 | `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (page-local columns x steps) |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` at cursor) |
 | Left click after copying | Paste the copied block anchored at the clicked cell (selection follows the pasted block; click again to stamp) |
-| `Esc` | Clear the GRID selection before leaving the screen |
-| Column header (`CHxx-II`) / `PICK` / `I` | Open the instrument picker for that column |
-| `+ COL` / `Insert` | Append one column at the right end using the selected instrument (appends one channel) |
-| `- LAST` / `Delete` / `Backspace` | Remove the last (rightmost) column and trailing channel (only at the end; at least one column remains) |
+| `Esc` | Clear the GRID selection before leaving the screen; closes setup when open |
+| Column header (`CHxx-II`) / `PICK` / `I` | Open the default-instrument picker for that column |
+| `+ COL` / `Insert` | Extend the GRID by one column/channel on the right (existing channel attached, or one trailing channel added) |
+| `- LAST` / `Delete` / `Backspace` | Detach the last (rightmost) column; the channel and its data stay (removing the final column removes the GRID instrument) |
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
-| Horizontal scroll / `Shift`+wheel | Scroll columns when the GRID has more than ten columns |
+| Horizontal scroll / `Shift`+wheel | Scroll columns when the active GRID has more than ten columns |
 | `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
-| `F5` / top-bar `PLAY` | Loop-preview only the current 16-step GRID page with only GRID channels audible |
+| `F5` / top-bar `PLAY` | Loop-preview only the current 16-step GRID page with only the active GRID instrument's channels audible |
 | `F6` / top-bar `PTN` / `PLAY PAT` | Loop the full current pattern with all channels including GRID |
 | `F7` | Play the song from the cursor's order/row |
 | `F8` / top-bar `STOP` | End the GRID preview |
-| Arrows | Move the GRID row/column cursor |
+| Arrows | Move the row/column cursor; Left/Right at a GRID edge cross to the adjacent GRID instrument in channel order |
 
 - **Setup:** the `GRID CHANNELS` selector chooses the target start channel
   (`<`/`>` or Left/Right; `AUTO`/Home appends after the last channel, shown as
-  `CHxx` in the value box). The chosen group/kit occupies
+  `CHxx` in the value box). The chosen group/kit attaches to
   `start..start+columns-1` (32-channel cap; a range past CH32 is refused).
-  Existing channels inside the range are overwritten: pattern cells for those
-  channels are cleared across all patterns, arranger lane overrides are reset
-  to Primary, and overlapping channel groups are trimmed or replaced by the
-  GRID's channel group named after the source instrument group/kit. If the
-  start is past the current channel count, intervening channels are added
-  empty first. Columns are stored left-to-right and map 1:1 to
-  `base_channel + column`; rows run top-to-bottom like the Pattern editor. The
-  lowest source instrument becomes the leftmost column; default kits place
-  **Kick on the leftmost column** and **Cymbal on the rightmost column**, with
-  every voice on its own channel (hats/toms are not forced onto shared lanes).
-  Headers show `CHxx-II` (channel + instrument slot); the selected-column strip
-  shows the instrument name. Ten columns fit on screen at once; wider grids
-  show `COLS a-b/n` and scroll horizontally (horizontal gesture, `Shift`+wheel,
-  or automatic follow when moving the column selection). Creation is undoable
-  as one module snapshot.
+  Existing channels inside the span are preserved: pattern cells are not
+  cleared, channel groups are not trimmed/replaced, and arranger lane overrides
+  are left untouched; existing notes in those channels appear as GRID steps.
+  If no existing channel group overlaps the span, a collapsible channel group
+  named after the GRID instrument is added for Pattern view and kept in sync
+  with column extend/detach (removed when the GRID instrument is deleted).
+  A span overlapping another GRID instrument is refused. If the start is past
+  the current channel count, missing trailing channels are added empty.
+  Columns map 1:1 to `base_channel + column`; rows run top-to-bottom like the
+  Pattern editor. A whole instrument group maps to one GRID instrument/unit
+  (lowest slot leftmost); default kits place **Kick leftmost** and **Cymbal
+  rightmost**, every voice on its own channel. Headers show `CHxx-II` (channel
+  + default instrument slot); the selected-column strip shows the instrument
+  name and root. Ten columns fit on screen at once; wider grids show `COLS a-b/n`
+  and scroll horizontally (gesture, `Shift`+wheel, or selection follow).
+  Creation is undoable as one module snapshot. Multiple GRID instruments are
+  listed as clickable tabs in setup; `+ GRID` opens setup from the editor.
 - **Grid-only preview vs full pattern:** while on GRID, Play/`F5` calls
-  `Engine::play_grid_preview` to loop the current page's row range and mute all
-  channels outside the GRID device range in the mixer; `Stop`/`F8` clears the
-  range and filter, and normal Play from other screens clears it automatically.
-  The GRID page playhead highlights the currently sounding step. `F6`/`PTN` or
-  the **PLAY PAT** button runs normal `play_pattern` on the current pattern
-  (all channels, no row/channel filter) so GRID is previewed together with the
-  rest of the pattern; `F7` plays the song from the cursor.
-- **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Toggling
-  writes/clears an ordinary note + the column instrument on the column's channel
-  (new hits use the column root note, `C-4` by default; existing unrelated
-  effects are preserved; steps belonging to another instrument are left alone
-  when turning off). All step edits are undoable.
+  `Engine::play_grid_preview` with the active GRID channel range, looping the
+  current page's row range and muting channels outside that range in the mixer;
+  `Stop`/`F8` clears the filter, and normal Play from other screens clears it
+  automatically. The GRID page playhead highlights the sounding step.
+  `F6`/`PTN` or **PLAY PAT** runs normal `play_pattern` on the current pattern
+  (all channels, no filter); `F7` plays the song from the cursor.
+- **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Any real
+  note in the column's channel cell is shown as a lit step regardless of its
+  instrument. Toggling off clears that note cell; toggling on writes the column
+  root note + default instrument (preserving existing effects); velocity and
+  piano-note edits preserve the cell's existing instrument. All step edits are
+  undoable.
 - **Velocity:** each hit has a level 1..8 stored in the XM volume column
   (`0x10 + level*8`; level 8 is implicit `0` so default hits stay clean).
   `-`/`=` adjust the cursor step or every lit step in the selected block by one
-  level. Bar width in each cell reflects the level; pitched cells also draw
-  their note name. Velocity exports to XM as a volume column and converts to
-  `Cxx` in MOD export when the effect column is free.
+  level. Bar width reflects the level; pitched cells also draw their note name.
+  Velocity exports to XM as a volume column and converts to `Cxx` in MOD export
+  when the effect column is free.
 - **Notes & root notes:** piano keys write an absolute note (current octave,
   `[`/`]` changes it) into the cursor step and turn it on, preserving existing
-  grid velocity/effect. `GridDevice::notes` stores one root/default note per
-  column (`C-4` default), set by the **ROOT** latch (`GridColumnRoot` action,
-  next piano key, Esc cancels); existing hits keep their own notes. Root notes
-  persist in the trailing `GRID` project chunk (appended only when non-default;
-  older projects decode as C-4). Toggling a pitched step off and on again uses
-  the column root note.
+  instrument/velocity/effect. `GridDevice::notes` stores one root/default note
+  per column (`C-4` default), set by the **ROOT** latch (`GridColumnRoot`
+  action, next piano key, Esc cancels); existing hits keep their notes. Root
+  notes persist in the trailing `GRID`/`GRDS` project chunk (older projects
+  decode as C-4). Toggling a pitched step off and on again uses the column root.
 - **Beat selection & clipboard:** `Shift`+drag (or `Shift`+arrows) selects a
-  page-local block without toggling steps. `Ctrl+C`/`Ctrl+X` store the step
-  data (`GridClip`: on/off, note, velocity level) and optionally clear the
-  source hits as one pattern undo step; `Ctrl+V` pastes at the cursor, and a
-  plain left click on another cell pastes anchored there (the selection moves
-  to the pasted block so clicks keep stamping). On steps write the copied note
-  and velocity level plus the destination column's instrument (preserving
-  destination effects); off steps clear matching destination hits inside the
-  block and leave unrelated events alone. Paste clips to the current 16-step
-  page and last column and records a single `GRID paste` undo step when cells
-  change. `Esc` clears the selection first, the clipboard persists, and changing
-  pages/tabs/grids clears the selection.
+  page-local block without toggling steps. `Ctrl+C`/`Ctrl+X` store step data
+  (`GridClip`: on/off, note, velocity level) and optionally clear source hits
+  as one pattern undo step; `Ctrl+V` pastes at the cursor, and a plain click
+  pastes anchored there (selection follows the pasted block). On steps write the
+  copied note/velocity plus the destination column's default instrument
+  (preserving destination effects); off steps clear note cells in the block.
+  Paste clips to the current page and active grid's last column and records one
+  `GRID paste` undo step when cells change. `Esc` clears the selection first;
+  the clipboard persists and changing pages/GRID instruments clears selection.
 - **Rhythm tools:** operations target the selected block, or the current column
   × valid page steps when there is no selection (`Ctrl+D` duplicates to the next
   page only). `Ctrl+Up`/`Ctrl+Down` call `rotate_area` (±1 step cyclic);
   `F` calls `flip_area`; `O` calls `invert_area`; `Ctrl+Left`/`Ctrl+Right` call
   `mirror_columns_area` (requires 2+ columns); `Ctrl+D` calls
   `copy_area_to_page` and switches to the next page with the pasted block
-  selected. Each operation snapshots one pattern for undo, skips foreign
-  pattern events, writes new hits with the column root note at full velocity,
-  and reports its cell-count change in the status bar.
-- **Generator dialog (`Ctrl+E`):** `GridGenState` captures the target pattern,
-  page, columns and step bounds when opened. Fields are selected with
-  `Up`/`Down`/`Tab` and adjusted with `Left`/`Right`, `-`/`=`, `[`/`]`, or
-  clickable `-`/`+` hotspots; `Enter`/APPLY runs it and `Esc` cancels.
-  EUCLIDEAN uses `euclid_pattern(pulses, cycle, rotate)` tiled across target
-  steps per column (`(j * pulses) mod cycle < pulses`, rotated later by
-  `rotate`); RANDOM FILL lights each target cell with probability `density/8`
-  using a seeded xorshift generator. One pattern undo step when cells change.
-- **Column instruments:** the picker lists all 128 slots; applying a new
-  instrument remaps existing hits on that column's channel to the new instrument
-  and updates the GRID column without altering sidebar instrument groups.
-- **Column limits:** append/remove only at the last (rightmost) column; append
-  requires the GRID channel block to remain at the end of the channel list and
-  removal also requires it to be at the tail. This avoids shifting pattern
-  columns.
+  selected. Each operation snapshots one pattern for undo, writes new hits with
+  the column root note at full velocity, acts on all real notes in target
+  channel cells, and reports its cell-count change in the status bar.
+- **Generator dialog (`Ctrl+E`):** `GridGenState` captures the target GRID
+  instrument, pattern, page, columns and step bounds when opened. Fields are
+  selected with `Up`/`Down`/`Tab` and adjusted with `Left`/`Right`, `-`/`=`,
+  `[`/`]`, or clickable `-`/`+` hotspots; `Enter`/APPLY runs it and `Esc`
+  cancels. EUCLIDEAN uses `euclid_pattern(pulses, cycle, rotate)` tiled across
+  target steps per column; RANDOM FILL lights each target cell with probability
+  `density/8` using a seeded xorshift generator. One pattern undo step when
+  cells change.
+- **Column instruments:** the picker lists all 128 slots; applying a new default
+  instrument remaps existing hits on that channel that used the old default and
+  updates the GRID column without altering sidebar instrument groups or notes
+  from other instruments.
+- **Column extension/detach:** `+ COL` attaches the next channel after the span
+  (existing channel data kept; new trailing channel added only past module end)
+  and fails if that channel belongs to another GRID instrument. `- LAST` detaches
+  the last column without deleting the channel or its data; detaching the final
+  column removes the GRID instrument. No end-of-channel-list requirement.
 - **Default kits:** five procedural drum kits and synthesis adapted from
   ShAIWhisperer's LoomTrak fork (MIT); generated instruments use free contiguous
   slots and are grouped in the sidebar under the kit name.
-- **Persistence/export:** `.loomtrak` stores the GRID device in a trailing `GRID`
-  chunk (`GRPS`, `IGRP`, `GRID`) with optional appended per-column root notes;
-  XM/MOD export keeps the resulting channels, notes and velocity columns and
-  drops the device binding. `--screen grid` opens the screen headlessly.
+- **Persistence/export:** `.loomtrak` stores one GRID instrument in a trailing
+  `GRID` chunk or multiple instruments in a trailing `GRDS` list chunk alongside
+  `GRPS`/`IGRP`; XM/MOD export keeps the resulting channels, notes and velocity
+  columns and drops the view binding. `--screen grid` opens the screen
+  headlessly. Sanitize sorts grids by channel span and drops overlapping or
+  invalid devices.
 
 ### Orders & song settings (`F12`)
 
@@ -921,7 +931,7 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
   `--dialog project`) writes a native **`.loomtrak`** file containing the XM
   module data plus the arranger lane matrix, Pattern-editor channel groups
   (trailing `GRPS` chunk), sidebar instrument groups (trailing `IGRP` chunk)
-  and the optional GRID device (trailing `GRID` chunk). Open it with `F9`, the Open
+  and optional GRID instruments (trailing `GRID` or `GRDS` chunk). Open it with `F9`, the Open
   dialog (`.loomtrak` files are listed), the CLI, or pass it as a GUI argument.
   `Ctrl+S` quick-saves projects natively once the current path ends in
   `.loomtrak`.
@@ -1243,7 +1253,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (217 tests)
+cargo test                 # library unit tests + UI integration tests (220 tests)
 cargo build --release
 ```
 
@@ -1259,7 +1269,7 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID device setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel selection with occupied-channel/group overwrite, vertical row/column step/page editing, column append/remove limits, column instrument picker remapping and `.loomtrak` GRID persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, column extend/detach without channel deletion, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,

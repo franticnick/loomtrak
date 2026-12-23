@@ -621,20 +621,6 @@ impl Pattern {
         }
         self.cells = cells;
     }
-
-    /// Clear every row in one channel column (used when a GRID overwrites
-    /// existing channels).
-    pub fn clear_channel(&mut self, channel: usize, channels: usize) {
-        if channel >= channels {
-            return;
-        }
-        for r in 0..self.rows {
-            let idx = r * channels + channel;
-            if let Some(cell) = self.cells.get_mut(idx) {
-                *cell = Cell::default();
-            }
-        }
-    }
 }
 
 /// Per-channel source of a slot lane in the Song Arranger.
@@ -719,19 +705,22 @@ pub enum InstrumentLane {
     Instrument(usize),
 }
 
-/// Step-grid device over ordinary pattern channels. Each column owns one
-/// channel in a contiguous block starting at `base_channel` and triggers one
-/// instrument as C-4 notes in the pattern. Stored in `.loomtrak` projects;
-/// XM/MOD export keeps the resulting pattern notes/channels and ignores the
-/// device binding.
+/// Step-grid instrument over ordinary pattern channels. A GRID device is a
+/// non-destructive view over a contiguous channel span starting at
+/// `base_channel`: it never clears pattern data, rewrites channel groups or
+/// resets arranger lanes. Each column maps to one channel and has a default
+/// instrument/root note for newly written steps; existing notes in those
+/// channels are shown as steps. Multiple GRID instruments may coexist over
+/// non-overlapping channel spans. Stored in `.loomtrak` projects; XM/MOD
+/// export keeps the ordinary pattern notes/channels and ignores the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GridDevice {
     pub name: String,
-    /// First channel (0-based) owned by the GRID device.
+    /// First channel (0-based) covered by the GRID instrument.
     pub base_channel: usize,
-    /// Instrument number (1-based) per column, displayed left-to-right.
-    /// Column `i` owns channel `base_channel + i`; the last column is the
-    /// rightmost (removable/appended) column.
+    /// Default instrument number (1-based) per column, displayed left-to-right.
+    /// Column `i` maps to channel `base_channel + i`; the last column is the
+    /// rightmost (detachable/appended) column.
     pub columns: Vec<u8>,
     /// Default note (1..=96) written by clicks/new steps per column, parallel
     /// to `columns`. `DEFAULT_GRID_NOTE` (C-4) when unset.
@@ -745,6 +734,19 @@ impl GridDevice {
 
     pub fn column_count(&self) -> usize {
         self.columns.len()
+    }
+
+    pub fn end_channel(&self) -> usize {
+        self.base_channel + self.columns.len()
+    }
+
+    pub fn contains_channel(&self, channel: usize) -> bool {
+        channel >= self.base_channel && channel < self.end_channel()
+    }
+
+    pub fn column_for_channel(&self, channel: usize) -> Option<usize> {
+        self.contains_channel(channel)
+            .then(|| channel - self.base_channel)
     }
 
     /// Default note (1..=96) for column `col`; C-4 when missing/invalid.
@@ -782,8 +784,8 @@ pub struct Module {
     pub channel_groups: Vec<ChannelGroup>,
     /// Non-destructive INSTRUMENTS sidebar groups (`.loomtrak` only).
     pub instrument_groups: Vec<InstrumentGroup>,
-    /// Optional GRID step-sequencer device (`.loomtrak` only).
-    pub grid: Option<GridDevice>,
+    /// Non-destructive GRID step-sequencer instruments (`.loomtrak` only).
+    pub grids: Vec<GridDevice>,
     pub path: Option<PathBuf>,
     pub modified: bool,
 }
@@ -816,7 +818,7 @@ impl Module {
             arranger: None,
             channel_groups: Vec::new(),
             instrument_groups: Vec::new(),
-            grid: None,
+            grids: Vec::new(),
             path: None,
             modified: false,
         }
@@ -1370,38 +1372,56 @@ impl Module {
         self.instrument_groups = result;
     }
 
-    /// Clamp/drop an invalid GRID device after channel changes or loading.
-    pub fn sanitize_grid(&mut self) {
-        let Some(mut grid) = self.grid.take() else {
-            return;
-        };
+    /// Clamp/drop invalid GRID instruments and overlap after channel changes
+    /// or loading. Grids are sorted by channel span; overlapping devices are
+    /// dropped rather than merged so editing ownership stays unambiguous.
+    pub fn sanitize_grids(&mut self) {
         let channels = self.channels.clamp(1, MAX_CHANNELS);
-        if grid.base_channel >= channels || grid.columns.is_empty() {
-            return;
-        }
-        grid.columns.truncate(channels - grid.base_channel);
-        if grid.columns.is_empty() {
-            return;
-        }
-        grid.name = grid
-            .name
-            .trim()
-            .chars()
-            .take(MAX_GROUP_NAME_CHARS)
-            .collect();
-        if grid.name.is_empty() {
-            grid.name = "GRID".into();
-        }
-        for ins in &mut grid.columns {
-            *ins = (*ins).clamp(1, MAX_INSTRUMENTS as u8);
-        }
-        grid.notes.resize(grid.columns.len(), DEFAULT_GRID_NOTE);
-        for note in &mut grid.notes {
-            if !(1..=96).contains(note) {
-                *note = DEFAULT_GRID_NOTE;
+        let mut grids = std::mem::take(&mut self.grids);
+        for grid in &mut grids {
+            if grid.base_channel >= channels {
+                grid.columns.clear();
+                continue;
+            }
+            grid.columns.truncate(channels - grid.base_channel);
+            if grid.columns.is_empty() {
+                continue;
+            }
+            grid.name = grid
+                .name
+                .trim()
+                .chars()
+                .take(MAX_GROUP_NAME_CHARS)
+                .collect();
+            if grid.name.is_empty() {
+                grid.name = "GRID".into();
+            }
+            for ins in &mut grid.columns {
+                *ins = (*ins).clamp(1, MAX_INSTRUMENTS as u8);
+            }
+            grid.notes.resize(grid.columns.len(), DEFAULT_GRID_NOTE);
+            for note in &mut grid.notes {
+                if !(1..=96).contains(note) {
+                    *note = DEFAULT_GRID_NOTE;
+                }
             }
         }
-        self.grid = Some(grid);
+        grids.retain(|g| !g.columns.is_empty());
+        grids.sort_by_key(|g| g.base_channel);
+        let mut kept: Vec<GridDevice> = Vec::with_capacity(grids.len());
+        for grid in grids {
+            let g_start = grid.base_channel;
+            let g_end = grid.end_channel();
+            let overlaps = kept.iter().any(|k| {
+                let k_start = k.base_channel;
+                let k_end = k.end_channel();
+                g_start < k_end && g_end > k_start
+            });
+            if !overlaps {
+                kept.push(grid);
+            }
+        }
+        self.grids = kept;
     }
 
     /// Normalize/repair invariants after loading untrusted files.
@@ -1444,7 +1464,7 @@ impl Module {
         self.sanitize_arranger();
         self.sanitize_channel_groups();
         self.sanitize_instrument_groups();
-        self.sanitize_grid();
+        self.sanitize_grids();
         self.restart_pos = self
             .restart_pos
             .min(self.orders.len().saturating_sub(1) as u16);
