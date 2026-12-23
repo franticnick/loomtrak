@@ -4,6 +4,32 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.5 — 2026-12-23
+
+- **Interactive F1 contextual help:** map pins and numbered guide rows in the
+  contextual help overlay are now clickable and open a deeper detail page with
+  expanded explanation, "HOW TO USE" steps, related areas, full shortcuts and
+  a TIP. Click related entries to move between detail pages, press `1-9` to
+  jump straight to a guide item, and use `Esc`/`Backspace` to step back to the
+  topic map (a second `Esc` closes; `F1` closes from anywhere). Mouse wheel and
+  arrow keys walk related entries while a detail page is open.
+- **Tab-aware F1 help and Arranger/To Pat guidance:** the overlay always
+  records the active tab, including when a dialog supplies the topic, shows
+  `opened from <tab>` in the header, and offers **TAB HELP** to jump to the
+  underlying tab's guide without closing the dialog. Every main tab has rich
+  detail pages, including a full Arranger explanation of slots, lanes
+  (`Pxx` / `*Pxx` / `OFF`), **Pick**, and **To Pat (U)** baking the selected
+  slot into a new unique pattern and clearing its lane overrides.
+- **Help map alignment:** every map pin now matches its numbered guide item.
+  The GRID **5 STATUS BAR** pin opens the Status bar detail (not Paint/note/FX),
+  and JAM pins align for Jam panel, Scale lock, Sidebar and Status bar. Added a
+  unit test enforcing pin/item alignment across all topics.
+- **Docs, help and tests:** contextual help topics/maps, User Guide, Reference
+  and Help & Tutorial pages updated; unit and UI coverage added for every help
+  detail page, clicking map/legend entries, keyboard drill-down/back, clicked
+  top-tab F1 targeting, dialog `TAB HELP` origin switching and map pin
+  alignment. Suite: **234 tests (129 library + 105 UI)**.
+
 ## v0.9.4 — 2026-12-23
 
 - **GRID sound palette & paint colors:** right-click on the GRID editor opens a

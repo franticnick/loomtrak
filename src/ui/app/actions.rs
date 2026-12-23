@@ -282,6 +282,9 @@ impl App {
                 self.dialog = None;
                 self.execute_action(Action::OpenTutorial);
             }
+            Action::ContextHelpItem(idx) => self.open_context_help_item(idx),
+            Action::ContextHelpBack => self.context_help_back(),
+            Action::ContextHelpOrigin => self.context_help_jump_to_origin(),
             Action::MixerMasterStep(delta) => {
                 let cur = self.lock().master_volume as i32;
                 let next = (cur + delta).clamp(0, MAX_MASTER_VOLUME as i32) as u8;

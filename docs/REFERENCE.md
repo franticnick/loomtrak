@@ -141,8 +141,11 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+Shift+S` | Save a native `.loomtrak` project (keeps arranger lanes, channel/instrument groups and GRID) |
 | `Ctrl+Up` / `Ctrl+Down` | Previous / next instrument (previous / next slot on Orders & Matrix screens) |
 | `Esc` | Close dialog / cancel numeric edit / clear selection / stop playback / back to pattern |
-| Help overlay `Left`/`Right`/`Up`/`Down`, `PgUp`/`PgDn`, wheel | Previous / next contextual help topic |
-| Help overlay `Esc` / `F1` | Close help and return to the screen/dialog untouched |
+| Help overlay `Left`/`Right`/`Up`/`Down`, `PgUp`/`PgDn`, wheel | Overview: previous / next contextual help topic. Detail page: previous / next related entry |
+| Help overlay click / `1`–`9` | Open the deeper detail page for a map pin or numbered guide row |
+| Help overlay `Esc` / `Backspace` | Detail page: back to the topic overview; overview `Esc`: close help untouched |
+| Help overlay `F1` | Close help from anywhere and return to the screen/dialog untouched |
+| Help overlay `TAB HELP` | When a dialog supplied the topic: switch to the underlying top tab's help topic without closing the dialog |
 | Mouse wheel over sidebar | Instruments list steps selection; mixer pages 10-channel banks |
 | Sidebar mixer volume bar / numeric readout | Drag channel fader 0–200%; click the number to reset that channel to 100% |
 | Sidebar `MSTR` strip | Drag master output 0–200%; `-`/`+` step 5%; click the percentage to reset 100% |
@@ -279,18 +282,30 @@ the visual context help overlay. It stays on top of the current screen/dialog
 (dialog state is preserved), dims the background, and shows:
 
 - **SCREEN MAP** — annotated schematic of the current screen/device with
-  numbered pins matching the legend; plus a **KEY SHORTCUTS** panel.
+  numbered pins matching the legend; plus a **KEY SHORTCUTS** panel. Every pin
+  and numbered guide row is clickable (with a `>` marker).
 - **Guide** — a tagline, short summary and numbered plain-language items
   explaining every mapped region, control and shortcut in context.
+- **Detail pages** — click a pin/row or press `1`–`9` to open a deeper page
+  with **DEEP DIVE** text, **HOW TO USE** steps, a **TIP**, clickable
+  **RELATED AREAS** and full shortcuts. `Left`/`Right`/`Up`/`Down`/wheel walk
+  related entries; `Esc`/`Backspace` (or **BACK**) returns to the topic map.
+  Arranger's **Arranger actions** detail includes the full **To Pat** baking
+  explanation (combines primary pattern + overrides/OFF into a new `Pxx`,
+  assigns it to the slot and clears the slot's lane overrides).
 - **Topic navigation** — `TOPIC nn/mm` in the header; `< PREV` / `NEXT >`,
   arrow/Page keys or mouse wheel cycle the 10 screen topics (Pattern, Instrument,
   Sample, Orders, Arranger, Jam, GRID, Manual, Tutorial, Visualizer) and, when
-  opened over a dialog, that dialog's topic.
-- **Closing** — `Esc` or `F1` (or CLOSE) returns to the screen/dialog exactly as
-  it was. MIDI/Launchkey input is ignored while help is open.
+  opened over a dialog, that dialog's topic. The overlay always records the
+  active top tab as its origin (`opened from <tab>` in the header when a
+  dialog supplies the topic).
+- **Closing** — `F1` closes from map or detail; `Esc` closes from the topic map
+  and steps back from detail; `CLOSE [F1]` works from any page. Return state is
+  unchanged and MIDI/Launchkey input is ignored while help is open.
 - **Footer actions** — over a screen only: **MANUAL** opens the full-screen
   cheat-sheet (`MANUAL` tab) and **TOUR** opens LoomTrak Academy (`Ctrl+T`).
-  Over a dialog only CLOSE is shown so dialog input is never discarded.
+  Over a dialog, **TAB HELP** switches to the underlying tab's help without
+  closing the dialog, and **CLOSE [F1]** returns to the dialog.
 
 Dialog topics cover File (open/save/project/WAV export/MOD export/import),
 FX Assist, Pattern Tools, Sound Lab, WAV export progress, Lane Source picker,
@@ -1322,7 +1337,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # 230 tests: 126 library unit + 104 UI integration
+cargo test                 # 234 tests: 129 library unit + 105 UI integration
 cargo build --release
 ```
 
@@ -1341,7 +1356,7 @@ sustain/loop, panning/volume effects, ping-pong playback, pattern
 editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence, FX badges/FX Assist GRID context/Apply Next/FX transforms, non-destructive FX preview override/AUTO/TEST/Space, click-select vs double-click clear, column extend/detach without channel deletion and column-edit state reset, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
-Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,
+Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation, clicked-tab F1 targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
 apply/undo including GRID context, Apply Next, and non-destructive draft preview, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,

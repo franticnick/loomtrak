@@ -329,6 +329,12 @@ pub enum Action {
     ContextHelpClose,
     ContextHelpFull,
     ContextHelpTour,
+    /// Open the deeper help detail page for legend/map item `idx`.
+    ContextHelpItem(usize),
+    /// Leave a help detail page and return to the topic overview.
+    ContextHelpBack,
+    /// Switch from a dialog topic to the underlying tab's help topic.
+    ContextHelpOrigin,
     InstrPrev,
     InstrNext,
     SamplePrev,
@@ -1491,7 +1497,11 @@ impl App {
         self.midi_sustain = false;
         self.mixer_drag = None;
         self.fx_drag = None;
-        self.context_help = Some(ContextHelpState::new(target));
+        // Always remember the active tab, even when a dialog supplies the
+        // initial help topic. That keeps F1 aware of the currently open tab.
+        let mut state = ContextHelpState::new(target);
+        state.origin_topic = HelpTarget::for_screen(self.screen);
+        self.context_help = Some(state);
     }
 
     pub fn close_context_help(&mut self) {
@@ -1501,6 +1511,32 @@ impl App {
     pub fn cycle_context_help(&mut self, delta: i32) {
         if let Some(state) = self.context_help.as_mut() {
             state.step(delta);
+        }
+    }
+
+    pub fn open_context_help_item(&mut self, idx: usize) {
+        if let Some(state) = self.context_help.as_mut() {
+            state.open_item(idx);
+        }
+    }
+
+    pub fn context_help_back(&mut self) {
+        if let Some(state) = self.context_help.as_mut() {
+            if !state.back() {
+                self.context_help = None;
+            }
+        }
+    }
+
+    pub fn context_help_step_item(&mut self, delta: i32) {
+        if let Some(state) = self.context_help.as_mut() {
+            state.step_item(delta);
+        }
+    }
+
+    pub fn context_help_jump_to_origin(&mut self) {
+        if let Some(state) = self.context_help.as_mut() {
+            state.jump_to_origin();
         }
     }
 

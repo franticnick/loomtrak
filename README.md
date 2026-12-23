@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 0.9.4](https://img.shields.io/badge/version-0.9.4-informational.svg)](Cargo.toml)
-[![Tests: 230 passing](https://img.shields.io/badge/tests-230%20passing-brightgreen.svg)](#testing)
+[![Version 0.9.5](https://img.shields.io/badge/version-0.9.5-informational.svg)](Cargo.toml)
+[![Tests: 234 passing](https://img.shields.io/badge/tests-234%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -137,9 +137,14 @@ mode.
 - **Contextual visual help (`F1` / `?`)** — Bitwig-inspired overlay that
   explains exactly what is on screen: an annotated schematic with numbered
   pins, a plain-language legend for every region, and key/mouse shortcuts.
-  Works on all 10 screens and every dialog (each dialog header has a **`?`**
-  button); opening help preserves the dialog underneath, `Esc`/`F1` returns,
-  and `Left`/`Right`/wheel browse topics. The **`MANUAL`** tab keeps the full
+  Clicking any map pin or guide row (or pressing `1-9`) opens a deeper detail
+  page with expanded explanation, how-to steps, related areas, full shortcuts
+  and a tip; related entries are clickable and `Esc`/`Backspace` steps back to
+  the topic map. F1 always reflects the active top tab (or dialog, with **TAB
+  HELP** to jump to the underlying tab's guide). Works on all 10 screens and
+  every dialog (each dialog header has a **`?`** button); opening help
+  preserves the dialog underneath, `Esc`/`F1` returns, and
+  `Left`/`Right`/wheel browse topics. The **`MANUAL`** tab keeps the full
   static key reference.
 - **Pattern editor** — 8 channels × 35 rows at a time (plus toolbar) with a horizontal channel
   scrollbar for up to 32 channels, piano-key entry, key-off, hex editing,
@@ -373,7 +378,7 @@ mode.
 | ![Guided tutorial](assets/screenshots/tutorial.png) | ![WAV export progress](assets/screenshots/wav-export.png) |
 | LoomTrak Academy interactive tutorial | Background WAV export with progress and Cancel |
 | ![Sound Lab](assets/screenshots/soundlab.png) | ![Contextual help](assets/screenshots/context-help.png) |
-| Sound Lab offline sample designer | Contextual F1 help: annotated screen map, numbered guide and shortcuts |
+| Sound Lab offline sample designer | Contextual F1 help: clickable map/legend pins, detail pages and shortcuts |
 | ![Manual / key reference](assets/screenshots/help.png) | ![Orders and song settings](assets/screenshots/orders.png) |
 | MANUAL tab: complete full-screen key reference | Orders, song settings, dual engine and export |
 | ![Audio Monitor & Limiter](assets/screenshots/audio-monitor.png) | ![Song Info](assets/screenshots/song-info.png) |
@@ -428,7 +433,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 | [Help & Tutorial](docs/HELP_AND_TUTORIAL.md) | How `F1` / dialog `?` contextual help works, the `MANUAL` reference screen, and all 10 LoomTrak Academy lessons. |
 | [Building & CLI](docs/BUILDING_AND_CLI.md) | Platform requirements, build/run, GUI options, every CLI command, testing, release packaging and docs-site publishing. |
 | [Project & License](docs/PROJECT_AND_LICENSE.md) | MIT license, Terms of Use, dependency inventory, credits and contributing links. |
-| **In-app help & tutorial** | Press **`F1`** (or click **`?`** in any dialog) for the visual contextual overlay; **`MANUAL`** tab for the full key reference; **`Ctrl+T`** for the 10-lesson **LoomTrak Academy**. |
+| **In-app help & tutorial** | Press **`F1`** (or click **`?`** in any dialog) for the visual contextual overlay — click pins or guide rows for deeper detail pages; **`MANUAL`** tab for the full key reference; **`Ctrl+T`** for the 10-lesson **LoomTrak Academy**. |
 | [Terms of Use](TERMS_OF_USE.md) | No-warranty / limitation-of-liability terms and user responsibilities. |
 | [Third-party notices](THIRD_PARTY.md) | Full dependency inventory (all 194 lockfile packages + the 42 in the Linux build), licenses, system libraries and references. |
 | [License texts](THIRD_PARTY_LICENSES.md) | Verbatim license/notice files from the pinned third-party crates. |
@@ -467,7 +472,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 230 tests: 126 unit + 104 UI integration
+cargo test                     # 234 tests: 129 unit + 105 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -602,7 +607,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    104 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page/sound palette popup hover-preview and drag-undo/note-scale picker with OFF and scale snapping/FX badges and FX Assist Apply Next/non-destructive FX preview AUTO-TEST-Space/double-click clear/column-edit state reset, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    105 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, instrument/sample workflow actions, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help including clicked-tab targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page/sound palette popup hover-preview and drag-undo/note-scale picker with OFF and scale snapping/FX badges and FX Assist Apply Next/non-destructive FX preview AUTO-TEST-Space/double-click clear/column-edit state reset, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -636,7 +641,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 230 tests: 126 library unit tests + 104 UI integration tests
+cargo test          # 234 tests: 129 library unit tests + 105 UI integration tests
 cargo test --release
 cargo build --release
 ```
@@ -650,7 +655,9 @@ mapping and UI flow including GRID context and non-destructive draft preview,
 GRID sound palette/painting, note/scale picker with OFF and scale persistence,
 double-click clear and column-edit safety, instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided tutorial, contextual help
-topics/maps/dialog `?` navigation, visualizer FFT/scopes/spectrum, colour
+topics/maps/dialog `?` navigation with clicked-tab targeting, clickable
+pin/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin
+switching, visualizer FFT/scopes/spectrum, colour
 theme presets/parsing/cycle/top-bar button/palette remap, channel group
 create/collapse/rename/ungroup/project persistence, folder prev/next
 navigation, interactive

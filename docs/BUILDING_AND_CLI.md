@@ -226,7 +226,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 230 tests: 126 library unit + 104 UI integration
+cargo test               # 234 tests: 129 library unit + 105 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -238,7 +238,7 @@ playback, pattern editing and block operations, playback follow, dual-engine
 toggle, FX Assist mapping and UI flow (including GRID context and
 non-destructive draft preview), instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided
-tutorial, contextual help topics/maps/dialog `?`/navigation, visualizer FFT/
+tutorial, contextual help topics/maps/dialog `?`/navigation, clickable map/legend detail pages, keyboard drill-down/back, clicked-tab F1 targeting and dialog TAB HELP origin switching, visualizer FFT/
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
 import notes dialog, colour theme presets/cycle/top-bar button/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),

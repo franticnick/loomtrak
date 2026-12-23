@@ -2278,11 +2278,41 @@ impl App {
     // ---- Dialog keys --------------------------------------------------------
 
     fn handle_context_help_key(&mut self, key: Key) {
+        let in_detail = self
+            .context_help
+            .as_ref()
+            .is_some_and(|s| s.detail_item.is_some());
         match key {
-            Key::Escape | Key::F1 => self.close_context_help(),
-            Key::Left | Key::Up | Key::PageUp => self.cycle_context_help(-1),
-            Key::Right | Key::Down | Key::PageDown => self.cycle_context_help(1),
-            _ => {}
+            Key::F1 => self.close_context_help(),
+            Key::Backspace if in_detail => self.context_help_back(),
+            Key::Escape => {
+                if in_detail {
+                    self.context_help_back();
+                } else {
+                    self.close_context_help();
+                }
+            }
+            Key::Left | Key::Up | Key::PageUp => {
+                if in_detail {
+                    self.context_help_step_item(-1);
+                } else {
+                    self.cycle_context_help(-1);
+                }
+            }
+            Key::Right | Key::Down | Key::PageDown => {
+                if in_detail {
+                    self.context_help_step_item(1);
+                } else {
+                    self.cycle_context_help(1);
+                }
+            }
+            _ => {
+                if let Some(n) = number_key_value(key) {
+                    if (1..=9).contains(&n) {
+                        self.open_context_help_item(n - 1);
+                    }
+                }
+            }
         }
     }
 
@@ -3968,7 +3998,15 @@ impl App {
         if self.context_help.is_some() {
             if sy != 0.0 {
                 let delta = if sy > 0.0 { -1 } else { 1 };
-                self.cycle_context_help(delta);
+                let in_detail = self
+                    .context_help
+                    .as_ref()
+                    .is_some_and(|s| s.detail_item.is_some());
+                if in_detail {
+                    self.context_help_step_item(delta);
+                } else {
+                    self.cycle_context_help(delta);
+                }
             }
             return;
         }

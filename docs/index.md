@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.4</span>
+<span class="lt-pill">v0.9.5</span>
 </div>
 
 </div>
@@ -175,9 +175,11 @@ discoverable.
     ---
 
     Press **`F1`** (or **`?`** in any dialog) for a Bitwig-inspired visual
-    guide: annotated screen map, numbered legend and shortcuts. The MANUAL
-    tab holds the full cheat sheet, and **LoomTrak Academy** teaches in 10
-    lessons.
+    guide that follows your active tab: annotated screen map, numbered legend
+    and shortcuts. Click any map pin or guide row (or press `1`–`9`) for a
+    deeper detail page with how-to steps, related areas and Arranger/To Pat
+    guidance. The MANUAL tab holds the full cheat sheet, and **LoomTrak
+    Academy** teaches in 10 lessons.
 
     [:octicons-arrow-right-24: Help & tutorial](HELP_AND_TUTORIAL.md)
 
@@ -257,7 +259,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Sound Lab](assets/screenshots/soundlab.png) | ![Orders & song settings](assets/screenshots/orders.png) |
 | **Sound Lab** — offline sample designer with live waveform preview | **Orders** — sequence, song settings, engine and export |
 | ![Contextual help](assets/screenshots/context-help.png) | ![WAV export progress](assets/screenshots/wav-export.png) |
-| **Contextual help** — F1 annotated map and numbered guide | **WAV export** — background rendering with safe cancel |
+| **Contextual help** — F1 annotated map, clickable pins, detail pages and shortcuts | **WAV export** — background rendering with safe cancel |
 | ![Audio Monitor & Limiter](assets/screenshots/audio-monitor.png) | ![Guided tutorial](assets/screenshots/tutorial.png) |
 | **Audio Monitor & Limiter** — live DSP/peak meters, ceiling and limiter counters | **LoomTrak Academy** — 10 interactive lessons from welcome to export |
 | ![Visualizer](assets/screenshots/visualizer.png) | ![Lane Source picker](assets/screenshots/lane-picker.png) |

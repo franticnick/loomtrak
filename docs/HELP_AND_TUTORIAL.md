@@ -29,26 +29,43 @@ current screen/dialog without changing anything underneath.
 
 - **SCREEN MAP (left):** a schematic of the current screen/device with numbered
   yellow pins marking each region. Small blocks such as `JAM`, `MSTR`, `PRESETS`
-  or `SLIDERS / -+ / CHIPS` map directly to the numbered guide.
+  or `SLIDERS / -+ / CHIPS` map directly to the numbered guide. **Every pin and
+  guide row is clickable** and has a `>` affordance.
 - **KEY SHORTCUTS (left):** the most useful keys and mouse actions for that
   context, each with a one-line description.
 - **Summary (right):** a one-line tagline and a short paragraph explaining what
   the screen/dialog is for.
 - **Numbered guide (right):** one entry per pin — what the region does, how to
   interact with it, and important details specific to that screen/dialog.
+  Clicking a row (or pressing `1`–`9`) opens its **detail page**.
+- **Detail pages:** each clicked region expands into a deeper article with a
+  **DEEP DIVE** explanation, **HOW TO USE** steps, a **TIP**, a clickable
+  **RELATED AREAS** list, and full topic shortcuts. The Arranger/Matrix detail
+  includes a complete explanation of **To Pat** (baking a slot's lanes into a
+  new unique pattern and clearing overrides). Press `Esc`/`Backspace` to return
+  to the topic map, `Left`/`Right` or the wheel to walk related entries, and
+  `F1` to close the overlay.
 - **Header:** `? CONTEXT HELP - <topic>` with `TOPIC 01/10` (or `/11` when
-  opened over a dialog) on the right.
+  opened over a dialog) on the right. The header shows `(opened from <tab>)`
+  when a dialog is providing the topic, and the overlay always starts from the
+  active tab/dialog.
 - **Footer:** `< PREV`, `NEXT >`, and `CLOSE [F1]`; on screens, **`MANUAL`**
-  and **`TOUR`** shortcuts appear too.
+  and **`TOUR`** shortcuts appear too. Detail pages add **`BACK [Esc]`**; over a
+  dialog a **`TAB HELP`** button switches to the underlying tab's guide without
+  closing the dialog.
 
 ### Opening, navigating and closing
 
 | Action | Keys / controls |
 |---|---|
-| Open help for the current screen | `F1`, top-bar `? F1` |
+| Open help for the current screen/tab | `F1`, top-bar `? F1` |
 | Open help for the current dialog | `F1` while the dialog is open, or click its **`?`** button |
-| Next / previous topic | `Right`/`Down`/`PgDn` or `NEXT >`; `Left`/`Up`/`PgUp` or `< PREV`; mouse wheel |
-| Close help and return | `Esc` or `F1` (or `CLOSE [F1]`) |
+| Next / previous topic (overview) | `Right`/`Down`/`PgDn` or `NEXT >`; `Left`/`Up`/`PgUp` or `< PREV`; mouse wheel |
+| Open a region's detail page | Click a map pin or guide row, or press `1`–`9` |
+| Navigate related details | Click a **RELATED AREAS** row; `Left`/`Right`/`Up`/`Down`/wheel |
+| Back to the topic map | `Esc` or `Backspace`, or **`BACK [Esc]`** |
+| Close help and return | `F1` (closes from map or detail); `Esc` from the topic map; `CLOSE [F1]` |
+| Switch to underlying tab help | **`TAB HELP`** footer button when a dialog provides the topic |
 | Open the full MANUAL screen | `MANUAL` button (available when no dialog is underneath) |
 | Open LoomTrak Academy | `TOUR` button (available when no dialog is underneath) |
 | Cycle through screens | Prev/Next visits Pattern, Instrument, Sample, Orders, Arranger, Jam, GRID, Manual, Tutorial, Visualizer; a dialog topic is appended when help was opened over a dialog |
@@ -56,9 +73,13 @@ current screen/dialog without changing anything underneath.
 - **Your state is preserved.** Opening help over a screen never changes the
   screen; opening help over a dialog keeps the dialog and all unsaved input
   underneath. Closing help returns to it exactly as it was.
-- **Underlying controls are blocked.** Only the help overlay's own buttons are
-  clickable while it is open; MIDI/Launchkey input and piano notes are ignored
-  so nothing is accidentally played or recorded.
+- **Current tab is always respected.** F1 captures the active top tab (even
+  when a dialog is open, the header records `opened from <tab>` and `TAB HELP`
+  jumps to that tab's guide).
+- **Underlying controls are blocked.** Only the help overlay's own controls
+  (map pins, guide rows, related entries and footer buttons) are clickable
+  while it is open; MIDI/Launchkey input and piano notes are ignored so nothing
+  is accidentally played or recorded.
 - **Playback is not stopped.** Contextual help only stops preview voices; song
   playback and recording state stay as they were. Sound Lab and other previews
   are silenced when help opens.

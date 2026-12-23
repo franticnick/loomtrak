@@ -11,7 +11,7 @@ use loomtrak::engine::{
 use loomtrak::midi::{MidiEvent, MidiInputEvent, MidiPortKind};
 use loomtrak::model::*;
 use loomtrak::ui::app::*;
-use loomtrak::ui::context_help::{ContextHelpState, HelpTarget};
+use loomtrak::ui::context_help::{self, ContextHelpState, HelpTarget};
 use loomtrak::ui::fb::{LGREEN, LRED, SCREEN_H, SCREEN_W, YELLOW};
 use loomtrak::ui::fx_assist;
 use loomtrak::ui::layout::{
@@ -4216,8 +4216,10 @@ fn context_help_follows_screen_and_preserves_dialog() {
         (Screen::Orders, HelpTarget::Orders),
         (Screen::Arranger, HelpTarget::Arranger),
         (Screen::Jam, HelpTarget::Jam),
+        (Screen::Grid, HelpTarget::Grid),
         (Screen::Help, HelpTarget::HelpScreen),
         (Screen::Tutorial, HelpTarget::Tutorial),
+        (Screen::Visualizer, HelpTarget::Visualizer),
     ];
     for (scr, target) in screens {
         app.screen = scr;
@@ -4349,6 +4351,118 @@ fn context_help_follows_screen_and_preserves_dialog() {
 }
 
 #[test]
+fn context_help_tracks_clicked_tabs_and_drills_into_details() {
+    let mut app = make_app(build_demo_song());
+    let tabs = [
+        Screen::Pattern,
+        Screen::Instrument,
+        Screen::Sample,
+        Screen::Grid,
+        Screen::Orders,
+        Screen::Arranger,
+        Screen::Jam,
+        Screen::Help,
+        Screen::Visualizer,
+    ];
+    for scr in tabs {
+        app.screen = Screen::Pattern;
+        app.dialog = None;
+        app.context_help = None;
+        assert!(click_spot(&mut app, Action::Tab(scr)), "tab {scr:?}");
+        assert_eq!(app.screen, scr);
+        app.handle_keys(&[Key::F1], false, false);
+        assert_eq!(
+            app.context_help.as_ref().map(|h| h.target),
+            Some(HelpTarget::for_screen(scr)),
+            "F1 must follow clicked tab {scr:?}"
+        );
+        assert_eq!(
+            app.context_help.as_ref().map(|h| h.origin_topic),
+            Some(HelpTarget::for_screen(scr))
+        );
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        assert!(
+            spots.iter().any(|h| h.action == Action::ContextHelpItem(0)),
+            "clickable map/legend details missing for {scr:?}"
+        );
+        assert!(click_spot(&mut app, Action::ContextHelpItem(0)));
+        assert_eq!(
+            app.context_help.as_ref().and_then(|h| h.detail_item),
+            Some(0)
+        );
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        assert!(
+            spots.iter().any(|h| h.action == Action::ContextHelpBack),
+            "detail page missing BACK for {scr:?}"
+        );
+        assert!(spots.iter().any(|h| h.action == Action::ContextHelpItem(1)));
+        assert!(click_spot(&mut app, Action::ContextHelpBack));
+        assert_eq!(app.context_help.as_ref().and_then(|h| h.detail_item), None);
+        app.handle_keys(&[Key::Escape], false, false);
+        assert!(app.context_help.is_none());
+    }
+
+    // Number keys open legend details; arrows/wheel walk related entries;
+    // Escape backs out to the overview, then closes the overlay.
+    app.screen = Screen::Arranger;
+    app.dialog = None;
+    app.context_help = None;
+    app.handle_keys(&[Key::F1], false, false);
+    app.handle_keys(&[Key::Key2], false, false);
+    assert_eq!(
+        app.context_help.as_ref().and_then(|h| h.detail_item),
+        Some(1)
+    );
+    let arr_body = context_help::details(HelpTarget::Arranger)[1].body;
+    assert!(arr_body.contains("TO PAT"));
+    assert!(arr_body.contains("new unique pattern"));
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(
+        app.context_help.as_ref().and_then(|h| h.detail_item),
+        Some(2)
+    );
+    app.handle_mouse(0, 0, false, false, Some((0.0, -1.0)));
+    assert_eq!(
+        app.context_help.as_ref().and_then(|h| h.detail_item),
+        Some(3)
+    );
+    app.handle_keys(&[Key::Escape], false, false);
+    assert_eq!(app.context_help.as_ref().and_then(|h| h.detail_item), None);
+    assert!(app.context_help.is_some());
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.context_help.is_none());
+    app.handle_keys(&[Key::F1], false, false);
+    app.handle_keys(&[Key::Key2], false, false);
+    app.handle_keys(&[Key::F1], false, false);
+    assert!(app.context_help.is_none());
+
+    // A dialog remembers the underlying tab and offers TAB HELP without
+    // closing the dialog.
+    app.screen = Screen::Arranger;
+    app.dialog = None;
+    app.context_help = None;
+    app.open_rename_module();
+    app.handle_keys(&[Key::F1], false, false);
+    let state = app.context_help.as_ref().expect("dialog help open");
+    assert_eq!(state.target, HelpTarget::Prompt);
+    assert_eq!(state.origin_topic, HelpTarget::Arranger);
+    assert!(click_spot(&mut app, Action::ContextHelpOrigin));
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::Arranger)
+    );
+    assert!(matches!(app.dialog, Some(Dialog::Prompt { .. })));
+    assert!(click_spot(&mut app, Action::ContextHelpClose));
+    assert!(matches!(app.dialog, Some(Dialog::Prompt { .. })));
+}
+
+#[test]
 fn every_context_help_topic_renders_and_dialogs_expose_help_button() {
     let mut app = make_app(build_demo_song());
     for &target in HelpTarget::ALL {
@@ -4364,6 +4478,35 @@ fn every_context_help_topic_renders_and_dialogs_expose_help_button() {
             "help overlay controls missing for {target:?}"
         );
         assert!(spots.iter().any(|h| h.action == Action::ContextHelpNext));
+        assert!(
+            spots.iter().any(|h| h.action == Action::ContextHelpItem(0)),
+            "clickable details missing for {target:?}"
+        );
+        let item_count = context_help::topic(target).items.len();
+        for idx in 0..item_count {
+            let mut st = ContextHelpState::new(target);
+            assert!(st.open_item(idx));
+            app.context_help = Some(st);
+            let (frame, spots) = {
+                let eng = app.lock();
+                render::render(&app, &eng)
+            };
+            assert_eq!(frame.px.len(), SCREEN_W * SCREEN_H);
+            assert!(
+                spots.iter().any(|h| h.action == Action::ContextHelpBack),
+                "detail page missing BACK for {target:?} item {idx}"
+            );
+            assert!(
+                spots.iter().any(|h| h.action == Action::ContextHelpClose),
+                "detail page missing CLOSE for {target:?} item {idx}"
+            );
+            assert!(
+                spots
+                    .iter()
+                    .any(|h| h.action == Action::ContextHelpItem(idx)),
+                "detail page missing current related entry for {target:?} item {idx}"
+            );
+        }
     }
     app.context_help = None;
 
@@ -6767,12 +6910,12 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x7ff6_7964_5b6d_6e80),
-        ("help", 0xc8e0_2df0_5878_fa80),
+        ("help", 0xfcb2_cff1_07c0_3dd1),
         ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0xbdd4_eb47_be39_4a15),
+        ("dialog_song_info", 0x7766_19bc_d533_a55c),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
-        ("context_help_pattern", 0x598b_e662_a005_0217),
+        ("context_help_pattern", 0x4774_efd3_5bf0_0783),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();

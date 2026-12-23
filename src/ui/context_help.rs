@@ -141,6 +141,12 @@ pub struct ContextHelpState {
     pub target: HelpTarget,
     /// If help was opened over a dialog, keep that topic in the topic cycle.
     pub dialog_topic: Option<HelpTarget>,
+    /// The top-level tab/screen underneath the help (even when a dialog opened
+    /// it) so help can always show which tab the user came from.
+    pub origin_topic: HelpTarget,
+    /// When set, the overlay shows the deeper detail page for this item index
+    /// of the current topic instead of the screen-map overview.
+    pub detail_item: Option<usize>,
 }
 
 impl ContextHelpState {
@@ -152,7 +158,21 @@ impl ContextHelpState {
             } else {
                 None
             },
+            origin_topic: target,
+            detail_item: None,
         }
+    }
+
+    pub fn nav_label(&self) -> String {
+        if let Some(idx) = self.detail_item {
+            let total = topic(self.target).items.len();
+            return format!("DETAIL {:02}/{:02}", (idx + 1).min(total), total);
+        }
+        format!(
+            "TOPIC {:02}/{:02}",
+            self.position() + 1,
+            self.total_topics()
+        )
     }
 
     fn total_topics(&self) -> usize {
@@ -170,14 +190,6 @@ impl ContextHelpState {
         }
     }
 
-    pub fn nav_label(&self) -> String {
-        format!(
-            "TOPIC {:02}/{:02}",
-            self.position() + 1,
-            self.total_topics()
-        )
-    }
-
     /// Step forward/back through the screen topics (plus the dialog topic when
     /// help was opened over a dialog).
     pub fn step(&mut self, delta: i32) {
@@ -187,7 +199,44 @@ impl ContextHelpState {
             HelpTarget::SCREEN_TOPICS[pos]
         } else {
             self.dialog_topic.unwrap_or(HelpTarget::Pattern)
+        };
+        self.detail_item = None;
+    }
+
+    /// Open the deeper detail page for item `idx` of the current topic.
+    pub fn open_item(&mut self, idx: usize) -> bool {
+        let count = topic(self.target).items.len();
+        if idx < count {
+            self.detail_item = Some(idx);
+            true
+        } else {
+            false
         }
+    }
+
+    /// Return from a detail page to the topic overview. Returns false when no
+    /// detail page was open.
+    pub fn back(&mut self) -> bool {
+        self.detail_item.take().is_some()
+    }
+
+    /// Move between related items while on a detail page (wraps).
+    pub fn step_item(&mut self, delta: i32) -> bool {
+        let Some(idx) = self.detail_item else {
+            return false;
+        };
+        let count = topic(self.target).items.len();
+        if count == 0 {
+            return false;
+        }
+        self.detail_item = Some((idx as i32 + delta).rem_euclid(count as i32) as usize);
+        true
+    }
+
+    /// Return from a dialog/detail view to the active tab's topic.
+    pub fn jump_to_origin(&mut self) {
+        self.target = self.origin_topic;
+        self.detail_item = None;
     }
 }
 
@@ -217,6 +266,17 @@ pub struct HelpBlock {
 pub struct HelpItem {
     pub title: &'static str,
     pub text: &'static str,
+}
+
+/// Deeper explanation shown when a user clicks a map pin or legend entry.
+#[derive(Clone, Copy, Debug)]
+pub struct HelpDetail {
+    /// Extra explanation beyond the short legend text.
+    pub body: &'static str,
+    /// Plain-language steps for using this area.
+    pub steps: &'static [&'static str],
+    /// Short reminder shown at the bottom of the detail page.
+    pub tip: &'static str,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -313,6 +373,95 @@ static PATTERN_KEYS: &[HelpKey] = &[
     k("Ctrl+Z / Y", "Undo / redo (Shift+Z redo)"),
 ];
 
+static PATTERN_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "The top bar is global: PLAY/PTN/STOP, EDIT/REC indicators, MIDI rescan, PAT WAV, colour THEME and ? F1 are available from every editor. Clicking the song title opens the song/folder actions dialog. F1 opens help for the active tab (or dialog), and closing help returns you to the same pattern position.",
+        steps: &[
+            "Press F5 to play the song, F6 the pattern, F7 from the cursor, F8 to stop.",
+            "Use P or Pause to pause/resume in place.",
+            "Click THEME or press Ctrl+Shift+T to cycle colour palettes.",
+            "Click ? F1 or press F1 for help on the current tab.",
+        ],
+        tip: "The status bar right side shows octave, channel, instrument, edit step and EDIT/REC mode.",
+    },
+    HelpDetail {
+        body: "The deck summarises the selected instrument/sample, current pattern and order, speed, BPM, global volume, period engine and oscilloscope. The order buttons (+ - N P- P+) edit the order list; double-clicking an order while playing jumps to it (Song mode).",
+        steps: &[
+            "Use the deck order buttons or F12 Orders to edit the sequence.",
+            "Click the engine badge (XM-LIN / PT-AMI) to switch period behaviour.",
+            "Click the SCOPE box to flip the deck waveform to a mini spectrum.",
+        ],
+        tip: "Deck order preview and transport reflect the active pattern; editing still happens in the tabs.",
+    },
+    HelpDetail {
+        body: "Tabs choose the active editor; the highlighted tab is what F1 explains. Keyboard shortcuts: F2 Pattern, F3 Instrument, F4 Sample, S-F5 GRID (also Ctrl+Shift+B), F12 Orders, Ctrl+Shift+M Arranger/Matrix, Ctrl+J Jam, Ctrl+K Visualizer and F1 help. Switching screens stops any audition preview so a sound cannot loop forever.",
+        steps: &[
+            "Click a tab or use its keyboard shortcut to switch editors.",
+            "Press F1 to get help for the tab you just opened.",
+            "Use PgUp/PgDn or the mouse wheel inside help to browse topics.",
+        ],
+        tip: "A dialog open over a tab takes F1 priority for its own help; TAB HELP returns to the tab guide.",
+    },
+    HelpDetail {
+        body: "Rows are time and columns are channels (eight visible at once; scroll horizontally for more). EDIT (amber border) enters notes while stopped; REC (red) live-records notes while playing. Drag to select a block (edges auto-scroll), click a channel header to select its whole track, and right-click to play the selected block. The playback row follows with centered smooth scrolling and dimmed neighbouring pattern context.",
+        steps: &[
+            "Move with arrows/Tab; type piano keys or hex digits in the cursor cell.",
+            "Hold Shift and drag/arrow to select a block; press Delete to clear it.",
+            "Click a channel header to select that track; right-click plays a selected block.",
+            "Press Enter on a cell to open FX Assist (or Shift+Enter for FX Assist next).",
+        ],
+        tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",
+    },
+    HelpDetail {
+        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD, EDIT/JAZZ, UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID.",
+        steps: &[
+            "Click PLAY SEL to audition just the selected rows/channels.",
+            "Use Ctrl+1-9/0 to change edit step without opening a menu.",
+            "Press Ctrl+H to toggle chord mode; Ctrl+Shift+H cycles chord types.",
+            "Use UNDO/REDO or Ctrl+Z/Ctrl+Y for any pattern edit.",
+        ],
+        tip: "CP sets copy scope (all / note+instrument / note only) for track copy and paste operations.",
+    },
+    HelpDetail {
+        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, and use the + / - buttons to add (blank, WAV, Starter Kit or drum kit) or remove an instrument. Collapsible groups organise slots and stay saved in .loomtrak projects.",
+        steps: &[
+            "Click an instrument row to select it; click again or use the Instrument tab to edit.",
+            "Double-click a row or group to rename it.",
+            "Press Ctrl+Up/Ctrl+Down to step instruments; use +/- to manage slots.",
+            "Use Ctrl+G on a selected range to create collapsible instrument groups.",
+        ],
+        tip: "Sidebar instrument selection also sets which instrument new Pattern notes and GRID paint use.",
+    },
+    HelpDetail {
+        body: "The MIXER sidebar shows per-channel faders (0-200%), VU meters, mute (M) and solo (S), plus the MSTR master strip (default 100%; boost up to 200%). The AUDIO strip shows DSP load, pre-limiter peak and limiter/clip counters and opens the Audio Monitor & Limiter dialog.",
+        steps: &[
+            "Drag a channel or MSTR fader to change playback and export levels.",
+            "Click M or S to mute or solo a channel; click a fader value to reset to 100%.",
+            "Click AUDIO for limiter status, ceiling presets and counters.",
+            "Use the mouse wheel over mixer rows to page channels.",
+        ],
+        tip: "Mixer levels apply to playback, previews and GUI WAV exports, and are captured when export starts.",
+    },
+    HelpDetail {
+        body: "The INSPECTOR shows live state, pattern/channel/selection details, clipboard, playback follow, tool settings and UNDO/REDO buttons with stack counts. Short tips rotate below; it is the quickest place to verify what a shortcut or edit changed.",
+        steps: &[
+            "Click UNDO or REDO (or press Ctrl+Z/Ctrl+Y) and read the action label.",
+            "Check the selection/clipboard lines before pasting or transforming.",
+            "Use the Inspector's follow indicator to see when follow is paused.",
+        ],
+        tip: "Inspector state reflects the current screen and is read-only except for the undo/redo controls.",
+    },
+    HelpDetail {
+        body: "The status bar explains context shortcuts on the left and shows active context on the right (octave, channel, instrument, edit step, EDIT/REC and copy scope). Recent action confirmations, hints and errors appear here; they fade after a few seconds.",
+        steps: &[
+            "Read the left hint for the current screen's mouse and key controls.",
+            "Check the right side for the active octave/channel/instrument before entering notes.",
+            "Watch messages after actions for errors or undo labels.",
+        ],
+        tip: "If a key does nothing, check that the right mode (EDIT vs REC, or dialog focus) is active in the status bar.",
+    },
+];
+
 static INSTRUMENT_BLOCKS: &[HelpBlock] = &[
     b(
         0.00,
@@ -354,6 +503,98 @@ static INSTRUMENT_KEYS: &[HelpKey] = &[
     k("Ctrl+I", "Import WAV sample"),
     k("Ctrl+Up/Down", "Prev / next instrument"),
     k("Space", "Play / stop sample preview"),
+];
+
+static INSTRUMENT_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "Instrument shares the top bar, deck, tabs and sidebar with every editor. F1 explains the active tab or dialog; the deck shows the selected instrument/sample and transport, and the Instrument and Sample tabs flip between envelope/map editing and waveform editing.",
+        steps: &[
+            "Select an instrument in the sidebar or with Ctrl+Up/Ctrl+Down.",
+            "Use the Instrument tab for envelopes/maps and F4 Sample for waveform edits.",
+            "Press F1/Esc to close help and return to the same instrument state.",
+        ],
+        tip: "Clicking an instrument row previews it; F1 never modifies the instrument.",
+    },
+    HelpDetail {
+        body: "The header shows the instrument number/name and a Rename button. VOL and PAN choose which envelope the graph edits, while ON, SUS and LOOP toggle envelope/loop flags. Instrument names persist in projects and export with XM/MOD as supported.",
+        steps: &[
+            "Click Rename or press the rename shortcut to edit the instrument name.",
+            "Choose VOL or PAN before editing envelope points and flags.",
+            "Use ON / SUS / LOOP to enable or disable envelope and loop behaviour.",
+        ],
+        tip: "Flags apply to the selected envelope where relevant; changes are undoable.",
+    },
+    HelpDetail {
+        body: "The envelope graph plots the active volume or pan envelope over ticks. Click empty space to add a point (up to 12), drag a point to move it, and click a point to select it. Delete or right-click removes a point when the envelope has more than two points; the S marker identifies the sustain point.",
+        steps: &[
+            "Select VOL or PAN, then click the graph to add points.",
+            "Drag points to shape time/level; click to select before deleting.",
+            "Press Delete or right-click a point to remove it; Esc cancels dragging.",
+        ],
+        tip: "Envelope edits update the current instrument immediately and are undoable.",
+    },
+    HelpDetail {
+        body: "The fields below the envelope set sustain, loop start/end and fadeout, while the vibrato row sets waveform, sweep, depth and rate. Click a numeric field and type digits; the active field is highlighted and edits clamp to valid ranges.",
+        steps: &[
+            "Click a SUS/LPS/LPE/fadeout field and type a value.",
+            "Choose the vibrato waveform and tune sweep, depth and rate.",
+            "Press Enter to confirm typing or Esc to cancel before switching fields.",
+        ],
+        tip: "Vibrato parameters affect note playback on instruments using the XM engine.",
+    },
+    HelpDetail {
+        body: "The 96-note sample map assigns a sample to every note of the instrument. Click a cell to cycle its sample, drag to paint the selected sample across a range, or press MAP ALL to assign the current sample to all 96 notes. The yellow highlight marks the selected sample in the map.",
+        steps: &[
+            "Select a sample in the sample list first.",
+            "Click or drag notes in the map to assign it; click cycles sample slots.",
+            "Use MAP ALL to map the selected sample across all notes.",
+        ],
+        tip: "The map is saved in .loomtrak projects and converted to XM instrument note/sample mappings on export.",
+    },
+    HelpDetail {
+        body: "The sample list holds up to 16 samples per instrument. Click a row to select and preview it; use Import WAV, New, Delete and Name to manage samples, and New/Dup Ins, Dup Smp and To New Ins for instrument/sample duplication. Sound Lab and Starter Kit open their generators from here.",
+        steps: &[
+            "Click a sample row to select it; Space previews the selected sample.",
+            "Use Import WAV or New to add a sample; Delete removes it (confirmation).",
+            "Duplicate instruments/samples or open Sound Lab/Starter Kit from the action buttons.",
+        ],
+        tip: "Deleting a sample or replacing Starter Kit instruments asks for confirmation and is undoable.",
+    },
+    HelpDetail {
+        body: "Sample properties show the selected sample's volume, finetune, panning, relative note, loop mode, loop start/length and bit depth (8/16-bit). Click a numeric or cycle field to edit it; values clamp to tracker ranges and affect playback/export.",
+        steps: &[
+            "Select the sample you want to tune in the sample list.",
+            "Click a property field and type digits or cycle loop mode/bit depth.",
+            "Preview with piano keys or Space to hear the result.",
+        ],
+        tip: "Changing storage bits is destructive only when applied; edits remain undoable in the session.",
+    },
+    HelpDetail {
+        body: "The sample preview strip draws the selected sample waveform with a moving playhead and shaded loop region. PLAY/Space starts or stops preview; piano keys audition the sample at different pitches; moving the playhead and loop selection updates live as you edit.",
+        steps: &[
+            "Press Space or click PLAY to preview the selected sample.",
+            "Use piano keys to audition pitches; release to stop.",
+            "Watch the waveform lane for the loop region and playhead.",
+        ],
+        tip: "Preview audio uses the selected instrument/sample and mixer levels; switching tabs stops it.",
+    },
+    HelpDetail {
+        body: "The sidebar remains live while Instrument is open: INSTRUMENTS switches/previews instruments and groups, MIXER adjusts channel/master levels with mute/solo, and INSPECTOR shows instrument state and undo/redo. The help overlay sits above without discarding edits.",
+        steps: &[
+            "Click another instrument row to switch editing targets.",
+            "Use +/- to add/remove instruments and Ctrl+G for groups.",
+            "Adjust mixer levels or open AUDIO for limiter settings during editing.",
+        ],
+        tip: "Sidebar selection also determines which instrument receives new Pattern notes.",
+    },
+    HelpDetail {
+        body: "The status bar shows keyboard/mouse hints and recent action messages; the right side reports instrument and sample counts and the active envelope. Confirmations such as sample edits or undo labels appear here.",
+        steps: &[
+            "Read the left hints for envelope and sample-map controls.",
+            "Check the right side for the active instrument/sample and envelope.",
+        ],
+        tip: "The Inspector holds persistent state when the status message fades.",
+    },
 ];
 
 static SAMPLE_BLOCKS: &[HelpBlock] = &[
@@ -421,6 +662,70 @@ static SAMPLE_KEYS: &[HelpKey] = &[
     k("Ctrl+Z / Y", "Undo / redo any edit"),
 ];
 
+static SAMPLE_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "The sample header names the selected sample and exposes the main actions: PLAY/STOP (Space) preview, Sound Lab, Starter Kit, Rename, previous/next sample, Import WAV, New and Delete. The sample number and waveform below update with the selection.",
+        steps: &[
+            "Choose a sample in the sample list or with Left/Right.",
+            "Press Space or click PLAY/STOP to audition it.",
+            "Import a WAV or open Sound Lab to create a new sample.",
+        ],
+        tip: "Select an instrument first in the sidebar/instrument tab; sample actions target that instrument.",
+    },
+    HelpDetail {
+        body: "The top lane sets the loop range by dragging; the middle lane shows the current selection and the waveform is draggable to select a range. Delete clears the selection. Loop and selection markers update the stats and enable the edit operations below.",
+        steps: &[
+            "Drag across the waveform to select frames.",
+            "Drag in the loop lane to set loop start/end.",
+            "Press Delete to clear the selection; use LoopSel/LoopOff buttons for loop edits.",
+        ],
+        tip: "A selection restricts Normalize/Fade/Crop/Silence/Amp operations to the chosen range.",
+    },
+    HelpDetail {
+        body: "Edit operations transform the selected sample (or the whole sample when no range is selected): Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/- and loop actions LoopSel/LoopOff. Each operation is one undoable sample edit; destructive operations ask or report via status.",
+        steps: &[
+            "Select a range or leave none for the whole sample.",
+            "Click an edit button (Normalize, Reverse, Crop, Silence, Fade, Amp).",
+            "Use Undo/Ctrl+Z if the result is not what you wanted.",
+        ],
+        tip: "LoopSel sets the loop from the selection; LoopOff disables looping.",
+    },
+    HelpDetail {
+        body: "Sample parameters include Name, Volume, Finetune, Panning, Relative Note, Loop mode and 8/16-bit storage. Click a field and type digits or cycle choices; values apply to playback, preview and export and are clamped to valid tracker ranges.",
+        steps: &[
+            "Select the sample in the list.",
+            "Click a numeric field and type a value; Enter confirms, Esc cancels.",
+            "Toggle loop mode/bit depth with the field controls.",
+        ],
+        tip: "Relative note shifts playback pitch; Finetune fine-tunes it around C-4.",
+    },
+    HelpDetail {
+        body: "The stats strip reports frame count, duration at C-4, peak/RMS/DC offset, zero crossings, loop details and selection percentage. It updates live as you edit, select or change loop properties.",
+        steps: &[
+            "Check duration and peak/RMS before exporting or normalizing.",
+            "Select a range to see its percentage and verify the edit target.",
+        ],
+        tip: "Use the stats strip to spot silence, clipping or DC offset before pressing Normalize.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live on Sample: INSTRUMENTS switches/previews instruments, MIXER adjusts levels and mute/solo, and INSPECTOR shows sample context and undo/redo. F1 help sits above without losing waveform selection.",
+        steps: &[
+            "Switch instruments from the sidebar or with Ctrl+Up/Ctrl+Down.",
+            "Adjust mixer levels while previewing with Space or piano keys.",
+            "Use Ctrl+Z/Ctrl+Y or Inspector buttons to undo/redo sample edits.",
+        ],
+        tip: "Switching tabs stops any active preview sound.",
+    },
+    HelpDetail {
+        body: "The status bar shows playhead/preview hints and recent edit messages. The waveform itself carries the moving playhead; the right side shows sample/loop/selection stats and active context.",
+        steps: &[
+            "Press Space to preview and watch the playhead on the waveform.",
+            "Check the status line after edits for confirmation or errors.",
+        ],
+        tip: "Piano keys audition the current sample while the Sample tab is active.",
+    },
+];
+
 static ORDERS_BLOCKS: &[HelpBlock] = &[
     b(
         0.00,
@@ -462,6 +767,89 @@ static ORDERS_KEYS: &[HelpKey] = &[
     k("Ctrl+M", "Export ProTracker MOD"),
 ];
 
+static ORDERS_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "Orders shares the top bar, deck, tabs and sidebar with every screen. F12 opens this tab from anywhere; F1 explains whichever tab or dialog you are currently on. Clicking the song title opens song actions (new/open/save/project/export) and the folder picker.",
+        steps: &[
+            "Press F12 or click F12 ORDERS to return to this screen.",
+            "Use the top tabs or keyboard shortcuts to jump to another editor.",
+            "Press F1/Esc to close help and return to Orders untouched.",
+        ],
+        tip: "The status bar and Inspector show the selected order and pattern.",
+    },
+    HelpDetail {
+        body: "The order list is the song sequence: each slot shows its order number, pattern number, row count and event count. * marks the selected slot and > the playing slot. Click or use arrows/PgUp/PgDn to select; double-click while playing jumps to the slot in Song mode (or loops/launches in Pattern/Jam mode).",
+        steps: &[
+            "Select a slot with arrows, PgUp/PgDn, Home/End or click.",
+            "Double-click a slot while playing to jump to it.",
+            "Press Insert to add a slot, Delete to remove, Ctrl+Up/Down to move it.",
+        ],
+        tip: "The order list is shared with the deck at the top of the screen and with Live Jam clips.",
+    },
+    HelpDetail {
+        body: "The Name panel shows the song name and a Rename Module button. XM/MOD store up to 20 characters; native .loomtrak projects keep the full name. Use the module rename prompt or Song Info to edit metadata without touching the pattern data.",
+        steps: &[
+            "Click Rename Module (or use Song Info / the name field) to edit the song name.",
+            "Press Enter to confirm or Esc to cancel the prompt.",
+            "Use Song Info (I) for author/tracker and format details.",
+        ],
+        tip: "Renaming is undoable/recorded in status and does not alter the file until you save.",
+    },
+    HelpDetail {
+        body: "Timing & engine controls the song header: Channels changes module channel count, Speed sets ticks per row, BPM sets tempo, Restart sets the loop-back order and Engine switches the period model (XM linear vs ProTracker Amiga). Changing channels can clamp or drop invalid GRID spans and arranger lanes; the engine choice affects playback/export timing.",
+        steps: &[
+            "Click the +/- steppers or press Left/Right on a selected field to adjust values.",
+            "Click the engine button (or top badge) to toggle XM-LIN / PT-AMI.",
+            "Check the status line for clamp warnings after changing channel count.",
+        ],
+        tip: "XM/MOD files load with the matching engine; switching is saved in .loomtrak projects.",
+    },
+    HelpDetail {
+        body: "Order actions manage sequence length and export entry points: +Ord appends a slot, -Ord removes the selected slot, Up/Down reorder slots, New creates a pattern, and Exp MOD / Exp WAV open exporters. Each order edit is undoable; removing an order does not delete its pattern data.",
+        steps: &[
+            "Press Insert / Ctrl+Delete for add/remove; Ctrl+Up/Down to move an order.",
+            "Click New to create a fresh pattern for the selected slot.",
+            "Use Exp MOD or Exp WAV for file export; use Song Info for summary details.",
+        ],
+        tip: "Removing orders leaves patterns in the module; you can reassign them with Order pattern.",
+    },
+    HelpDetail {
+        body: "The pattern + transport panel assigns which Pxx pattern the selected order plays, adjusts pattern row count, and starts playback (Play Song, Play Pattern, Play From Cursor). Order pattern steppers wrap through existing patterns; Pattern rows changes the selected pattern's length in safe increments.",
+        steps: &[
+            "Select an order, then change Order pattern to point at another Pxx.",
+            "Adjust Pattern rows to shorten/lengthen the pattern (GRID pages follow it).",
+            "Use F5/F6/F7 or the transport buttons to play and stop.",
+        ],
+        tip: "Order pattern changes only the slot's primary pattern; Arranger lanes can override individual channels.",
+    },
+    HelpDetail {
+        body: "Export notes explain the limitations applied when writing ProTracker MOD or WAV: MOD export uses 4 channels, 31 samples, 64-row patterns, 8-bit samples and reports unsupported effects/limits; WAV export renders the live mixer mixdown to 44.1 kHz stereo. XM saving keeps the full model.",
+        steps: &[
+            "Press Ctrl+M or click Exp MOD for a 4-channel MOD export.",
+            "Press F11 or click Exp WAV for a WAV mixdown.",
+            "Read the conversion notes/dialog warnings before confirming overwrite.",
+        ],
+        tip: "Arranger lane overrides are flattened on XM/MOD save; use .loomtrak projects to keep them editable.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live while Orders is open: INSTRUMENTS selects/previews sounds, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR shows selected order/pattern context plus undo/redo. Playing audio continues while you inspect settings.",
+        steps: &[
+            "Click instrument rows to audition sounds or choose the editing slot.",
+            "Adjust mixer faders/M/S, or click AUDIO for limiter diagnostics.",
+            "Use the Inspector to confirm the selected order/pattern before edits.",
+        ],
+        tip: "Mixer and transport changes can be made during playback for auditioning arrangements.",
+    },
+    HelpDetail {
+        body: "The status bar gives hints and recent messages; the right side shows selected order/pattern information. Confirmations from order edits, exports and timing changes appear here, and persistent details live in the Inspector.",
+        steps: &[
+            "Read status confirmations after adding/moving/removing orders.",
+            "Check the right-side order readout before assigning patterns or exporting.",
+        ],
+        tip: "Status hints wrap to the current panel; the Inspector holds persistent order info.",
+    },
+];
+
 static ARRANGER_BLOCKS: &[HelpBlock] = &[
     b(
         0.00,
@@ -486,7 +874,7 @@ static ARRANGER_BLOCKS: &[HelpBlock] = &[
 ];
 static ARRANGER_ITEMS: &[HelpItem] = &[
     i("Top bar / deck / tabs", "Transport, song header, tabs and sidebar remain live while arranging; Ctrl+Shift+M opens Matrix."),
-    i("Arranger actions", "+Slot/-Slot add/remove slots; Up/Down move; Pick edits selected cell; To Pat bakes slot; Save Proj writes .loomtrak."),
+    i("Arranger actions", "+Slot/-Slot add/remove slots; Up/Down move; Pick edits the selected lane; To Pat bakes the slot's lanes into a new pattern; Save Proj writes .loomtrak."),
     i("Matrix grid", "Row = song slot/order, column = channel. Pxx slot's primary pattern; *Pxx borrowed pattern; OFF silenced. Red = playing."),
     i("Channel bar", "< > arrows, track click and thumb drag scroll 8 visible channels of up to 32; shared with the Pattern screen."),
     i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector stay available; F1 help sits above and preserves edits."),
@@ -498,10 +886,68 @@ static ARRANGER_KEYS: &[HelpKey] = &[
     k("Enter / click", "Pick lane source"),
     k("Delete", "Reset cell to Primary"),
     k("O", "Silence lane (OFF)"),
-    k("U", "Bake To Pat (new pattern)"),
+    k("U", "Bake slot as new pattern"),
     k("Ins/Ctrl+Del", "Add / remove slot"),
     k("Ctrl+Up/Down", "Move slot"),
     k("Ctrl+Shift+S", "Save .loomtrak project"),
+];
+
+static ARRANGER_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "The top bar, deck, tabs and sidebar are shared by every editor and stay live while Matrix is open. F1 opens help for the tab or dialog you are currently using; the overlay freezes editing until you close it and then returns you to the exact state underneath.",
+        steps: &[
+            "Use PLAY/PTN/STOP or F5/F6/F8 for transport while arranging.",
+            "Switch editors with the top tabs or F2/F3/F4, S-F5, F12, Ctrl+Shift+M and Ctrl+J.",
+            "Press F1 or Esc to close help without changing the song.",
+        ],
+        tip: "A dialog's ? button opens help for that dialog; TAB HELP jumps to the underlying tab's guide.",
+    },
+    HelpDetail {
+        body: "+Slot inserts a new order slot after the selection (copying its lanes), -Slot removes it, Up/Down reorders slots, and Pick opens the Lane Source picker for the selected cell. TO PAT (U) is 'make unique': it combines the slot's primary pattern with every lane override and OFF lane into a new unique pattern, assigns that pattern to the slot and clears the slot's overrides. Save Proj writes the native .loomtrak project with the non-destructive matrix intact.",
+        steps: &[
+            "Select a lane and press Enter or click it to choose Primary, OFF or a borrowed pattern.",
+            "To bake a slot: select it, check its lanes, then press U or click To Pat. The status line names the new Pxx pattern.",
+            "To Pat is undoable with Ctrl+Z and needs a free pattern slot (limit 256).",
+            "Use Save Proj / Ctrl+Shift+S instead when you want to keep the lane overrides editable later.",
+        ],
+        tip: "To Pat changes only the selected slot; with no overrides it still creates an independent copy of the primary pattern. XM/MOD export flattens lanes automatically, so To Pat is for editing the baked result in Pattern.",
+    },
+    HelpDetail {
+        body: "Each row is a song slot (order) and each column is a channel lane. Pxx means the channel plays the slot's primary pattern (the pattern edited in Pattern and assigned to the slot's order); *Pxx borrows that channel column from another pattern; OFF silences the channel in this slot. The playing slot is highlighted red. Slot length follows the primary pattern: shorter sources read as empty rows and longer ones are clipped.",
+        steps: &[
+            "Choose a slot with Up/Down and a channel with Left/Right or Tab.",
+            "Press Enter or click a cell to open the Lane Source picker for that cell.",
+            "Press Delete to reset the lane to Primary, or O to toggle OFF/Primary.",
+            "Edit the primary pattern in Pattern; use lane overrides only for per-slot changes.",
+        ],
+        tip: "Lanes reuse columns non-destructively: one drum pattern can back many slots while a single lead lane changes.",
+    },
+    HelpDetail {
+        body: "The shared channel bar below the grid scrolls the visible channel window (8 channels at a time, up to 32). The < and > arrows page channels, clicking a track selects it and dragging the thumb scrolls continuously. Pattern and GRID use the same channel cursor, so moving here also changes the channel targeted by channel-wide Pattern/GRID actions.",
+        steps: &[
+            "Click the < or > buttons to page through channels.",
+            "Click a channel track number or drag the scrollbar thumb.",
+            "Use a horizontal wheel/trackpad gesture or Shift+wheel over the grid.",
+        ],
+        tip: "Moving the cursor past the visible edge channels also makes the channel bar follow the selection.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live in Matrix: INSTRUMENTS previews and selects sounds, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR reports the selected slot, primary pattern, active lane and undo/redo buttons. The sidebar is never frozen by the matrix itself; only the F1 help overlay sits above it while open.",
+        steps: &[
+            "Click an instrument row to select or preview it.",
+            "Drag mixer faders or click M/S to mute or solo channels during playback.",
+            "Use UNDO/REDO in the Inspector or Ctrl+Z/Ctrl+Y for slot and lane edits.",
+        ],
+        tip: "Mixer levels are playback/export settings; lane source overrides belong to the .loomtrak arranger matrix.",
+    },
+    HelpDetail {
+        body: "The status bar shows short hints and the result of the last action (for example materializing a slot or saving a project). The Inspector repeats persistent context: selected slot, its primary pattern, the current lane source and the store format.",
+        steps: &[
+            "Read the status line after actions for confirmations or error messages.",
+            "Use the Inspector for persistent slot/lane details once a status message fades.",
+        ],
+        tip: "F1 help never edits your song; closing it restores the same slot, cursor and lanes.",
+    },
 ];
 
 static JAM_BLOCKS: &[HelpBlock] = &[
@@ -513,17 +959,19 @@ static JAM_BLOCKS: &[HelpBlock] = &[
         "TOP BAR / DECK / TABS",
         Tone::Header,
     ),
-    b(0.00, 0.21, 0.57, 0.72, "4x10 CLIP GRID", Tone::Panel),
-    b(0.585, 0.21, 0.125, 0.68, "JAM", Tone::Accent),
+    b(0.00, 0.21, 0.53, 0.72, "4x10 CLIP GRID", Tone::Panel),
+    b(0.55, 0.21, 0.164, 0.36, "JAM", Tone::Accent),
+    b(0.55, 0.59, 0.164, 0.30, "SCALE", Tone::Panel),
     b(0.715, 0.00, 0.285, 0.93, "SIDEBAR", Tone::Sidebar),
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static JAM_ITEMS: &[HelpItem] = &[
     i("Top bar / deck / tabs", "Transport, song header and tabs; Ctrl+J opens Jam from anywhere outside a dialog."),
     i("Clip grid", "40 clips/page = song orders/slots. Click queues the clip for the next pattern boundary; Shift+click launches now."),
-    i("Jam panel", "STATE/CLIP/NEXT readout, PLAY/STOP, page << >>, scale lock/root/scale and current preview note; tips at the bottom."),
+    i("Jam panel", "STATE/CLIP/NEXT readout, PLAY/STOP, page << >> and current preview note; tips at the bottom."),
     i("Scale lock", "LOCK snaps piano-key previews to root + scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj); octave is shared."),
-    i("Sidebar & status", "Instruments, Mixer and Inspector stay live; status shows hints and selected clip/scale summary."),
+    i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector stay live while Jam plays."),
+    i("Status bar", "Hints and messages; selected clip/scale summary."),
 ];
 static JAM_KEYS: &[HelpKey] = &[
     k("Space", "Play selected / stop Jam"),
@@ -533,6 +981,62 @@ static JAM_KEYS: &[HelpKey] = &[
     k("Click / Shift", "Queue / launch immediately"),
     k("Piano keys", "Preview in scale (LOCK)"),
     k("Ctrl+J", "Open Live Jam"),
+];
+
+static JAM_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "Live Jam shares the top bar, song header and tabs with every editor; Ctrl+J opens it from anywhere outside a dialog. F1 explains the active tab or dialog. The sidebar stays live for choosing instruments and adjusting mixer levels while clips play.",
+        steps: &[
+            "Press Ctrl+J or click JAM to enter Live Jam.",
+            "Use Space to start/stop Jam and Enter to launch the selected clip.",
+            "Switch tabs to edit patterns/instruments; playback continues where applicable.",
+        ],
+        tip: "F1 help freezes clip interactions until closed and preserves the selected clip/page.",
+    },
+    HelpDetail {
+        body: "The clip grid shows 40 clips per page, one per song order/slot, with order, pattern, row and event information. Clicking queues a clip to start at the next pattern boundary; Shift+click launches it immediately. Highlighted cells show the playing and queued states so you can plan transitions.",
+        steps: &[
+            "Choose a clip with arrows or click.",
+            "Click to queue it, or Shift+click to launch immediately.",
+            "Use Left/Right or page buttons to move between clip pages.",
+        ],
+        tip: "Clips follow arranger slot resolution, so lane overrides are heard in Jam and exports.",
+    },
+    HelpDetail {
+        body: "The Jam panel summarises STATE, CLIP and NEXT, with PLAY/STOP, page << / >> and the current preview note. Tips below explain mouse/queue behaviour and the selected clip's context; scale-lock controls sit beside it in the panel.",
+        steps: &[
+            "Use PLAY/STOP or Space to control Jam transport.",
+            "Page through clips with << / >> or Left/Right.",
+            "Read NEXT to see which queued clip starts at the next boundary.",
+        ],
+        tip: "Queueing another clip before the boundary replaces the pending NEXT clip.",
+    },
+    HelpDetail {
+        body: "Scale lock snaps piano-key previews in Jam to the chosen root and scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj) using the shared octave. Toggle LOCK on/off, choose root/scale with the panel controls, and watch the preview note readout.",
+        steps: &[
+            "Enable LOCK and pick a root/scale.",
+            "Use [ / ] or the octave controls to shift the shared octave.",
+            "Play piano keys to hear only notes in the selected scale.",
+        ],
+        tip: "Scale lock affects Jam auditions; it does not rewrite existing pattern notes.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live in Jam: INSTRUMENTS selects/previews sounds, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR shows selected clip/scale context plus undo/redo.",
+        steps: &[
+            "Click an instrument row to select it for editing/preview.",
+            "Adjust mixer faders or mute/solo channels while Jam plays.",
+            "Use Inspector undo/redo for edits made while auditioning.",
+        ],
+        tip: "Mixer changes take effect immediately during Jam playback.",
+    },
+    HelpDetail {
+        body: "The status bar reports hints and the selected clip/scale summary; queue, launch and edit confirmations appear here as short messages.",
+        steps: &[
+            "Read the status line after queueing/launching clips.",
+            "Check the selected clip/scale readout before switching pages.",
+        ],
+        tip: "The Jam panel repeats the persistent STATE/CLIP/NEXT state.",
+    },
 ];
 
 static GRID_BLOCKS: &[HelpBlock] = &[
@@ -551,10 +1055,10 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: < >/AUTO + group/kit (non-destructive). Editor: < >/Tab switch GRID; +COL/-LAST, PICK, NOTE, ROOT, FX, pages, NEW PAT, PLAY PAT."),
-    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click opens the SOUND PALETTE popup (hover preview, click picks, Esc/right-click/outside closes). Click/drag paints sound colors; lit cells and headers take the instrument color."),
-    i("Rhythm tools", "Ctrl+E generator (Euclid/random), Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror, Ctrl+D duplicate. Copy/cut/paste and transforms carry note+instrument+velocity+FX."),
-    i("Paint, note, FX", "NOTE opens pitch+scale picker (ROOT/SCALE/OCT, hover preview, AUTO=root, OFF=key-off); piano keys snap. FX/Shift+Enter opens FX Assist with draft audio preview (Space test, auto on change); cells show FX codes. Click selects/paints/repaints; double-click clears."),
+    i("GRID controls", "Setup: < >/AUTO + group/kit (non-destructive). Editor: < >/Tab switch GRID; +COL/-LAST, PICK, NOTE (root/scale/OFF picker), ROOT, FX (Assist with draft preview), pages, NEW PAT, PLAY PAT."),
+    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click SOUND PALETTE (hover preview, click picks); click/drag paints colors, double-click clears. Ctrl+E generator (Euclid/random), Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror, Ctrl+D duplicate; copy/paste/transforms carry note+instrument+velocity+FX."),
+    i("Sidebar", "Normal instrument list: INSTRUMENTS selects/previews and manages slots/groups, MIXER adjusts levels with mute/solo, INSPECTOR shows GRID state and undo/redo."),
+    i("Status bar", "Hints and recent messages (painting, palette, FX, column edits); Inspector shows active GRID, page, cursor and paint/note/scale context."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
@@ -566,6 +1070,56 @@ static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+E", "Euclid / random generator"),
     k("Ctrl+Up/Dn F O", "Rotate / flip / invert block"),
     k("Ctrl+C / X / V", "Copy/cut/paste; click places"),
+];
+
+static GRID_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "GRID shares the transport, song header and tabs with every editor. Open it with Shift+F5, Ctrl+Shift+B or the S-F5 GRID tab; F1 follows whichever tab is active. The sidebar returns to the normal instrument list while GRID is open; right-click inside the grid opens the floating SOUND PALETTE instead of a context menu.",
+        steps: &[
+            "Press Shift+F5 or click the S-F5 GRID tab.",
+            "Create a GRID from a setup group or one of the five default kits.",
+            "Switch between existing GRID instruments with < > or Tab in the editor header.",
+        ],
+        tip: "F1 help freezes GRID editing; close it with F1 or Esc to return to the same cursor and popup state.",
+    },
+    HelpDetail {
+        body: "In setup, GRID CHANNELS < > / AUTO chooses the start channel; clicking a sidebar group or a default kit attaches a non-destructive GRID over consecutive channels without clearing existing pattern data. In the editor the control strip offers column/page navigation, PICK (column default instrument), NOTE (root/scale/octave picker with hover audition, AUTO=column root and OFF key-off), ROOT (column default note), FX (FX Assist for the selected cell with non-destructive draft audio preview: auto on change, TEST/Space loop), +COL/-LAST, page buttons and NEW PAT/PLAY PAT.",
+        steps: &[
+            "Use < / > or Left/Right in setup to choose CHxx; Home resets to AUTO append.",
+            "Click PICK / a column header to change its default instrument, or NOTE to pick pitch/key/scale/OFF.",
+            "Press FX or Shift+Enter for effects with draft preview; Apply Next walks GRID steps.",
+            "Use +COL / -LAST to grow or detach the rightmost column without deleting data.",
+        ],
+        tip: "+ COL uses the active palette paint color when set; key/scale and FX badges follow GRID data.",
+    },
+    HelpDetail {
+        body: "Columns map 1:1 to consecutive channels and rows run top-to-bottom in 16-step pages. Any real note in a channel cell appears as a lit step, colored by its instrument slot. Right-click opens the floating SOUND PALETTE popup: hover a swatch to audition, click to select that paint color and close. Clicking an off cell paints; a matching lit cell selects/keeps; a different color/pitch repaints while keeping velocity/FX; double-click clears; dragging paints one undo step. Rhythm tools target the selected block or current column: Ctrl+E opens EUCLIDEAN/RANDOM FILL, Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror and Ctrl+D duplicates to the next page; transforms carry note, instrument, velocity and FX.",
+        steps: &[
+            "Right-click the grid, hover a swatch to preview, click to pick the paint color.",
+            "Click/drag cells to paint; click a matching cell to keep; double-click clears.",
+            "Shift+drag a block, then Ctrl+E generator or Ctrl+Up/Down, F, O, Ctrl+Left/Right.",
+            "Press Ctrl+D to copy the block to the next page; horizontal wheel scrolls columns.",
+        ],
+        tip: "Existing notes in the channel span show as steps even if created in Pattern; every rhythm operation is undoable.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live on GRID with the normal instrument list: INSTRUMENTS selects/previews sounds and manages slots/groups, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR shows GRID state plus undo/redo. The SOUND PALETTE is a floating popup over the grid, not the sidebar; right-click the grid to open it.",
+        steps: &[
+            "Click an instrument row to select it or audition it.",
+            "+ / - add or remove instruments; Ctrl+G manages instrument groups.",
+            "Adjust mixer levels or use Inspector undo/redo while editing.",
+        ],
+        tip: "Sidebar instrument selection is the fallback for + COL when no palette paint color is active.",
+    },
+    HelpDetail {
+        body: "The status bar shows GRID hints and recent action messages (painting, palette choice, FX apply, column add/remove). The Inspector shows active GRID, page, cursor and paint/note/scale context, and the right-side status repeats current GRID/cursor info.",
+        steps: &[
+            "Read the left hints for current GRID setup/editor controls.",
+            "Check the status line after painting, FX Apply or column edits.",
+            "Use the Inspector for persistent GRID name, page and column details.",
+        ],
+        tip: "F1 help never edits GRID; closing returns to the same cursor, page and popups.",
+    },
 ];
 
 static VIS_BLOCKS: &[HelpBlock] = &[
@@ -596,6 +1150,59 @@ static VIS_KEYS: &[HelpKey] = &[
     k("Click scope", "Mute / unmute channel"),
     k("Click SCOPE", "Deck waveform / spectrum"),
     k("F5 / F8", "Play song / stop"),
+];
+
+static VIS_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "The Visualizer uses the shared top bar, song header, tabs and transport; Ctrl+K opens it from anywhere outside a dialog. Click the deck SCOPE box to flip the waveform to a mini spectrum. F1 help follows the active tab like everywhere else.",
+        steps: &[
+            "Press Ctrl+K or click VIS to open the Visualizer.",
+            "Click the deck SCOPE box to switch waveform/spectrum.",
+            "Switch tabs to edit while playback continues.",
+        ],
+        tip: "The visualizer is read-only diagnostics; F1 help pauses interaction until closed.",
+    },
+    HelpDetail {
+        body: "Each channel has a triggered oscilloscope showing post-volume signal with auto-gain. Clicking a scope toggles mute/unmute for that channel; the cursor channel has a brighter frame so you can identify lanes across the screen.",
+        steps: &[
+            "Play the song so scopes trigger on notes.",
+            "Click a channel scope to mute or unmute it.",
+            "Move the channel cursor to highlight a lane's frame.",
+        ],
+        tip: "Mute state is shared with the mixer M buttons.",
+    },
+    HelpDetail {
+        body: "The spectrum is a 40-band LED analyzer covering roughly 30 Hz to 18 kHz using a 2048-point FFT with +3 dB/octave tilt and falling white peak caps. It shows the full mix energy and decays smoothly after transients.",
+        steps: &[
+            "Watch low/mid/high bands while playing to balance a mix.",
+            "Use peak caps to spot resonant or overly bright bands.",
+        ],
+        tip: "The deck mini spectrum uses the same analysis data in a compact strip.",
+    },
+    HelpDetail {
+        body: "The stereo vectorscope draws mid/side stereo content: mono material forms a vertical line, wide stereo spreads out, and inverted phase leans horizontally. The COR meter reads +1 for mono, about 0 for wide stereo and -1 for out-of-phase content.",
+        steps: &[
+            "Check the COR readout and shape while playing.",
+            "Investigate distortion or very wide shapes if COR drops near negative values.",
+        ],
+        tip: "A mostly vertical shape is normal for mono drum samples; wide pads spread the trace.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live on Visualizer: INSTRUMENTS selects/previews sounds, MIXER adjusts channel/master levels with mute/solo, and INSPECTOR shows stereo correlation and channel count plus undo/redo. Changes update the scopes immediately.",
+        steps: &[
+            "Drag mixer faders or press M/S to see scope/spectrum changes.",
+            "Use the Inspector to read correlation and channel count.",
+        ],
+        tip: "Muting a channel removes it from the mix display as well as audio.",
+    },
+    HelpDetail {
+        body: "The status bar shows visualizer hints and messages; stereo correlation is repeated on the right side along with active context. It updates live with playback.",
+        steps: &[
+            "Read the right-side COR value for a numeric phase check.",
+            "Watch status messages when changing mixer/mute state.",
+        ],
+        tip: "Peak caps and meters settle over a few frames after stopping playback.",
+    },
 ];
 
 static HELP_BLOCKS: &[HelpBlock] = &[
@@ -629,6 +1236,54 @@ static HELP_KEYS: &[HelpKey] = &[
     k("Ctrl+M", "Export ProTracker MOD"),
     k("Esc", "Stop / close / back to Pattern"),
     k("Ctrl+Shift+W/R", "Pattern WAV / rescan MIDI"),
+];
+
+static HELP_SCREEN_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "MANUAL is the full-screen cheat sheet tab. The top bar/tabs remain available: click another tab or press F2-F4/F12/S-F5/Ctrl+Shift+M/Ctrl+J to leave the manual for an editor. F1 opens contextual visual help for whatever tab or dialog is active.",
+        steps: &[
+            "Use top tabs or function shortcuts to switch editors.",
+            "Press F1 on any tab to open its contextual map and detail pages.",
+            "Use the overlay's MANUAL button to return to this cheat sheet.",
+        ],
+        tip: "The active tab is always highlighted; F1 help starts with that tab's topic.",
+    },
+    HelpDetail {
+        body: "The left manual columns cover global keys, mouse/window tips, sidebar mixer and MSTR controls, pattern block tips, and engine/export notes. Sections are ordered from global navigation to specialized pattern editing.",
+        steps: &[
+            "Scan GLOBAL KEYS for transport, file and clipboard shortcuts.",
+            "Use WINDOW & SIDEBAR for mouse, mixer and MSTR behaviour.",
+            "Check ENGINE & EXPORT before saving MOD/exporting WAV.",
+        ],
+        tip: "For task-specific help, press F1 rather than reading the whole manual.",
+    },
+    HelpDetail {
+        body: "The right manual columns list Pattern editor shortcuts, low/high piano key mappings, volume-column commands and effect letters, plus Live Jam and sample-editor operations. Effect letters include the XM effect commands accepted in pattern cells.",
+        steps: &[
+            "Find piano mappings for entering notes by computer keyboard.",
+            "Use VOLUME COLUMN COMMANDS for set-volume/slide/pan shortcuts.",
+            "Look up effect letters and example bytes before entering hex effects.",
+        ],
+        tip: "FX Assist (Enter on a cell) lets you choose effects by name without memorizing hex.",
+    },
+    HelpDetail {
+        body: "The sidebar remains visible on MANUAL: INSTRUMENTS lists slots, MIXER shows channel/master faders and AUDIO diagnostics, and INSPECTOR reports state plus undo/redo. Contextual help overlays above the screen and preserves everything underneath.",
+        steps: &[
+            "Click an instrument to select/preview it without leaving the manual.",
+            "Use mixer controls or open AUDIO for limiter information.",
+            "Press F1 for contextual help and close it to return to the manual.",
+        ],
+        tip: "Sidebar interactions work the same on the manual screen as in editors.",
+    },
+    HelpDetail {
+        body: "The status bar shows hints and messages, including help shortcuts. Press F1 or click ? F1 on any screen/dialog for the visual contextual guide; inside the guided overlay click any map pin or legend row to open a deeper detail page.",
+        steps: &[
+            "Press F1 on any tab/dialog for its contextual map.",
+            "Click pins/rows or press 1-9 to open detail pages.",
+            "Use Esc to step back from detail to map; F1 closes help.",
+        ],
+        tip: "Help is read-only: closing it returns you to the same song state.",
+    },
 ];
 
 static TUTORIAL_BLOCKS: &[HelpBlock] = &[
@@ -673,6 +1328,52 @@ static TUTORIAL_KEYS: &[HelpKey] = &[
     k("Home / End", "First / last lesson"),
     k("Esc", "Exit tour to Pattern"),
     k("F1", "Contextual help for this screen"),
+];
+
+static TUTORIAL_DETAILS: &[HelpDetail] = &[
+    HelpDetail {
+        body: "LoomTrak Academy keeps the transport, editors and sidebar reachable while you follow the tour. Ctrl+T opens the tour or returns to the same lesson; F1 explains the tutorial screen. The tour remembers progress while the app stays open.",
+        steps: &[
+            "Press Ctrl+T to open or resume the tour.",
+            "Use OPEN targets to jump to the described editor.",
+            "Press Esc to exit back to Pattern.",
+        ],
+        tip: "After jumping to an editor, Ctrl+T returns you to the remembered lesson.",
+    },
+    HelpDetail {
+        body: "The lesson card shows the title, a plain-language explanation, a TRY IT checklist and a KEYS strip. OPEN <screen> jumps directly to the editor the lesson describes so you can practise immediately.",
+        steps: &[
+            "Read the lesson and try the TRY IT items.",
+            "Press OPEN to jump to the suggested editor.",
+            "Return with Ctrl+T to continue the tour.",
+        ],
+        tip: "Lessons are numbered and show progress across the top of the card.",
+    },
+    HelpDetail {
+        body: "Footer controls move between lessons: PREV/NEXT or Left/Right (also Up/Down, PgUp/PgDn), Enter/Space advances, Home/End jump to first/last and EXIT TOUR or Esc returns to Pattern. OPEN opens the linked editor.",
+        steps: &[
+            "Use Left/Right or PREV/NEXT to step lessons.",
+            "Press Home/End for first/last lesson.",
+            "Click EXIT TOUR or press Esc to leave the tour.",
+        ],
+        tip: "Finishing the last lesson returns to Pattern with a completion status.",
+    },
+    HelpDetail {
+        body: "The sidebar stays live during the tour: INSTRUMENTS previews/selects sounds, MIXER adjusts playback levels and INSPECTOR shows state plus undo/redo. Contextual help overlays above and does not interrupt lesson progress.",
+        steps: &[
+            "Try instrument previews or mixer changes during a lesson.",
+            "Open F1 help on the lesson card for screen-specific context.",
+        ],
+        tip: "Tutorial progress is separate from undo history; sidebar actions work normally.",
+    },
+    HelpDetail {
+        body: "The status bar shows hints and navigation reminders for the tour. Lesson progress is remembered while LoomTrak stays open, and completion/finish messages appear here.",
+        steps: &[
+            "Check the footer/status hints for lesson navigation keys.",
+            "Use F1 if lesson controls are unclear.",
+        ],
+        tip: "Closing the app ends the current tutorial progress; reopen with Ctrl+T.",
+    },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1420,6 +2121,29 @@ fn tone_colors(tone: Tone) -> (u32, u32, u32) {
     }
 }
 
+/// Hand-written deeper help pages for the selected topics. Topics without an
+/// entry fall back to a generated detail page with the legend text, screen
+/// summary, shortcuts and related entries.
+pub fn details(target: HelpTarget) -> &'static [HelpDetail] {
+    match target {
+        HelpTarget::Pattern => PATTERN_DETAILS,
+        HelpTarget::Instrument => INSTRUMENT_DETAILS,
+        HelpTarget::Sample => SAMPLE_DETAILS,
+        HelpTarget::Orders => ORDERS_DETAILS,
+        HelpTarget::Arranger => ARRANGER_DETAILS,
+        HelpTarget::Jam => JAM_DETAILS,
+        HelpTarget::Grid => GRID_DETAILS,
+        HelpTarget::HelpScreen => HELP_SCREEN_DETAILS,
+        HelpTarget::Tutorial => TUTORIAL_DETAILS,
+        HelpTarget::Visualizer => VIS_DETAILS,
+        _ => &[],
+    }
+}
+
+fn detail_for(target: HelpTarget, item: usize) -> Option<&'static HelpDetail> {
+    details(target).get(item)
+}
+
 fn draw_map_block(
     f: &mut Frame,
     map_x: i32,
@@ -1428,6 +2152,7 @@ fn draw_map_block(
     map_h: i32,
     block: &HelpBlock,
     num: usize,
+    spots: &mut Vec<Hotspot>,
 ) {
     let bx = map_x + (block.x * map_w as f32).round() as i32;
     let by = map_y + (block.y * map_h as f32).round() as i32;
@@ -1466,6 +2191,278 @@ fn draw_map_block(
         let ty = by + (bh - 8) / 2;
         f.text_lim(tx, ty, block.label, text_col, avail);
     }
+    spot(
+        spots,
+        bx,
+        by,
+        bw,
+        bh,
+        Action::ContextHelpItem(num.saturating_sub(1)),
+    );
+}
+
+fn draw_footer(
+    f: &mut Frame,
+    app: &App,
+    state: &ContextHelpState,
+    x: i32,
+    fy: i32,
+    spots: &mut Vec<Hotspot>,
+    tip: &str,
+    back: bool,
+) {
+    let mut left = x + 12;
+    let back_w = 86;
+    if back && state.detail_item.is_some() {
+        f.button(left, fy, back_w, 18, "BACK [Esc]", WHITE, 0x000066, true);
+        spot(spots, left, fy, back_w, 18, Action::ContextHelpBack);
+        left += back_w + 6;
+    }
+    f.button(left, fy, 68, 18, "< PREV", WHITE, 0x000066, false);
+    spot(spots, left, fy, 68, 18, Action::ContextHelpPrev);
+    left += 74;
+    f.button(left, fy, 68, 18, "NEXT >", WHITE, 0x000066, false);
+    spot(spots, left, fy, 68, 18, Action::ContextHelpNext);
+    left += 74;
+
+    let mut right = x + MODAL_W - 12;
+    let close_w = 92;
+    right -= close_w;
+    f.button(right, fy, close_w, 18, "CLOSE [F1]", WHITE, 0x000066, false);
+    spot(spots, right, fy, close_w, 18, Action::ContextHelpClose);
+
+    if app.dialog.is_none() {
+        let manual_w = 76;
+        right -= 6 + manual_w;
+        f.button(right, fy, manual_w, 18, "MANUAL", WHITE, 0x000066, false);
+        spot(spots, right, fy, manual_w, 18, Action::ContextHelpFull);
+        let tour_w = 62;
+        right -= 6 + tour_w;
+        f.button(right, fy, tour_w, 18, "TOUR", WHITE, 0x000066, false);
+        spot(spots, right, fy, tour_w, 18, Action::ContextHelpTour);
+    } else if state.origin_topic != state.target {
+        let tab_w = 82;
+        right -= 6 + tab_w;
+        f.button(right, fy, tab_w, 18, "TAB HELP", WHITE, 0x000066, false);
+        spot(spots, right, fy, tab_w, 18, Action::ContextHelpOrigin);
+    }
+    let tip_x = left + 6;
+    let tip_chars = ((right - 8 - tip_x) / 8).max(8) as usize;
+    f.text_lim(tip_x, fy + 5, tip, 0x6688AA, tip_chars);
+}
+
+fn draw_detail(
+    f: &mut Frame,
+    app: &App,
+    state: &ContextHelpState,
+    item_idx: usize,
+    x: i32,
+    y: i32,
+    spots: &mut Vec<Hotspot>,
+) {
+    let page = topic(state.target);
+    let Some(item) = page.items.get(item_idx) else {
+        return;
+    };
+    let detail = detail_for(state.target, item_idx);
+
+    // Header.
+    f.fill(x + 3, y + 3, MODAL_W, MODAL_H, BLACK);
+    f.fill(x, y, MODAL_W, MODAL_H, PANEL_BG);
+    f.rect(x, y, MODAL_W, MODAL_H, WHITE);
+    f.fill(x + 1, y + 1, MODAL_W - 2, 15, PANEL_HEAD);
+    let head = format!("? HELP DETAIL  -  {}  >  {}", page.title, item.title);
+    f.text_lim(x + 8, y + 4, &head, YELLOW, ((MODAL_W - 170) / 8) as usize);
+    let nav = state.nav_label();
+    f.text(
+        x + MODAL_W - 10 - nav.chars().count() as i32 * 8,
+        y + 4,
+        &nav,
+        LCYAN,
+    );
+    f.hline(x + 1, y + 16, MODAL_W - 2, PANEL_LINE);
+
+    let lx = x + 12;
+    let lw = 584;
+    let rx = x + 12 + lw + 12;
+    let rw = MODAL_W - 24 - lw - 12;
+    let footer_y = y + MODAL_H - 34;
+    let content_limit = footer_y - 6;
+
+    // ---- Left column: article -------------------------------------------
+    let mut cy = y + 24;
+    let from_tab = if state.origin_topic == state.target {
+        String::new()
+    } else {
+        format!("  |  TAB: {}", topic(state.origin_topic).title)
+    };
+    f.text_lim(
+        lx,
+        cy,
+        &format!("{}  >  {}{}", page.title, item.title, from_tab),
+        LBLUE,
+        (lw / 8) as usize,
+    );
+    cy += 14;
+    if item.title.chars().count() <= 34 {
+        f.text_scaled(lx, cy, item.title, YELLOW, 2);
+        cy += 22;
+    } else {
+        f.text(lx, cy, item.title, YELLOW);
+        cy += 12;
+    }
+    f.hline(lx, cy, lw, PANEL_LINE_DIM);
+    cy += 8;
+
+    let max_chars = (lw / 8) as usize - 2;
+    let line_h = 10;
+    // Lead description (same short text as the overview legend).
+    for line in wrap_text(item.text, max_chars) {
+        if cy + line_h > content_limit {
+            break;
+        }
+        f.text(lx, cy, &line, WHITE);
+        cy += line_h;
+    }
+    cy += 5;
+
+    if let Some(det) = detail {
+        f.text(lx, cy, "DEEP DIVE", LBLUE);
+        cy += 12;
+        for line in wrap_text(det.body, max_chars) {
+            if cy + line_h > content_limit {
+                break;
+            }
+            f.text(lx, cy, &line, LGRAY);
+            cy += line_h;
+        }
+        cy += 6;
+
+        if !det.steps.is_empty() && cy + 12 < content_limit {
+            f.text(lx, cy, "HOW TO USE", LBLUE);
+            cy += 12;
+            for (idx, step) in det.steps.iter().enumerate() {
+                let prefix = format!("{}. ", idx + 1);
+                let wrapped = wrap_text(step, max_chars - 3);
+                for (line_idx, line) in wrapped.iter().enumerate() {
+                    if cy + line_h > content_limit {
+                        break;
+                    }
+                    if line_idx == 0 {
+                        f.text(lx, cy, &prefix, YELLOW);
+                    }
+                    f.text(lx + 24, cy, line, LCYAN);
+                    cy += line_h;
+                }
+                cy += 2;
+            }
+        }
+        cy += 4;
+        if !det.tip.is_empty() && cy + 12 < content_limit {
+            f.text(lx, cy, "TIP", YELLOW);
+            cy += 12;
+            for line in wrap_text(det.tip, max_chars) {
+                if cy + line_h > content_limit {
+                    break;
+                }
+                f.text(lx, cy, &line, YELLOW);
+                cy += line_h;
+            }
+        }
+    } else {
+        let about = if state.target.is_dialog() {
+            "ABOUT THIS DIALOG"
+        } else {
+            "ABOUT THIS SCREEN"
+        };
+        f.text(lx, cy, about, LBLUE);
+        cy += 12;
+        for line in wrap_text(page.summary, max_chars) {
+            if cy + line_h > content_limit {
+                break;
+            }
+            f.text(lx, cy, &line, LGRAY);
+            cy += line_h;
+        }
+        cy += 8;
+        f.text_lim(
+            lx,
+            cy,
+            "Use the related areas and shortcuts on the right to explore.",
+            0x6688AA,
+            max_chars,
+        );
+    }
+
+    // ---- Right column: related entries + shortcuts ----------------------
+    let mut ry = y + 24;
+    f.text(rx, ry, "RELATED AREAS", LBLUE);
+    ry += 13;
+    for (idx, entry) in page.items.iter().enumerate() {
+        let row_h = 16;
+        if ry + row_h > content_limit {
+            break;
+        }
+        let active = idx == item_idx;
+        let bg = if active { 0x002B55 } else { 0x000018 };
+        let border = if active { YELLOW } else { PANEL_LINE_DIM };
+        let title_col = if active { YELLOW } else { LCYAN };
+        f.fill(rx, ry, rw, row_h - 2, bg);
+        f.rect(rx, ry, rw, row_h - 2, border);
+        let ntxt = (idx + 1).to_string();
+        f.fill(
+            rx + 3,
+            ry + 2,
+            15,
+            10,
+            if active { YELLOW } else { 0x223355 },
+        );
+        f.rect(
+            rx + 3,
+            ry + 2,
+            15,
+            10,
+            if active { WHITE } else { PANEL_LINE },
+        );
+        let nx = rx + 3 + (15 - ntxt.chars().count() as i32 * 8).max(0) / 2;
+        f.text(nx, ry + 3, &ntxt, if active { BLACK } else { LGRAY });
+        f.text_lim(
+            rx + 23,
+            ry + 3,
+            entry.title,
+            title_col,
+            ((rw - 27) / 8) as usize,
+        );
+        spot(spots, rx, ry, rw, row_h, Action::ContextHelpItem(idx));
+        ry += row_h;
+    }
+    ry += 6;
+    if ry + 14 < content_limit {
+        f.hline(rx, ry, rw, PANEL_LINE_DIM);
+        ry += 6;
+        f.text(rx, ry, "SHORTCUTS", LBLUE);
+        ry += 13;
+        for key in page.keys.iter().take(9) {
+            if ry + 20 > content_limit {
+                break;
+            }
+            f.text_lim(rx, ry, key.keys, YELLOW, (rw / 8) as usize);
+            ry += 9;
+            f.text_lim(rx + 4, ry, key.desc, LGRAY, ((rw - 4) / 8) as usize);
+            ry += 11;
+        }
+    }
+
+    draw_footer(
+        f,
+        app,
+        state,
+        x,
+        footer_y,
+        spots,
+        "Click related area; Esc goes back.",
+        true,
+    );
 }
 
 /// Draw the complete contextual help overlay (darkens everything below it).
@@ -1473,15 +2470,26 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
     darken(f, 0.44);
     let x = (SCREEN_W as i32 - MODAL_W) / 2;
     let y = (SCREEN_H as i32 - MODAL_H) / 2;
-    let topic = topic(state.target);
-    let page = topic;
+    if let Some(item_idx) = state.detail_item {
+        draw_detail(f, app, state, item_idx, x, y, spots);
+        return;
+    }
+    let page = topic(state.target);
 
     // Window frame + header.
     f.fill(x + 3, y + 3, MODAL_W, MODAL_H, BLACK);
     f.fill(x, y, MODAL_W, MODAL_H, PANEL_BG);
     f.rect(x, y, MODAL_W, MODAL_H, WHITE);
     f.fill(x + 1, y + 1, MODAL_W - 2, 15, PANEL_HEAD);
-    let head = format!("? CONTEXT HELP  -  {}", page.title);
+    let head = if state.origin_topic != state.target {
+        format!(
+            "? CONTEXT HELP  -  {}  (opened from {})",
+            page.title,
+            topic(state.origin_topic).title
+        )
+    } else {
+        format!("? CONTEXT HELP  -  {}", page.title)
+    };
     f.text_lim(x + 8, y + 4, &head, YELLOW, ((MODAL_W - 170) / 8) as usize);
     let nav = state.nav_label();
     f.text(
@@ -1497,7 +2505,13 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
     let lw = 386;
     let ly = y + 24;
     f.text(lx, ly, "SCREEN MAP", LBLUE);
-    f.text_lim(lx + 104, ly, "- pins match the guide ->", 0x557799, 34);
+    f.text_lim(
+        lx + 104,
+        ly,
+        "- click pins/rows for detail ->",
+        0x557799,
+        34,
+    );
     let map_x = lx;
     let map_y = y + 38;
     let map_w = lw;
@@ -1505,7 +2519,7 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
     f.fill(map_x, map_y, map_w, map_h, 0x000008);
     f.rect(map_x, map_y, map_w, map_h, PANEL_LINE);
     for (idx, block) in page.blocks.iter().enumerate() {
-        draw_map_block(f, map_x, map_y, map_w, map_h, block, idx + 1);
+        draw_map_block(f, map_x, map_y, map_w, map_h, block, idx + 1, spots);
     }
 
     let sy = map_y + map_h + 8;
@@ -1529,7 +2543,7 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
     f.text_lim(
         lx,
         nav_y + 12,
-        "F1 / Esc: close and return untouched.",
+        "Click a pin/row or press 1-9 for details.",
         0x6688AA,
         46,
     );
@@ -1556,6 +2570,7 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
         if cy + need > content_limit {
             break;
         }
+        let row_top = cy;
         // Numbered badge matching the map pin.
         let badge_w = 16;
         f.fill(rx, cy, badge_w, 11, YELLOW);
@@ -1564,6 +2579,7 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
         let nx = rx + (badge_w - ntxt.chars().count() as i32 * 8).max(0) / 2;
         f.text(nx, cy + 1, &ntxt, BLACK);
         f.text_lim(rx + 20, cy + 1, item.title, LCYAN, ((rw - 20) / 8) as usize);
+        f.text(rx + rw - 8, cy + 1, ">", LBLUE);
         cy += 12;
         let lines = wrap_text(item.text, 58);
         for line in lines {
@@ -1573,40 +2589,23 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
             f.text_lim(rx + 20, cy, &line, LGRAY, ((rw - 20) / 8) as usize);
             cy += 10;
         }
+        spot(
+            spots,
+            rx,
+            row_top,
+            rw,
+            (cy - row_top).max(11),
+            Action::ContextHelpItem(idx),
+        );
         cy += 5;
     }
-
-    // ---- Footer buttons -------------------------------------------------
-    let fy = footer_y;
-    f.button(x + 12, fy, 68, 18, "< PREV", WHITE, 0x000066, false);
-    spot(spots, x + 12, fy, 68, 18, Action::ContextHelpPrev);
-    f.button(x + 86, fy, 68, 18, "NEXT >", WHITE, 0x000066, false);
-    spot(spots, x + 86, fy, 68, 18, Action::ContextHelpNext);
-
-    let mut right = x + MODAL_W - 12;
-    let close_w = 92;
-    right -= close_w;
-    f.button(right, fy, close_w, 18, "CLOSE [F1]", WHITE, 0x000066, false);
-    spot(spots, right, fy, close_w, 18, Action::ContextHelpClose);
 
     let tip = if app.dialog.is_some() {
         "Close help to return to the dialog underneath."
     } else {
-        "Left/Right or wheel switch topics; F1/Esc closes."
+        "Click a pin/row to open details; F1/Esc closes."
     };
-    let mut tip_chars = 52;
-    if app.dialog.is_none() {
-        let manual_w = 76;
-        right -= 6 + manual_w;
-        f.button(right, fy, manual_w, 18, "MANUAL", WHITE, 0x000066, false);
-        spot(spots, right, fy, manual_w, 18, Action::ContextHelpFull);
-        let tour_w = 62;
-        right -= 6 + tour_w;
-        f.button(right, fy, tour_w, 18, "TOUR", WHITE, 0x000066, false);
-        spot(spots, right, fy, tour_w, 18, Action::ContextHelpTour);
-        tip_chars = ((right - 8 - (x + 162)) / 8).max(10) as usize;
-    }
-    f.text_lim(x + 162, fy + 5, tip, 0x6688AA, tip_chars);
+    draw_footer(f, app, state, x, footer_y, spots, tip, false);
 }
 
 #[cfg(test)]
@@ -1695,5 +2694,152 @@ mod tests {
         assert_eq!(over_dialog.target, HelpTarget::Pattern);
         over_dialog.step(-1);
         assert_eq!(over_dialog.target, HelpTarget::SoundLab);
+    }
+
+    #[test]
+    fn help_details_match_items_and_fit_the_article_column() {
+        for &target in HelpTarget::ALL {
+            let ds = details(target);
+            if ds.is_empty() {
+                continue;
+            }
+            let t = topic(target);
+            assert_eq!(
+                ds.len(),
+                t.items.len(),
+                "detail/item mismatch for {target:?}"
+            );
+            for (idx, (det, item)) in ds.iter().zip(t.items.iter()).enumerate() {
+                assert!(
+                    !det.body.is_empty(),
+                    "empty detail body for {target:?} item {idx}"
+                );
+                assert!(
+                    !det.steps.is_empty(),
+                    "no detail steps for {target:?} item {idx}"
+                );
+                assert!(
+                    !det.tip.is_empty(),
+                    "no detail tip for {target:?} item {idx}"
+                );
+                assert!(
+                    !det.body.contains("**") && !det.body.contains('`'),
+                    "markdown leaked into detail body for {target:?} item {idx}"
+                );
+                assert!(
+                    !det.tip.contains("**") && !det.tip.contains('`'),
+                    "markdown leaked into detail tip for {target:?} item {idx}"
+                );
+                // Rough column-fit estimate mirroring draw_detail().
+                let lw = 584;
+                let max_chars = (lw / 8) as usize - 2;
+                let title_h = if item.title.chars().count() <= 34 {
+                    22
+                } else {
+                    12
+                };
+                let mut used = 24 + 14 + title_h + 8;
+                used += wrap_text(item.text, max_chars).len() as i32 * 10 + 5;
+                used += 12;
+                used += wrap_text(det.body, max_chars).len() as i32 * 10 + 6;
+                used += 12;
+                for step in det.steps {
+                    used += wrap_text(step, max_chars - 3).len() as i32 * 10 + 2;
+                }
+                used += 4 + 12;
+                used += wrap_text(det.tip, max_chars).len() as i32 * 10;
+                let limit = MODAL_H - 34 - 6;
+                assert!(
+                    used <= limit,
+                    "detail article overflows for {target:?} item {idx}: {used} > {limit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn map_pins_align_with_their_numbered_guide_items() {
+        // Every map pin must open the guide item for the same region; clicking
+        // a pin labelled STATUS BAR must not open e.g. Paint/note/FX.
+        const PAIRS: &[(&str, &str)] = &[
+            ("top bar", "top bar"),
+            ("sidebar", "sidebar"),
+            ("status bar", "status bar"),
+            ("scale", "scale lock"),
+            ("channel bar", "channel bar"),
+            ("arranger actions", "arranger actions"),
+            ("grid controls", "grid controls"),
+            ("16-step column grid", "column grid"),
+            ("sample map", "sample map"),
+            ("envelope graph", "envelope graph"),
+            ("clip grid", "clip grid"),
+            ("channel scopes", "channel scopes"),
+            ("spectrum", "spectrum"),
+            ("stereo", "stereo"),
+            ("order list", "order list"),
+        ];
+        for &target in HelpTarget::ALL {
+            let t = topic(target);
+            for (block, item) in t.blocks.iter().zip(t.items.iter()) {
+                let label = block.label.to_ascii_lowercase();
+                let title = item.title.to_ascii_lowercase();
+                for &(pin_word, item_word) in PAIRS {
+                    if label.contains(pin_word) {
+                        assert!(
+                            title.contains(item_word),
+                            "map pin '{}' maps to unrelated guide item '{}' in {target:?}",
+                            block.label,
+                            item.title
+                        );
+                    }
+                }
+            }
+        }
+        let grid = topic(HelpTarget::Grid);
+        assert_eq!(grid.items[3].title, "Sidebar");
+        assert_eq!(grid.items[4].title, "Status bar");
+        assert!(details(HelpTarget::Grid)[4]
+            .body
+            .to_ascii_lowercase()
+            .contains("status bar"));
+
+        let jam = topic(HelpTarget::Jam);
+        assert_eq!(jam.blocks.len(), jam.items.len());
+        assert_eq!(jam.items[2].title, "Jam panel");
+        assert_eq!(jam.items[3].title, "Scale lock");
+        assert_eq!(jam.items[4].title, "Sidebar");
+        assert_eq!(jam.items[5].title, "Status bar");
+    }
+
+    #[test]
+    fn detail_state_navigates_items_and_returns_to_overview() {
+        let mut state = ContextHelpState::new(HelpTarget::Arranger);
+        assert_eq!(state.origin_topic, HelpTarget::Arranger);
+        assert!(!state.back());
+        assert!(!state.step_item(1));
+        assert!(state.open_item(1));
+        assert_eq!(state.detail_item, Some(1));
+        assert_eq!(state.nav_label(), "DETAIL 02/06");
+        assert!(state.step_item(1));
+        assert_eq!(state.detail_item, Some(2));
+        assert!(state.step_item(-3));
+        assert_eq!(state.detail_item, Some(5));
+        assert!(state.step_item(1));
+        assert_eq!(state.detail_item, Some(0));
+        state.step(1);
+        assert_eq!(state.target, HelpTarget::Jam);
+        assert_eq!(state.detail_item, None);
+        assert!(state.open_item(0));
+        assert!(state.back());
+        assert_eq!(state.detail_item, None);
+
+        // A dialog-origin switch returns to the underlying tab topic.
+        let mut over_dialog = ContextHelpState::new(HelpTarget::LanePicker);
+        over_dialog.origin_topic = HelpTarget::Arranger;
+        over_dialog.open_item(0);
+        over_dialog.jump_to_origin();
+        assert_eq!(over_dialog.target, HelpTarget::Arranger);
+        assert_eq!(over_dialog.detail_item, None);
+        assert_eq!(over_dialog.dialog_topic, Some(HelpTarget::LanePicker));
     }
 }

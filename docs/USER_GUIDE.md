@@ -132,13 +132,24 @@ screen or dialog you are looking at instead of dumping a generic key list.
 - **What you see:** the left side is an annotated **SCREEN MAP** of the current
   screen/device with numbered pins, plus a **KEY SHORTCUTS** list. The right
   side gives a short summary and a numbered plain-language legend matching each
-  pin. Current topic and position (`TOPIC 03/10`) appear in the header.
-- **Browse:** use **`< PREV`** / **`NEXT >`**, `Left`/`Right` (also
-  `Up`/`Down`/`PgUp`/`PgDn`) or the mouse wheel to cycle all 10 screen topics
-  (and the current dialog topic when help was opened over a dialog).
-- **Close:** `Esc` or `F1` closes the overlay and returns to the exact screen
-  or dialog state underneath. Piano/MIDI notes and Launchkey shortcuts are
-  ignored while help is open.
+  pin. Current topic and position (`TOPIC 03/10`) appear in the header. F1
+  always starts from the active top tab; when a dialog is open, the header
+  shows `opened from <tab>` and a **`TAB HELP`** button jumps to that tab's
+  topic without closing the dialog.
+- **Go deeper:** click any yellow map pin or numbered guide row (or press
+  **`1`–`9`**) to open a detail page with a **DEEP DIVE** explanation,
+  **HOW TO USE** steps, a **TIP**, a clickable **RELATED AREAS** list and full
+  shortcuts. Click related entries or use `Left`/`Right`/`Up`/`Down`/wheel to
+  move between them. For Arranger, the **Arranger actions** detail explains
+  **To Pat** (bake the slot's lanes into a new unique pattern and clear its
+  overrides).
+- **Back / browse:** in a detail page, `Esc` or `Backspace` (or **`BACK`**)
+  returns to the topic map; on the map, use **`< PREV`** / **`NEXT >`**,
+  `Left`/`Right` + Up/Down/PgUp/PgDn, or the mouse wheel to cycle all 10 screen
+  topics (and the current dialog topic when help was opened over a dialog).
+- **Close:** `F1` closes the overlay from anywhere (or `Esc` from the topic
+  map) and returns to the exact screen or dialog state underneath. Piano/MIDI
+  notes and Launchkey shortcuts are ignored while help is open.
 - **Full manual / tour:** on a screen (not over a dialog) the footer also has
   **`MANUAL`** (opens the full-screen cheat sheet on the `MANUAL` tab) and
   **`TOUR`** (opens LoomTrak Academy).
