@@ -112,6 +112,79 @@ pub fn effect_from_char(c: char) -> Option<u8> {
     }
 }
 
+/// Scale intervals (semitones above the root) offered by Jam scale-lock and
+/// the GRID note/scale picker.
+pub const JAM_SCALES: [(&str, &[i32]); 6] = [
+    ("CHROMATIC", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    ("MINOR", &[0, 2, 3, 5, 7, 8, 10]),
+    ("MAJOR", &[0, 2, 4, 5, 7, 9, 11]),
+    ("DORIAN", &[0, 2, 3, 5, 7, 9, 10]),
+    ("PENTA MIN", &[0, 3, 5, 7, 10]),
+    ("PENTA MAJ", &[0, 2, 4, 7, 9]),
+];
+pub const JAM_ROOT_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+/// Compact scale labels for tight UI buttons.
+pub const JAM_SCALE_SHORT: [&str; 6] = ["CHR", "MIN", "MAJ", "DOR", "P-MIN", "P-MAJ"];
+
+/// Snap an XM note byte (1..=96) to the nearest note of a scale rooted at
+/// `root` (0 = C). Ties prefer the lower note; out-of-range notes are skipped.
+pub fn snap_note_to_scale(note: u8, root: u8, scale_idx: usize) -> u8 {
+    if note == 0 || note >= NOTE_OFF {
+        return note;
+    }
+    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    let pc = (note as i32 - 1).rem_euclid(12);
+    let root = (root % 12) as i32;
+    for d in 0..=6 {
+        let deltas: &[i32] = if d == 0 { &[0] } else { &[-d, d] };
+        for &delta in deltas {
+            let npc = (pc + delta).rem_euclid(12);
+            if intervals
+                .iter()
+                .any(|&iv| (root + iv).rem_euclid(12) == npc)
+            {
+                let new_note = note as i32 + delta;
+                if (1..=96).contains(&new_note) {
+                    return new_note as u8;
+                }
+            }
+        }
+    }
+    note
+}
+
+/// Notes (1..=96) of a scale in the two octaves starting at C-`octave`.
+/// The octave is clamped so the range stays inside the XM note range.
+pub fn scale_notes_in_two_octaves(root: u8, scale_idx: usize, octave: u8) -> Vec<u8> {
+    let octave = octave.min(6);
+    let start = 1 + octave as i32 * 12;
+    let end = (start + 24).min(97);
+    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    let root = (root % 12) as i32;
+    (start..end)
+        .filter_map(|n| {
+            let pc = (n - 1).rem_euclid(12);
+            intervals
+                .iter()
+                .any(|&iv| (root + iv).rem_euclid(12) == pc)
+                .then_some(n as u8)
+        })
+        .collect()
+}
+
+/// Check whether a note byte belongs to a scale rooted at `root`.
+pub fn note_in_scale(note: u8, root: u8, scale_idx: usize) -> bool {
+    if note == 0 || note >= NOTE_OFF {
+        return false;
+    }
+    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    let pc = (note as i32 - 1).rem_euclid(12);
+    let root = (root % 12) as i32;
+    intervals.iter().any(|&iv| (root + iv).rem_euclid(12) == pc)
+}
+
 /// Render a pattern note byte (`0` = empty, `1..=96` = C-0..B-7, `97` = off).
 pub fn note_to_string(note: u8) -> String {
     match note {
@@ -725,6 +798,11 @@ pub struct GridDevice {
     /// Default note (1..=96) written by clicks/new steps per column, parallel
     /// to `columns`. `DEFAULT_GRID_NOTE` (C-4) when unset.
     pub notes: Vec<u8>,
+    /// Scale/key selected for the note picker and piano-key snapping: root
+    /// pitch class (0=C .. 11=B) and index into `JAM_SCALES`. Defaults to
+    /// C chromatic (free notes, no snapping), preserving pre-scale behavior.
+    pub scale_root: u8,
+    pub scale: u8,
 }
 
 impl GridDevice {
@@ -756,6 +834,36 @@ impl GridDevice {
             .copied()
             .filter(|n| (1..=96).contains(n))
             .unwrap_or(DEFAULT_GRID_NOTE)
+    }
+
+    pub fn scale_root_pc(&self) -> u8 {
+        self.scale_root % 12
+    }
+
+    pub fn scale_idx(&self) -> usize {
+        (self.scale as usize).min(JAM_SCALES.len().saturating_sub(1))
+    }
+
+    pub fn scale_name(&self) -> &'static str {
+        JAM_SCALES[self.scale_idx()].0
+    }
+
+    pub fn scale_short(&self) -> &'static str {
+        JAM_SCALE_SHORT[self.scale_idx().min(JAM_SCALE_SHORT.len() - 1)]
+    }
+
+    /// True when a non-chromatic scale is active (piano keys snap to it).
+    pub fn scale_snaps(&self) -> bool {
+        self.scale_idx() != 0
+    }
+
+    /// Snap a note byte to this GRID's selected scale. Chromatic leaves it as-is.
+    pub fn snap_note(&self, note: u8) -> u8 {
+        if self.scale_snaps() {
+            snap_note_to_scale(note, self.scale_root_pc(), self.scale_idx())
+        } else {
+            note
+        }
     }
 }
 
@@ -1404,6 +1512,10 @@ impl Module {
                 if !(1..=96).contains(note) {
                     *note = DEFAULT_GRID_NOTE;
                 }
+            }
+            grid.scale_root %= 12;
+            if grid.scale as usize >= JAM_SCALES.len() {
+                grid.scale = 0;
             }
         }
         grids.retain(|g| !g.columns.is_empty());

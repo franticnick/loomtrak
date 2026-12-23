@@ -29,6 +29,12 @@ impl App {
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
                 self.grid_note_latch = false;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
+                self.grid_last_click = None;
+                self.grid_paint_drag = false;
+                self.grid_paint_last = None;
+                self.grid_paint_before = None;
                 if self.screen == Screen::Grid && s != Screen::Grid {
                     self.grid_setup_mode = false;
                 }
@@ -72,6 +78,14 @@ impl App {
             Action::GridPickCancel => {
                 self.dialog = None;
             }
+            Action::GridPalette(ins) => self.grid_select_palette(ins),
+            Action::GridNotePickerOpen => self.grid_open_note_picker(),
+            Action::GridNoteSelect(note) => self.grid_note_select(note),
+            Action::GridNoteAuto => self.grid_note_auto(),
+            Action::GridNoteRootStep(delta) => self.grid_note_root_step(delta),
+            Action::GridNoteScaleStep(delta) => self.grid_note_scale_step(delta),
+            Action::GridNoteOctStep(delta) => self.grid_note_oct_step(delta),
+            Action::GridFxOpen => self.open_grid_fx_assist(),
             Action::GridColumnRoot => self.grid_toggle_root_latch(),
             Action::GridPagePrev => self.grid_page_step(-1),
             Action::GridPageNext => self.grid_page_step(1),
@@ -312,26 +326,33 @@ impl App {
                 if idx < fx_assist::defs().len() {
                     self.fx_assist_last_def = Some(idx);
                 }
+                self.fx_assist_refresh_preview();
             }
             Action::FxAssistSetControl(control, value) => {
                 if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
                     st.set_control(control, value);
                 }
+                self.fx_assist_refresh_preview();
             }
             Action::FxAssistStep(control, delta) => {
                 if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
                     st.step_control(control, delta);
                 }
+                self.fx_assist_refresh_preview();
             }
             Action::FxAssistSetParam(value) => {
                 if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
                     st.set_param_raw(value);
                 }
+                self.fx_assist_refresh_preview();
             }
+            Action::FxAssistPreview => self.fx_assist_toggle_preview(),
+            Action::FxAssistAutoPreview => self.fx_assist_toggle_auto_preview(),
             Action::FxAssistApply => self.fx_assist_apply(),
             Action::FxAssistApplyNext => self.fx_assist_apply_next(),
             Action::FxAssistClear => self.fx_assist_clear(),
             Action::FxAssistCancel => {
+                self.fx_assist_stop_preview();
                 self.dialog = None;
                 self.fx_drag = None;
                 self.set_status("FX Assist closed");

@@ -551,16 +551,16 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup (+GRID): < >/AUTO sets start channel, then pick a group or kit; nothing is cleared. Editor: < >/Tab switch GRID instruments; +COL/-LAST, PICK, ROOT, pages, NEW PAT; F5=grid page, F6/PLAY PAT=full pattern."),
-    i("Column grid", "Each column maps one channel (CHxx-II); existing pattern notes show as steps regardless of instrument. Clicks toggle notes; velocity 1..8 lives in the XM volume column (bar width), piano keys write notes, ROOT latches the column default, and beat copy/paste carries note+velocity."),
-    i("Rhythm tools", "Ctrl+E opens the generator (EUCLIDEAN pulses/cycle/rotate or RANDOM fill density) for the selection or current column x page. Ctrl+Up/Down rotates time, F flips time, Ctrl+Left/Right mirrors columns, O inverts on/off, Ctrl+D duplicates to the next page. Each tool is one undo step."),
-    i("Rows & status", "Rows run top-to-bottom; columns extend/detach at the last column without deleting channels. Multiple GRIDs use non-overlapping channel spans. Blocks clip to the page; root notes persist in .loomtrak. Esc clears latch then selection."),
+    i("GRID controls", "Setup: < >/AUTO + group/kit (non-destructive). Editor: < >/Tab switch GRID; +COL/-LAST, PICK, NOTE, ROOT, FX, pages, NEW PAT, PLAY PAT."),
+    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click opens the SOUND PALETTE popup (hover preview, click picks, Esc/right-click/outside closes). Click/drag paints sound colors; lit cells and headers take the instrument color."),
+    i("Rhythm tools", "Ctrl+E generator (Euclid/random), Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror, Ctrl+D duplicate. Copy/cut/paste and transforms carry note+instrument+velocity+FX."),
+    i("Paint, note, FX", "NOTE opens pitch+scale picker (ROOT/SCALE/OCT, hover preview, AUTO=root, OFF=key-off); piano keys snap. FX/Shift+Enter opens FX Assist with draft audio preview (Space test, auto on change); cells show FX codes. Click selects/paints/repaints; double-click clears."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
     k("F5 / F6", "Preview page / full pattern"),
     k("Arrows/Tab", "Move/cross/select (Shift)"),
-    k("Space / Enter", "Toggle selected step"),
+    k("Space / Enter", "Paint/clear; Shift+Enter FX"),
     k("Piano keys [ ]", "Write note; octave down/up"),
     k("- / =", "Velocity level 1..8"),
     k("Ctrl+E", "Euclid / random generator"),

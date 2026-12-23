@@ -367,6 +367,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.handle_keys(&keys, shift, ctrl);
         app.poll_midi(&midi_rx);
         app.update_preview_hold(&held);
+        app.update_fx_preview();
         app.handle_mouse(mx, my, down, shift, scroll);
         app.handle_mouse_right(mx, my, right_down);
         app.update_playback_follow();

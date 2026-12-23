@@ -740,7 +740,7 @@ you can see them on first launch.
 
 ![GRID setup: target channels, instrument groups and default drum kits](../assets/screenshots/grid-setup.png)
 
-![GRID editor: tracker-style steps, channel/instrument headers and pages](../assets/screenshots/grid-editor.png)
+![GRID editor: colored instrument paint, NOTE/FX controls, steps and pages](../assets/screenshots/grid-editor.png)
 
 **GRID** is a non-destructive 16-step drum/trigger **view over channel lines**
 laid out like a tracker: instruments are columns left-to-right and time runs
@@ -749,10 +749,17 @@ patterns play, render to WAV and export to XM/MOD like any other tracker data �
 no special playback engine. GRID never clears pattern data, rewrites channel
 groups or resets arranger lanes when attached; existing notes in its channel
 span simply show as lit steps. Multiple **GRID instruments** (one per source
-instrument group/kit) can coexist over non-overlapping channel spans. Steps
-carry per-step velocity (XM volume column) and real notes, and a small rhythm
-toolkit (Euclidean, random fill, rotate, flip, mirror, invert, duplicate)
-sketches and varies patterns without leaving the grid.
+instrument group/kit) can coexist over non-overlapping channel spans. Each grid
+offers a right-click **SOUND PALETTE** popup of its column instruments as paint
+colors: hover a swatch to preview a sound, click it to select that color, then
+click or drag cells to paint — so one channel can hold several
+instruments/colors. Steps carry per-step
+velocity (XM volume column) and real notes, and a small rhythm toolkit
+(Euclidean, random fill, rotate, flip, mirror, invert, duplicate) sketches and
+varies patterns without leaving the grid. The **NOTE** button opens a visual
+root/scale/octave picker with hover audition, scale snapping and **OFF**
+key-off; **FX** / `Shift+Enter` opens FX Assist for the selected cell with a
+non-destructive draft audio preview.
 
 ### Creating a GRID instrument
 
@@ -797,8 +804,17 @@ sketches and varies patterns without leaving the grid.
 |---|---|
 | **GRID CHANNELS** `<` / `>` / **AUTO** (setup) | Choose the target start channel (`Left`/`Right`, `Home` resets AUTO); existing notes/events are kept |
 | **`<` / `>` / `Tab` / `Shift+Tab`** (editor header) | Switch the active GRID instrument in channel order (instrument groups/kits are single units) |
-| Click a step cell | Toggle a hit at that pattern row (off clears the note in that channel cell; on writes the column root note + default instrument) |
-| Piano keys (`Z S X D C V ...` / `Q 2 W 3 E ...`) | Write a real note into the cursor step (turns it on; preserves existing instrument and velocity) |
+| Right-click on GRID | Open the floating **SOUND PALETTE** popup near the pointer for the active GRID's column instruments (right-click again, `Esc`, or clicking outside closes it) |
+| Hover a palette swatch | Audition that instrument at its column root note and highlight the swatch |
+| Click a palette swatch | Select that instrument as the paint color and close the popup; the grid info strip shows `PAINT` + color chip |
+| **NOTE** button (shows current pitch + scale) | Open the floating note & scale picker: `ROOT`/`SCALE` steppers, `OCT` two-octave pager, `AUTO` follow-column-root, and note tiles |
+| Hover a note tile | Audition the active paint sound at that pitch; click a tile to set the pencil pitch and close the picker (`AUTO` clears it) |
+| **OFF** (note picker) | Pick key-off as the pencil pitch; painting writes an `OFF` cell that stops a sustained note (FX preserved) |
+| **FX** button / `Shift+Enter` | Open FX Assist for the selected GRID cell (effect-only cells included); changes auto-audition the draft effect, `TEST`/`Space` toggles a continuous preview, `AUTO`/`A` toggles auto-preview; Apply Next advances step-by-step and cells show `FX` codes |
+| Click a step cell | With the selected paint color/pitch: off cell paints; lit cell of another color/pitch repaints it (keeping velocity/effect); lit cell already matching selects/keeps it so you can edit the cell without deleting it |
+| Double-click a step cell | Clear the cell completely (note + FX; one undo step) |
+| Drag across step cells | Paint a stroke with the selected color (adds/repaints cells; one undo step for the whole stroke) |
+| Piano keys (`Z S X D C V ...` / `Q 2 W 3 E ...`) | Write a real note into the cursor step (turns it on; keeps an existing cell's instrument/velocity, new cells use the selected paint color) |
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
 | `-` / `=` | Lower/raise velocity level 1..8 of the cursor step, or every lit step in the selection |
 | **ROOT** button | Latch the selected column's default/root note; press a piano key to set it (`Esc` cancels) |
@@ -810,10 +826,10 @@ sketches and varies patterns without leaving the grid.
 | `Ctrl+D` | Duplicate the target block to the next 16-step page and select it |
 | `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (blue/cyan highlight) within the active GRID instrument |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` pastes at the cursor) |
-| Left click after copying | Paste the copied block anchored at the clicked cell (the selection moves to the pasted block, so clicks stamp it again until `Esc`) |
+| Left click after copying | Paste the copied block anchored at the clicked cell (notes, instruments/colors and velocities travel; the selection moves to the pasted block, so clicks stamp it again until `Esc`) |
 | `Esc` | Clear the GRID selection (stays on GRID; `Esc` again returns to Pattern); closes setup when open |
 | Column header (`CHxx-II`) / **PICK** / `I` | Open the instrument picker for that column (click a slot or press Enter; Esc cancels) |
-| **`+ COL`** / `Insert` | Extend the GRID by one column/channel on the right using the selected instrument; existing channel data is kept |
+| **`+ COL`** / `Insert` | Extend the GRID by one column/channel on the right; the new column uses the active palette paint color (falling back to the selected instrument), existing channel data is kept, and stale selection/clipboard/drag state is cleared |
 | **`- LAST`** / `Delete` / `Backspace` | Detach the **last** (rightmost) column from the GRID; the channel and its data stay (removing the last column removes the GRID instrument) |
 | **`< PAGE`** / **`PAGE >`** / `PgUp`/`PgDn` | Previous / next 16-row bar page (wheel over the grid also pages) |
 | **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
@@ -834,23 +850,81 @@ sketches and varies patterns without leaving the grid.
   together with the whole pattern, press **F6** / top-bar **PTN** / the GRID
   **`PLAY PAT`** button instead: that loops the full pattern with every channel
   audible and no row filter.
+- **Sound palette & painting:** right-click on the GRID editor to pop up the
+  floating **SOUND PALETTE** near the pointer (the sidebar stays on the normal
+  instrument list). It lists the distinct instruments bound to the GRID's
+  columns (so a kit's ten voices or a group's members) as colored swatches with
+  slot number + name. **Hover** a swatch to audition that instrument at its
+  column root note; it highlights and the status line shows
+  `GRID palette: preview ...`. **Click** a swatch to choose that paint color and
+  close the popup; the grid info strip shows `PAINT <slot> <name>` + color chip.
+  Right-click again, `Esc`, or clicking outside the popup closes it without
+  selecting (the outside click is consumed so it does not paint a cell). The
+  popup opens next to the click point, clamped to stay over the grid workspace.
+  Clicking a cell paints the selected color/pitch into that channel's ordinary
+  pattern cell: empty cells turn on, cells of a different color/pitch are
+  repainted (keeping velocity and effect), and cells already matching the
+  selected color/pitch stay in place so they can be edited (FX, note, velocity)
+  without deleting them. **Double-click** a cell to clear it; dragging paints a
+  stroke across cells (never clearing cells mid-stroke) and undoes as one step. Each lit cell
+  bar/border and column-header tint uses the instrument's derived color, so
+  different sounds read like different paint colors even in the same column.
+  Palette membership follows the column default instruments; change a column's
+  home sound with **PICK** and the palette updates (the picker still remaps hits
+  that used the old default on that channel). Painted instruments are ordinary
+  pattern-cell instrument numbers, so playback and XM/MOD export need no
+  special handling.
+- **Note & scale picker:** the **NOTE** button (showing current pitch + scale,
+  e.g. `NOTE C-4 MIN`) opens a visual popup with `ROOT` (`C..B`), `SCALE`
+  (Chromatic, Minor, Major, Dorian, Penta Min/Maj), `OCT` (two octaves) and
+  `AUTO`. Hover a note tile to audition the active paint sound at that pitch;
+  click it to set the pencil pitch (yellow outline) and close the picker.
+  `AUTO` clears the explicit pitch so new cells follow the selected column root
+  (cyan outline). When a non-chromatic scale is active, only scale notes are
+  offered and piano keys snap to the scale; clicked cells with the same
+  sound but a different selected pitch repaint the pitch while keeping
+  velocity/FX, and clicking an exact sound+pitch match selects/keeps the cell
+  (double-click clears it). The picker's **OFF** button sets key-off as the
+  pencil pitch: painted OFF cells show a red `OFF` label, clear instrument and
+  volume, preserve FX, and are converted back to real notes when a sound/note
+  is painted over them. Key root and scale persist per GRID in `.loomtrak`
+  projects.
+- **FX Assist in GRID:** click **FX** or press `Shift+Enter` to open the FX
+  Assist modal for the selected GRID cell (pattern row = page × 16 + step,
+  channel = column). All 38 effects, parameter controls, presets, Apply /
+  Apply Next / Clear / Cancel work as in Pattern view; Apply Next advances to
+  the next GRID step/page and keeps the modal open.
+- **FX audition preview:** while FX Assist is open, effect/parameter changes
+  audition the draft cell non-destructively (nothing is written until Apply):
+  a one-row loop plays only the target channel with the draft effect applied.
+  **AUTO** (default on, `A` toggles, session-remembered) starts/extends a short
+  ~1.3 s preview after each change and updates the running loop live; **TEST**
+  / `Space` toggles a continuous preview loop; closing, Apply, Apply Next, Clear
+  or `Esc` stops it. Empty/effect-only cells synthesize an audible preview note
+  from the GRID column root + default sound (Pattern: C-4 + selected
+  instrument). Cells with an effect show a
+  compact 3-character code badge (`A0F`, etc.) on lit and effect-only cells, and
+  the selected-cell info strip shows `STEP <note> FX <code> <name>`. FX codes
+  are preserved by painting and travel with copy/cut/paste, rotate, flip,
+  mirror and duplicate.
 - **Existing pattern data is visible:** any real note in a GRID channel cell
-  shows as a lit step, regardless of which instrument wrote it. Velocity and
-  piano-note edits preserve the cell's existing instrument; toggling off clears
-  the note in that cell; a newly lit step writes the column's default
-  instrument/root note. Notes written in the Pattern editor therefore appear in
-  GRID automatically.
+  shows as a lit step, regardless of which instrument wrote it (its color comes
+  from the cell's instrument slot). Velocity and piano-note edits preserve the
+  cell's existing instrument; a newly lit/painted cell writes the selected paint
+  color (or the column's default instrument via `Space` when no palette color is
+  chosen), `ROOT` supplies the note. Notes written in the Pattern editor
+  therefore appear in GRID automatically.
 - **Beat copy/paste:** hold `Shift` and drag across step cells to select a
   block of columns and steps (no steps toggle while selecting; `Shift`+arrows
   extends from the cursor too). `Ctrl+C` copies the block's on/off steps with
-  their notes and velocity levels, and `Ctrl+X` cuts it (clearing the selected
-  hits in one undo step). After copying, a plain **left click** on another cell
-  pastes the block anchored there: on steps write the copied note/velocity using
-  each destination column's instrument; off steps clear note cells inside the
-  block. The selection follows the pasted block, so clicking other cells stamps
-  the beat again; `Esc` clears the selection (the clipboard remains for
-  `Ctrl+V`). Pasting clips at the current 16-step page and active grid's last
-  column, and is a single undoable pattern edit.
+  their notes, instruments/colors and velocity levels, and `Ctrl+X` cuts it
+  (clearing the selected hits in one undo step). After copying, a plain **left
+  click** on another cell pastes the block anchored there: on steps write the
+  copied note/instrument/velocity/effect (colors and FX travel with the beat); off steps clear
+  note cells inside the block. The selection follows the pasted block, so
+  clicking other cells stamps the beat again; `Esc` clears the selection (the
+  clipboard remains for `Ctrl+V`). Pasting clips at the current 16-step page and
+  active grid's last column, and is a single undoable pattern edit.
 - **Velocity / accents:** every hit has a velocity level 1–8, stored as an
   ordinary XM volume-column set-volume byte (`08`, `10`, ..., `40`; full level
   8 is implicit so default hits add no volume column). Level 1 draws a short
@@ -873,8 +947,10 @@ sketches and varies patterns without leaving the grid.
   `Ctrl+Left`/`Ctrl+Right` mirror columns; `Ctrl+D` copies the block to the
   next page, switches there and selects the copy. Each operation is a single
   undoable edit and writes ordinary pattern cells (new hits use the column root
-  note at full velocity). Because GRID views channels, transforms act on all
-  real notes in the target channel cells.
+  note at full velocity with the column's default instrument). Each hit keeps
+  its instrument/color through rotate, flip, mirror, duplicate and paste;
+  invert-created hits use the column default instrument. Because GRID views
+  channels, transforms act on all real notes in the target channel cells.
 - **Generator dialog (`Ctrl+E`):** opens for the selected block or current
   column × page. `Up`/`Down` or `Tab` chooses a field, `Left`/`Right` (or the
   modal `-`/`+` buttons) adjusts it, `Enter` applies and `Esc` cancels. MODE
@@ -916,11 +992,12 @@ sketches and varies patterns without leaving the grid.
   A 64-row pattern has four pages; steps beyond a shorter pattern are disabled.
 - **Persistence:** `.loomtrak` stores one GRID instrument in the trailing `GRID`
   chunk (legacy-compatible) or multiple GRID instruments in a trailing `GRDS`
-  list chunk with per-column root notes, alongside `GRPS`/`IGRP`; older
-  projects without root notes load with `C-4` roots. XM/MOD export keeps the
-  resulting channels, notes and velocity bytes and ignores the GRID view binding.
-  Changing the module channel count below a GRID span clamps or drops invalid
-  spans (overlapping devices are dropped on sanitize).
+  list chunk with per-column root notes and optional per-GRID key/scale bytes,
+  alongside `GRPS`/`IGRP`; older projects without root notes or scale bytes load
+  with `C-4` roots and C Chromatic. XM/MOD export keeps the resulting channels,
+  notes and velocity bytes and ignores the GRID view binding. Changing the
+  module channel count below a GRID span clamps or drops invalid spans
+  (overlapping devices are dropped on sanitize).
 
 ---
 

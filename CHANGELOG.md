@@ -4,6 +4,75 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.4 — 2026-12-23
+
+- **GRID sound palette & paint colors:** right-click on the GRID editor opens a
+  floating **SOUND PALETTE** popup near the pointer with one colored swatch per
+  instrument bound to the GRID's columns. Hover a swatch to audition that
+  instrument, click it to select that paint color and close the popup
+  (right-click/Esc/click outside cancels without painting), then paint cells
+  with it. Lit cell bars, borders and column-header tints use the instrument's
+  stable derived color, and the selected-column strip shows the active `PAINT`
+  slot/name + chip.
+- **Multi-instrument channels:** each step stores its instrument in the
+  ordinary pattern cell, so one channel/column can hold several instruments.
+  Clicking an empty cell paints the selected color; clicking a lit cell that
+  already matches the selected color+pitch selects/keeps it for editing;
+  clicking a lit cell with another color/pitch repaints it while keeping note,
+  velocity and effect; double-click clears it. Drag paints a stroke with a
+  single undo step; piano note entry on new cells uses the active paint color;
+  copy/paste and rhythm transforms carry each hit's instrument. Playback and
+  XM/MOD export keep working unchanged. Palette membership follows the column
+  defaults, so PICK updates it automatically without new project state.
+
+- **GRID note & scale picker:** the new **NOTE** button opens a visual note/scale
+  popup for the active GRID: choose key root (C..B) and scale (Chromatic, Minor,
+  Major, Dorian, Penta Min/Maj) with steppers, page two octaves, hover notes to
+  audition the active paint sound at that pitch, and click a note to set the
+  pencil pitch (AUTO follows the column root). Piano keys snap to the active
+  scale, pitched paint is note-aware (same color + different note repaints the
+  pitch), and the key/scale persists per GRID in `.loomtrak` projects
+  (backward-compatible with older `GRID`/`GRDS` chunks).
+- **GRID FX Assist:** the new **FX** button (or `Shift+Enter`) opens the existing
+  FX Assist editor for the selected GRID cell, including effect-only cells, with
+  Apply Next advancing step-by-step through the GRID page. Effect codes render
+  as compact cell badges and in the selected-cell info strip (`STEP C-4 FX ...`),
+  fields are preserved while painting, and `GridStepData` now carries effect/param
+  so copy/cut/paste, rotate, flip, mirror and duplicate move FX with hits.
+
+- **GRID click-select & double-click clear:** a single click on a lit GRID cell
+  that already matches the selected sound/pitch now selects and keeps it so it
+  can be edited for FX/note/velocity without deleting it; a double-click (400 ms
+  on the same cell) removes the cell as one undoable `GRID clear`. Single-click
+  painting/repainting and `Space`/`Enter` toggle behavior are preserved.
+
+- **GRID OFF note in the note picker:** the note/scale picker gains an **OFF**
+  button for key-off cells (red `OFF` badge, clears instrument/volume, keeps
+  FX). OFF cells count as GRID cells, carry through copy/paste and transforms,
+  convert back to real notes when painted over, and can be cleared with
+  double-click.
+- **FX Assist audio preview:** FX Assist now auditions the draft effect/param
+  non-destructively via an engine cell override looping the target row on the
+  target channel only (nothing written until Apply). Effect/parameter changes
+  auto-preview a short ~1.3 s loop (AUTO on by default, `A` toggles, live
+  updates while dragging), `TEST`/`Space` toggles a continuous loop, and
+  closing/Apply/Clear stops it. Empty/effect-only cells synthesize a preview
+  note from the GRID column root + default sound (Pattern: C-4 + selected
+  instrument).
+
+- **GRID column-edit safety:** adding/removing GRID columns now clears stale
+  selection, clipboard, drag and double-click state (preventing clicks from
+  pasting old blocks or highlighting unrelated cells after the span changes),
+  and `+ COL` uses the active palette paint color when set, falling back to the
+  selected instrument.
+- **Docs, help and tests:** GRID contextual help, footer hints, User Guide,
+  Reference, README and docs site pages updated for the sound palette popup,
+  note/scale picker with OFF, FX Assist preview, click-select/double-click
+  clear and column-edit safety. Added unit and UI coverage for palette
+  painting/drag undo, note/scale snapping/OFF/persistence, FX transforms and
+  Apply Next, non-destructive FX preview (AUTO/TEST/Space), double-click clear
+  and column-add state reset. Suite: **230 tests (126 library + 104 UI)**.
+
 ## v0.9.3 — 2026-12-23
 
 - **GRID as a non-destructive view over channel lines:** attaching a GRID

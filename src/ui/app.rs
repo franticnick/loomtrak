@@ -39,19 +39,6 @@ mod samples;
 mod sound_lab_ops;
 mod undo;
 
-/// Scale intervals (semitones above the root) offered by Jam scale-lock.
-pub const JAM_SCALES: [(&str, &[i32]); 6] = [
-    ("CHROMATIC", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
-    ("MINOR", &[0, 2, 3, 5, 7, 8, 10]),
-    ("MAJOR", &[0, 2, 4, 5, 7, 9, 11]),
-    ("DORIAN", &[0, 2, 3, 5, 7, 9, 10]),
-    ("PENTA MIN", &[0, 3, 5, 7, 10]),
-    ("PENTA MAJ", &[0, 2, 4, 7, 9]),
-];
-pub const JAM_ROOT_NAMES: [&str; 12] = [
-    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-];
-
 /// Upper bound for the Renoise-style edit step (rows skipped after entering
 /// a note or note-off). `0` keeps the cursor on the current row.
 pub const MAX_EDIT_STEP: usize = 64;
@@ -96,32 +83,7 @@ pub static CHORD_TYPES: [(&str, &[i32]); 8] = [
     ("OCTAVE", &[0, 12]),
 ];
 
-/// Snap an XM note byte (1..=96) to the nearest note of a scale rooted at
-/// `root` (0 = C). Ties prefer the lower note; out-of-range notes are skipped.
-pub fn snap_note_to_scale(note: u8, root: u8, scale_idx: usize) -> u8 {
-    if note == 0 || note >= NOTE_OFF {
-        return note;
-    }
-    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
-    let pc = (note as i32 - 1).rem_euclid(12);
-    let root = (root % 12) as i32;
-    for d in 0..=6 {
-        let deltas: &[i32] = if d == 0 { &[0] } else { &[-d, d] };
-        for &delta in deltas {
-            let npc = (pc + delta).rem_euclid(12);
-            if intervals
-                .iter()
-                .any(|&iv| (root + iv).rem_euclid(12) == npc)
-            {
-                let new_note = note as i32 + delta;
-                if (1..=96).contains(&new_note) {
-                    return new_note as u8;
-                }
-            }
-        }
-    }
-    note
-}
+pub use crate::model::{snap_note_to_scale, JAM_ROOT_NAMES, JAM_SCALES, JAM_SCALE_SHORT};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
@@ -295,6 +257,26 @@ pub enum Action {
     GridPickColumn(usize),
     /// Close the GRID instrument picker.
     GridPickCancel,
+    /// Select GRID paint instrument `ins` (1-based) and audition it.
+    GridPalette(u8),
+    /// Open the GRID note & scale picker popup.
+    GridNotePickerOpen,
+    /// Pick an explicit GRID paint pitch and close the note picker.
+    GridNoteSelect(u8),
+    /// Follow the selected column root note again (clear paint pitch).
+    GridNoteAuto,
+    /// Cycle the active GRID's scale root (setup/picker).
+    GridNoteRootStep(i32),
+    /// Cycle the active GRID's scale.
+    GridNoteScaleStep(i32),
+    /// Page the note picker's displayed octaves.
+    GridNoteOctStep(i32),
+    /// Open FX Assist for the selected GRID cell.
+    GridFxOpen,
+    /// Toggle the FX Assist draft preview loop (TEST / Space).
+    FxAssistPreview,
+    /// Toggle automatic FX Assist preview on effect/parameter changes.
+    FxAssistAutoPreview,
     /// Arm the root-note latch for the selected GRID column.
     GridColumnRoot,
     GridPagePrev,
@@ -639,6 +621,27 @@ pub struct GridPickerState {
     pub column: usize,
     pub selected: usize,
     pub scroll: usize,
+}
+
+/// Floating GRID sound palette opened by right-clicking the GRID editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridPalettePopup {
+    /// Top-left position in logical screen pixels, clamped near the pointer.
+    pub x: i32,
+    pub y: i32,
+    /// Instrument slot currently under the pointer (auditioned on hover).
+    pub hover: Option<u8>,
+}
+
+/// Floating GRID note & scale picker opened from the NOTE button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridNotePicker {
+    pub x: i32,
+    pub y: i32,
+    /// Base octave shown (two octaves: C-`octave` .. B-`octave+1`).
+    pub octave: u8,
+    /// Note byte currently under the pointer (auditioned on hover).
+    pub hover: Option<u8>,
 }
 
 /// Mode of the GRID rhythm generator dialog.
@@ -1149,6 +1152,24 @@ pub struct App {
     pub grid_drag_moved: bool,
     /// True while the GRID column root-note latch waits for a piano key.
     pub grid_note_latch: bool,
+    /// Selected GRID paint color (instrument slot, 1-based). `None` falls back
+    /// to the selected column's default instrument.
+    pub grid_paint: Option<u8>,
+    /// Explicit GRID pencil pitch selected from the note picker; `None` uses the
+    /// selected column's root note.
+    pub grid_paint_note: Option<u8>,
+    /// Right-click GRID sound palette popup (floating over the grid).
+    pub grid_palette_popup: Option<GridPalettePopup>,
+    /// Floating GRID note & scale picker popup.
+    pub grid_note_picker: Option<GridNotePicker>,
+    /// Timestamp/position of the last plain GRID cell click, used to detect a
+    /// double-click that clears the cell (a single click only selects/paints).
+    pub grid_last_click: Option<(usize, usize, Instant)>,
+    /// Active GRID paint stroke (plain left drag) state and its pre-stroke
+    /// pattern snapshot for one-step undo.
+    pub grid_paint_drag: bool,
+    pub grid_paint_last: Option<(usize, usize)>,
+    pub grid_paint_before: Option<(usize, Pattern)>,
     /// First channel shown in the deck's channel/mixer panel (page of 10).
     pub ch_page: usize,
 
@@ -1168,6 +1189,12 @@ pub struct App {
     pub pat_ch_drag: Option<i32>,
     pub fx_assist_last_def: Option<usize>,
     pub fx_drag: Option<usize>,
+    /// FX Assist audition: auto-preview on changes, active loop state and the
+    /// auto-stop deadline for short previews.
+    pub fx_assist_auto_preview: bool,
+    pub fx_assist_preview_active: bool,
+    pub fx_assist_preview_loop: bool,
+    pub fx_assist_preview_deadline: Option<Instant>,
 
     // Background WAV export job (while Dialog::WavExport is open)
     pub wav_export: Option<WavExportHandle>,
@@ -1336,6 +1363,14 @@ impl App {
             grid_drag_active: false,
             grid_drag_moved: false,
             grid_note_latch: false,
+            grid_paint: None,
+            grid_paint_note: None,
+            grid_palette_popup: None,
+            grid_note_picker: None,
+            grid_last_click: None,
+            grid_paint_drag: false,
+            grid_paint_last: None,
+            grid_paint_before: None,
             ch_page: 0,
             env_edit: EnvKind::Vol,
             env_point_sel: None,
@@ -1348,6 +1383,10 @@ impl App {
             pat_ch_drag: None,
             fx_assist_last_def: None,
             fx_drag: None,
+            fx_assist_auto_preview: true,
+            fx_assist_preview_active: false,
+            fx_assist_preview_loop: false,
+            fx_assist_preview_deadline: None,
             wav_export: None,
             arr_scroll: 0,
             tutorial_step: 0,
@@ -1517,6 +1556,14 @@ impl App {
             self.grid_drag_active = false;
             self.grid_drag_moved = false;
             self.grid_note_latch = false;
+            self.grid_paint = None;
+            self.grid_paint_note = None;
+            self.grid_palette_popup = None;
+            self.grid_note_picker = None;
+            self.grid_last_click = None;
+            self.grid_paint_drag = false;
+            self.grid_paint_last = None;
+            self.grid_paint_before = None;
         } else {
             if self.grid_index >= eng.module.grids.len() {
                 self.grid_index = eng.module.grids.len() - 1;

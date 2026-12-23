@@ -113,11 +113,18 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         push_u32(&mut out, grid.base_channel as u32);
         push_u32(&mut out, grid.columns.len() as u32);
         out.extend_from_slice(&grid.columns);
-        // Optional per-column root notes (appended only when non-default, so
-        // ordinary GRID projects keep the original trailing chunk shape).
-        if grid.notes.len() == grid.columns.len()
-            && grid.notes.iter().any(|&n| n != DEFAULT_GRID_NOTE)
-        {
+        // Optional per-column root notes and scale/key (appended only when
+        // non-default, so ordinary GRID projects keep the original chunk shape).
+        let non_default_notes = grid.notes.len() == grid.columns.len()
+            && grid.notes.iter().any(|&n| n != DEFAULT_GRID_NOTE);
+        let non_default_scale = grid.scale_root_pc() != 0 || grid.scale_idx() != 0;
+        if non_default_scale {
+            for col in 0..grid.columns.len() {
+                out.push(grid.root_note(col));
+            }
+            out.push(grid.scale_root_pc());
+            out.push(grid.scale_idx() as u8);
+        } else if non_default_notes {
             out.extend_from_slice(&grid.notes);
         }
     } else if !module.grids.is_empty() {
@@ -133,6 +140,18 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             out.extend_from_slice(&grid.columns);
             for col in 0..grid.columns.len() {
                 out.push(grid.root_note(col));
+            }
+        }
+        // Optional trailing scale/key bytes (root pitch class + scale index)
+        // for each grid when any GRID uses a non-default scale.
+        if module
+            .grids
+            .iter()
+            .any(|g| g.scale_root_pc() != 0 || g.scale_idx() != 0)
+        {
+            for grid in &module.grids {
+                out.push(grid.scale_root_pc());
+                out.push(grid.scale_idx() as u8);
             }
         }
     }
@@ -297,9 +316,13 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 columns.push(ins);
             }
             // Newer projects append one root note byte per column after the
-            // columns; older projects end right after the column bytes.
+            // columns; newer ones may also append two scale/key bytes (root
+            // pitch class + scale index) after the notes.
+            let remaining = data.len() - pos;
             let mut notes = vec![DEFAULT_GRID_NOTE; column_count];
-            if data.len() - pos == column_count {
+            let mut scale_root = 0u8;
+            let mut scale = 0u8;
+            if remaining == column_count || remaining == column_count + 2 {
                 for note in &mut notes {
                     let n = data[pos];
                     pos += 1;
@@ -308,12 +331,22 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     }
                     *note = n;
                 }
+                if remaining == column_count + 2 {
+                    scale_root = data[pos];
+                    scale = data[pos + 1];
+                    pos += 2;
+                    if scale_root >= 12 || scale as usize >= JAM_SCALES.len() {
+                        return format_err("invalid LoomTrak project GRID scale");
+                    }
+                }
             }
             module.grids.push(GridDevice {
                 name,
                 base_channel,
                 columns,
                 notes,
+                scale_root,
+                scale,
             });
             saw_grid = true;
         } else if tag == b"GRDS" && !saw_grds {
@@ -369,7 +402,21 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     base_channel,
                     columns,
                     notes,
+                    scale_root: 0,
+                    scale: 0,
                 });
+            }
+            if data.len() - pos == count * 2 {
+                for grid in &mut grids {
+                    let root = data[pos];
+                    let scale = data[pos + 1];
+                    pos += 2;
+                    if root >= 12 || scale as usize >= JAM_SCALES.len() {
+                        return format_err("invalid LoomTrak project GRID scale");
+                    }
+                    grid.scale_root = root;
+                    grid.scale = scale;
+                }
             }
             module.grids = grids;
             saw_grds = true;
@@ -499,6 +546,8 @@ mod tests {
             base_channel: 4,
             columns: vec![1, 2, 3],
             notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
+            scale_root: 0,
+            scale: 0,
         }];
         let bytes = encode_project(&m).unwrap();
         assert!(bytes.windows(4).any(|w| w == b"GRID"));
@@ -516,18 +565,63 @@ mod tests {
                 base_channel: 0,
                 columns: vec![1, 2, 3, 4],
                 notes: vec![DEFAULT_GRID_NOTE, 37, 38, 39],
+                scale_root: 0,
+                scale: 0,
             },
             GridDevice {
                 name: "SYNTH".into(),
                 base_channel: 8,
                 columns: vec![5, 6],
                 notes: vec![40, 41],
+                scale_root: 0,
+                scale: 0,
             },
         ];
         let bytes = encode_project(&m).unwrap();
         assert!(bytes.windows(4).any(|w| w == b"GRDS"));
         let loaded = parse_project(&bytes).unwrap();
         assert_eq!(loaded.grids, m.grids);
+    }
+
+    #[test]
+    fn project_roundtrip_preserves_grid_scale_single_and_multiple() {
+        let mut m = Module::new(16);
+        m.grids = vec![GridDevice {
+            name: "SCALE".into(),
+            base_channel: 4,
+            columns: vec![1, 2],
+            notes: vec![DEFAULT_GRID_NOTE, 52],
+            scale_root: 2,
+            scale: 1,
+        }];
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"GRID"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.grids, m.grids);
+
+        let mut multi = Module::new(16);
+        multi.grids = vec![
+            GridDevice {
+                name: "FREE".into(),
+                base_channel: 0,
+                columns: vec![1, 2],
+                notes: vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE],
+                scale_root: 0,
+                scale: 0,
+            },
+            GridDevice {
+                name: "KEYED".into(),
+                base_channel: 4,
+                columns: vec![3, 4],
+                notes: vec![DEFAULT_GRID_NOTE, 55],
+                scale_root: 9,
+                scale: 2,
+            },
+        ];
+        let bytes = encode_project(&multi).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"GRDS"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.grids, multi.grids);
     }
 
     #[test]
@@ -538,6 +632,8 @@ mod tests {
             base_channel: 4,
             columns: vec![1, 2, 3],
             notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
+            scale_root: 0,
+            scale: 0,
         }];
         let bytes = encode_project(&m).unwrap();
         // Legacy GRID chunks end right after the column bytes; strip the three

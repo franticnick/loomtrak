@@ -71,6 +71,40 @@ fn grid_cell_center(app: &App, col: usize, row: usize) -> (i32, i32) {
     (h.x + h.w / 2, h.y + h.h / 2)
 }
 
+/// Deterministically double-click one GRID cell (clears it under the new
+/// click-to-select / double-click-to-remove semantics).
+fn double_click_grid_cell(app: &mut App, col: usize, row: usize) {
+    app.grid_last_click = None;
+    let (x, y) = grid_cell_center(app, col, row);
+    for _ in 0..2 {
+        app.handle_mouse(x, y, true, false, None);
+        app.handle_mouse(x, y, false, false, None);
+    }
+}
+
+/// Right-click the GRID to open the palette popup, hover the requested swatch
+/// (which auditions it), then click to select it and close the popup.
+fn pick_grid_palette(app: &mut App, ins: u8) -> bool {
+    let (cx, cy) = grid_cell_center(app, 0, 0);
+    app.handle_mouse_right(cx, cy, true);
+    app.handle_mouse_right(cx, cy, false);
+    if app.grid_palette_popup.is_none() {
+        return false;
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(app, &eng)
+    };
+    let Some(h) = spots.iter().find(|h| h.action == Action::GridPalette(ins)) else {
+        return false;
+    };
+    let (x, y) = (h.x + h.w / 2, h.y + h.h / 2);
+    app.handle_mouse(x, y, false, false, None);
+    app.handle_mouse(x, y, true, false, None);
+    app.handle_mouse(x, y, false, false, None);
+    app.grid_palette_popup.is_none() && app.grid_paint == Some(ins)
+}
+
 #[test]
 fn pattern_note_entry_hex_editing_and_undo() {
     let mut app = make_app(Module::new(4));
@@ -6733,10 +6767,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x7ff6_7964_5b6d_6e80),
-        ("help", 0x2f05_5419_d940_873d),
+        ("help", 0xc8e0_2df0_5878_fa80),
         ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0xf8d7_2fb9_89d5_61a0),
+        ("dialog_song_info", 0xbdd4_eb47_be39_4a15),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
         ("context_help_pattern", 0x598b_e662_a005_0217),
     ];
@@ -7311,6 +7345,43 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
 }
 
 #[test]
+fn grid_column_add_clears_stale_selection_and_uses_paint_color() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    let ins1 = app.lock().module.grids[0].columns[1];
+    assert!(pick_grid_palette(&mut app, ins1));
+
+    // Select-all + copy leaves selection and clipboard active; adding a column
+    // must clear that structural state so clicks edit instead of pasting.
+    app.handle_keys(&[Key::A], false, true);
+    app.handle_keys(&[Key::C], false, true);
+    assert!(app.grid_sel.is_some());
+    assert!(app.grid_clip.is_some());
+    assert!(click_spot(&mut app, Action::GridColumnAdd));
+    assert!(app.grid_sel.is_none());
+    assert!(app.grid_clip.is_none());
+    {
+        let eng = app.lock();
+        let grid = &eng.module.grids[0];
+        assert_eq!(grid.columns.last().copied(), Some(ins1));
+    }
+    // A plain click on an empty cell paints instead of pasting an old block.
+    let (cx, cy) = grid_cell_center(&app, 4, 2);
+    app.grid_last_click = None;
+    app.handle_mouse(cx, cy, true, false, None);
+    app.handle_mouse(cx, cy, false, false, None);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        let ch = m.grids[0].channel_for_column(4);
+        let cell = m.patterns[0].get(2, ch, m.channels);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(cell.instrument, ins1);
+    }
+}
+
+#[test]
 fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     let mut app = make_app(build_demo_song());
     app.screen = Screen::Grid;
@@ -7365,7 +7436,8 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     {
         let eng = app.lock();
         let m = &eng.module;
-        // On cells write C-4 hits with each destination column's instrument.
+        // On cells carry the copied block's notes and instruments (paint colors
+        // travel with the block), even into other columns.
         assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 4));
         assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 6));
         assert!(loomtrak::grid::read_step(m, 0, 0, 3, 0, 6));
@@ -7378,10 +7450,10 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
         assert!(loomtrak::grid::read_step(m, 0, 0, 0, 0, 4));
         let kick = m.patterns[0].get(4, 10, m.channels);
         assert_eq!(kick.note, loomtrak::grid::GRID_NOTE);
-        assert_eq!(kick.instrument, 3);
+        assert_eq!(kick.instrument, 1);
         let snare = m.patterns[0].get(6, 11, m.channels);
         assert_eq!(snare.note, loomtrak::grid::GRID_NOTE);
-        assert_eq!(snare.instrument, 4);
+        assert_eq!(snare.instrument, 2);
     }
     assert_eq!(app.grid_sel.unwrap().bounds(), (2, 3, 4, 6));
 
@@ -7415,10 +7487,18 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
     }
     assert_eq!(app.grid_sel.unwrap().bounds(), (0, 1, 8, 10));
 
-    // Esc clears the selection (staying on GRID); the next click toggles.
+    // Esc clears the selection (staying on GRID). A single click now selects
+    // and keeps the lit cell; a double-click removes it.
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.grid_sel.is_none());
     assert_eq!(app.screen, Screen::Grid);
+    app.handle_mouse(qx, qy, true, false, None);
+    app.handle_mouse(qx, qy, false, false, None);
+    assert!(loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 0, 8));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("double-click clears"));
     app.handle_mouse(qx, qy, true, false, None);
     app.handle_mouse(qx, qy, false, false, None);
     assert!(!loomtrak::grid::read_step(
@@ -7434,6 +7514,560 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
         app.grid_clip.is_some(),
         "clipboard survives clearing selection"
     );
+}
+
+#[test]
+fn grid_palette_popup_hover_preview_paints_colors_and_drag_undo() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    let (ch0, ins0, ins1) = {
+        let eng = app.lock();
+        let grid = eng.module.grids.first().unwrap();
+        (grid.channel_for_column(0), grid.columns[0], grid.columns[1])
+    };
+
+    // The GRID sidebar is back to the normal instrument list: the palette is
+    // now a right-click popup near the pointer instead of a far-away panel.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| matches!(h.action, Action::InstrumentSelect(_))));
+    assert!(!spots
+        .iter()
+        .any(|h| matches!(h.action, Action::GridPalette(_))));
+
+    // Right-click on the grid opens the floating palette popup.
+    let (cx, cy) = grid_cell_center(&app, 0, 0);
+    app.handle_mouse_right(cx, cy, true);
+    app.handle_mouse_right(cx, cy, false);
+    let popup = app
+        .grid_palette_popup
+        .expect("right-click opens the palette popup");
+    assert!(popup.hover.is_none());
+    assert!(app.status_message().unwrap_or("").contains("GRID palette"));
+
+    // The popup renders one swatch per palette instrument.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for ins in [1u8, 2, 3, 4] {
+        assert!(
+            spots.iter().any(|h| h.action == Action::GridPalette(ins)),
+            "popup swatch for I{ins:02X}"
+        );
+    }
+    let swatch = |ins: u8| -> (i32, i32) {
+        let h = spots
+            .iter()
+            .find(|h| h.action == Action::GridPalette(ins))
+            .expect("popup swatch hotspot");
+        (h.x + h.w / 2, h.y + h.h / 2)
+    };
+    let (sx0, sy0) = swatch(ins0);
+    let (sx1, sy1) = swatch(ins1);
+
+    // Hovering a swatch previews its instrument and highlights it.
+    app.handle_mouse(sx1, sy1, false, false, None);
+    assert_eq!(app.grid_palette_popup.unwrap().hover, Some(ins1));
+    assert!(app.sample_preview_active);
+    assert!(app.status_message().unwrap_or("").contains("preview"));
+    {
+        let eng = app.lock();
+        assert!(
+            eng.preview_sample_pos(ins1, 0).is_some(),
+            "hover starts an audible preview"
+        );
+    }
+
+    // Moving to another swatch previews that one; leaving the popup stops.
+    app.handle_mouse(sx0, sy0, false, false, None);
+    assert_eq!(app.grid_palette_popup.unwrap().hover, Some(ins0));
+    assert!(app.lock().preview_sample_pos(ins0, 0).is_some());
+    app.handle_mouse(cx, cy, false, false, None);
+    assert!(app.grid_palette_popup.unwrap().hover.is_none());
+    assert!(!app.sample_preview_active);
+
+    // Esc closes the popup without selecting a color.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.grid_palette_popup.is_none());
+    assert_eq!(app.screen, Screen::Grid);
+    assert_eq!(app.grid_paint, None);
+
+    // Clicking outside the popup closes it and consumes the click (no paint).
+    app.handle_mouse_right(cx, cy, true);
+    app.handle_mouse_right(cx, cy, false);
+    assert!(app.grid_palette_popup.is_some());
+    app.handle_mouse(cx, cy, true, false, None);
+    app.handle_mouse(cx, cy, false, false, None);
+    assert!(app.grid_palette_popup.is_none());
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        0
+    ));
+
+    // Right-click toggles the popup closed again.
+    app.handle_mouse_right(cx, cy, true);
+    app.handle_mouse_right(cx, cy, false);
+    assert!(app.grid_palette_popup.is_some());
+    app.handle_mouse_right(cx, cy, true);
+    app.handle_mouse_right(cx, cy, false);
+    assert!(app.grid_palette_popup.is_none());
+
+    // Hover + click a swatch selects the paint color and closes the popup;
+    // the hover audition stops instead of looping forever.
+    assert!(pick_grid_palette(&mut app, ins1));
+    assert_eq!(app.grid_paint, Some(ins1));
+    assert_eq!(app.selected_instrument, ins1);
+    assert!(!app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(ins1, 0).is_none());
+
+    // Painting a cell with the SNARE color in the Kick column writes that
+    // instrument into the ordinary pattern cell.
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(cell.instrument, ins1);
+        assert_eq!(
+            loomtrak::grid::read_step_data(&eng.module, 0, 0, 0, 0, 0).instrument,
+            ins1
+        );
+    }
+    assert!(app.status_message().unwrap_or("").contains("painted"));
+
+    // Give the step velocity 6 and a pitched note; switching to the KICK color
+    // and clicking repaints it while keeping note, velocity and effect.
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::Minus, Key::Minus], false, false);
+    app.handle_keys(&[Key::Q], false, false); // C-5
+    assert!(pick_grid_palette(&mut app, ins0));
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.instrument, ins0);
+        assert_eq!(cell.note, 61);
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+    }
+    assert!(app.status_message().unwrap_or("").contains("repainted"));
+    // Single-clicking the same cell with the same selected color selects and
+    // keeps it (so it can be edited without deleting it); double-click clears.
+    app.grid_last_click = None; // simulate a separate click, not a double-click
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert!(loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 0, 0));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("double-click clears"));
+    double_click_grid_cell(&mut app, 0, 0);
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        0
+    ));
+    assert!(app.status_message().unwrap_or("").contains("cleared"));
+
+    // Drag painting traces a stroke with the selected instrument, and the whole
+    // stroke undoes as one step.
+    assert!(pick_grid_palette(&mut app, ins1));
+    let (x0, y0) = grid_cell_center(&app, 0, 0);
+    let (_, y1) = grid_cell_center(&app, 0, 1);
+    let (_, y2) = grid_cell_center(&app, 0, 2);
+    app.handle_mouse(x0, y0, true, false, None);
+    app.handle_mouse(x0, y1, true, false, None);
+    app.handle_mouse(x0, y2, true, false, None);
+    app.handle_mouse(x0, y2, false, false, None);
+    {
+        let eng = app.lock();
+        for row in 0..=2 {
+            let cell = eng.module.patterns[0].get(row, ch0, eng.module.channels);
+            assert_eq!(cell.instrument, ins1, "row {row}");
+            assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+            assert!(!cell.has_effect());
+        }
+    }
+    app.do_undo();
+    {
+        let eng = app.lock();
+        for row in 0..=2 {
+            assert!(
+                !loomtrak::grid::read_step(&eng.module, 0, 0, 0, 0, row),
+                "undo clears stroke row {row}"
+            );
+        }
+    }
+    app.do_redo();
+
+    // A piano key on an empty cell paints the selected palette color there too.
+    app.grid_col = 0;
+    app.grid_row = 5;
+    app.handle_keys(&[Key::Z], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(5, ch0, eng.module.channels);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!(cell.instrument, ins1);
+    }
+
+    // Lit cells render in distinct instrument colors instead of flat green.
+    assert!(pick_grid_palette(&mut app, ins0));
+    assert!(click_spot(&mut app, Action::GridStep(1, 0)));
+    let (frame, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let pixel_at = |col: usize, row: usize| -> u32 {
+        let h = spots
+            .iter()
+            .find(|h| h.action == Action::GridStep(col, row))
+            .expect("visible GRID step hotspot");
+        frame.px[(h.y + h.h / 2) as usize * SCREEN_W + (h.x + h.w / 2) as usize]
+    };
+    let snare_px = pixel_at(0, 0);
+    let kick_px = pixel_at(1, 0);
+    assert_ne!(snare_px, LGREEN, "GRID cell uses instrument color");
+    assert_ne!(kick_px, LGREEN, "GRID cell uses instrument color");
+    assert_ne!(
+        snare_px, kick_px,
+        "different instruments render differently"
+    );
+}
+
+#[test]
+fn grid_note_picker_selects_scale_snaps_and_paints_pitches() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    let (ch0, ins0) = {
+        let eng = app.lock();
+        let grid = eng.module.grids.first().unwrap();
+        (grid.channel_for_column(0), grid.columns[0])
+    };
+
+    // NOTE button opens the picker; controls + note tiles are hotspots.
+    assert!(click_spot(&mut app, Action::GridNotePickerOpen));
+    assert!(app.grid_note_picker.is_some());
+    assert!(app.grid_note_picker.unwrap().hover.is_none());
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::GridNoteRootStep(-1)));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::GridNoteScaleStep(1)));
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteOctStep(1)));
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteAuto));
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteSelect(49)));
+
+    // Hovering a note auditions the active paint sound at that pitch.
+    let (nx, ny) = {
+        let h = spots
+            .iter()
+            .find(|h| h.action == Action::GridNoteSelect(53))
+            .expect("E-4 swatch");
+        (h.x + h.w / 2, h.y + h.h / 2)
+    };
+    app.handle_mouse(nx, ny, false, false, None);
+    assert_eq!(app.grid_note_picker.unwrap().hover, Some(53));
+    assert!(app.sample_preview_active);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("GRID note: preview"));
+    assert!(app.lock().preview_sample_pos(ins0, 0).is_some());
+    // Leaving the swatch stops the audition.
+    app.handle_mouse(0, 0, false, false, None);
+    assert!(app.grid_note_picker.unwrap().hover.is_none());
+    assert!(!app.sample_preview_active);
+
+    // Scale/root/octave steppers keep the picker open; C Chromatic -> C Minor
+    // filters the note tiles to the scale notes.
+    assert!(click_spot(&mut app, Action::GridNoteScaleStep(1)));
+    assert!(app.grid_note_picker.is_some());
+    {
+        let eng = app.lock();
+        let grid = eng.module.grids.first().unwrap();
+        assert_eq!((grid.scale_root, grid.scale), (0, 1));
+        assert!(eng.module.modified);
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteSelect(52)));
+    assert!(!spots.iter().any(|h| h.action == Action::GridNoteSelect(50)));
+    assert!(click_spot(&mut app, Action::GridNoteRootStep(1)));
+    assert_eq!(app.lock().module.grids[0].scale_root, 1);
+    assert!(click_spot(&mut app, Action::GridNoteRootStep(-1)));
+    assert_eq!(app.lock().module.grids[0].scale_root, 0);
+    let before = app.grid_note_picker.unwrap().octave;
+    assert!(click_spot(&mut app, Action::GridNoteOctStep(1)));
+    assert_eq!(app.grid_note_picker.unwrap().octave, before + 1);
+    assert!(click_spot(&mut app, Action::GridNoteOctStep(-1)));
+    assert_eq!(app.grid_note_picker.unwrap().octave, before);
+
+    // Selecting a tile sets the pencil pitch, closes the popup and stops the
+    // hover audition. C Minor tile G-4 (56) is selectable.
+    assert!(click_spot(&mut app, Action::GridNoteSelect(56)));
+    assert!(app.grid_note_picker.is_none());
+    assert_eq!(app.grid_paint_note, Some(56));
+    assert!(!app.sample_preview_active);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("GRID note: G-4"));
+
+    // Paint that pitch with the Kick color; velocity 6; then select F-4 (54)
+    // and click the same cell: the pitch changes while velocity and color stay.
+    assert!(pick_grid_palette(&mut app, ins0));
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.note, 56);
+        assert_eq!(cell.instrument, ins0);
+    }
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::Minus, Key::Minus], false, false);
+    assert!(click_spot(&mut app, Action::GridNotePickerOpen));
+    assert!(click_spot(&mut app, Action::GridNoteSelect(54)));
+    assert_eq!(app.grid_paint_note, Some(54));
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.note, 54);
+        assert_eq!(cell.instrument, ins0);
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+    }
+    // The exact same pitch+color is kept on a single click; double-click clears.
+    app.grid_last_click = None; // simulate a separate click, not a double-click
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    assert!(loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 0, 0));
+    double_click_grid_cell(&mut app, 0, 0);
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        0
+    ));
+
+    // OFF in the note picker paints a key-off cell (red OFF label), is kept
+    // by a single click, and can be cleared with a double-click.
+    assert!(click_spot(&mut app, Action::GridNotePickerOpen));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteSelect(97)));
+    assert!(click_spot(&mut app, Action::GridNoteSelect(97)));
+    assert_eq!(app.grid_paint_note, Some(97));
+    app.grid_col = 0;
+    app.grid_row = 3;
+    assert!(click_spot(&mut app, Action::GridStep(0, 3)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(3, ch0, eng.module.channels);
+        assert_eq!(cell.note, 97);
+        assert_eq!(cell.instrument, 0);
+        assert!(loomtrak::grid::read_step(&eng.module, 0, 0, 0, 0, 3));
+    }
+    app.grid_last_click = None;
+    assert!(click_spot(&mut app, Action::GridStep(0, 3)));
+    assert!(loomtrak::grid::read_step(&app.lock().module, 0, 0, 0, 0, 3));
+    double_click_grid_cell(&mut app, 0, 3);
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        3
+    ));
+
+    // AUTO returns to following the column root note.
+    assert!(click_spot(&mut app, Action::GridNotePickerOpen));
+    assert!(click_spot(&mut app, Action::GridNoteAuto));
+    assert_eq!(app.grid_paint_note, None);
+    assert!(app.grid_note_picker.is_none());
+    assert!(click_spot(&mut app, Action::GridStep(0, 1)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(1, ch0, eng.module.channels);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+    }
+
+    // Piano keys snap to the active scale: in C Minor, S (C#4 raw 50) snaps
+    // to C-4 (49).
+    app.grid_col = 0;
+    app.grid_row = 2;
+    app.handle_keys(&[Key::S], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(2, ch0, eng.module.channels);
+        assert_eq!(cell.note, 49);
+        assert_eq!(cell.instrument, ins0);
+    }
+}
+
+#[test]
+fn grid_fx_assist_edits_apply_next_preserves_and_clears() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    let (ch0, _ins0) = {
+        let eng = app.lock();
+        let grid = eng.module.grids.first().unwrap();
+        (grid.channel_for_column(0), grid.columns[0])
+    };
+
+    // FX button opens FX Assist for the selected GRID cell in grid context.
+    app.grid_col = 0;
+    app.grid_row = 0;
+    assert!(click_spot(&mut app, Action::GridFxOpen));
+    match &app.dialog {
+        Some(Dialog::FxAssist(st)) => {
+            assert_eq!((st.target_row, st.target_ch), (0, ch0));
+            let ctx = st.grid.expect("GRID FX context");
+            assert_eq!((ctx.grid, ctx.page, ctx.col, ctx.step), (0, 0, 0, 0));
+        }
+        other => panic!("expected GRID FxAssist dialog, got {other:?}"),
+    }
+    let vib = fx_assist::def_index("4").expect("Vibrato");
+    assert!(click_spot(&mut app, Action::FxAssistSelect(vib)));
+    // Changing the effect auto-starts a non-destructive preview loop of the
+    // target GRID cell/channel (empty cell synthesized from column defaults).
+    {
+        let mut eng = app.lock();
+        assert!(eng.fx_preview_active());
+        assert!(eng.playing);
+        assert_eq!(eng.preview_channels, Some((ch0, ch0 + 1)));
+        assert_eq!(eng.loop_rows, Some((0, 1)));
+        let mut buf = vec![0.0f32; 2048 * 2];
+        eng.render(&mut buf);
+        assert!(
+            eng.vu_l[ch0] > 0.001,
+            "FX preview should be audible on the target channel"
+        );
+        assert_eq!(eng.vu_l[ch0 + 1], 0.0, "other channels must stay silent");
+    }
+    assert_eq!(
+        app.lock().module.patterns[0].get(0, ch0, 12),
+        Cell::default(),
+        "preview must not modify the pattern cell"
+    );
+    // The short auto-preview stops itself at its deadline.
+    app.fx_assist_preview_deadline = Some(Instant::now());
+    app.update_fx_preview();
+    assert!(!app.lock().fx_preview_active());
+    assert!(!app.fx_assist_preview_active);
+
+    // TEST / Space toggles a continuous preview loop.
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().fx_preview_active());
+    assert!(app.fx_assist_preview_active && app.fx_assist_preview_loop);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("FX preview playing"));
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(!app.lock().fx_preview_active());
+    assert!(!app.fx_assist_preview_active);
+
+    // Apply Next writes step 0 (stopping preview) and advances the GRID
+    // cursor/dialog to step 1.
+    assert!(click_spot(&mut app, Action::FxAssistApplyNext));
+    assert!(!app.lock().fx_preview_active());
+    assert!(!app.lock().playing);
+    assert_eq!(app.grid_col, 0);
+    assert_eq!(app.grid_row, 1);
+    match &app.dialog {
+        Some(Dialog::FxAssist(st)) => {
+            assert_eq!(st.target_row, 1);
+            let ctx = st.grid.expect("GRID FX context");
+            assert_eq!((ctx.page, ctx.col, ctx.step), (0, 0, 1));
+        }
+        other => panic!("expected GRID FxAssist dialog, got {other:?}"),
+    }
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.effect, 0x04);
+        assert_eq!(cell.param, 0x44);
+        let data = loomtrak::grid::read_step_data(&eng.module, 0, 0, 0, 0, 0);
+        assert!(!data.on, "FX-only cell has no note yet");
+        assert_eq!((data.effect, data.param), (0x04, 0x44));
+    }
+    // Second Apply Next writes step 1 and moves to step 2.
+    assert!(click_spot(&mut app, Action::FxAssistApplyNext));
+    assert_eq!(app.grid_row, 2);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(1, ch0, eng.module.channels);
+        assert_eq!((cell.effect, cell.param), (0x04, 0x44));
+    }
+    app.execute_action(Action::FxAssistCancel);
+    assert!(app.dialog.is_none());
+
+    // Re-open on step 0 with Shift+Enter: existing FX loads into the dialog;
+    // Clear removes it from the pattern cell.
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::Enter], true, false);
+    assert!(matches!(app.dialog, Some(Dialog::FxAssist(_))));
+    if let Some(Dialog::FxAssist(st)) = &app.dialog {
+        assert_eq!(st.def().code, "4");
+        assert_eq!(st.param, 0x44);
+    }
+    assert!(click_spot(&mut app, Action::FxAssistClear));
+    assert!(app.dialog.is_none());
+    assert_eq!(
+        app.lock().module.patterns[0].get(0, ch0, 12),
+        Cell::default()
+    );
+
+    // An effect-only cell at step 1 renders and accepts a painted note while
+    // preserving its effect/param (read_step_data exposes the off-step FX).
+    {
+        let eng = app.lock();
+        let data = loomtrak::grid::read_step_data(&eng.module, 0, 0, 0, 0, 1);
+        assert!(!data.on);
+        assert_eq!((data.effect, data.param), (0x04, 0x44));
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridFxOpen));
+    app.grid_col = 0;
+    app.grid_row = 1;
+    assert!(click_spot(&mut app, Action::GridStep(0, 1)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(1, ch0, eng.module.channels);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+        assert_eq!((cell.effect, cell.param), (0x04, 0x44));
+    }
 }
 
 #[test]
@@ -8533,10 +9167,10 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
     let mut app = make_app(build_demo_song());
     app.screen = Screen::Grid;
     assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
-    let (ch0, ins0, ins1) = {
+    let (ch0, ins0) = {
         let eng = app.lock();
         let grid = eng.module.grids.first().unwrap();
-        (grid.channel_for_column(0), grid.columns[0], grid.columns[1])
+        (grid.channel_for_column(0), grid.columns[0])
     };
     // Velocity: toggle step on then lower its level with '-' (2 -> 6/8).
     assert!(click_spot(&mut app, Action::GridStep(0, 0)));
@@ -8606,8 +9240,8 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
         assert_eq!(eng.module.grids.first().unwrap().root_note(0), 37);
     }
 
-    // Copy the 1-col x 2-step block and paste it into column 2: source note
-    // and velocity travel with the beat, destination column instrument applies.
+    // Copy the 1-col x 2-step block and paste it into column 2: source note,
+    // instrument (paint color) and velocity travel with the beat.
     app.grid_sel = Some(GridSelection {
         anchor_col: 0,
         anchor_row: 0,
@@ -8623,11 +9257,11 @@ fn grid_velocity_note_root_latch_and_clipboard_expression() {
         let m = &eng.module;
         let c0 = m.patterns[0].get(0, ch0 + 1, m.channels);
         assert_eq!(c0.note, 61);
-        assert_eq!(c0.instrument, ins1);
+        assert_eq!(c0.instrument, ins0);
         assert_eq!(c0.volume, loomtrak::grid::velocity_byte(6));
         let c1 = m.patterns[0].get(1, ch0 + 1, m.channels);
         assert_eq!(c1.note, 37);
-        assert_eq!(c1.instrument, ins1);
+        assert_eq!(c1.instrument, ins0);
         assert_eq!(
             loomtrak::grid::read_step_velocity(m, 0, 0, 1, 0, 1),
             Some(8)

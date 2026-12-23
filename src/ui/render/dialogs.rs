@@ -34,7 +34,7 @@ pub(super) fn draw_modal(
             ..
         } => draw_prompt_modal(f, title, value, *max_len, help, spots),
         Dialog::File(state) => draw_file_modal(f, app, eng, state, spots),
-        Dialog::FxAssist(state) => draw_fx_assist_modal(f, state, spots),
+        Dialog::FxAssist(state) => draw_fx_assist_modal(f, app, state, spots),
         Dialog::PatternTools(state) => draw_pattern_tools_modal(f, app, state, spots),
         Dialog::SoundLab(state) => draw_sound_lab_modal(f, app, eng, state, spots),
         Dialog::WavExport => draw_wav_export_modal(f, app, spots),
@@ -1635,6 +1635,7 @@ pub(super) fn draw_sound_lab_modal(
 
 pub(super) fn draw_fx_assist_modal(
     f: &mut Frame,
+    app: &App,
     state: &fx_assist::FxAssistState,
     spots: &mut Vec<Hotspot>,
 ) {
@@ -1643,12 +1644,22 @@ pub(super) fn draw_fx_assist_modal(
     let (mx, my) = fx_assist::modal_origin();
     let w = fx_assist::MODAL_W;
     let h = fx_assist::MODAL_H;
-    let title = format!(
-        "FX ASSIST   PATTERN {:02X}   ROW {:02X}   CH {:02X}",
-        state.target_pat,
-        state.target_row,
-        state.target_ch + 1
-    );
+    let title = if let Some(ctx) = state.grid {
+        format!(
+            "FX ASSIST   GRID {}   COL {:02X}   PAGE {}  STEP {:02X}",
+            ctx.grid + 1,
+            ctx.col + 1,
+            ctx.page + 1,
+            ctx.step
+        )
+    } else {
+        format!(
+            "FX ASSIST   PATTERN {:02X}   ROW {:02X}   CH {:02X}",
+            state.target_pat,
+            state.target_row,
+            state.target_ch + 1
+        )
+    };
     modal_frame(f, spots, mx, my, w, h, &title);
 
     // ---- Effect catalog (2 columns x 19 rows) ---------------------------
@@ -1871,11 +1882,33 @@ pub(super) fn draw_fx_assist_modal(
     spot(spots, mx + 336, by, 86, 18, Action::FxAssistClear);
     f.button(mx + 428, by, 72, 18, "CLOSE", WHITE, 0x000066, false);
     spot(spots, mx + 428, by, 72, 18, Action::FxAssistCancel);
+    f.button(
+        mx + 520,
+        by,
+        112,
+        18,
+        "TEST [Space]",
+        WHITE,
+        0x000066,
+        app.fx_assist_preview_active,
+    );
+    spot(spots, mx + 520, by, 112, 18, Action::FxAssistPreview);
+    f.button(
+        mx + 640,
+        by,
+        72,
+        18,
+        "AUTO [A]",
+        WHITE,
+        0x000066,
+        app.fx_assist_auto_preview,
+    );
+    spot(spots, mx + 640, by, 72, 18, Action::FxAssistAutoPreview);
 
     f.text_lim(
         mx + 12,
         my + 418,
-        "Up/Down effect   Tab field   Left/Right step   Wheel adjust   1-5 quick values",
+        "Up/Down effect  Tab field  Left/Right step  Wheel adjust  1-5 quick  Space test  A auto",
         0x88AACC,
         100,
     );

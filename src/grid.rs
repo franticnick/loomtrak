@@ -73,12 +73,43 @@ fn grid_layout(
         base_channel: base,
         columns,
         notes: vec![DEFAULT_GRID_NOTE; n],
+        scale_root: 0,
+        scale: 0,
     })
 }
 
 /// Channel span `(start, end)` covered by a GRID instrument.
 pub fn grid_span(grid: &GridDevice) -> (usize, usize) {
     (grid.base_channel, grid.end_channel())
+}
+
+/// Distinct instrument slots (1-based) bound to a GRID's columns, in column
+/// order. This is the GRID's sound palette and defines the paint choices.
+pub fn palette_instruments(grid: &GridDevice) -> Vec<u8> {
+    let max = MAX_INSTRUMENTS as u8;
+    let mut out: Vec<u8> = Vec::new();
+    for &ins in &grid.columns {
+        if (1..=max).contains(&ins) && !out.contains(&ins) {
+            out.push(ins);
+        }
+    }
+    out
+}
+
+/// Resolve the active paint instrument for a GRID: `selected` when it is still
+/// part of the grid's palette, else the selected column's default instrument
+/// (falling back to the first palette entry).
+pub fn resolve_paint_instrument(grid: &GridDevice, selected: Option<u8>, col: usize) -> Option<u8> {
+    let palette = palette_instruments(grid);
+    if let Some(ins) = selected {
+        if palette.contains(&ins) {
+            return Some(ins);
+        }
+    }
+    grid.columns
+        .get(col.min(grid.columns.len().saturating_sub(1)))
+        .copied()
+        .or_else(|| palette.first().copied())
 }
 
 /// Index of the first GRID instrument overlapping `[base, base + len)`.
@@ -159,6 +190,8 @@ fn install_grid(
         base_channel,
         columns,
         notes: vec![DEFAULT_GRID_NOTE; n],
+        scale_root: 0,
+        scale: 0,
     });
     if !overlaps_group && module.channel_groups.len() < MAX_CHANNEL_GROUPS {
         module.channel_groups.push(ChannelGroup {
@@ -602,12 +635,214 @@ pub fn write_step(
     true
 }
 
-/// Snapshot of one GRID step's musical data (on/off, note and velocity level).
+/// Clear the entire pattern cell at one GRID step (note, instrument, volume
+/// and effect), returning true when it changed. Used by double-click removal.
+pub fn clear_step(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+) -> bool {
+    let Some((cell, _ins, _root)) = step_cell_mut(module, grid_idx, pat_idx, column, page, step)
+    else {
+        return false;
+    };
+    if *cell == Cell::default() {
+        return false;
+    }
+    cell.clear();
+    module.modified = true;
+    true
+}
+
+/// Paint one GRID step without clearing it: an off cell turns on with the
+/// selected instrument and (`note` or the column root note); a lit cell keeps
+/// its velocity and effect, adopts the new instrument and, when `note` is
+/// supplied, moves to that pitch. `Some(NOTE_OFF)` paints a key-off cell
+/// (instrument/volume cleared). `None` keeps the column root for new cells and
+/// preserves an existing lit cell's note. Returns true when the pattern
+/// changed.
+pub fn paint_step_with_note(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    instrument: u8,
+    note: Option<u8>,
+) -> bool {
+    let Some((cell, ins, root)) = step_cell_mut(module, grid_idx, pat_idx, column, page, step)
+    else {
+        return false;
+    };
+    let instrument = resolve_step_instrument(instrument, ins);
+    let explicit_note = note.filter(|n| (1..=96).contains(n) || *n == NOTE_OFF);
+    let writing_off = explicit_note == Some(NOTE_OFF);
+    let changed = if cell_is_grid_hit(cell) {
+        let mut changed = false;
+        if writing_off {
+            if cell.note != NOTE_OFF {
+                cell.note = NOTE_OFF;
+                changed = true;
+            }
+            if cell.instrument != 0 {
+                cell.instrument = 0;
+                changed = true;
+            }
+            if cell.volume != 0 {
+                cell.volume = 0;
+                changed = true;
+            }
+        } else {
+            // Painting a sound/note over a key-off cell replaces OFF with a
+            // real note again.
+            if cell.note == NOTE_OFF {
+                let new_note = explicit_note.unwrap_or(root);
+                if cell.note != new_note {
+                    cell.note = new_note;
+                    changed = true;
+                }
+            } else if let Some(n) = explicit_note {
+                if cell.note != n {
+                    cell.note = n;
+                    changed = true;
+                }
+            }
+            if cell.instrument != instrument {
+                cell.instrument = instrument;
+                changed = true;
+            }
+        }
+        changed
+    } else if writing_off {
+        let keep_fx = cell.has_effect();
+        let (fx, param) = (cell.effect, cell.param);
+        *cell = Cell {
+            note: NOTE_OFF,
+            effect: if keep_fx { fx } else { 0 },
+            param: if keep_fx { param } else { 0 },
+            ..Cell::default()
+        };
+        true
+    } else {
+        let keep_fx = cell.has_effect();
+        let (fx, param) = (cell.effect, cell.param);
+        let keep_vol = if (0x10..=0x50).contains(&cell.volume) {
+            cell.volume
+        } else {
+            0
+        };
+        *cell = Cell {
+            note: explicit_note.unwrap_or(root),
+            instrument,
+            volume: keep_vol,
+            ..Cell::default()
+        };
+        if keep_fx {
+            cell.effect = fx;
+            cell.param = param;
+        }
+        true
+    };
+    if changed {
+        module.modified = true;
+    }
+    changed
+}
+
+/// Paint one GRID step with `instrument` and no explicit pitch (see
+/// [`paint_step_with_note`]).
+pub fn paint_step(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    instrument: u8,
+) -> bool {
+    paint_step_with_note(
+        module, grid_idx, pat_idx, column, page, step, instrument, None,
+    )
+}
+
+/// Toggle paint semantics for one GRID step (used by `Space`/`Enter`): off
+/// cells get the selected instrument/pitch; a lit cell already matching the
+/// selected instrument (and selected pitch, when one is supplied) is cleared;
+/// otherwise it is repainted keeping its velocity and effect. With `note` =
+/// `None` the old behavior is preserved (same instrument clears regardless of
+/// the cell's note). Returns true when the pattern changed.
+pub fn click_paint_step_with_note(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    instrument: u8,
+    note: Option<u8>,
+) -> bool {
+    let data = read_step_data(module, grid_idx, pat_idx, column, page, step);
+    let default_ins = module
+        .grids
+        .get(grid_idx)
+        .and_then(|g| g.columns.get(column).copied())
+        .unwrap_or(1);
+    let instrument = resolve_step_instrument(instrument, default_ins);
+    let explicit_note = note.filter(|n| (1..=96).contains(n) || *n == NOTE_OFF);
+    let clears = data.on
+        && if explicit_note == Some(NOTE_OFF) {
+            data.note == NOTE_OFF
+        } else {
+            data.instrument == instrument && explicit_note.is_none_or(|n| data.note == n)
+        };
+    if clears {
+        write_step(module, grid_idx, pat_idx, column, page, step, false)
+    } else {
+        paint_step_with_note(
+            module,
+            grid_idx,
+            pat_idx,
+            column,
+            page,
+            step,
+            instrument,
+            explicit_note,
+        )
+    }
+}
+
+/// Single-click paint with no explicit pitch (see [`click_paint_step_with_note`]).
+pub fn click_paint_step(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    instrument: u8,
+) -> bool {
+    click_paint_step_with_note(
+        module, grid_idx, pat_idx, column, page, step, instrument, None,
+    )
+}
+
+/// Snapshot of one GRID step's musical data (on/off, note, instrument slot,
+/// velocity level and effect/param). `instrument` is 0 for new/off steps,
+/// meaning "use the destination column's default instrument" when written
+/// back. `effect`/`param` are 0 when the step has no effect command; off steps
+/// may still carry an effect-only command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridStepData {
     pub on: bool,
     pub note: u8,
     pub level: u8,
+    pub instrument: u8,
+    pub effect: u8,
+    pub param: u8,
 }
 
 impl Default for GridStepData {
@@ -616,6 +851,9 @@ impl Default for GridStepData {
             on: false,
             note: 0,
             level: GRID_VEL_LEVELS,
+            instrument: 0,
+            effect: 0,
+            param: 0,
         }
     }
 }
@@ -662,35 +900,65 @@ fn step_cell_mut(
     Some((cell, ins, root))
 }
 
-/// Any real note in a GRID channel cell counts as a lit step, so GRID shows
-/// notes written in the Pattern editor too (not only column-default hits).
+/// Any note event (including key-off) in a GRID channel cell counts as a cell,
+/// so GRID shows notes written in the Pattern editor too (not only
+/// column-default hits).
 fn cell_is_grid_hit(cell: &Cell) -> bool {
-    cell.note != 0 && cell.note != NOTE_OFF
+    cell.note != 0
+}
+
+/// Resolve a paint/step instrument: valid slots pass through, otherwise the
+/// destination column's default instrument is used.
+fn resolve_step_instrument(instrument: u8, column_default: u8) -> u8 {
+    if (1..=MAX_INSTRUMENTS as u8).contains(&instrument) {
+        instrument
+    } else {
+        column_default
+    }
 }
 
 /// Apply a GRID step value to a pattern cell. Returns true when the cell
-/// changed. On-steps keep any existing effect command; off-steps clear real
-/// notes in the channel cell.
+/// changed. On-steps use `data.instrument` when set (falling back to the
+/// column default), carry `data.effect`/`param` when non-zero (otherwise keep
+/// an existing effect command); off-steps clear real notes in the channel cell
+/// and can also write an effect-only command.
 fn apply_grid_data(cell: &mut Cell, ins: u8, root: u8, data: GridStepData) -> bool {
     if data.on {
-        let keep_fx = cell.has_effect();
-        let (fx, param) = (cell.effect, cell.param);
-        let note = if (1..=96).contains(&data.note) {
+        let (old_fx, old_param) = (cell.effect, cell.param);
+        let (fx, param) = if data.effect != 0 || data.param != 0 {
+            (data.effect, data.param)
+        } else if cell.has_effect() {
+            (old_fx, old_param)
+        } else {
+            (0, 0)
+        };
+        let note = if (1..=96).contains(&data.note) || data.note == NOTE_OFF {
             data.note
         } else {
             root
         };
         let level = data.level.clamp(1, GRID_VEL_LEVELS);
-        let new = Cell {
-            note,
-            instrument: ins,
-            volume: if level >= GRID_VEL_LEVELS {
+        let (instrument, volume) = if note == NOTE_OFF {
+            (0, 0)
+        } else {
+            let instrument = if data.instrument == 0 {
+                ins
+            } else {
+                resolve_step_instrument(data.instrument, ins)
+            };
+            let volume = if level >= GRID_VEL_LEVELS {
                 0
             } else {
                 velocity_byte(level)
-            },
-            effect: if keep_fx { fx } else { 0 },
-            param: if keep_fx { param } else { 0 },
+            };
+            (instrument, volume)
+        };
+        let new = Cell {
+            note,
+            instrument,
+            volume,
+            effect: fx,
+            param,
         };
         if *cell == new {
             false
@@ -698,11 +966,23 @@ fn apply_grid_data(cell: &mut Cell, ins: u8, root: u8, data: GridStepData) -> bo
             *cell = new;
             true
         }
-    } else if cell_is_grid_hit(cell) {
-        cell.clear();
-        true
     } else {
-        false
+        let fx_data = data.effect != 0 || data.param != 0;
+        let desired = if fx_data {
+            Cell {
+                effect: data.effect,
+                param: data.param,
+                ..Cell::default()
+            }
+        } else {
+            Cell::default()
+        };
+        if *cell == desired {
+            false
+        } else {
+            *cell = desired;
+            true
+        }
     }
 }
 
@@ -712,6 +992,16 @@ fn read_cell_grid_data(cell: &Cell) -> GridStepData {
             on: true,
             note: cell.note,
             level: cell_velocity_level(cell),
+            instrument: cell.instrument,
+            effect: cell.effect,
+            param: cell.param,
+        }
+    } else if cell.has_effect() {
+        GridStepData {
+            on: false,
+            effect: cell.effect,
+            param: cell.param,
+            ..GridStepData::default()
         }
     } else {
         GridStepData::default()
@@ -747,9 +1037,10 @@ pub fn read_step_data(
     read_cell_grid_data(&pat.get(r, ch, module.channels))
 }
 
-/// Write a full GRID step value (on/off, note, velocity) as an ordinary
-/// pattern cell. On-steps keep an existing effect; a note of 0 falls back to
-/// the column root note. Returns true when the pattern changed.
+/// Write a full GRID step value (on/off, note, velocity, instrument, effect)
+/// as an ordinary pattern cell. A note of 0 falls back to the column root
+/// note; on-steps carry `data.effect`/`param` or keep an existing effect when
+/// those are zero. Returns true when the pattern changed.
 pub fn write_step_data(
     module: &mut Module,
     grid_idx: usize,
@@ -862,6 +1153,22 @@ pub fn set_step_note(
     step: usize,
     note: u8,
 ) -> bool {
+    set_step_note_with_instrument(module, grid_idx, pat_idx, column, page, step, note, 0)
+}
+
+/// Like [`set_step_note`], but new cells (or cells without an instrument) use
+/// `instrument` when it is a valid slot instead of the column default. Existing
+/// lit cells keep their instrument, so pitching a painted hit keeps its sound.
+pub fn set_step_note_with_instrument(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    note: u8,
+    instrument: u8,
+) -> bool {
     if !(1..=96).contains(&note) {
         return false;
     }
@@ -872,10 +1179,11 @@ pub fn set_step_note(
     let keep_fx = cell.has_effect();
     let (fx, param) = (cell.effect, cell.param);
     let had_note = cell_is_grid_hit(cell);
+    let fallback_ins = resolve_step_instrument(instrument, ins);
     let keep_ins = if cell.instrument != 0 {
         cell.instrument
     } else {
-        ins
+        fallback_ins
     };
     let keep_vol = if had_note && (0x10..=0x50).contains(&cell.volume) {
         cell.volume
@@ -1132,8 +1440,8 @@ pub fn flip_area(
     changed
 }
 
-/// Reverse the column order (left/right mirror) within an area. Each hit is
-/// rewritten with the destination column's instrument.
+/// Reverse the column order (left/right mirror) within an area. Hits keep
+/// their original instrument/sound as they move between columns.
 pub fn mirror_columns_area(
     module: &mut Module,
     grid_idx: usize,
@@ -1190,6 +1498,9 @@ pub fn invert_area(
                     on: !d.on,
                     note: 0,
                     level: GRID_VEL_LEVELS,
+                    instrument: 0,
+                    effect: 0,
+                    param: 0,
                 })
                 .collect()
         })
@@ -1241,6 +1552,9 @@ pub fn random_area(
                         on: hit,
                         note: 0,
                         level: GRID_VEL_LEVELS,
+                        instrument: 0,
+                        effect: 0,
+                        param: 0,
                     }
                 })
                 .collect()
@@ -1294,6 +1608,9 @@ pub fn euclid_area(
                         on,
                         note: 0,
                         level: GRID_VEL_LEVELS,
+                        instrument: 0,
+                        effect: 0,
+                        param: 0,
                     }
                 })
                 .collect()
@@ -1703,6 +2020,9 @@ mod tests {
             on: true,
             note: 55,
             level: 3,
+            instrument: ins,
+            effect: 0,
+            param: 0,
         };
         assert!(write_step_data(&mut m, 0, 0, 0, 0, 0, data));
         assert_eq!(read_step_data(&m, 0, 0, 0, 0, 0), data);
@@ -1721,6 +2041,9 @@ mod tests {
                 on: false,
                 note: 0,
                 level: 8,
+                instrument: 0,
+                effect: 0,
+                param: 0,
             }
         ));
         assert!(!read_step_data(&m, 0, 0, 0, 0, 0).on);
@@ -1757,6 +2080,9 @@ mod tests {
                 on: true,
                 note: 52,
                 level: 4,
+                instrument: ins0,
+                effect: 0,
+                param: 0,
             },
         );
         write_step_data(
@@ -1770,6 +2096,9 @@ mod tests {
                 on: true,
                 note: GRID_NOTE,
                 level: 7,
+                instrument: ins1,
+                effect: 0,
+                param: 0,
             },
         );
         assert_eq!(rotate_area(&mut m, 0, 0, 0, 0, 1, 0, 3, 1), 4);
@@ -1779,7 +2108,10 @@ mod tests {
             GridStepData {
                 on: true,
                 note: 52,
-                level: 4
+                level: 4,
+                instrument: ins0,
+                effect: 0,
+                param: 0,
             }
         );
         assert!(read_step_data(&m, 0, 0, 1, 0, 3).on);
@@ -1795,13 +2127,14 @@ mod tests {
         assert!(read_step_data(&m, 0, 0, 0, 0, 0).on);
 
         assert_eq!(mirror_columns_area(&mut m, 0, 0, 0, 0, 1, 0, 3), 4);
+        // Hits keep their original instrument/sound when mirrored across columns.
         let c0r2 = m.patterns[0].get(2, ch0, m.channels);
         assert_eq!(c0r2.note, GRID_NOTE);
-        assert_eq!(c0r2.instrument, ins0);
+        assert_eq!(c0r2.instrument, ins1);
         assert_eq!(c0r2.volume, velocity_byte(7));
         let c1r0 = m.patterns[0].get(0, ch1, m.channels);
         assert_eq!(c1r0.note, 52);
-        assert_eq!(c1r0.instrument, ins1);
+        assert_eq!(c1r0.instrument, ins0);
         assert_eq!(c1r0.volume, velocity_byte(4));
         assert_eq!(m.patterns[0].get(0, ch0, m.channels), Cell::default());
         assert_eq!(mirror_columns_area(&mut m, 0, 0, 0, 0, 1, 0, 3), 4);
@@ -1879,5 +2212,273 @@ mod tests {
         m2.grids[1].base_channel = m2.grids[0].base_channel;
         m2.sanitize_grids();
         assert_eq!(m2.grids.len(), 1);
+    }
+
+    #[test]
+    fn grid_palette_and_paint_step_keep_per_cell_instruments() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        let grid = m.grids[0].clone();
+        let ch0 = grid.channel_for_column(0);
+        let ch1 = grid.channel_for_column(1);
+        assert_eq!(palette_instruments(&grid), vec![1, 2, 3, 4]);
+
+        // Painting column 0 with instrument 2 (the SNARE sound) writes a
+        // plain pattern cell carrying that instrument, not the column default.
+        assert!(paint_step(&mut m, 0, 0, 0, 0, 0, 2));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.note, GRID_NOTE);
+        assert_eq!(cell.instrument, 2);
+        let data = read_step_data(&m, 0, 0, 0, 0, 0);
+        assert_eq!(data.instrument, 2);
+        // Painting the same color again is a no-op for the drag path.
+        assert!(!paint_step(&mut m, 0, 0, 0, 0, 0, 2));
+
+        // Adding a second color to the same channel works; toggling with the
+        // same color clears it, while toggling with another color repaints and
+        // keeps the note and velocity.
+        assert!(paint_step(&mut m, 0, 0, 0, 0, 1, 3));
+        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 1, 5));
+        assert!(click_paint_step(&mut m, 0, 0, 0, 0, 0, 2));
+        assert!(!read_step(&m, 0, 0, 0, 0, 0));
+        assert!(click_paint_step(&mut m, 0, 0, 0, 0, 1, 4));
+        let cell = m.patterns[0].get(1, ch0, m.channels);
+        assert_eq!(cell.instrument, 4);
+        assert_eq!(cell.note, GRID_NOTE);
+        assert_eq!(cell.volume, velocity_byte(5));
+        assert!(read_step(&m, 0, 0, 0, 0, 1));
+
+        // Note entry pitches a step without changing its painted color; a new
+        // cell uses the selected paint instrument when supplied.
+        assert!(set_step_note_with_instrument(&mut m, 0, 0, 0, 0, 1, 60, 2));
+        let cell = m.patterns[0].get(1, ch0, m.channels);
+        assert_eq!(cell.note, 60);
+        assert_eq!(cell.instrument, 4);
+        assert!(set_step_note_with_instrument(&mut m, 0, 0, 0, 0, 2, 55, 2));
+        assert_eq!(m.patterns[0].get(2, ch0, m.channels).instrument, 2);
+
+        // Rotating/mirroring/copying a painted block carries the instruments.
+        assert!(paint_step(&mut m, 0, 0, 1, 0, 0, 2));
+        assert_eq!(rotate_area(&mut m, 0, 0, 0, 0, 1, 0, 3, 1), 5);
+        assert_eq!(m.patterns[0].get(1, ch1, m.channels).instrument, 2);
+    }
+
+    #[test]
+    fn grid_palette_instruments_dedupe_in_column_order() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        append_column(&mut m, 0, 2).unwrap();
+        append_column(&mut m, 0, 9).unwrap();
+        let palette = palette_instruments(&m.grids[0]);
+        assert_eq!(palette, vec![1, 2, 3, 4, 9]);
+    }
+
+    #[test]
+    fn grid_paint_note_semantics_and_scale_helpers() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        let ch0 = m.grids[0].channel_for_column(0);
+        let ins = m.grids[0].columns[0];
+
+        // Explicit pitch paints on an empty cell.
+        assert!(paint_step_with_note(&mut m, 0, 0, 0, 0, 0, ins, Some(53)));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.note, 53);
+        assert_eq!(cell.instrument, ins);
+        assert!(set_step_velocity(&mut m, 0, 0, 0, 0, 0, 4));
+
+        // Same instrument, different explicit note: repaint the pitch and keep
+        // velocity/effect; clicking the exact same instrument+pitch clears.
+        assert!(paint_step_with_note(&mut m, 0, 0, 0, 0, 0, ins, Some(56)));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.note, 56);
+        assert_eq!(cell.volume, velocity_byte(4));
+        assert!(click_paint_step_with_note(
+            &mut m,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ins,
+            Some(56)
+        ));
+        assert!(!read_step(&m, 0, 0, 0, 0, 0));
+
+        // Clicking with a different explicit note rewrites the pitch instead of
+        // clearing, while the legacy no-note click still clears by instrument.
+        assert!(paint_step_with_note(&mut m, 0, 0, 0, 0, 0, ins, Some(56)));
+        assert!(click_paint_step_with_note(
+            &mut m,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ins,
+            Some(58)
+        ));
+        assert_eq!(m.patterns[0].get(0, ch0, m.channels).note, 58);
+        assert!(click_paint_step(&mut m, 0, 0, 0, 0, 0, ins));
+        assert!(!read_step(&m, 0, 0, 0, 0, 0));
+
+        // Scale helpers: C minor of the two octaves from C-4.
+        m.grids[0].scale_root = 0;
+        m.grids[0].scale = 1;
+        assert!(m.grids[0].scale_snaps());
+        assert_eq!(m.grids[0].scale_short(), "MIN");
+        assert_eq!(m.grids[0].snap_note(50), 49);
+        assert_eq!(
+            scale_notes_in_two_octaves(0, 1, 4),
+            vec![49, 51, 52, 54, 56, 57, 59, 61, 63, 64, 66, 68, 69, 71]
+        );
+        // Chromatic never snaps.
+        m.grids[0].scale = 0;
+        assert!(!m.grids[0].scale_snaps());
+        assert_eq!(m.grids[0].snap_note(50), 50);
+    }
+
+    #[test]
+    fn grid_off_note_paints_renders_and_converts_back() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        let ch0 = m.grids[0].channel_for_column(0);
+        let ins = m.grids[0].columns[0];
+
+        // OFF painted on an empty cell writes a key-off cell with no instrument
+        // or volume, and counts as a GRID cell/step.
+        assert!(paint_step_with_note(
+            &mut m,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ins,
+            Some(NOTE_OFF)
+        ));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.note, NOTE_OFF);
+        assert_eq!(cell.instrument, 0);
+        assert_eq!(cell.volume, 0);
+        assert!(read_step(&m, 0, 0, 0, 0, 0));
+        let data = read_step_data(&m, 0, 0, 0, 0, 0);
+        assert!(data.on);
+        assert_eq!(data.note, NOTE_OFF);
+        assert_eq!(data.instrument, 0);
+
+        // Clicking OFF with OFF selected clears it.
+        assert!(click_paint_step_with_note(
+            &mut m,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ins,
+            Some(NOTE_OFF)
+        ));
+        assert!(!read_step(&m, 0, 0, 0, 0, 0));
+
+        // OFF with an effect preserves the effect; painting a sound over OFF
+        // replaces it with a real note and instrument.
+        assert!(paint_step_with_note(
+            &mut m,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ins,
+            Some(NOTE_OFF)
+        ));
+        {
+            let cell = m.patterns[0].get_mut(0, ch0, m.channels).unwrap();
+            cell.effect = 0x0C;
+            cell.param = 0x20;
+        }
+        assert!(paint_step_with_note(&mut m, 0, 0, 0, 0, 0, ins, Some(53)));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.note, 53);
+        assert_eq!(cell.instrument, ins);
+        assert_eq!((cell.effect, cell.param), (0x0C, 0x20));
+        // Turning it back into OFF clears instrument/volume but keeps FX.
+        assert!(paint_step_with_note(
+            &mut m,
+            0,
+            0,
+            0,
+            0,
+            0,
+            ins,
+            Some(NOTE_OFF)
+        ));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.note, NOTE_OFF);
+        assert_eq!(cell.instrument, 0);
+        assert_eq!((cell.effect, cell.param), (0x0C, 0x20));
+
+        // Transform round-trip carries OFF cells and their FX.
+        assert!(rotate_area(&mut m, 0, 0, 0, 0, 0, 0, 3, 1) > 0);
+        let moved = read_step_data(&m, 0, 0, 0, 0, 1);
+        assert!(moved.on);
+        assert_eq!(moved.note, NOTE_OFF);
+        assert_eq!((moved.effect, moved.param), (0x0C, 0x20));
+
+        // clear_step removes the whole cell (including FX).
+        assert!(clear_step(&mut m, 0, 0, 0, 0, 1));
+        assert_eq!(m.patterns[0].get(1, ch0, m.channels), Cell::default());
+    }
+
+    #[test]
+    fn grid_step_data_carries_fx_through_edits_and_transforms() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        let ch0 = m.grids[0].channel_for_column(0);
+
+        // On-hit with an effect (arpeggio has effect 0 + non-zero param).
+        let data = GridStepData {
+            on: true,
+            note: 49,
+            level: 8,
+            instrument: 1,
+            effect: 0,
+            param: 0x37,
+        };
+        assert!(write_step_data(&mut m, 0, 0, 0, 0, 0, data));
+        let cell = m.patterns[0].get(0, ch0, m.channels);
+        assert_eq!(cell.effect, 0);
+        assert_eq!(cell.param, 0x37);
+        assert_eq!(read_step_data(&m, 0, 0, 0, 0, 0), data);
+
+        // Effect-only off step.
+        let fx_only = GridStepData {
+            on: false,
+            effect: 0x0C,
+            param: 0x40,
+            ..GridStepData::default()
+        };
+        assert!(write_step_data(&mut m, 0, 0, 0, 0, 2, fx_only));
+        let cell = m.patterns[0].get(2, ch0, m.channels);
+        assert_eq!(cell.note, 0);
+        assert_eq!(cell.effect, 0x0C);
+        assert_eq!(cell.param, 0x40);
+        let read = read_step_data(&m, 0, 0, 0, 0, 2);
+        assert!(!read.on);
+        assert_eq!(read.effect, 0x0C);
+        assert_eq!(read.param, 0x40);
+
+        // Rotating carries both FX commands to the new positions and clears
+        // the old cells completely.
+        assert!(rotate_area(&mut m, 0, 0, 0, 0, 0, 0, 3, 1) > 0);
+        assert_eq!(read_step_data(&m, 0, 0, 0, 0, 1).param, 0x37);
+        assert_eq!(read_step_data(&m, 0, 0, 0, 0, 3).effect, 0x0C);
+        assert_eq!(m.patterns[0].get(0, ch0, m.channels), Cell::default());
+        assert_eq!(m.patterns[0].get(2, ch0, m.channels), Cell::default());
+
+        // Copying the block to another page carries FX too.
+        assert!(copy_area_to_page(&mut m, 0, 0, 0, 1, 0, 0, 0, 3) > 0);
+        assert_eq!(read_step_data(&m, 0, 0, 0, 1, 1).param, 0x37);
+        assert_eq!(read_step_data(&m, 0, 0, 0, 1, 3).effect, 0x0C);
     }
 }

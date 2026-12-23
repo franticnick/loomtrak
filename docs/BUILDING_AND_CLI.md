@@ -226,7 +226,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 220 tests: 120 library unit + 100 UI integration
+cargo test               # 230 tests: 126 library unit + 104 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -235,13 +235,14 @@ The suite covers XM/MOD/WAV parsers and round-trips, S3M/IT import (synthetic
 modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
 machinery (loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
 playback, pattern editing and block operations, playback follow, dual-engine
-toggle, FX Assist mapping and UI flow, instrument/sample editing, Live Jam,
+toggle, FX Assist mapping and UI flow (including GRID context and
+non-destructive draft preview), instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided
 tutorial, contextual help topics/maps/dialog `?`/navigation, visualizer FFT/
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
 import notes dialog, colour theme presets/cycle/top-bar button/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),
-GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, and default procedural drum kits,
+GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence, FX badges/FX Assist Apply Next/FX transforms, non-destructive FX preview AUTO/TEST/Space, double-click clear, column-edit state reset, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, and default procedural drum kits,
 golden-pixel and deterministic-audio regression smoke checks, interactive
 scrollbars, mixer volume/master scaling and fader drag/reset, Launchkey
 mapping/LED feedback, background WAV export progress/cancel, aspect-fit mouse

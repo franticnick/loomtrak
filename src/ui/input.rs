@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use minifb::Key;
 
@@ -906,24 +907,32 @@ impl App {
             Key::F2 => {
                 self.screen = Screen::Pattern;
                 self.grid_note_latch = false;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
                 self.stop_preview_if_active();
                 return;
             }
             Key::F3 => {
                 self.screen = Screen::Instrument;
                 self.grid_note_latch = false;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
                 self.stop_preview_if_active();
                 return;
             }
             Key::F4 => {
                 self.screen = Screen::Sample;
                 self.grid_note_latch = false;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
                 self.stop_preview_if_active();
                 return;
             }
             Key::F12 => {
                 self.screen = Screen::Orders;
                 self.grid_note_latch = false;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
                 self.stop_preview_if_active();
                 return;
             }
@@ -1190,6 +1199,8 @@ impl App {
                 }
                 Key::I => {
                     self.screen = Screen::Instrument;
+                    self.grid_palette_popup = None;
+                    self.grid_note_picker = None;
                     self.open_file_browser(FileMode::ImportSample);
                     return;
                 }
@@ -1231,6 +1242,14 @@ impl App {
             }
         }
         if key == Key::Escape {
+            if self.grid_note_picker.is_some() {
+                self.grid_close_note_picker();
+                return;
+            }
+            if self.grid_palette_popup.is_some() {
+                self.grid_close_palette_popup();
+                return;
+            }
             if self.selected_instrument_group.is_some() {
                 self.selected_instrument_group = None;
                 self.set_status("Instrument group selection cleared");
@@ -2662,6 +2681,7 @@ impl App {
         }
         match key {
             Key::Escape => {
+                self.fx_assist_stop_preview();
                 self.dialog = None;
                 self.fx_drag = None;
                 self.set_status("FX Assist closed");
@@ -2692,6 +2712,8 @@ impl App {
             Key::Key3 => self.fx_assist_set_active_fraction(2),
             Key::Key4 => self.fx_assist_set_active_fraction(3),
             Key::Key5 => self.fx_assist_set_active_fraction(4),
+            Key::Space => self.fx_assist_toggle_preview(),
+            Key::A => self.fx_assist_toggle_auto_preview(),
             _ => {}
         }
     }
@@ -2847,6 +2869,15 @@ impl App {
                     }
                 }
             }
+            Screen::Grid => {
+                if self.grid_note_picker.is_some() {
+                    self.grid_close_note_picker();
+                } else if self.grid_palette_popup.is_some() {
+                    self.grid_close_palette_popup();
+                } else {
+                    self.grid_open_palette_popup(x, y);
+                }
+            }
             _ => {}
         }
     }
@@ -2903,6 +2934,24 @@ impl App {
                     self.execute_action(action);
                 }
             }
+            self.mouse_prev_down = down;
+            return;
+        }
+
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.grid_note_picker.is_some()
+            && self.handle_grid_note_picker_mouse(x, y, clicked)
+        {
+            self.mouse_prev_down = down;
+            return;
+        }
+
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.grid_palette_popup.is_some()
+            && self.handle_grid_palette_popup_mouse(x, y, clicked)
+        {
             self.mouse_prev_down = down;
             return;
         }
@@ -3063,11 +3112,16 @@ impl App {
     }
 
     fn fx_assist_drag_to(&mut self, control: usize, x: i32) {
+        let mut changed = false;
         if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
             if let Some(ctrl) = st.def().controls.get(control).copied() {
                 let value = fx_assist::slider_value_at(control, x, ctrl.field);
                 st.set_control(control, value);
+                changed = true;
             }
+        }
+        if changed {
+            self.fx_assist_refresh_preview();
         }
     }
 
@@ -3586,6 +3640,9 @@ impl App {
             return;
         }
         match key {
+            Key::Enter if shift => {
+                self.open_grid_fx_assist();
+            }
             Key::Space | Key::Enter => {
                 let (col, row) = (self.grid_col, self.grid_row);
                 self.grid_toggle_step(col, row);
@@ -3639,6 +3696,83 @@ impl App {
             .min(total_cols.saturating_sub(crate::grid::GRID_VISIBLE_COLS));
         let col = (scroll + vis).min(total_cols - 1);
         Some((col, step))
+    }
+
+    /// Note/scale picker popup mouse handling: hover auditions notes, clicks
+    /// inside dispatch the rendered popup hotspots, and a click outside closes
+    /// the picker without touching the grid underneath.
+    fn handle_grid_note_picker_mouse(&mut self, x: i32, y: i32, clicked: bool) -> bool {
+        if self.grid_note_picker.is_none() {
+            return false;
+        }
+        self.update_grid_note_picker_hover(x, y);
+        let Some(popup) = self.grid_note_picker else {
+            return true;
+        };
+        if clicked {
+            let size = {
+                let eng = self.lock();
+                if self.screen != Screen::Grid || self.grid_setup_visible(&eng.module) {
+                    None
+                } else {
+                    Self::active_grid_index(&eng.module, self.grid_index).map(|gi| {
+                        let grid = &eng.module.grids[gi];
+                        let notes = scale_notes_in_two_octaves(
+                            grid.scale_root_pc(),
+                            grid.scale_idx(),
+                            popup.octave,
+                        );
+                        grid_note_popup_size(notes.len())
+                    })
+                }
+            };
+            let Some((w, h)) = size else {
+                self.grid_close_note_picker();
+                return true;
+            };
+            let inside = x >= popup.x && x < popup.x + w && y >= popup.y && y < popup.y + h;
+            if inside {
+                if let Some(action) = self.hotspot_at(x, y) {
+                    self.execute_action(action);
+                }
+            } else {
+                self.grid_close_note_picker();
+            }
+        }
+        true
+    }
+
+    /// Palette popup mouse handling: hover audits swatches, a left click picks
+    /// the hovered instrument and closes the popup, and a click outside closes
+    /// it without painting the underlying grid. Returns true when consumed.
+    fn handle_grid_palette_popup_mouse(&mut self, x: i32, y: i32, clicked: bool) -> bool {
+        if self.grid_palette_popup.is_none() {
+            return false;
+        }
+        self.update_grid_palette_popup_hover(x, y);
+        let Some(popup) = self.grid_palette_popup else {
+            return true;
+        };
+        if !clicked {
+            return false;
+        }
+        let entries = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+                .map(|gi| crate::grid::palette_instruments(&eng.module.grids[gi]))
+                .unwrap_or_default()
+        };
+        let pick = grid_palette_popup_hit(popup.x, popup.y, entries.len(), x, y)
+            .and_then(|i| entries.get(i).copied());
+        if let Some(ins) = pick {
+            // Close first so the hover audition stops; choosing a color should
+            // not leave a looping synth preview playing until a cell is drawn.
+            self.grid_close_palette_popup();
+            self.grid_choose_palette(ins, false);
+        } else {
+            self.grid_close_palette_popup();
+        }
+        true
     }
 
     /// Shift+drag selects a GRID beat block; after Ctrl+C a plain left click on
@@ -3709,6 +3843,18 @@ impl App {
             }
             return true;
         }
+        if self.grid_paint_drag {
+            if down {
+                if let Some((col, row)) = self.grid_cell_at(x, y) {
+                    self.grid_drag_paint_to(col, row);
+                }
+                return true;
+            }
+            if released {
+                self.grid_end_paint_drag();
+            }
+            return true;
+        }
         if !clicked {
             return false;
         }
@@ -3735,6 +3881,7 @@ impl App {
                 Some(sel) => (sel.anchor_col, sel.anchor_row),
                 None => (col, row),
             };
+            self.grid_last_click = None;
             self.grid_sel = Some(GridSelection {
                 anchor_col,
                 anchor_row,
@@ -3749,13 +3896,24 @@ impl App {
             return true;
         }
         if self.grid_sel.is_some() && self.grid_clip.is_some() {
+            self.grid_last_click = None;
             self.grid_paste_at(col, row);
             return true;
         }
         if self.grid_sel.is_some() {
             self.grid_sel = None;
         }
-        self.grid_toggle_step(col, row);
+        let now = Instant::now();
+        let double = self.grid_last_click.is_some_and(|(c, r, t)| {
+            c == col && r == row && now.duration_since(t) <= Duration::from_millis(400)
+        });
+        if double {
+            self.grid_last_click = None;
+            self.grid_clear_step_at(col, row);
+        } else {
+            self.grid_last_click = Some((col, row, now));
+            self.grid_begin_paint_drag(col, row);
+        }
         true
     }
 
@@ -3868,15 +4026,18 @@ impl App {
             st.scroll = (st.scroll as i32 + delta).clamp(0, max_scroll as i32) as usize;
             return;
         }
-        if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
-            let nctl = st.step_count();
-            if nctl > 0 {
-                let target = fx_assist::slider_at(nctl, x, y)
-                    .unwrap_or_else(|| st.active_control.min(nctl - 1));
-                let step = st.def().controls[target].step.max(1) as i32;
-                let delta = if sy > 0.0 { step } else { -step };
-                st.step_control(target, delta);
+        if matches!(self.dialog, Some(Dialog::FxAssist(_))) {
+            if let Some(Dialog::FxAssist(st)) = self.dialog.as_mut() {
+                let nctl = st.step_count();
+                if nctl > 0 {
+                    let target = fx_assist::slider_at(nctl, x, y)
+                        .unwrap_or_else(|| st.active_control.min(nctl - 1));
+                    let step = st.def().controls[target].step.max(1) as i32;
+                    let delta = if sy > 0.0 { step } else { -step };
+                    st.step_control(target, delta);
+                }
             }
+            self.fx_assist_refresh_preview();
             return;
         }
         if let Some(Dialog::File(state)) = self.dialog.as_mut() {

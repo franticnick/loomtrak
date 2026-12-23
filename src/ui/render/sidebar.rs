@@ -136,12 +136,7 @@ pub(super) fn draw_mixer_fader(f: &mut Frame, x: i32, y: i32, w: i32, value: u8,
     f.vline(unity, y - 1, h + 2, 0x7799BB);
 }
 
-pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
-    let module = &eng.module;
-    f.fill(SIDEBAR_X, SIDEBAR_Y, SIDEBAR_W, SIDEBAR_H, 0x00000C);
-    f.vline(SIDEBAR_X, SIDEBAR_Y, SIDEBAR_H, PANEL_LINE);
-
-    // ---- Instruments ----------------------------------------------------
+fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
     let ox = SIDEBAR_X + 2;
     let oy = SIDEBAR_INSTRUMENTS_Y;
     let ow = SIDEBAR_W - 4;
@@ -349,6 +344,16 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         visible,
         scroll,
     );
+}
+
+pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
+    let module = &eng.module;
+    f.fill(SIDEBAR_X, SIDEBAR_Y, SIDEBAR_W, SIDEBAR_H, 0x00000C);
+    f.vline(SIDEBAR_X, SIDEBAR_Y, SIDEBAR_H, PANEL_LINE);
+
+    let ox = SIDEBAR_X + 2;
+    let ow = SIDEBAR_W - 4;
+    draw_sidebar_instruments(f, app, module, spots);
 
     draw_audio_strip(f, eng, spots);
 
@@ -897,9 +902,9 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             }
             &[
                 "F5=grid page F6=full pattern",
-                "Click steps to toggle notes",
-                "I picks column instrument",
-                "Ins/Del last column",
+                "NOTE=note+scale FX=effects",
+                "Right-click=palette popup",
+                "Click/drag cells to paint",
                 "F1 opens contextual help",
             ]
         }

@@ -649,6 +649,15 @@ pub fn presets_for(index: usize) -> &'static [(u8, &'static str)] {
     }
 }
 
+/// Identifies the GRID cell FX Assist is editing when opened from GRID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridFxContext {
+    pub grid: usize,
+    pub page: usize,
+    pub col: usize,
+    pub step: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FxAssistState {
     pub def_index: usize,
@@ -657,6 +666,8 @@ pub struct FxAssistState {
     pub target_pat: usize,
     pub target_row: usize,
     pub target_ch: usize,
+    /// Set when FX Assist was opened from the GRID screen.
+    pub grid: Option<GridFxContext>,
 }
 
 impl FxAssistState {
@@ -887,6 +898,7 @@ mod tests {
             target_pat: 0,
             target_row: 0,
             target_ch: 0,
+            grid: None,
         };
         st.step_control(0, 3); // speed 4 + 3 = 7
         assert_eq!(st.param, 0x74);

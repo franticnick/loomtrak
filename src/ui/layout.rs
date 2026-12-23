@@ -140,6 +140,130 @@ pub const GRID_ROWS_Y: i32 = 218;
 pub const GRID_ROW_H: i32 = 16;
 pub const GRID_CELL_H: i32 = 14;
 
+// GRID editor tool-row buttons (NOTE/SCALE picker and FX Assist).
+pub const GRID_NOTE_BTN_X: i32 = 430;
+pub const GRID_NOTE_BTN_Y: i32 = 172;
+pub const GRID_NOTE_BTN_W: i32 = 120;
+pub const GRID_NOTE_BTN_H: i32 = 14;
+pub const GRID_FX_BTN_X: i32 = 554;
+pub const GRID_FX_BTN_Y: i32 = 172;
+pub const GRID_FX_BTN_W: i32 = 40;
+pub const GRID_FX_BTN_H: i32 = 14;
+
+// GRID note & scale picker popup geometry.
+pub const GRID_NOTE_POPUP_W: i32 = 320;
+pub const GRID_NOTE_POPUP_PAD: i32 = 8;
+pub const GRID_NOTE_POPUP_TITLE_H: i32 = 14;
+pub const GRID_NOTE_POPUP_ROW1_Y: i32 = 18;
+pub const GRID_NOTE_POPUP_ROW2_Y: i32 = 34;
+pub const GRID_NOTE_POPUP_GRID_Y: i32 = 52;
+pub const GRID_NOTE_POPUP_COLS: usize = 4;
+pub const GRID_NOTE_POPUP_TILE_H: i32 = 14;
+pub const GRID_NOTE_POPUP_ROW_H: i32 = 16;
+pub const GRID_NOTE_POPUP_GAP: i32 = 4;
+
+/// Layout rectangles of the note picker's controls, in screen coordinates.
+#[derive(Clone, Copy, Debug)]
+pub struct GridNotePopupControls {
+    pub root_prev: (i32, i32, i32, i32),
+    pub root_val: (i32, i32, i32, i32),
+    pub root_next: (i32, i32, i32, i32),
+    pub scale_prev: (i32, i32, i32, i32),
+    pub scale_val: (i32, i32, i32, i32),
+    pub scale_next: (i32, i32, i32, i32),
+    pub oct_prev: (i32, i32, i32, i32),
+    pub oct_val: (i32, i32, i32, i32),
+    pub oct_next: (i32, i32, i32, i32),
+    pub auto_btn: (i32, i32, i32, i32),
+}
+
+pub fn grid_note_popup_controls(px: i32, py: i32) -> GridNotePopupControls {
+    let y1 = py + GRID_NOTE_POPUP_ROW1_Y;
+    let y2 = py + GRID_NOTE_POPUP_ROW2_Y;
+    let x = px + GRID_NOTE_POPUP_PAD;
+    GridNotePopupControls {
+        root_prev: (x + 34, y1, 14, 12),
+        root_val: (x + 48, y1, 22, 12),
+        root_next: (x + 70, y1, 14, 12),
+        scale_prev: (x + 136, y1, 14, 12),
+        scale_val: (x + 150, y1, 76, 12),
+        scale_next: (x + 226, y1, 14, 12),
+        oct_prev: (x + 28, y2, 14, 12),
+        oct_val: (x + 42, y2, 20, 12),
+        oct_next: (x + 62, y2, 14, 12),
+        auto_btn: (
+            px + GRID_NOTE_POPUP_W - GRID_NOTE_POPUP_PAD - 46,
+            y2,
+            46,
+            12,
+        ),
+    }
+}
+
+pub fn grid_note_popup_size(count: usize) -> (i32, i32) {
+    let rows = count.max(1).div_ceil(GRID_NOTE_POPUP_COLS) as i32;
+    let h = GRID_NOTE_POPUP_GRID_Y + rows * GRID_NOTE_POPUP_ROW_H + 12;
+    (GRID_NOTE_POPUP_W, h)
+}
+
+pub fn grid_note_popup_note_rect(px: i32, py: i32, index: usize) -> (i32, i32, i32, i32) {
+    let cols = GRID_NOTE_POPUP_COLS as i32;
+    let tile_w =
+        (GRID_NOTE_POPUP_W - GRID_NOTE_POPUP_PAD * 2 - GRID_NOTE_POPUP_GAP * (cols - 1)) / cols;
+    let col = (index as i32) % cols;
+    let row = (index as i32) / cols;
+    let x = px + GRID_NOTE_POPUP_PAD + col * (tile_w + GRID_NOTE_POPUP_GAP);
+    let y = py + GRID_NOTE_POPUP_GRID_Y + row * GRID_NOTE_POPUP_ROW_H;
+    (x, y, tile_w, GRID_NOTE_POPUP_TILE_H)
+}
+
+pub fn grid_note_popup_hit(px: i32, py: i32, count: usize, mx: i32, my: i32) -> Option<usize> {
+    (0..count).find(|&i| {
+        let (x, y, w, h) = grid_note_popup_note_rect(px, py, i);
+        mx >= x && mx < x + w && my >= y && my < y + h
+    })
+}
+
+// GRID sound palette popup (opened by right-clicking the GRID editor).
+pub const GRID_PALETTE_POPUP_COLS: usize = 2;
+pub const GRID_PALETTE_POPUP_TILE_W: i32 = 138;
+pub const GRID_PALETTE_POPUP_TILE_H: i32 = 14;
+pub const GRID_PALETTE_POPUP_ROW_H: i32 = 15;
+pub const GRID_PALETTE_POPUP_PAD: i32 = 4;
+pub const GRID_PALETTE_POPUP_GAP: i32 = 4;
+pub const GRID_PALETTE_POPUP_TITLE_H: i32 = 14;
+
+/// Outer `(width, height)` of the GRID palette popup for `count` entries.
+pub fn grid_palette_popup_size(count: usize) -> (i32, i32) {
+    let cols = GRID_PALETTE_POPUP_COLS as i32;
+    let rows = count.max(1).div_ceil(GRID_PALETTE_POPUP_COLS) as i32;
+    let w = GRID_PALETTE_POPUP_PAD * 2
+        + GRID_PALETTE_POPUP_TILE_W * cols
+        + GRID_PALETTE_POPUP_GAP * (cols - 1);
+    let h =
+        GRID_PALETTE_POPUP_TITLE_H + 2 + rows * GRID_PALETTE_POPUP_ROW_H + GRID_PALETTE_POPUP_PAD;
+    (w, h)
+}
+
+/// Screen rectangle `(x, y, w, h)` of palette entry `index`.
+pub fn grid_palette_popup_item_rect(px: i32, py: i32, index: usize) -> (i32, i32, i32, i32) {
+    let cols = GRID_PALETTE_POPUP_COLS as i32;
+    let col = (index as i32) % cols;
+    let row = (index as i32) / cols;
+    let x =
+        px + GRID_PALETTE_POPUP_PAD + col * (GRID_PALETTE_POPUP_TILE_W + GRID_PALETTE_POPUP_GAP);
+    let y = py + GRID_PALETTE_POPUP_TITLE_H + 2 + row * GRID_PALETTE_POPUP_ROW_H;
+    (x, y, GRID_PALETTE_POPUP_TILE_W, GRID_PALETTE_POPUP_TILE_H)
+}
+
+/// Palette entry index under screen point `(mx, my)`, if any.
+pub fn grid_palette_popup_hit(px: i32, py: i32, count: usize, mx: i32, my: i32) -> Option<usize> {
+    (0..count).find(|&i| {
+        let (x, y, w, h) = grid_palette_popup_item_rect(px, py, i);
+        mx >= x && mx < x + w && my >= y && my < y + h
+    })
+}
+
 // Instrument editor.
 pub const INS_GRAPH_X: i32 = 8;
 pub const INS_GRAPH_Y: i32 = 178;

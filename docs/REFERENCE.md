@@ -726,8 +726,18 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/GRID instrument |
 | Click setup grid / **BACK TO GRID** / `Esc` | Return to an existing GRID instrument; setup lists existing GRIDs as clickable tabs |
 | Editor `<`/`>` / `Tab`/`Shift+Tab` | Switch active GRID instrument in channel order (`+ GRID` reopens setup) |
-| Click a step / `Space` / `Enter` | Toggle a note in the current pattern channel cell (new hits use column root + default instrument) |
-| Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (preserves existing instrument/velocity) |
+| Right-click on GRID | Open the floating SOUND PALETTE popup near the pointer (right-click again, `Esc`, or clicking outside closes it) |
+| Hover a palette swatch | Audition that instrument at its column root note and highlight the swatch |
+| Click a palette swatch | Select that instrument as the paint color and close the popup |
+| **NOTE** button | Open the GRID note & scale picker popup (`ROOT`/`SCALE`/`OCT` steppers, `AUTO`, note tiles) |
+| Hover a note tile | Audition the active paint sound at that pitch; click a tile to set the pencil pitch (`AUTO` follows the column root) |
+| **OFF** (note picker) | Set key-off as the pencil pitch; painted cells write `NOTE_OFF` (red `OFF` badge, no instrument/volume, FX preserved) |
+| **FX** button / `Shift+Enter` | Open FX Assist for the selected GRID cell in GRID context (`Apply Next` advances to the next GRID step/page); changes auto-preview the draft cell, `TEST`/`Space` toggles a loop, `AUTO`/`A` toggles auto preview |
+| Click a step | With the selected paint color/pitch: paint an off cell, repaint a lit cell of another color/pitch (keeping velocity/effect), or select/keep a lit cell already matching so it can be edited |
+| Double-click a step | Clear the cell (note + FX; one undo step) |
+| `Space` / `Enter` | Toggle paint/clear on the cursor step |
+| Drag across steps | Paint a stroke with the selected color; the whole stroke is one undo step |
+| Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (preserves existing instrument/velocity; new cells use the selected paint color) |
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
 | `-` / `=` | Velocity level 1..8 of cursor step (or all lit steps in the selection) |
 | **ROOT** button | Latch the selected column's default/root note; next piano key sets it (`Esc` cancels) |
@@ -739,10 +749,10 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | `Ctrl+D` | Duplicate target block to next 16-step page and select it |
 | `Shift`+drag / `Shift`+arrows | Select a rectangular GRID beat block (page-local columns x steps) |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste the selected GRID block (`Ctrl+V` at cursor) |
-| Left click after copying | Paste the copied block anchored at the clicked cell (selection follows the pasted block; click again to stamp) |
+| Left click after copying | Paste the copied block anchored at the clicked cell (notes, instruments and velocities travel; selection follows the pasted block; click again to stamp) |
 | `Esc` | Clear the GRID selection before leaving the screen; closes setup when open |
 | Column header (`CHxx-II`) / `PICK` / `I` | Open the default-instrument picker for that column |
-| `+ COL` / `Insert` | Extend the GRID by one column/channel on the right (existing channel attached, or one trailing channel added) |
+| `+ COL` / `Insert` | Extend the GRID by one column/channel on the right (existing channel attached, or one trailing channel added); uses the active palette paint color when set, and clears stale selection/clipboard/drag state |
 | `- LAST` / `Delete` / `Backspace` | Detach the last (rightmost) column; the channel and its data stay (removing the final column removes the GRID instrument) |
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
 | Horizontal scroll / `Shift`+wheel | Scroll columns when the active GRID has more than ten columns |
@@ -781,11 +791,64 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
   automatically. The GRID page playhead highlights the sounding step.
   `F6`/`PTN` or **PLAY PAT** runs normal `play_pattern` on the current pattern
   (all channels, no filter); `F7` plays the song from the cursor.
+- **Palette & painting:** right-click on the GRID editor opens a floating
+  `SOUND PALETTE` popup near the pointer (clamped over the grid workspace;
+  right-click again, `Esc`, or clicking outside closes it without painting).
+  Entries are the distinct instrument slots bound to the active GRID's columns
+  (`palette_instruments`), in column order, each with a stable derived color,
+  slot number and name (2 columns; popup height grows with the palette).
+  Hovering a swatch updates the popup highlight and auditions that instrument's
+  sample at its matching column root note (C-4 fallback); hovering off stops the
+  audition. Clicking a swatch sets the paint instrument and closes the popup.
+  Lit GRID cell bars/borders/backgrounds and column-header tints use the cell
+  instrument's color; the info strip shows `PAINT <slot> <name>` with a color
+  chip. Painting writes the instrument slot into the ordinary pattern cell, so
+  playback and XM/MOD export are unchanged. Mouse click semantics: off cell
+  paints; lit cell with a different instrument/pitch repaints preserving
+  velocity and effect; lit cell already matching selects/keeps the cell (status
+  hints "double-click clears"). A double-click within 400 ms on the same cell
+  calls `clear_step` and removes it completely. `Space`/`Enter` still toggles
+  paint/clear via `click_paint_step_with_note`. Drag paints cells without
+  clearing; release records one undo step. Palette membership derives from the
+  column defaults; changing a column via PICK updates it.
+- **Note & scale picker:** the NOTE button opens a popup listing the active
+  GRID's scale notes across two octaves (`scale_notes_in_two_octaves`) with key
+  root (`scale_root`), scale index (`scale` into `JAM_SCALES`), octave pager and
+  `AUTO`. Hovering a note auditions the active paint sound at that pitch;
+  selecting a tile sets `App::grid_paint_note` and closes the picker. Explicit
+  pitches make click semantics pitch-aware: same sound + different pitch
+  repaints the note keeping velocity/FX, exact match selects/keeps the cell,
+  and double-click clears it. `Some(NOTE_OFF)` paints a key-off cell (clears
+  instrument/volume, keeps FX, renders a red `OFF` badge); painting a
+  sound/note over OFF turns it back into a real note. Piano
+  keys and ROOT-latch notes snap with `GridDevice::snap_note` when a
+  non-chromatic scale is active. Scale root and scale persist per GRID in the
+  optional trailing bytes of `GRID`/`GRDS` project chunks (older projects load
+  with C Chromatic defaults).
+- **FX Assist & display:** **FX** / `Shift+Enter` open the existing FX Assist
+  dialog with `FxAssistState::grid = Some(GridFxContext { grid, page, col, step })`;
+  `Apply Next` writes the current cell and advances the GRID cursor/dialog to
+  the next step (wrapping pages). **Draft preview:** `Engine::play_fx_preview`
+  loops the target row with an `FxPreview` cell override (non-destructive; the
+  pattern is not modified) filtered to the target channel; an empty/effect-only
+  cell previews with the GRID column root + default instrument (Pattern: C-4 +
+  selected instrument). Effect/parameter changes call `fx_assist_refresh_preview`
+  which updates the override live and extends a ~1.3 s auto-preview deadline
+  (`fx_assist_auto_preview`, default on); `TEST`/`Space` toggles the continuous
+  loop; `AUTO`/`A` toggles auto preview; closing/Apply/Apply Next/Clear/Esc
+  stops the preview. `GridStepData` carries `effect`/`param` for on
+  hits and effect-only off cells, so read/write, copy/cut/paste, rotate, flip,
+  mirror and duplicate carry FX with hits. Cells with `effect`/`param` show a
+  3-character code badge on lit and effect-only cells; the selected-cell info
+  strip shows `STEP <note> FX <code> <name>` and the FX button highlights when
+  the selected cell has an effect.
 - **Steps:** 16 steps per page map to `page * 16 + step` pattern rows. Any real
   note in the column's channel cell is shown as a lit step regardless of its
-  instrument. Toggling off clears that note cell; toggling on writes the column
-  root note + default instrument (preserving existing effects); velocity and
-  piano-note edits preserve the cell's existing instrument. All step edits are
+  instrument (colored by its instrument slot). Clicking/space follows the paint
+  click semantics above; drag paints a stroke; velocity and piano-note edits
+  preserve the cell's existing instrument. Copy/cut/paste and rhythm transforms
+  carry each hit's instrument with it; newly created hits (invert, random or
+  Euclidean generators) use the column default instrument. All step edits are
   undoable.
 - **Velocity:** each hit has a level 1..8 stored in the XM volume column
   (`0x10 + level*8`; level 8 is implicit `0` so default hits stay clean).
@@ -831,7 +894,12 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
   instrument remaps existing hits on that channel that used the old default and
   updates the GRID column without altering sidebar instrument groups or notes
   from other instruments.
-- **Column extension/detach:** `+ COL` attaches the next channel after the span
+- **Column extension/detach:** `append_column` uses the active palette paint
+  instrument when one is selected (falling back to the tracker's selected
+  instrument), clears `grid_sel`/`grid_clip`/drag state on success so stale
+  coordinates cannot paste or highlight unrelated cells, and `remove_last_column`
+  also clears selection and clipboard while keeping channel data. `+ COL`
+  attaches the next channel after the span
   (existing channel data kept; new trailing channel added only past module end)
   and fails if that channel belongs to another GRID instrument. `- LAST` detaches
   the last column without deleting the channel or its data; detaching the final
@@ -841,10 +909,11 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
   slots and are grouped in the sidebar under the kit name.
 - **Persistence/export:** `.loomtrak` stores one GRID instrument in a trailing
   `GRID` chunk or multiple instruments in a trailing `GRDS` list chunk alongside
-  `GRPS`/`IGRP`; XM/MOD export keeps the resulting channels, notes and velocity
-  columns and drops the view binding. `--screen grid` opens the screen
-  headlessly. Sanitize sorts grids by channel span and drops overlapping or
-  invalid devices.
+  `GRPS`/`IGRP`, including per-column root notes and optional per-GRID key/scale
+  bytes (legacy chunks without scale bytes load as C Chromatic); XM/MOD export
+  keeps the resulting channels, notes and velocity columns and drops the view
+  binding. `--screen grid` opens the screen headlessly. Sanitize sorts grids by
+  channel span and drops overlapping or invalid devices.
 
 ### Orders & song settings (`F12`)
 
@@ -1253,7 +1322,7 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # library unit tests + UI integration tests (220 tests)
+cargo test                 # 230 tests: 126 library unit + 104 UI integration
 cargo build --release
 ```
 
@@ -1269,12 +1338,12 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, column extend/detach without channel deletion, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence, FX badges/FX Assist GRID context/Apply Next/FX transforms, non-destructive FX preview override/AUTO/TEST/Space, click-select vs double-click clear, column extend/detach without channel deletion and column-edit state reset, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
-apply/undo, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
+apply/undo including GRID context, Apply Next, and non-destructive draft preview, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,
 flattening/dedupe/pattern-limit errors, lane picker/To Pat UI flow and project
 shortcuts, background WAV export progress/cancellation and streaming header

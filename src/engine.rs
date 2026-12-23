@@ -484,6 +484,17 @@ struct RawPreview {
     pan: f32,
 }
 
+/// Non-destructive draft cell used by FX Assist preview: the target pattern
+/// row/channel plays this cell instead of the stored one, looping one row with
+/// only that channel audible.
+#[derive(Clone, Copy, Debug)]
+struct FxPreview {
+    pattern: usize,
+    row: usize,
+    ch: usize,
+    cell: Cell,
+}
+
 /// Ring buffers feeding the oscilloscopes, spectrum analyzer and vectorscope.
 ///
 /// All buffers share one write cursor (`pos`): channel taps are written by
@@ -599,6 +610,8 @@ pub struct Engine {
     preview: Option<PreviewState>,
     /// Direct preview of an in-memory sample (Sound Lab before committing).
     raw_preview: Option<RawPreview>,
+    /// FX Assist draft-cell override (non-destructive preview loop).
+    fx_preview: Option<FxPreview>,
     // Metering / UI data
     pub vu_l: [f32; MAX_CHANNELS],
     pub vu_r: [f32; MAX_CHANNELS],
@@ -673,6 +686,7 @@ impl Engine {
             total_ticks: 0,
             preview: None,
             raw_preview: None,
+            fx_preview: None,
             vu_l: [0.0; MAX_CHANNELS],
             vu_r: [0.0; MAX_CHANNELS],
             peak_l: [0.0; MAX_CHANNELS],
@@ -896,6 +910,7 @@ impl Engine {
         self.preview_grid_channels = None;
         self.preview_channels = None;
         self.loop_rows = None;
+        self.fx_preview = None;
         self.vu_l = [0.0; MAX_CHANNELS];
         self.vu_r = [0.0; MAX_CHANNELS];
         self.scope = [0.0; SCOPE_LEN];
@@ -952,6 +967,49 @@ impl Engine {
             channel_end.max(channel_start.saturating_add(1)),
         ));
         self.loop_rows = Some((row_start, row_end.max(row_start.saturating_add(1))));
+    }
+
+    /// Start a one-row non-destructive FX preview loop for a draft pattern
+    /// cell. Only `ch` is audible; the stored pattern data is untouched.
+    pub fn play_fx_preview(&mut self, pattern: usize, row: usize, ch: usize, cell: Cell) {
+        self.reset_song_state();
+        self.mode = PlayMode::Pattern;
+        self.pattern_index = pattern.min(self.module.patterns.len().saturating_sub(1));
+        let rows = self.current_rows();
+        self.row = row.min(rows.saturating_sub(1));
+        let ch = ch.min(
+            self.module
+                .channels
+                .saturating_sub(1)
+                .min(INTERNAL_CHANNELS - 1),
+        );
+        self.fx_preview = Some(FxPreview {
+            pattern: self.pattern_index,
+            row: self.row,
+            ch,
+            cell,
+        });
+        self.preview_channels = Some((ch, ch.saturating_add(1)));
+        self.loop_rows = Some((self.row, self.row.saturating_add(1)));
+        self.playing = true;
+        self.tick = 0;
+        self.preview = None;
+        self.raw_preview = None;
+        self.run_tick_zero(true);
+        self.frames_left = self.tick_duration_frames();
+    }
+
+    /// True while an FX Assist draft-preview loop is playing.
+    pub fn fx_preview_active(&self) -> bool {
+        self.playing && self.fx_preview.is_some()
+    }
+
+    /// Replace the draft cell of the active FX preview without restarting the
+    /// loop; the new effect/param is heard on the next loop pass.
+    pub fn update_fx_preview_cell(&mut self, cell: Cell) {
+        if let Some(fp) = self.fx_preview.as_mut() {
+            fp.cell = cell;
+        }
     }
 
     /// Start playing the song from an order index and row.
@@ -1036,6 +1094,7 @@ impl Engine {
         self.loop_rows = None;
         self.preview = None;
         self.raw_preview = None;
+        self.fx_preview = None;
         for ch in self.channels.iter_mut() {
             ch.active = false;
             ch.final_vol = 0.0;
@@ -2271,6 +2330,11 @@ impl Engine {
             } else if let Some(pat) = self.module.patterns.get(pattern_idx) {
                 for (c, slot) in cells.iter_mut().enumerate().take(ch_count) {
                     *slot = pat.get(row, c, ch_count);
+                }
+            }
+            if let Some(fp) = self.fx_preview {
+                if fp.pattern == pattern_idx && fp.row == row && fp.ch < ch_count {
+                    cells[fp.ch] = fp.cell;
                 }
             }
             for c in 0..ch_count {

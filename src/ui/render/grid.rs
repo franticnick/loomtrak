@@ -10,7 +10,52 @@ const GRID_PANEL_Y: i32 = 146;
 const GRID_PANEL_W: i32 = MAIN_W - 16;
 const GRID_PANEL_H: i32 = 348;
 
-fn instrument_display_name(ins: &Instrument) -> &str {
+/// Stable, vivid per-instrument color used by lit GRID cells and palette
+/// swatches. A golden-angle hue rotation keeps neighboring instrument slots
+/// distinct on the dark UI without storing any color state.
+pub(super) fn grid_instrument_color(instrument: u8) -> u32 {
+    if instrument == 0 {
+        return 0x9AA8B8;
+    }
+    let idx = instrument as f32 - 1.0;
+    let hue = (idx * 137.508) % 360.0;
+    hsv_to_rgb(hue, 0.68, 0.96)
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> u32 {
+    let c = v * s;
+    let h6 = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - ((h6 % 2.0) - 1.0).abs());
+    let (r, g, b) = match h6 as i32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    let to = |f: f32| ((f + m).clamp(0.0, 1.0) * 255.0).round() as u32;
+    (to(r) << 16) | (to(g) << 8) | to(b)
+}
+
+fn grid_palette_name(module: &Module, grid: &GridDevice, instrument: u8) -> String {
+    let full = module
+        .instruments
+        .get((instrument.saturating_sub(1)) as usize)
+        .map(instrument_display_name)
+        .unwrap_or("--");
+    // Kit instruments repeat the kit name ("BOOM Closed Hat"); strip the GRID
+    // name prefix in compact popup labels so the sound name fits.
+    let prefix = format!("{} ", grid.name);
+    if full.len() > prefix.len() && full.starts_with(&prefix) {
+        full[prefix.len()..].to_string()
+    } else {
+        full.to_string()
+    }
+}
+
+pub(super) fn instrument_display_name(ins: &Instrument) -> &str {
     if !ins.name.is_empty() {
         ins.name.as_str()
     } else if let Some(s) = ins.samples.iter().find(|s| !s.name.is_empty()) {
@@ -187,7 +232,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     } else {
         (list_y + ((groups.len().min(33) + 2) / 3) as i32 * 13 + 10).max(list_y + 52)
     };
-    let kits_title = "DEFAULT DRUM KITS  (adapted from ShAIWhisperer's LoomTrak fork, MIT)";
+    let kits_title = "DEFAULT DRUM KITS";
     f.text(x0, kits_y, kits_title, LBLUE);
     let line_x = x0 + kits_title.chars().count() as i32 * 8 + 6;
     f.hline(
@@ -209,10 +254,259 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
         }
         spot(spots, cx, cards_y, cw, ch, Action::GridCreateKit(ki));
     }
+}
+
+fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
+    let Some(popup) = app.grid_palette_popup else {
+        return;
+    };
+    let Some(grid) = module
+        .grids
+        .get(app.grid_index.min(module.grids.len().saturating_sub(1)))
+    else {
+        return;
+    };
+    let palette = grid_dom::palette_instruments(grid);
+    if palette.is_empty() {
+        return;
+    }
+    let (w, h) = grid_palette_popup_size(palette.len());
+    let (px, py) = (popup.x, popup.y);
+    f.fill(px + 2, py + 2, w, h, 0x000004);
+    f.fill(px, py, w, h, 0x00081A);
+    f.rect(px, py, w, h, YELLOW);
+    let sel_col = app.grid_col.min(grid.columns.len().saturating_sub(1));
+    let active =
+        grid_dom::resolve_paint_instrument(grid, app.grid_paint, sel_col).unwrap_or(palette[0]);
+    let active_name = grid_palette_name(module, grid, active);
+    let title = format!(
+        "SOUND PALETTE  {:02X} {}",
+        active,
+        take_chars(&active_name, 10)
+    );
+    f.fill(
+        px + 1,
+        py + 1,
+        w - 2,
+        GRID_PALETTE_POPUP_TITLE_H - 2,
+        0x000044,
+    );
+    f.text(px + 5, py + 3, &title, YELLOW);
+    for (i, &ins) in palette.iter().enumerate() {
+        let (ix, iy, iw, ih) = grid_palette_popup_item_rect(px, py, i);
+        let hovered = popup.hover == Some(ins);
+        let is_active = ins == active;
+        let row = i / GRID_PALETTE_POPUP_COLS;
+        let col = i % GRID_PALETTE_POPUP_COLS;
+        let bg = if hovered {
+            0x1B4076
+        } else if is_active {
+            0x1B2A55
+        } else if (row + col) % 2 == 0 {
+            0x0E1C33
+        } else {
+            0x0A1628
+        };
+        f.fill(ix, iy, iw, ih, bg);
+        f.rect(
+            ix,
+            iy,
+            iw,
+            ih,
+            if hovered {
+                WHITE
+            } else if is_active {
+                YELLOW
+            } else {
+                PANEL_LINE_DIM
+            },
+        );
+        let color = grid_instrument_color(ins);
+        f.fill(ix + 4, iy + 3, 8, 8, color);
+        let name = grid_palette_name(module, grid, ins);
+        let label = format!("{:02X} {}", ins, take_chars(&name, 11));
+        let fg = if hovered {
+            WHITE
+        } else if is_active {
+            YELLOW
+        } else {
+            LGRAY
+        };
+        f.text(ix + 16, iy + 3, &label, fg);
+        spot(spots, ix, iy, iw, ih, Action::GridPalette(ins));
+    }
+}
+
+fn draw_popup_stepper(
+    f: &mut Frame,
+    rect: (i32, i32, i32, i32),
+    label: &str,
+    spots: &mut Vec<Hotspot>,
+    action: Action,
+) {
+    let (x, y, w, h) = rect;
+    f.button(x, y, w, h, label, LGRAY, 0x000066, false);
+    spot(spots, x, y, w, h, action);
+}
+
+fn draw_popup_value(f: &mut Frame, rect: (i32, i32, i32, i32), text: &str) {
+    let (x, y, w, h) = rect;
+    f.fill(x, y, w, h, 0x000008);
+    f.rect(x, y, w, h, PANEL_LINE_DIM);
+    f.text_center(x + w / 2, y + 2, text, YELLOW);
+}
+
+fn draw_grid_note_picker_popup(
+    f: &mut Frame,
+    app: &App,
+    module: &Module,
+    spots: &mut Vec<Hotspot>,
+) {
+    let Some(popup) = app.grid_note_picker else {
+        return;
+    };
+    let Some(grid) = module
+        .grids
+        .get(app.grid_index.min(module.grids.len().saturating_sub(1)))
+    else {
+        return;
+    };
+    let notes = scale_notes_in_two_octaves(grid.scale_root_pc(), grid.scale_idx(), popup.octave);
+    if notes.is_empty() {
+        return;
+    }
+    let (w, h) = grid_note_popup_size(notes.len());
+    let (px, py) = (popup.x, popup.y);
+    let controls = grid_note_popup_controls(px, py);
+    let sel_col = app.grid_col.min(grid.columns.len().saturating_sub(1));
+    f.fill(px + 2, py + 2, w, h, 0x000004);
+    f.fill(px, py, w, h, 0x00081A);
+    f.rect(px, py, w, h, YELLOW);
+    let root_name = JAM_ROOT_NAMES[grid.scale_root_pc() as usize];
+    let title = format!("NOTE & SCALE  {} {}", root_name, grid.scale_name());
+    f.fill(px + 1, py + 1, w - 2, GRID_NOTE_POPUP_TITLE_H - 2, 0x000044);
+    f.text(px + 5, py + 3, &title, YELLOW);
+    let x = px + GRID_NOTE_POPUP_PAD;
+    let y1 = py + GRID_NOTE_POPUP_ROW1_Y;
+    let y2 = py + GRID_NOTE_POPUP_ROW2_Y;
+    f.text(x, y1 + 2, "ROOT", LBLUE);
+    draw_popup_stepper(
+        f,
+        controls.root_prev,
+        "<",
+        spots,
+        Action::GridNoteRootStep(-1),
+    );
+    draw_popup_value(f, controls.root_val, root_name);
+    draw_popup_stepper(
+        f,
+        controls.root_next,
+        ">",
+        spots,
+        Action::GridNoteRootStep(1),
+    );
+    f.text(x + 88, y1 + 2, "SCALE", LBLUE);
+    draw_popup_stepper(
+        f,
+        controls.scale_prev,
+        "<",
+        spots,
+        Action::GridNoteScaleStep(-1),
+    );
+    draw_popup_value(f, controls.scale_val, grid.scale_name());
+    draw_popup_stepper(
+        f,
+        controls.scale_next,
+        ">",
+        spots,
+        Action::GridNoteScaleStep(1),
+    );
+    f.text(x, y2 + 2, "OCT", LBLUE);
+    draw_popup_stepper(
+        f,
+        controls.oct_prev,
+        "<",
+        spots,
+        Action::GridNoteOctStep(-1),
+    );
+    draw_popup_value(f, controls.oct_val, &format!("{}", popup.octave));
+    draw_popup_stepper(f, controls.oct_next, ">", spots, Action::GridNoteOctStep(1));
+    let (ax, ay, aw, ah) = controls.auto_btn;
+    f.button(
+        ax,
+        ay,
+        aw,
+        ah,
+        "AUTO",
+        LGRAY,
+        0x000066,
+        app.grid_paint_note.is_none(),
+    );
+    spot(spots, ax, ay, aw, ah, Action::GridNoteAuto);
+    let off_x = ax - 50;
+    f.button(
+        off_x,
+        ay,
+        44,
+        ah,
+        "OFF",
+        LRED,
+        0x000066,
+        app.grid_paint_note == Some(NOTE_OFF),
+    );
+    spot(spots, off_x, ay, 44, ah, Action::GridNoteSelect(NOTE_OFF));
+
+    let selected_note = app
+        .grid_paint_note
+        .filter(|n| (1..=96).contains(n))
+        .map(|n| grid.snap_note(n));
+    let follow_root = grid.root_note(sel_col);
+    for (i, &note) in notes.iter().enumerate() {
+        let (nx, ny, nw, nh) = grid_note_popup_note_rect(px, py, i);
+        let hovered = popup.hover == Some(note);
+        let selected = selected_note == Some(note);
+        let is_root = app.grid_paint_note.is_none() && note == follow_root;
+        let row = i / GRID_NOTE_POPUP_COLS;
+        let col = i % GRID_NOTE_POPUP_COLS;
+        let bg = if hovered {
+            0x1B4076
+        } else if selected {
+            0x1B2A55
+        } else if is_root {
+            0x10283A
+        } else if (row + col) % 2 == 0 {
+            0x0E1C33
+        } else {
+            0x0A1628
+        };
+        let border = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else if is_root {
+            LCYAN
+        } else {
+            PANEL_LINE_DIM
+        };
+        let fg = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else if is_root {
+            LCYAN
+        } else {
+            LGRAY
+        };
+        f.fill(nx, ny, nw, nh, bg);
+        f.rect(nx, ny, nw, nh, border);
+        let label = note_to_string(note);
+        f.text_center(nx + nw / 2, ny + 3, &label, fg);
+        spot(spots, nx, ny, nw, nh, Action::GridNoteSelect(note));
+    }
     f.text(
-        x0,
-        cards_y + 58,
-        "Kits and their procedural drum synthesis by ShAIWhisperer (LoomTrak fork, MIT).",
+        px + GRID_NOTE_POPUP_PAD,
+        py + h - 11,
+        "Hover=hear  Click=pick  AUTO=root",
         DGRAY,
     );
 }
@@ -262,13 +556,28 @@ fn draw_grid_editor(
     f.button(next_x + 18, nav_y, 48, 12, "+ GRID", LGRAY, 0x000066, false);
     spot(spots, next_x + 18, nav_y, 48, 12, Action::GridSetupOpen);
     let ch_end = grid.base_channel + total_cols;
+    let counts = if total_cols > grid_dom::GRID_VISIBLE_COLS {
+        let first = app
+            .grid_col_scroll
+            .min(total_cols.saturating_sub(grid_dom::GRID_VISIBLE_COLS))
+            + 1;
+        format!(
+            "COLS {:02}-{:02}/{:02}",
+            first,
+            first + grid_dom::GRID_VISIBLE_COLS - 1,
+            total_cols
+        )
+    } else {
+        format!("COLS {:02}", total_cols)
+    };
     let info = format!(
-        "CH{:02}-CH{:02}  P{:02X}  PAGE {}/{}",
+        "CH{:02}-CH{:02}  P{:02X}  PAGE {}/{}  {}",
         grid.base_channel + 1,
         ch_end,
         pat_idx,
         page + 1,
-        pages
+        pages,
+        counts
     );
     let ix = GRID_PANEL_X + GRID_PANEL_W - 12 - info.chars().count() as i32 * 8;
     f.text(ix, y0, &info, LCYAN);
@@ -299,22 +608,72 @@ fn draw_grid_editor(
         app.grid_note_latch,
     );
     spot(spots, x0 + 366, by, 44, 14, Action::GridColumnRoot);
-    let counts = if total_cols > grid_dom::GRID_VISIBLE_COLS {
-        let first = app
-            .grid_col_scroll
-            .min(total_cols.saturating_sub(grid_dom::GRID_VISIBLE_COLS))
-            + 1;
-        format!(
-            "COLS {:02}-{:02}/{:02}",
-            first,
-            first + grid_dom::GRID_VISIBLE_COLS - 1,
-            total_cols
-        )
-    } else {
-        format!("COLS {:02}", total_cols)
-    };
     let cx = x0 + 414;
-    f.text(cx, by + 3, &counts, LGRAY);
+    let paint_note_val = app
+        .grid_paint_note
+        .filter(|n| (1..=96).contains(n) || *n == NOTE_OFF)
+        .map(|n| {
+            if n == NOTE_OFF {
+                NOTE_OFF
+            } else {
+                grid.snap_note(n)
+            }
+        })
+        .unwrap_or_else(|| grid.root_note(sel_col));
+    let note_label = if paint_note_val == NOTE_OFF {
+        format!("NOTE OFF {}", grid.scale_short())
+    } else {
+        format!(
+            "NOTE {} {}",
+            note_to_string(paint_note_val),
+            grid.scale_short()
+        )
+    };
+    f.button(
+        GRID_NOTE_BTN_X,
+        GRID_NOTE_BTN_Y,
+        GRID_NOTE_BTN_W,
+        GRID_NOTE_BTN_H,
+        &note_label,
+        LGRAY,
+        0x000066,
+        app.grid_note_picker.is_some(),
+    );
+    spot(
+        spots,
+        GRID_NOTE_BTN_X,
+        GRID_NOTE_BTN_Y,
+        GRID_NOTE_BTN_W,
+        GRID_NOTE_BTN_H,
+        Action::GridNotePickerOpen,
+    );
+    let sel_cell = grid_dom::read_step_data(
+        module,
+        grid_idx,
+        pat_idx,
+        sel_col,
+        page,
+        app.grid_row.min(grid_dom::GRID_STEPS - 1),
+    );
+    let sel_has_fx = sel_cell.effect != 0 || sel_cell.param != 0;
+    f.button(
+        GRID_FX_BTN_X,
+        GRID_FX_BTN_Y,
+        GRID_FX_BTN_W,
+        GRID_FX_BTN_H,
+        "FX",
+        LGRAY,
+        0x000066,
+        sel_has_fx,
+    );
+    spot(
+        spots,
+        GRID_FX_BTN_X,
+        GRID_FX_BTN_Y,
+        GRID_FX_BTN_W,
+        GRID_FX_BTN_H,
+        Action::GridFxOpen,
+    );
     let play_x = GRID_PANEL_X + GRID_PANEL_W - 8 - 68;
     let playing_pattern = eng.playing
         && eng.mode == PlayMode::Pattern
@@ -332,8 +691,25 @@ fn draw_grid_editor(
     );
     spot(spots, play_x, by, 68, 14, Action::PlayPattern);
 
-    // Selected column info strip.
+    // Selected column info strip plus the active palette paint color.
     let info_y = y0 + 30;
+    let paint_ins = grid_dom::resolve_paint_instrument(grid, app.grid_paint, sel_col).unwrap_or(1);
+    let paint_name = module
+        .instruments
+        .get((paint_ins.saturating_sub(1)) as usize)
+        .map(|i| instrument_display_name(i).to_string())
+        .unwrap_or_else(|| "--".to_string());
+    let paint_label = format!("PAINT {:02X} {}", paint_ins, take_chars(&paint_name, 10));
+    let paint_w = paint_label.chars().count() as i32 * 8;
+    let paint_x = (cx - 8 - paint_w).max(x0 + 190);
+    f.fill(
+        paint_x - 12,
+        info_y + 1,
+        8,
+        8,
+        grid_instrument_color(paint_ins),
+    );
+    f.text(paint_x, info_y, &paint_label, YELLOW);
     if let (Some(&ins_num), Some(ins)) = (
         grid.columns.get(sel_col),
         module.instruments.get(
@@ -347,14 +723,36 @@ fn draw_grid_editor(
         let name = instrument_display_name(ins);
         let root = note_to_string(grid.root_note(sel_col));
         let sel_txt = format!("CH{:02}-{:02X}  {}  ROOT {}", ch + 1, ins_num, name, root);
-        f.text_lim(
-            x0,
-            info_y,
-            &sel_txt,
-            WHITE,
-            ((cx - x0 - 8) / 8).max(12) as usize,
-        );
+        let limit = ((paint_x - 14 - x0) / 8).max(12) as usize;
+        f.text_lim(x0, info_y, &sel_txt, WHITE, limit);
     }
+    let cell_note = if sel_cell.on {
+        note_to_string(sel_cell.note)
+    } else {
+        "--".to_string()
+    };
+    let fx_txt = if sel_has_fx {
+        let fx_name = fx_assist::find_def_for(sel_cell.effect, sel_cell.param)
+            .map(|i| fx_assist::defs()[i].name)
+            .unwrap_or("");
+        format!(
+            "FX {:X}{:02X} {}",
+            sel_cell.effect,
+            sel_cell.param,
+            take_chars(fx_name, 10)
+        )
+    } else {
+        "FX --".to_string()
+    };
+    let step_txt = format!("STEP {}  {}", cell_note, fx_txt);
+    let step_limit = ((x0 + GRID_PANEL_W - 16 - (cx + 8)) / 8).max(8) as usize;
+    f.text_lim(
+        cx + 8,
+        info_y,
+        &step_txt,
+        if sel_has_fx { LCYAN } else { LGRAY },
+        step_limit,
+    );
 
     let scroll = app
         .grid_col_scroll
@@ -372,12 +770,15 @@ fn draw_grid_editor(
         let ch = grid.channel_for_column(col_idx);
         let selected = col_idx == sel_col;
         let label = format!("CH{:02}-{:02X}", ch + 1, ins_num);
+        let head_color = grid_instrument_color(ins_num);
         let bg = if selected {
             0x1B2A55
-        } else if vis_c % 2 == 0 {
-            0x0E1C33
         } else {
-            0x0A1628
+            mix_rgb(
+                if vis_c % 2 == 0 { 0x0E1C33 } else { 0x0A1628 },
+                head_color,
+                0.22,
+            )
         };
         f.fill(x, GRID_COL_HEADER_Y, GRID_COL_W, GRID_COL_HEADER_H, bg);
         f.rect(
@@ -465,38 +866,75 @@ fn draw_grid_editor(
             } else {
                 0x0C1828
             };
+            let on_color = grid_instrument_color(step_data.instrument);
+            let is_off = on && step_data.note == NOTE_OFF;
             let bg = if on {
-                0x123D2B
+                if is_off {
+                    mix_rgb(base, LRED, 0.16)
+                } else {
+                    mix_rgb(base, on_color, 0.26)
+                }
             } else if in_sel {
                 0x0D2B55
             } else {
                 base
             };
+            let has_fx = step_data.effect != 0 || step_data.param != 0;
             f.fill(sx, sy, GRID_COL_W, GRID_CELL_H, bg);
             if on {
-                // Velocity level 1..=8 scales the inner bar width; pitched
-                // steps also show their note name over the bar.
-                let inner_max = GRID_COL_W - 8;
-                let level = step_data.level.clamp(1, grid_dom::GRID_VEL_LEVELS) as i32;
-                let span = grid_dom::GRID_VEL_LEVELS as i32 - 1;
-                let bar_w = 6 + ((inner_max - 6) * (level - 1)) / span;
-                f.fill(sx + 4, sy + 3, bar_w, GRID_CELL_H - 6, LGREEN);
-                if step_data.note != grid_dom::GRID_NOTE {
-                    let label = note_to_string(step_data.note);
-                    let tw = label.chars().count() as i32 * 8;
-                    let tx = sx + (GRID_COL_W - tw) / 2;
-                    f.fill(tx - 2, sy + 3, tw + 4, GRID_CELL_H - 6, 0x04140C);
-                    f.text(tx, sy + 3, &label, YELLOW);
+                if is_off {
+                    let label = "OFF";
+                    let tw = 24;
+                    let tx = if has_fx {
+                        sx + 3
+                    } else {
+                        sx + (GRID_COL_W - tw) / 2
+                    };
+                    f.fill(tx - 1, sy + 3, tw + 2, GRID_CELL_H - 6, 0x180810);
+                    f.text(tx, sy + 3, label, LRED);
+                } else {
+                    // Velocity level 1..=8 scales the inner bar width; the bar is
+                    // colored by the step's instrument (the palette "color"), and
+                    // pitched steps show their note name over the bar.
+                    let inner_max = GRID_COL_W - 8;
+                    let level = step_data.level.clamp(1, grid_dom::GRID_VEL_LEVELS) as i32;
+                    let span = grid_dom::GRID_VEL_LEVELS as i32 - 1;
+                    let bar_w = 6 + ((inner_max - 6) * (level - 1)) / span;
+                    f.fill(sx + 4, sy + 3, bar_w, GRID_CELL_H - 6, on_color);
+                    if step_data.note != grid_dom::GRID_NOTE {
+                        let label = note_to_string(step_data.note);
+                        let tw = label.chars().count() as i32 * 8;
+                        let tx = if has_fx {
+                            sx + 3
+                        } else {
+                            sx + (GRID_COL_W - tw) / 2
+                        };
+                        f.fill(tx - 1, sy + 3, tw + 2, GRID_CELL_H - 6, 0x04140C);
+                        f.text(tx, sy + 3, &label, YELLOW);
+                    }
                 }
+            }
+            if has_fx {
+                // Effect code badge (effect hex digit + two param digits),
+                // shown on lit and effect-only cells.
+                let code = format!("{:X}{:02X}", step_data.effect, step_data.param);
+                f.fill(sx + 30, sy + 3, 26, GRID_CELL_H - 6, 0x04140C);
+                f.text(sx + 31, sy + 3, &code, LCYAN);
             }
             let border = if selected_cell {
                 YELLOW
             } else if in_sel {
                 LCYAN
             } else if on {
-                LGREEN
+                if is_off {
+                    LRED
+                } else {
+                    on_color
+                }
             } else if !valid {
                 0x10151C
+            } else if has_fx {
+                mix_rgb(0x1A2A3C, LCYAN, 0.55)
             } else if row % 4 == 0 {
                 0x2A4466
             } else {
@@ -518,22 +956,21 @@ fn draw_grid_editor(
     f.text(
         x0,
         hint_y,
-        "Click=step  Piano=note  +/-=vel  Shift+Drag=select  Ctrl+C/X/V  Esc=clear",
+        "Click/Drag=paint  DblClick=clear  RClick=palette  Piano=note",
         DGRAY,
     );
     f.text(
         x0,
         hint_y + 10,
-        "Ctrl+E=gen  Ctrl+Up/Dn=rotate  F=flip  O=invert  Ctrl+L/R=mirror  Ctrl+D=dup",
+        "Shift+Drag=select Ctrl+C/X/V +/-=vel Ctrl+E=gen Ctrl+D=dup",
         DGRAY,
     );
     f.text(
         x0,
         hint_y + 20,
-        "Arrows/Tab=grid Pg I=pick Ins=+col Del=detach [ ]=oct F6=pat",
+        "Arrows=move Tab=grid Pg I=pick Ins/Del [ ]=oct Shift+Enter=FX",
         DGRAY,
     );
-    let credit = "GRID kits: ShAIWhisperer (MIT)";
-    let c_x = MAIN_W - 8 - credit.chars().count() as i32 * 8;
-    f.text(c_x, hint_y + 20, credit, DGRAY);
+    draw_grid_note_picker_popup(f, app, module, spots);
+    draw_grid_palette_popup(f, app, module, spots);
 }

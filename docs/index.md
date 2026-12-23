@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.3</span>
+<span class="lt-pill">v0.9.4</span>
 </div>
 
 </div>
@@ -85,13 +85,17 @@ discoverable.
     the target start channel on setup, start from the demo groups or five
     built-in procedural drum kits, and keep multiple GRID instruments over
     non-overlapping channel spans (switch with `<`/`>`/`Tab` or edge arrows).
-    Toggle hits straight into the pattern, set per-step velocity (XM volume
-    column) and real notes with per-column root notes, swap column instruments,
-    and extend/detach the last column without deleting channels or data.
-    Shift-drag a beat block to copy/paste it with notes and velocity; Ctrl+E
-    runs a Euclidean/random-fill generator and shortcuts rotate, flip, mirror,
-    invert or duplicate blocks. Steps are ordinary pattern data and export to
-    XM/MOD normally.
+    Right-click opens a floating **SOUND PALETTE** popup: hover a color to
+    audition it, click to pick your paint sound, then click or drag cells to
+    paint multiple instruments into one channel (click selects/keeps a matching
+    cell; double-click clears it). **NOTE** opens a visual root/scale/octave
+    picker with hover audition, scale snapping and **OFF** key-off; **FX** /
+    `Shift+Enter` opens FX Assist for the selected cell with non-destructive
+    draft audio preview (auto-audition, TEST loop, Apply Next). Steps also carry
+    per-step velocity and real notes, Shift-drag beat blocks copy/paste, Ctrl+E
+    runs a Euclidean/random-fill generator, and shortcuts rotate, flip, mirror,
+    invert or duplicate blocks. Extend/detach columns without deleting channels
+    or data. Steps are ordinary pattern data and export to XM/MOD normally.
 
     [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-shiftf5-ctrlshiftb)
 
@@ -263,7 +267,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
 | **Channel & instrument groups** — coloured group lanes, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, WAV import, Starter Kit or five drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
-| **GRID setup** — start-channel target, instrument groups and default drum kits | **GRID editor** — tracker-style vertical steps, pages and instrument columns |
+| **GRID setup** — start-channel target, instrument groups and default drum kits | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker and FX Assist |
 
 **Eight built-in colour themes** — top row: Classic VGA, Green Phosphor, Amber
 Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,
