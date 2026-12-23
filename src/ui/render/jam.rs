@@ -192,8 +192,13 @@ pub(super) fn draw_jam(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<H
     spot(spots, ix + 54, py + 118, iw - 54, 14, Action::JamRootCycle);
 
     let scale_name = JAM_SCALES[app.jam_scale % JAM_SCALES.len()].0;
-    f.button(ix, py + 138, iw, 14, scale_name, WHITE, 0x000066, true);
-    spot(spots, ix, py + 138, iw, 14, Action::JamScaleCycle);
+    let scale_label = format!(
+        "{} {}",
+        scale_name,
+        if app.jam_scale_menu_open { "^" } else { "v" }
+    );
+    f.button(ix, py + 138, iw, 14, &scale_label, WHITE, 0x000066, true);
+    spot(spots, ix, py + 138, iw, 14, Action::JamScaleMenu);
 
     let (note_txt, note_col) = match app.jam_last_note {
         Some(n) if n > 0 && n < NOTE_OFF => (note_to_string(n), YELLOW),
@@ -219,5 +224,41 @@ pub(super) fn draw_jam(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<H
     ];
     for (i, tip) in tips.iter().enumerate() {
         f.text_lim(ix, py + 219 + i as i32 * 10, tip, 0x446688, 13);
+    }
+
+    if app.jam_scale_menu_open {
+        let (mx, my, mw, mh) = jam_scale_menu_rect();
+        f.fill(mx + 1, my + 1, mw - 2, mh - 2, 0x000008);
+        f.rect(mx, my, mw, mh, YELLOW);
+        for (idx, (name, _)) in JAM_SCALES.iter().enumerate() {
+            let (rx, ry, rw, rh) = jam_scale_menu_item_rect(idx);
+            let hovered = app.jam_scale_menu_hover == Some(idx);
+            let selected = app.jam_scale % JAM_SCALES.len() == idx;
+            let bg = if hovered {
+                0x1B4076
+            } else if selected {
+                0x1B2A55
+            } else {
+                0x000818
+            };
+            let border = if hovered {
+                WHITE
+            } else if selected {
+                YELLOW
+            } else {
+                PANEL_LINE_DIM
+            };
+            let fg = if hovered {
+                WHITE
+            } else if selected {
+                YELLOW
+            } else {
+                LGRAY
+            };
+            f.fill(rx, ry, rw, rh, bg);
+            f.rect(rx, ry, rw, rh, border);
+            f.text_lim(rx + 4, ry + 3, name, fg, ((rw - 8) / 8) as usize);
+            spot(spots, rx, ry, rw, rh, Action::JamScaleSelect(idx));
+        }
     }
 }

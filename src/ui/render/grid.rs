@@ -356,6 +356,14 @@ fn draw_popup_value(f: &mut Frame, rect: (i32, i32, i32, i32), text: &str) {
     f.text_center(x + w / 2, y + 2, text, YELLOW);
 }
 
+fn draw_popup_dropdown(f: &mut Frame, rect: (i32, i32, i32, i32), text: &str, open: bool) {
+    let (x, y, w, h) = rect;
+    f.fill(x, y, w, h, if open { 0x001030 } else { 0x000008 });
+    f.rect(x, y, w, h, if open { YELLOW } else { PANEL_LINE_DIM });
+    f.text_lim(x + 4, y + 2, text, YELLOW, ((w - 16) / 8) as usize);
+    f.text(x + w - 10, y + 2, if open { "^" } else { "v" }, LCYAN);
+}
+
 fn draw_grid_note_picker_popup(
     f: &mut Frame,
     app: &App,
@@ -413,7 +421,20 @@ fn draw_grid_note_picker_popup(
         spots,
         Action::GridNoteScaleStep(-1),
     );
-    draw_popup_value(f, controls.scale_val, grid.scale_name());
+    draw_popup_dropdown(
+        f,
+        controls.scale_val,
+        grid.scale_name(),
+        popup.scale_menu_open,
+    );
+    spot(
+        spots,
+        controls.scale_val.0,
+        controls.scale_val.1,
+        controls.scale_val.2,
+        controls.scale_val.3,
+        Action::GridNoteScaleMenu,
+    );
     draw_popup_stepper(
         f,
         controls.scale_next,
@@ -509,6 +530,41 @@ fn draw_grid_note_picker_popup(
         "Hover=hear  Click=pick  AUTO=root",
         DGRAY,
     );
+    if popup.scale_menu_open {
+        let (mx, my, mw, mh) = grid_note_scale_menu_rect(px, py);
+        f.fill(mx + 1, my + 1, mw - 2, mh - 2, 0x000008);
+        f.rect(mx, my, mw, mh, YELLOW);
+        for (idx, (name, _)) in JAM_SCALES.iter().enumerate() {
+            let (rx, ry, rw, rh) = grid_note_scale_menu_item_rect(px, py, idx);
+            let hovered = popup.scale_hover == Some(idx);
+            let selected = grid.scale_idx() == idx;
+            let bg = if hovered {
+                0x1B4076
+            } else if selected {
+                0x1B2A55
+            } else {
+                0x000818
+            };
+            let border = if hovered {
+                WHITE
+            } else if selected {
+                YELLOW
+            } else {
+                PANEL_LINE_DIM
+            };
+            let fg = if hovered {
+                WHITE
+            } else if selected {
+                YELLOW
+            } else {
+                LGRAY
+            };
+            f.fill(rx, ry, rw, rh, bg);
+            f.rect(rx, ry, rw, rh, border);
+            f.text_lim(rx + 4, ry + 2, name, fg, ((rw - 8) / 8) as usize);
+            spot(spots, rx, ry, rw, rh, Action::GridNoteScaleSelect(idx));
+        }
+    }
 }
 
 fn draw_grid_editor(

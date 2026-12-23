@@ -114,6 +114,7 @@ impl HelpTarget {
                 FileMode::ImportSample => HelpTarget::FileImport,
             },
             Dialog::Confirm { .. } => HelpTarget::Confirm,
+            Dialog::DropImport { .. } => HelpTarget::Confirm,
             Dialog::Message { .. } => HelpTarget::Message,
             Dialog::Prompt { .. } => HelpTarget::Prompt,
             Dialog::FxAssist(_) => HelpTarget::FxAssist,
@@ -351,12 +352,12 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.90, 0.715, 0.10, "STATUS BAR", Tone::Status),
 ];
 static PATTERN_ITEMS: &[HelpItem] = &[
-    i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME palettes; ? F1 help; title click = song actions + folder."),
+    i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME dropdown; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, GRID, F12 Orders, MATRIX, JAM."),
     i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream through a soft red playhead band. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track; PLAY SEL or right-click plays the selected rows/channels."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
-    i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (WAV/kits), - removes (confirm)."),
+    i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
     i("Inspector", "Live state, selection, clipboard, follow, tools and UNDO/REDO buttons with counts."),
     i("Status bar", "Hints/messages on the left; octave, channel, instrument, edit step, EDIT/REC and copy scope on the right."),
@@ -379,7 +380,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         steps: &[
             "Press F5 to play the song, F6 the pattern, F7 from the cursor, F8 to stop.",
             "Use P or Pause to pause/resume in place.",
-            "Click THEME or press Ctrl+Shift+T to cycle colour palettes.",
+            "Click THEME for the theme dropdown, or press Ctrl+Shift+T to cycle palettes.",
             "Click ? F1 or press F1 for help on the current tab.",
         ],
         tip: "The status bar right side shows octave, channel, instrument, edit step and EDIT/REC mode.",
@@ -413,17 +414,17 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",
     },
     HelpDetail {
-        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD, EDIT/JAZZ, UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID.",
+        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD + chord type, EDIT/JAZZ, UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID.",
         steps: &[
             "Click PLAY SEL to audition just the selected rows/channels.",
             "Use Ctrl+1-9/0 to change edit step without opening a menu.",
-            "Press Ctrl+H to toggle chord mode; Ctrl+Shift+H cycles chord types.",
+            "Click the chord type (e.g. MAJOR) for a drop-up menu; Ctrl+Shift+H cycles.",
             "Use UNDO/REDO or Ctrl+Z/Ctrl+Y for any pattern edit.",
         ],
         tip: "CP sets copy scope (all / note+instrument / note only) for track copy and paste operations.",
     },
     HelpDetail {
-        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, and use the + / - buttons to add (blank, WAV, Starter Kit or drum kit) or remove an instrument. Collapsible groups organise slots and stay saved in .loomtrak projects.",
+        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, and use the + / - buttons to add (blank, audio, Starter Kit or drum kit) or remove an instrument. Collapsible groups organise slots and stay saved in .loomtrak projects.",
         steps: &[
             "Click an instrument row to select it; click again or use the Instrument tab to edit.",
             "Double-click a row or group to rename it.",
@@ -490,17 +491,17 @@ static INSTRUMENT_ITEMS: &[HelpItem] = &[
     i("Sample list & actions", "16 samples: click select + preview; Import/New/Delete/Name; New/Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
     i("Sample properties", "Selected sample volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
-    i("Sidebar", "Instruments (+/-, preview, Shift range, Ctrl+G; double-click item/group renames), Mixer/MSTR, Inspector."),
+    i("Sidebar", "Instruments (+/-, preview, shift-range, Ctrl+G, rename; drop audio), Mixer/MSTR, Inspector."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[
     k("F3 / F4", "Instrument / Sample screen"),
     k("Piano keys", "Preview selected instrument"),
     k("Click graph", "Add / drag envelope points"),
-    k("Del / R-click", "Remove envelope point"),
+    k("Del / R-click", "Env point / remove instrument"),
     k("Shift+V / P", "Envelope Vol / Pan"),
     k("Shift+E/S/L", "Toggle ON / SUS / LOOP"),
-    k("Ctrl+I", "Import WAV sample"),
+    k("Ctrl+I", "Import audio"),
     k("Ctrl+Up/Down", "Prev / next instrument"),
     k("Space", "Play / stop sample preview"),
 ];
@@ -552,10 +553,10 @@ static INSTRUMENT_DETAILS: &[HelpDetail] = &[
         tip: "The map is saved in .loomtrak projects and converted to XM instrument note/sample mappings on export.",
     },
     HelpDetail {
-        body: "The sample list holds up to 16 samples per instrument. Click a row to select and preview it; use Import WAV, New, Delete and Name to manage samples, and New/Dup Ins, Dup Smp and To New Ins for instrument/sample duplication. Sound Lab and Starter Kit open their generators from here.",
+        body: "The sample list holds up to 16 samples per instrument. Click a row to select and preview it; use Import, New, Delete and Name to manage samples, and New/Dup Ins, Dup Smp and To New Ins for instrument/sample duplication. Sound Lab and Starter Kit open their generators from here.",
         steps: &[
             "Click a sample row to select it; Space previews the selected sample.",
-            "Use Import WAV or New to add a sample; Delete removes it (confirmation).",
+            "Use Import or New to add a sample; Delete removes it (confirmation).",
             "Duplicate instruments/samples or open Sound Lab/Starter Kit from the action buttons.",
         ],
         tip: "Deleting a sample or replacing Starter Kit instruments asks for confirmation and is undoable.",
@@ -579,10 +580,11 @@ static INSTRUMENT_DETAILS: &[HelpDetail] = &[
         tip: "Preview audio uses the selected instrument/sample and mixer levels; switching tabs stops it.",
     },
     HelpDetail {
-        body: "The sidebar remains live while Instrument is open: INSTRUMENTS switches/previews instruments and groups, MIXER adjusts channel/master levels with mute/solo, and INSPECTOR shows instrument state and undo/redo. The help overlay sits above without discarding edits.",
+        body: "The sidebar remains live while Instrument is open: INSTRUMENTS switches/previews instruments and groups, MIXER adjusts channel/master levels with mute/solo, and INSPECTOR shows instrument state and undo/redo. Drop audio files from Finder/File Explorer onto the window to add them as new instruments. Press Del with the list focused (or on F3 with no envelope point selected) to remove the selected instrument. The help overlay sits above without discarding edits.",
         steps: &[
             "Click another instrument row to switch editing targets.",
-            "Use +/- to add/remove instruments and Ctrl+G for groups.",
+            "Use +/- , Del (focused list) or Ctrl+G for instrument actions.",
+            "Drop audio files/folders onto the window to create instruments.",
             "Adjust mixer levels or open AUDIO for limiter settings during editing.",
         ],
         tip: "Sidebar selection also determines which instrument receives new Pattern notes.",
@@ -642,7 +644,7 @@ static SAMPLE_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static SAMPLE_ITEMS: &[HelpItem] = &[
-    i("Sample header", "PLAY/STOP [Space] previews; Sound Lab, Starter Kit, Name, < >, Import WAV, New, Delete."),
+    i("Sample header", "PLAY/STOP [Space] previews; Sound Lab, Starter Kit, Name, < >, Import, New, Delete."),
     i("Waveform & lanes", "Top lane sets loop range by dragging; middle lane shows selection; drag waveform to select. Delete clears."),
     i("Edit operations", "Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/-, LoopSel and LoopOff act on the selection."),
     i("Sample parameters", "Name, Volume, Finetune, Panning, Relative Note, Loop mode and 8/16-bit Bits. Click a field and type digits."),
@@ -657,18 +659,18 @@ static SAMPLE_KEYS: &[HelpKey] = &[
     k("Mouse drag", "Select range / drag loop lane"),
     k("Piano keys", "Preview selected sample"),
     k("Space", "Play / stop sample preview"),
-    k("Ctrl+I", "Import WAV sample"),
+    k("Ctrl+I", "Import audio"),
     k("F3 / F4", "Instrument / Sample screen"),
     k("Ctrl+Z / Y", "Undo / redo any edit"),
 ];
 
 static SAMPLE_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "The sample header names the selected sample and exposes the main actions: PLAY/STOP (Space) preview, Sound Lab, Starter Kit, Rename, previous/next sample, Import WAV, New and Delete. The sample number and waveform below update with the selection.",
+        body: "The sample header names the selected sample and exposes the main actions: PLAY/STOP (Space) preview, Sound Lab, Starter Kit, Rename, previous/next sample, Import, New and Delete. The sample number and waveform below update with the selection.",
         steps: &[
             "Choose a sample in the sample list or with Left/Right.",
             "Press Space or click PLAY/STOP to audition it.",
-            "Import a WAV or open Sound Lab to create a new sample.",
+            "Import audio or open Sound Lab to create a new sample.",
         ],
         tip: "Select an instrument first in the sidebar/instrument tab; sample actions target that instrument.",
     },
@@ -969,7 +971,7 @@ static JAM_ITEMS: &[HelpItem] = &[
     i("Top bar / deck / tabs", "Transport, song header and tabs; Ctrl+J opens Jam from anywhere outside a dialog."),
     i("Clip grid", "40 clips/page = song orders/slots. Click queues the clip for the next pattern boundary; Shift+click launches now."),
     i("Jam panel", "STATE/CLIP/NEXT readout, PLAY/STOP, page << >> and current preview note; tips at the bottom."),
-    i("Scale lock", "LOCK snaps piano-key previews to root + scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj); octave is shared."),
+    i("Scale lock", "LOCK snaps previews to root + scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj); click the scale button (v) for a dropdown; octave is shared."),
     i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector stay live while Jam plays."),
     i("Status bar", "Hints and messages; selected clip/scale summary."),
 ];
@@ -1012,9 +1014,10 @@ static JAM_DETAILS: &[HelpDetail] = &[
         tip: "Queueing another clip before the boundary replaces the pending NEXT clip.",
     },
     HelpDetail {
-        body: "Scale lock snaps piano-key previews in Jam to the chosen root and scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj) using the shared octave. Toggle LOCK on/off, choose root/scale with the panel controls, and watch the preview note readout.",
+        body: "Scale lock snaps piano-key previews in Jam to the chosen root and scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj) using the shared octave. Toggle LOCK on/off, click ROOT to cycle C..B, and click the scale button (v) to choose a scale from a dropdown; watch the preview note readout.",
         steps: &[
-            "Enable LOCK and pick a root/scale.",
+            "Enable LOCK and pick a root.",
+            "Click the scale button (v) and click a scale; Up/Down + Enter and Esc also work.",
             "Use [ / ] or the octave controls to shift the shared octave.",
             "Play piano keys to hear only notes in the selected scale.",
         ],
@@ -1083,10 +1086,10 @@ static GRID_DETAILS: &[HelpDetail] = &[
         tip: "F1 help freezes GRID editing; close it with F1 or Esc to return to the same cursor and popup state.",
     },
     HelpDetail {
-        body: "In setup, GRID CHANNELS < > / AUTO chooses the start channel; clicking a sidebar group or a default kit attaches a non-destructive GRID over consecutive channels without clearing existing pattern data. In the editor the control strip offers column/page navigation, PICK (column default instrument), NOTE (root/scale/octave picker with hover audition, AUTO=column root and OFF key-off), ROOT (column default note), FX (FX Assist for the selected cell with non-destructive draft audio preview: auto on change, TEST/Space loop), +COL/-LAST, page buttons and NEW PAT/PLAY PAT.",
+        body: "In setup, GRID CHANNELS < > / AUTO chooses the start channel; clicking a sidebar group or a default kit attaches a non-destructive GRID over consecutive channels without clearing existing pattern data. In the editor the control strip offers column/page navigation, PICK (column default instrument), NOTE (root/scale/octave picker with hover audition, scale dropdown, AUTO=column root and OFF key-off), ROOT (column default note), FX (FX Assist for the selected cell with non-destructive draft audio preview: auto on change, TEST/Space loop), +COL/-LAST, page buttons and NEW PAT/PLAY PAT.",
         steps: &[
             "Use < / > or Left/Right in setup to choose CHxx; Home resets to AUTO append.",
-            "Click PICK / a column header to change its default instrument, or NOTE to pick pitch/key/scale/OFF.",
+            "Click PICK / a column header for its default instrument, or click NOTE's SCALE value (v) for the scale dropdown; OFF selects key-off.",
             "Press FX or Shift+Enter for effects with draft preview; Apply Next walks GRID steps.",
             "Use +COL / -LAST to grow or detach the rightmost column without deleting data.",
         ],
@@ -1398,7 +1401,7 @@ static FILE_BLOCKS: &[HelpBlock] = &[
 static FILE_ITEMS: &[HelpItem] = &[
     i("Header", "Title tells you the mode (open, save, export, import). `?` or F1 opens this help; F1/Esc closes help only."),
     i("Current directory", "Shows the folder being browsed. Up button or Backspace moves to the parent directory."),
-    i("File list", "Directories show [DIR]; xm/mod/s3m/it/loomtrak or wav files by mode. Click or use arrows/PgUp/PgDn; scrollbar drags."),
+    i("File list", "Directories show [DIR]; xm/mod/s3m/it/loomtrak or audio files by mode. Click or use arrows/PgUp/PgDn; scrollbar drags."),
     i("Filename field", "Save/export modes: press Tab to focus, type the filename; Tab returns to the list; existing files ask to overwrite."),
     i("Hint / error", "Contextual instructions or validation error. Check the target folder and filename extension."),
     i("Footer buttons", "Up goes to parent; Load Song (F9) switches a save/export dialog to Open mode in place; confirm button (Open/Import/Save/Export) or Enter executes; Cancel or Esc closes."),
@@ -1849,7 +1852,7 @@ static FILE_PROJECT_SUMMARY: &str = "Save a native .loomtrak project containing 
 static FILE_WAV_SUMMARY: &str = "Choose the destination filename for a 44.1 kHz 16-bit stereo WAV mixdown. Rendering runs on a background thread with progress.";
 static FILE_PATTERN_WAV_SUMMARY: &str = "Export only the currently selected pattern/order slot as a 44.1 kHz stereo WAV once, using the live master, faders, mute and solo; other orders and arranger lanes are ignored.";
 static FILE_MOD_SUMMARY: &str = "Choose the destination filename for a 4-channel ProTracker MOD export. Conversion limits and warnings are reported afterwards.";
-static FILE_IMPORT_SUMMARY: &str = "Pick a WAV file to import into the selected instrument as a new sample. Supports 8/16/24/32-bit PCM and float, mono or stereo.";
+static FILE_IMPORT_SUMMARY: &str = "Pick one or more WAV, MP3 or FLAC files to import into the selected instrument as new samples, or as new instruments from Add Instrument. Ctrl/Shift-click or Space marks files, Ctrl+A marks all, and GROUP IMPORTED (G) puts imported new instruments in a sidebar group. WAV supports 8/16/24/32-bit PCM and float; all formats are downmixed to mono.";
 
 pub fn topic(target: HelpTarget) -> HelpTopic {
     match target {
@@ -1982,8 +1985,8 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             keys: FILE_KEYS,
         },
         HelpTarget::FileImport => HelpTopic {
-            title: "IMPORT WAV SAMPLE",
-            tagline: "Turn a WAV file into a tracker sample",
+            title: "IMPORT AUDIO SAMPLE",
+            tagline: "Turn an audio file into a tracker sample",
             summary: FILE_IMPORT_SUMMARY,
             blocks: FILE_BLOCKS,
             items: FILE_ITEMS,
@@ -2064,7 +2067,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::Confirm => HelpTopic {
             title: "CONFIRM ACTION",
             tagline: "Approve or cancel a consequential action",
-            summary: "A yes/no question appears before discarding changes, overwriting files, deleting samples or replacing the Starter Kit instruments. `?` or F1 explains this dialog.",
+            summary: "A confirmation question appears before discarding changes, overwriting files, deleting samples, replacing the Starter Kit instruments or choosing how to import multiple dropped audio files (grouped or separately). `?` or F1 explains this dialog.",
             blocks: CONFIRM_BLOCKS,
             items: CONFIRM_ITEMS,
             keys: CONFIRM_KEYS,

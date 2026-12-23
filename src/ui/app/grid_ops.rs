@@ -859,6 +859,8 @@ impl App {
             y: py,
             octave,
             hover: None,
+            scale_menu_open: false,
+            scale_hover: None,
         });
         self.set_status(
             "GRID note & scale: hover a note to preview, click to choose, AUTO follows column root",
@@ -952,6 +954,8 @@ impl App {
         self.grid_resnap_paint_note();
         if let Some(p) = self.grid_note_picker.as_mut() {
             p.hover = None;
+            p.scale_menu_open = false;
+            p.scale_hover = None;
         }
         self.stop_preview_if_active();
         self.set_status(format!(
@@ -960,8 +964,27 @@ impl App {
         ));
     }
 
-    /// Cycle the active GRID's scale (chromatic, minor, major, dorian, ...).
-    pub fn grid_note_scale_step(&mut self, delta: i32) {
+    /// Open/close the note picker's scale dropdown.
+    pub fn grid_note_scale_menu_toggle(&mut self) {
+        let Some(p) = self.grid_note_picker.as_mut() else {
+            return;
+        };
+        p.scale_menu_open = !p.scale_menu_open;
+        p.scale_hover = None;
+        p.hover = None;
+        self.grid_last_click = None;
+        self.stop_preview_if_active();
+    }
+
+    /// Pick scale index `idx` from the note picker's dropdown.
+    pub fn grid_note_scale_select(&mut self, idx: usize) {
+        if idx >= JAM_SCALES.len() {
+            return;
+        }
+        self.grid_note_scale_set(idx);
+    }
+
+    fn grid_note_scale_set(&mut self, scale: usize) {
         let info = {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index).map(|gi| {
@@ -972,8 +995,12 @@ impl App {
         let Some((grid_idx, root, old_scale)) = info else {
             return;
         };
-        let new_scale = ((old_scale as i32 + delta).rem_euclid(JAM_SCALES.len() as i32)) as u8;
+        let new_scale = (scale % JAM_SCALES.len()) as u8;
         if new_scale as usize == old_scale {
+            if let Some(p) = self.grid_note_picker.as_mut() {
+                p.scale_menu_open = false;
+                p.scale_hover = None;
+            }
             return;
         }
         let before = {
@@ -990,12 +1017,28 @@ impl App {
         self.grid_resnap_paint_note();
         if let Some(p) = self.grid_note_picker.as_mut() {
             p.hover = None;
+            p.scale_menu_open = false;
+            p.scale_hover = None;
         }
         self.stop_preview_if_active();
         self.set_status(format!(
             "GRID scale: {} {}",
             JAM_ROOT_NAMES[root as usize], JAM_SCALES[new_scale as usize].0
         ));
+    }
+
+    /// Cycle the active GRID's scale (chromatic, minor, major, dorian, ...).
+    pub fn grid_note_scale_step(&mut self, delta: i32) {
+        let old_scale = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index)
+                .map(|gi| eng.module.grids[gi].scale_idx())
+        };
+        let Some(old_scale) = old_scale else {
+            return;
+        };
+        let new_scale = ((old_scale as i32 + delta).rem_euclid(JAM_SCALES.len() as i32)) as usize;
+        self.grid_note_scale_set(new_scale);
     }
 
     /// Page the note picker's displayed two-octave range.
@@ -1009,6 +1052,8 @@ impl App {
         }
         p.octave = next;
         p.hover = None;
+        p.scale_menu_open = false;
+        p.scale_hover = None;
         self.grid_last_click = None;
         self.stop_preview_if_active();
         self.set_status(format!(
@@ -1071,6 +1116,18 @@ impl App {
         };
         if notes.is_empty() {
             self.grid_note_picker = None;
+            return;
+        }
+        if popup.scale_menu_open {
+            let hit = grid_note_scale_menu_hit(popup.x, popup.y, x, y);
+            if popup.scale_hover == hit && popup.hover.is_none() {
+                return;
+            }
+            if let Some(p) = self.grid_note_picker.as_mut() {
+                p.scale_hover = hit;
+                p.hover = None;
+            }
+            self.stop_preview_if_active();
             return;
         }
         let hit = grid_note_popup_hit(popup.x, popup.y, notes.len(), x, y)

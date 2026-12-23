@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod context_help;
+pub mod external_drop;
 pub mod fb;
 pub mod fx_assist;
 pub mod icon;
@@ -315,6 +316,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     window.set_title("LoomTrak - dual-engine retro tracker");
     apply_window_icon(&mut window);
     window.set_target_fps(60);
+    let mut external_drop = external_drop::ExternalDrop::new(&window);
 
     // MIDI keyboard input: connect all available input ports automatically.
     let startup_status = app.status_message().map(str::to_string);
@@ -351,6 +353,10 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let mut clock_carry = 0.0f64;
 
     while window.is_open() && !app.quit {
+        let dropped = external_drop.poll(&window);
+        if !dropped.is_empty() {
+            app.handle_dropped_files(dropped);
+        }
         let keys = window.get_keys_pressed(KeyRepeat::No);
         let held = window.get_keys();
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
@@ -368,6 +374,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.poll_midi(&midi_rx);
         app.update_preview_hold(&held);
         app.update_fx_preview();
+        app.mouse_ctrl = ctrl;
         app.handle_mouse(mx, my, down, shift, scroll);
         app.handle_mouse_right(mx, my, right_down);
         app.update_playback_follow();

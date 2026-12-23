@@ -11,8 +11,8 @@ development references involved in the project, with their licenses and scope.
 
 ## At a glance
 
-- LoomTrak uses **194 third-party Rust packages** pinned in `Cargo.lock`.
-- **42** of them are compiled by the standard Linux x86_64 build
+- LoomTrak uses **197 third-party Rust packages** pinned in `Cargo.lock`.
+- **45** of them are compiled by the standard Linux x86_64 build
   (normal + build dependencies, verified with `cargo tree`). The rest are
   target-specific dependencies resolved for other platforms supported by
   `minifb`, `cpal` and `midir` (Windows, macOS, Android, WebAssembly, Redox/UEFI).
@@ -29,15 +29,20 @@ development references involved in the project, with their licenses and scope.
 
 ## Direct dependencies
 
-These are the 5 crates declared in LoomTrak's `Cargo.toml`:
+These are the 10 crates declared in LoomTrak's `Cargo.toml`:
 
 | Crate | Resolved version | License (SPDX) | Role in LoomTrak |
 |---|---:|---|---|
+| [`claxon`](https://crates.io/crates/claxon) | 0.4.3 | Apache-2.0 | Pure-Rust FLAC decoding for audio sample import |
 | [`cpal`](https://crates.io/crates/cpal) | 0.15.3 | Apache-2.0 | Cross-platform audio output (ALSA on Linux, CoreAudio on macOS, Windows audio APIs) |
 | [`font8x8`](https://crates.io/crates/font8x8) | 0.3.1 | MIT | 8×8 bitmap glyphs for the VGA-style UI (crate MIT; glyph data derives from public-domain VGA fonts) |
 | [`libc`](https://crates.io/crates/libc) | 0.2.191 | MIT OR Apache-2.0 | Small OS/libc calls (restores default SIGPIPE behavior in the CLI) |
 | [`midir`](https://crates.io/crates/midir) | 0.11.2 | MIT | Cross-platform MIDI keyboard input (ALSA sequencer on Linux, CoreMIDI on macOS, WinMM on Windows) |
 | [`minifb`](https://crates.io/crates/minifb) | 0.29.1 | MIT OR Apache-2.0 | Windowed framebuffer presentation, resize/input handling and X11 window icon |
+| [`raw-window-handle`](https://crates.io/crates/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | Native window-handle access for external drag-and-drop on Linux and macOS |
+| [`sori-mp3-dec`](https://crates.io/crates/sori-mp3-dec) | 0.1.2 | MIT OR Apache-2.0 | Pure-Rust MP3 (MPEG Layer III) decoding for audio sample import |
+| [`winapi`](https://crates.io/crates/winapi) | 0.3.9 | MIT/Apache-2.0 | Windows DragAcceptFiles/WM_DROPFILES and window-procedure hook for external file drops |
+| [`x11-dl`](https://crates.io/crates/x11-dl) | 2.21.0 | MIT | X11 XDND drag-and-drop overlay window on Linux/X11 |
 
 Notes:
 
@@ -61,11 +66,11 @@ normal and build dependencies.
 
 | License expression (as declared in package metadata) | All lockfile packages | Linux build |
 |---|---:|---:|
-| `MIT OR Apache-2.0` | 117 | 18 |
+| `MIT OR Apache-2.0` | 119 | 20 |
 | `MIT` | 34 | 13 |
 | `MIT/Apache-2.0` | 12 | 2 |
 | `Apache-2.0 OR MIT` | 7 | 1 |
-| `Apache-2.0` | 4 | 1 |
+| `Apache-2.0` | 5 | 2 |
 | `Apache-2.0/MIT` | 4 | 1 |
 | `Unlicense OR MIT` | 3 | 1 |
 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | 2 | 2 |
@@ -82,13 +87,13 @@ normal and build dependencies.
 ## Complete resolved dependency inventory
 
 Every third-party package in `Cargo.lock` for all targets. "Direct" marks the
-four direct dependencies; "Linux build" marks packages included in the Linux
+10 direct dependencies; "Linux build" marks packages included in the Linux
 x86_64 build. Links in the last column point to the reproduced license files
 in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
 | Crate | Version | License expression | Direct | Linux build | License files |
 |---|---:|---|:---:|:---:|---|
-| `aho-corasick` | 1.1.5 | Unlicense OR MIT |  | — | [#27](THIRD_PARTY_LICENSES.md#27-mit-license), [#88](THIRD_PARTY_LICENSES.md#88-the-unlicense), [#90](THIRD_PARTY_LICENSES.md#90-unlicense-or-mit-dual-license-notice) |
+| `aho-corasick` | 1.1.5 | Unlicense OR MIT |  | — | [#27](THIRD_PARTY_LICENSES.md#27-mit-license), [#89](THIRD_PARTY_LICENSES.md#89-the-unlicense), [#91](THIRD_PARTY_LICENSES.md#91-unlicense-or-mit-dual-license-notice) |
 | `alsa` | 0.9.1 | Apache-2.0/MIT |  | yes | [#1](THIRD_PARTY_LICENSES.md#1-apache-license-20), [#28](THIRD_PARTY_LICENSES.md#28-mit-license) |
 | `alsa-sys` | 0.3.1 | MIT |  | yes | [#29](THIRD_PARTY_LICENSES.md#29-mit-license) |
 | `android-build` | 0.1.4 | MIT |  | — | [#30](THIRD_PARTY_LICENSES.md#30-mit-license) |
@@ -101,10 +106,11 @@ in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | `bumpalo` | 3.20.4 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#34](THIRD_PARTY_LICENSES.md#34-mit-license) |
 | `bytes` | 1.12.2 | MIT |  | — | [#35](THIRD_PARTY_LICENSES.md#35-mit-license) |
 | `cc` | 1.15.0 | MIT OR Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
-| `cesu8` | 1.1.0 | Apache-2.0/MIT |  | — | [#87](THIRD_PARTY_LICENSES.md#87-rust-copyright-and-license-notices) (notice only; license text not bundled) |
+| `cesu8` | 1.1.0 | Apache-2.0/MIT |  | — | [#88](THIRD_PARTY_LICENSES.md#88-rust-copyright-and-license-notices) (notice only; license text not bundled) |
 | `cexpr` | 0.6.0 | Apache-2.0/MIT |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#37](THIRD_PARTY_LICENSES.md#37-mit-license) |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
 | `clang-sys` | 1.9.1 | Apache-2.0 |  | — | [#3](THIRD_PARTY_LICENSES.md#3-apache-license-20) |
+| `claxon` | 0.4.3 | Apache-2.0 | yes | yes | [#3](THIRD_PARTY_LICENSES.md#3-apache-license-20) |
 | `combine` | 4.6.10 | MIT |  | — | [#38](THIRD_PARTY_LICENSES.md#38-mit-license) |
 | `console_error_panic_hook` | 0.1.7 | Apache-2.0/MIT |  | — | [#4](THIRD_PARTY_LICENSES.md#4-apache-license-20), [#39](THIRD_PARTY_LICENSES.md#39-mit-license) |
 | `core-foundation` | 0.10.1 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#40](THIRD_PARTY_LICENSES.md#40-mit-license) |
@@ -157,7 +163,7 @@ in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | `lock_api` | 0.4.14 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#59](THIRD_PARTY_LICENSES.md#59-mit-license) |
 | `log` | 0.4.35 | MIT OR Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#33](THIRD_PARTY_LICENSES.md#33-mit-license) |
 | `mach2` | 0.4.3 | BSD-2-Clause OR MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#22](THIRD_PARTY_LICENSES.md#22-bsd-2-clause-license), [#60](THIRD_PARTY_LICENSES.md#60-mit-license) |
-| `memchr` | 2.8.4 | Unlicense OR MIT |  | yes | [#27](THIRD_PARTY_LICENSES.md#27-mit-license), [#88](THIRD_PARTY_LICENSES.md#88-the-unlicense), [#90](THIRD_PARTY_LICENSES.md#90-unlicense-or-mit-dual-license-notice) |
+| `memchr` | 2.8.4 | Unlicense OR MIT |  | yes | [#27](THIRD_PARTY_LICENSES.md#27-mit-license), [#89](THIRD_PARTY_LICENSES.md#89-the-unlicense), [#91](THIRD_PARTY_LICENSES.md#91-unlicense-or-mit-dual-license-notice) |
 | `midir` | 0.11.2 | MIT | yes | yes | [#61](THIRD_PARTY_LICENSES.md#61-mit-license) |
 | `minifb` | 0.29.1 | MIT OR Apache-2.0 | yes | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#62](THIRD_PARTY_LICENSES.md#62-mit-license), [#63](THIRD_PARTY_LICENSES.md#63-mit-license) |
 | `minimal-lexical` | 0.2.1 | MIT/Apache-2.0 |  | — | [#6](THIRD_PARTY_LICENSES.md#6-apache-license-20), [#24](THIRD_PARTY_LICENSES.md#24-bsd-3-clause-license), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
@@ -186,7 +192,7 @@ in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | `quick-xml` | 0.41.0 | MIT |  | yes | [#68](THIRD_PARTY_LICENSES.md#68-mit-license) |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 |  | yes | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |  | — | none bundled ([see notices](THIRD_PARTY_LICENSES.md#packages-without-a-bundled-or-upstream-license-file)) |
-| `raw-window-handle` | 0.6.2 | MIT OR Apache-2.0 OR Zlib |  | yes | [#1](THIRD_PARTY_LICENSES.md#1-apache-license-20), [#69](THIRD_PARTY_LICENSES.md#69-mit-license), [#91](THIRD_PARTY_LICENSES.md#91-zlib-license) |
+| `raw-window-handle` | 0.6.2 | MIT OR Apache-2.0 OR Zlib | yes | yes | [#1](THIRD_PARTY_LICENSES.md#1-apache-license-20), [#69](THIRD_PARTY_LICENSES.md#69-mit-license), [#92](THIRD_PARTY_LICENSES.md#92-zlib-license) |
 | `redox_syscall` | 0.5.18 | MIT |  | — | [#70](THIRD_PARTY_LICENSES.md#70-mit-license) |
 | `redox_syscall` | 0.9.5 | MIT |  | — | [#70](THIRD_PARTY_LICENSES.md#70-mit-license) |
 | `regex` | 1.13.2 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#33](THIRD_PARTY_LICENSES.md#33-mit-license) |
@@ -196,11 +202,11 @@ in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | `rustc_version` | 0.4.1 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#59](THIRD_PARTY_LICENSES.md#59-mit-license) |
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#11](THIRD_PARTY_LICENSES.md#11-apache-license-20), [#20](THIRD_PARTY_LICENSES.md#20-apache-license-20-notice), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
-| `same-file` | 1.0.6 | Unlicense/MIT |  | — | [#71](THIRD_PARTY_LICENSES.md#71-mit-license), [#88](THIRD_PARTY_LICENSES.md#88-the-unlicense), [#90](THIRD_PARTY_LICENSES.md#90-unlicense-or-mit-dual-license-notice) |
+| `same-file` | 1.0.6 | Unlicense/MIT |  | — | [#71](THIRD_PARTY_LICENSES.md#71-mit-license), [#89](THIRD_PARTY_LICENSES.md#89-the-unlicense), [#91](THIRD_PARTY_LICENSES.md#91-unlicense-or-mit-dual-license-notice) |
 | `scoped-tls` | 1.0.1 | MIT/Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
 | `scopeguard` | 1.2.0 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#72](THIRD_PARTY_LICENSES.md#72-mit-license) |
 | `sdl2` | 0.38.1 | MIT |  | — | [#73](THIRD_PARTY_LICENSES.md#73-mit-license) |
-| `sdl2-sys` | 0.38.1 | MIT AND Zlib |  | — | [#73](THIRD_PARTY_LICENSES.md#73-mit-license), [#92](THIRD_PARTY_LICENSES.md#92-zlib-license) |
+| `sdl2-sys` | 0.38.1 | MIT AND Zlib |  | — | [#73](THIRD_PARTY_LICENSES.md#73-mit-license), [#93](THIRD_PARTY_LICENSES.md#93-zlib-license) |
 | `semver` | 1.0.28 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `serde_core` | 1.0.230 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
@@ -212,75 +218,77 @@ in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 | `simdutf8` | 0.1.5 | MIT OR Apache-2.0 |  | — | [#1](THIRD_PARTY_LICENSES.md#1-apache-license-20), [#64](THIRD_PARTY_LICENSES.md#64-mit-license) |
 | `slab` | 0.4.12 | MIT |  | — | [#75](THIRD_PARTY_LICENSES.md#75-mit-license) |
 | `smallvec` | 1.16.6 | MIT OR Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#76](THIRD_PARTY_LICENSES.md#76-mit-license) |
+| `sori-mp3-core` | 0.1.1 | MIT OR Apache-2.0 |  | yes | [#12](THIRD_PARTY_LICENSES.md#12-apache-license-20), [#77](THIRD_PARTY_LICENSES.md#77-mit-license) |
+| `sori-mp3-dec` | 0.1.2 | MIT OR Apache-2.0 | yes | yes | [#12](THIRD_PARTY_LICENSES.md#12-apache-license-20), [#77](THIRD_PARTY_LICENSES.md#77-mit-license) |
 | `syn` | 2.0.119 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
-| `tempfile` | 3.27.0 | MIT OR Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#77](THIRD_PARTY_LICENSES.md#77-mit-license) |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 |  | yes | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#78](THIRD_PARTY_LICENSES.md#78-mit-license) |
 | `thiserror` | 1.0.69 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `thiserror-impl` | 1.0.69 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 | `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 |  | — | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
-| `tokio` | 1.54.2 | MIT |  | — | [#78](THIRD_PARTY_LICENSES.md#78-mit-license) |
-| `toml_datetime` | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |  | — | [#13](THIRD_PARTY_LICENSES.md#13-apache-license-20), [#79](THIRD_PARTY_LICENSES.md#79-mit-license) |
-| `toml_edit` | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 |  | — | [#13](THIRD_PARTY_LICENSES.md#13-apache-license-20), [#79](THIRD_PARTY_LICENSES.md#79-mit-license) |
-| `toml_parser` | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |  | — | [#13](THIRD_PARTY_LICENSES.md#13-apache-license-20), [#79](THIRD_PARTY_LICENSES.md#79-mit-license) |
-| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |  | yes | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license), [#89](THIRD_PARTY_LICENSES.md#89-unicode-license-v3) |
-| `version-compare` | 0.1.1 | MIT |  | — | [#80](THIRD_PARTY_LICENSES.md#80-mit-license) |
-| `walkdir` | 2.5.1 | Unlicense/MIT |  | — | [#27](THIRD_PARTY_LICENSES.md#27-mit-license), [#88](THIRD_PARTY_LICENSES.md#88-the-unlicense), [#90](THIRD_PARTY_LICENSES.md#90-unlicense-or-mit-dual-license-notice) |
+| `tokio` | 1.54.2 | MIT |  | — | [#79](THIRD_PARTY_LICENSES.md#79-mit-license) |
+| `toml_datetime` | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |  | — | [#13](THIRD_PARTY_LICENSES.md#13-apache-license-20), [#80](THIRD_PARTY_LICENSES.md#80-mit-license) |
+| `toml_edit` | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 |  | — | [#13](THIRD_PARTY_LICENSES.md#13-apache-license-20), [#80](THIRD_PARTY_LICENSES.md#80-mit-license) |
+| `toml_parser` | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |  | — | [#13](THIRD_PARTY_LICENSES.md#13-apache-license-20), [#80](THIRD_PARTY_LICENSES.md#80-mit-license) |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |  | yes | [#9](THIRD_PARTY_LICENSES.md#9-apache-license-20), [#49](THIRD_PARTY_LICENSES.md#49-mit-license), [#90](THIRD_PARTY_LICENSES.md#90-unicode-license-v3) |
+| `version-compare` | 0.1.1 | MIT |  | — | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
+| `walkdir` | 2.5.1 | Unlicense/MIT |  | — | [#27](THIRD_PARTY_LICENSES.md#27-mit-license), [#89](THIRD_PARTY_LICENSES.md#89-the-unlicense), [#91](THIRD_PARTY_LICENSES.md#91-unlicense-or-mit-dual-license-notice) |
 | `wasm-bindgen` | 0.2.130 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
 | `wasm-bindgen-futures` | 0.4.80 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
 | `wasm-bindgen-macro` | 0.2.130 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
 | `wasm-bindgen-macro-support` | 0.2.130 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
 | `wasm-bindgen-shared` | 0.2.130 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
-| `wayland-backend` | 0.3.17 | MIT |  | yes | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
-| `wayland-client` | 0.31.15 | MIT |  | yes | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
-| `wayland-cursor` | 0.31.14 | MIT |  | yes | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
-| `wayland-protocols` | 0.32.13 | MIT |  | yes | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
-| `wayland-scanner` | 0.31.11 | MIT |  | yes | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
-| `wayland-sys` | 0.31.11 | MIT |  | yes | [#81](THIRD_PARTY_LICENSES.md#81-mit-license) |
+| `wayland-backend` | 0.3.17 | MIT |  | yes | [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
+| `wayland-client` | 0.31.15 | MIT |  | yes | [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
+| `wayland-cursor` | 0.31.14 | MIT |  | yes | [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
+| `wayland-protocols` | 0.32.13 | MIT |  | yes | [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
+| `wayland-scanner` | 0.31.11 | MIT |  | yes | [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
+| `wayland-sys` | 0.31.11 | MIT |  | yes | [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
 | `web-sys` | 0.3.107 | MIT OR Apache-2.0 |  | — | [#2](THIRD_PARTY_LICENSES.md#2-apache-license-20), [#36](THIRD_PARTY_LICENSES.md#36-mit-license) |
-| `web-time` | 1.1.0 | MIT OR Apache-2.0 |  | yes | [#14](THIRD_PARTY_LICENSES.md#14-apache-license-20), [#82](THIRD_PARTY_LICENSES.md#82-mit-license) |
-| `winapi` | 0.3.9 | MIT/Apache-2.0 |  | — | [#15](THIRD_PARTY_LICENSES.md#15-apache-license-20), [#83](THIRD_PARTY_LICENSES.md#83-mit-license) |
-| `winapi-i686-pc-windows-gnu` | 0.4.0 | MIT/Apache-2.0 |  | — | [#15](THIRD_PARTY_LICENSES.md#15-apache-license-20), [#83](THIRD_PARTY_LICENSES.md#83-mit-license) |
-| `winapi-util` | 0.1.11 | Unlicense OR MIT |  | — | [#71](THIRD_PARTY_LICENSES.md#71-mit-license), [#88](THIRD_PARTY_LICENSES.md#88-the-unlicense), [#90](THIRD_PARTY_LICENSES.md#90-unlicense-or-mit-dual-license-notice) |
-| `winapi-x86_64-pc-windows-gnu` | 0.4.0 | MIT/Apache-2.0 |  | — | [#15](THIRD_PARTY_LICENSES.md#15-apache-license-20), [#83](THIRD_PARTY_LICENSES.md#83-mit-license) |
-| `windows` | 0.54.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows` | 0.62.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-collections` | 0.3.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-core` | 0.54.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-core` | 0.62.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-future` | 0.3.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-implement` | 0.60.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-interface` | 0.59.3 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-link` | 0.100.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-link` | 0.2.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-numerics` | 0.3.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-result` | 0.1.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-result` | 0.4.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-strings` | 0.5.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-sys` | 0.45.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-sys` | 0.52.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-targets` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows-threading` | 0.2.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_aarch64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_aarch64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_aarch64_msvc` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_aarch64_msvc` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_i686_gnu` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_i686_gnu` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_i686_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_i686_msvc` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_i686_msvc` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_x86_64_gnu` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_x86_64_gnu` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_x86_64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_x86_64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_x86_64_msvc` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `windows_x86_64_msvc` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
-| `winnow` | 1.0.5 | MIT |  | — | [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
-| `x11-dl` | 2.21.0 | MIT |  | yes | [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
-| `xcursor` | 0.3.12 | MIT |  | yes | [#86](THIRD_PARTY_LICENSES.md#86-mit-license) |
+| `web-time` | 1.1.0 | MIT OR Apache-2.0 |  | yes | [#14](THIRD_PARTY_LICENSES.md#14-apache-license-20), [#83](THIRD_PARTY_LICENSES.md#83-mit-license) |
+| `winapi` | 0.3.9 | MIT/Apache-2.0 | yes | — | [#15](THIRD_PARTY_LICENSES.md#15-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
+| `winapi-i686-pc-windows-gnu` | 0.4.0 | MIT/Apache-2.0 |  | — | [#15](THIRD_PARTY_LICENSES.md#15-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
+| `winapi-util` | 0.1.11 | Unlicense OR MIT |  | — | [#71](THIRD_PARTY_LICENSES.md#71-mit-license), [#89](THIRD_PARTY_LICENSES.md#89-the-unlicense), [#91](THIRD_PARTY_LICENSES.md#91-unlicense-or-mit-dual-license-notice) |
+| `winapi-x86_64-pc-windows-gnu` | 0.4.0 | MIT/Apache-2.0 |  | — | [#15](THIRD_PARTY_LICENSES.md#15-apache-license-20), [#84](THIRD_PARTY_LICENSES.md#84-mit-license) |
+| `windows` | 0.54.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows` | 0.62.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-collections` | 0.3.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-core` | 0.54.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-core` | 0.62.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-future` | 0.3.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-implement` | 0.60.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-interface` | 0.59.3 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-link` | 0.100.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-link` | 0.2.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-numerics` | 0.3.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-result` | 0.1.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-result` | 0.4.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-strings` | 0.5.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-sys` | 0.45.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-sys` | 0.52.0 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-sys` | 0.61.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-targets` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-targets` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows-threading` | 0.2.1 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_aarch64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_aarch64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_aarch64_msvc` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_aarch64_msvc` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_i686_gnu` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_i686_gnu` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_i686_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_i686_msvc` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_i686_msvc` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_x86_64_gnu` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_x86_64_gnu` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_x86_64_gnullvm` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_x86_64_gnullvm` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_x86_64_msvc` | 0.42.2 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `windows_x86_64_msvc` | 0.52.6 | MIT OR Apache-2.0 |  | — | [#16](THIRD_PARTY_LICENSES.md#16-apache-license-20), [#85](THIRD_PARTY_LICENSES.md#85-mit-license) |
+| `winnow` | 1.0.5 | MIT |  | — | [#86](THIRD_PARTY_LICENSES.md#86-mit-license) |
+| `x11-dl` | 2.21.0 | MIT | yes | yes | [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
+| `xcursor` | 0.3.12 | MIT |  | yes | [#87](THIRD_PARTY_LICENSES.md#87-mit-license) |
 | `zmij` | 1.0.23 | MIT |  | — | [#49](THIRD_PARTY_LICENSES.md#49-mit-license) |
 
 ## License files retrieved from upstream repositories

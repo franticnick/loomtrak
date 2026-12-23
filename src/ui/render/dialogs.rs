@@ -26,6 +26,7 @@ pub(super) fn draw_modal(
             error,
         } => draw_message_modal(f, title, lines, *error, spots),
         Dialog::Confirm { title, message, .. } => draw_confirm_modal(f, title, message, spots),
+        Dialog::DropImport { paths, .. } => draw_drop_import_modal(f, paths.len(), spots),
         Dialog::Prompt {
             title,
             value,
@@ -885,7 +886,7 @@ pub(super) fn draw_add_instrument_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
         by,
         inner_w,
         18,
-        "IMPORT WAV AS NEW INSTRUMENT...   (W)",
+        "IMPORT AUDIO AS NEW INSTRUMENT...   (W)",
         LGRAY,
         0x000066,
         false,
@@ -2009,6 +2010,54 @@ pub(super) fn draw_confirm_modal(
     spot(spots, x + w - 188, y + h - 26, 96, 17, Action::ConfirmNo);
 }
 
+pub(super) fn draw_drop_import_modal(f: &mut Frame, count: usize, spots: &mut Vec<Hotspot>) {
+    let w = 480;
+    let h = 128;
+    let x = (SCREEN_W as i32 - w) / 2;
+    let y = (SCREEN_H as i32 - h) / 2;
+    modal_frame(f, spots, x, y, w, h, "IMPORT DROPPED AUDIO");
+    f.text(
+        x + 14,
+        y + 26,
+        &format!("{count} audio files were dropped."),
+        WHITE,
+    );
+    f.text(
+        x + 14,
+        y + 40,
+        "Import each file as a separate instrument, or group",
+        LGRAY,
+    );
+    f.text(
+        x + 14,
+        y + 52,
+        "them into a new sidebar instrument group?",
+        LGRAY,
+    );
+    f.text(
+        x + 14,
+        y + 72,
+        "S / Enter = separately   G = grouped   Esc = cancel",
+        0x6688AA,
+    );
+    let by = y + h - 26;
+    f.button(
+        x + 59,
+        by,
+        144,
+        17,
+        "SEPARATELY (S)",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(spots, x + 59, by, 144, 17, Action::DropImportSeparate);
+    f.button(x + 215, by, 120, 17, "GROUPED (G)", WHITE, 0x000066, false);
+    spot(spots, x + 215, by, 120, 17, Action::DropImportGrouped);
+    f.button(x + 347, by, 74, 17, "CANCEL", WHITE, 0x000066, false);
+    spot(spots, x + 347, by, 74, 17, Action::DropImportCancel);
+}
+
 pub(super) fn draw_prompt_modal(
     f: &mut Frame,
     title: &str,
@@ -2067,7 +2116,7 @@ pub(super) fn file_mode_title(mode: FileMode) -> &'static str {
         FileMode::ExportWav => "EXPORT SONG TO WAV",
         FileMode::ExportPatternWav => "EXPORT CURRENT PATTERN TO WAV",
         FileMode::ExportMod => "EXPORT AS PROTRAKER MOD",
-        FileMode::ImportSample => "IMPORT WAV SAMPLE",
+        FileMode::ImportSample => "IMPORT AUDIO SAMPLE",
     }
 }
 
@@ -2090,7 +2139,13 @@ pub(super) fn draw_file_modal(
             | FileMode::ExportPatternWav
             | FileMode::ExportMod
     );
-    modal_frame(f, spots, x, y, w, h, file_mode_title(state.mode));
+    let modal_title = if state.mode == FileMode::ImportSample && state.import_as_new {
+        "IMPORT AUDIO AS NEW INSTRUMENTS"
+    } else {
+        file_mode_title(state.mode)
+    };
+    modal_frame(f, spots, x, y, w, h, modal_title);
+    let import_mode = state.mode == FileMode::ImportSample;
 
     // Current directory line (show the tail if too long).
     let dir_str = state.dir.display().to_string();
@@ -2129,6 +2184,7 @@ pub(super) fn draw_file_modal(
         let row_y = ly + 2 + i as i32 * 14;
         let e = &state.entries[ei];
         let selected = ei == state.selected;
+        let marked = import_mode && state.marked.get(ei).copied().unwrap_or(false);
         if selected {
             f.fill(
                 lx + 1,
@@ -2141,6 +2197,19 @@ pub(super) fn draw_file_modal(
                     CURSOR_BG
                 },
             );
+        } else if marked {
+            f.fill(lx + 1, row_y, lw + 7, 13, 0x102A4A);
+        }
+        if import_mode {
+            let mark_label = if marked { "[x]" } else { "[ ]" };
+            let mark_col = if marked {
+                LCYAN
+            } else if selected {
+                LGRAY
+            } else {
+                DGRAY
+            };
+            f.text(lx + 5, row_y + 3, mark_label, mark_col);
         }
         let label = if e.is_dir {
             format!("[DIR] {}/", e.name)
@@ -2149,12 +2218,20 @@ pub(super) fn draw_file_modal(
         };
         let col = if selected {
             YELLOW
+        } else if marked && !e.is_dir {
+            WHITE
         } else if e.is_dir {
             LCYAN
         } else {
             LGRAY
         };
-        f.text_lim(lx + 5, row_y + 3, &label, col, ((lw - 12) / 8) as usize);
+        let text_x = if import_mode { lx + 37 } else { lx + 5 };
+        let max_chars = if import_mode {
+            ((lw - 44) / 8) as usize
+        } else {
+            ((lw - 12) / 8) as usize
+        };
+        f.text_lim(text_x, row_y + 3, &label, col, max_chars);
         spot(spots, lx + 1, row_y, lw + 7, 14, Action::FileEntry(ei));
     }
     f.scrollbar_v(
@@ -2205,17 +2282,70 @@ pub(super) fn draw_file_modal(
         f.text(fx + fw + 10, fy + 4, "Tab: list/name", DGRAY);
         next_y += 20;
     }
+    if state.mode == FileMode::ImportSample && state.import_as_new {
+        let group_label = if state.group_import {
+            "[x] GROUP IMPORTED"
+        } else {
+            "[ ] GROUP IMPORTED"
+        };
+        f.button(
+            lx,
+            next_y,
+            194,
+            16,
+            group_label,
+            LGRAY,
+            0x000044,
+            state.group_import,
+        );
+        spot(spots, lx, next_y, 194, 16, Action::FileToggleGroup);
+        f.text_lim(
+            lx + 204,
+            next_y + 4,
+            "G toggles: group imported instruments in the sidebar",
+            0x6688AA,
+            58,
+        );
+        next_y += 20;
+    }
+    let marked_count = if import_mode {
+        state
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| !e.is_dir && state.marked.get(*i).copied().unwrap_or(false))
+            .count()
+    } else {
+        0
+    };
 
     // Error or instructions.
     if let Some(err) = &state.error {
         f.text_lim(lx, next_y + 2, err, LRED, 66);
     } else {
         let hint = match state.mode {
-            FileMode::OpenModule => "Enter/click: open   Backspace: parent   Esc: cancel",
-            FileMode::ImportSample => "Enter/click: import WAV   Backspace: parent   Esc: cancel",
-            _ => "Enter: save   click file: use name   Tab: focus   F9: load",
+            FileMode::OpenModule => {
+                "Enter/click: open   Backspace: parent   Esc: cancel".to_string()
+            }
+            FileMode::ImportSample => {
+                if marked_count > 1 {
+                    if state.import_as_new {
+                        format!(
+                            "{marked_count} files selected - Enter/Import adds each as a new instrument"
+                        )
+                    } else {
+                        format!("{marked_count} files selected - Enter/Import adds them as samples")
+                    }
+                } else if state.import_as_new {
+                    "Click/Ctrl/Shift: select  Space: mark  Ctrl+A: all  G: group  Enter: import"
+                        .to_string()
+                } else {
+                    "Click/Ctrl/Shift: select  Space: mark  Ctrl+A: all  Enter: import".to_string()
+                }
+            }
+            _ => "Enter: save   click file: use name   Tab: focus   F9: load".to_string(),
         };
-        f.text(lx, next_y + 2, hint, 0x6688AA);
+        f.text_lim(lx, next_y + 2, &hint, 0x6688AA, 86);
     }
 
     // Buttons.

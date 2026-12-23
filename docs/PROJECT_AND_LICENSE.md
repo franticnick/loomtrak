@@ -59,11 +59,16 @@ in `Cargo.toml`:
 
 | Crate | Version | License (SPDX) | Role |
 |---|---:|---|---|
+| [`claxon`](https://crates.io/crates/claxon) | 0.4.3 | Apache-2.0 | Pure-Rust FLAC decoding for audio sample import |
 | [`cpal`](https://crates.io/crates/cpal) | 0.15.3 | Apache-2.0 | Cross-platform audio output (ALSA on Linux, CoreAudio on macOS, Windows audio APIs) |
 | [`font8x8`](https://crates.io/crates/font8x8) | 0.3.1 | MIT | 8×8 bitmap glyphs for the VGA-style UI |
 | [`libc`](https://crates.io/crates/libc) | 0.2.191 | MIT OR Apache-2.0 | Small libc call (restores default SIGPIPE in CLI) |
 | [`midir`](https://crates.io/crates/midir) | 0.11.2 | MIT | Cross-platform MIDI input (ALSA sequencer, CoreMIDI, WinMM) |
 | [`minifb`](https://crates.io/crates/minifb) | 0.29.1 | MIT OR Apache-2.0 | Framebuffer window, input and X11 icon handling |
+| [`raw-window-handle`](https://crates.io/crates/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | Native window handle for external drag-and-drop |
+| [`sori-mp3-dec`](https://crates.io/crates/sori-mp3-dec) | 0.1.2 | MIT OR Apache-2.0 | Pure-Rust MP3 (MPEG Layer III) decoding for audio sample import |
+| [`winapi`](https://crates.io/crates/winapi) | 0.3.9 | MIT/Apache-2.0 | Windows file-drop hooks (`WM_DROPFILES`) |
+| [`x11-dl`](https://crates.io/crates/x11-dl) | 2.21.0 | MIT | X11 XDND drag-and-drop overlay on Linux |
 
 All transitive Rust packages in `Cargo.lock` use permissive licenses (MIT,
 Apache-2.0, BSD, ISC, Unlicense, Zlib, Unicode-3.0 or permissive combinations);

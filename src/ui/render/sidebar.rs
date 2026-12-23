@@ -716,7 +716,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 "Click graph: add/drag points",
                 "Drag sample map cells",
                 "Shift+V/P/E/S/L envelope keys",
-                "Ctrl+I imports WAV sample",
+                "Ctrl+I or drop audio files",
             ]
         }
         Screen::Sample => {

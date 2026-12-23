@@ -182,10 +182,61 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     spot(spots, 740, 2, 54, 12, Action::RescanMidi);
     f.button(798, 2, 60, 12, "PAT WAV", LGRAY, 0x000044, false);
     spot(spots, 798, 2, 60, 12, Action::ExportPatternWav);
-    f.button(860, 2, 44, 12, "THEME", LGRAY, 0x000044, false);
-    spot(spots, 860, 2, 44, 12, Action::ThemeCycle);
+    f.button(
+        860,
+        2,
+        44,
+        12,
+        "THEME",
+        LGRAY,
+        0x000044,
+        app.theme_menu_open,
+    );
+    spot(spots, 860, 2, 44, 12, Action::ThemeMenu);
     f.button(908, 2, 44, 12, "? F1", LGRAY, 0x000044, false);
     spot(spots, 908, 2, 44, 12, Action::OpenContextHelp);
+}
+
+pub(super) fn draw_theme_menu(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {
+    let (x, y, w, h) = theme_menu_rect();
+    f.fill(x + 2, y + 2, w, h, 0x000004);
+    f.fill(x, y, w, h, 0x00081A);
+    f.rect(x, y, w, h, WHITE);
+    f.fill(x + 1, y + 1, w - 2, THEME_MENU_HEADER_H - 1, PANEL_HEAD);
+    f.text(x + 6, y + 4, "SELECT THEME", YELLOW);
+    for (idx, theme) in crate::ui::theme::ALL_THEMES.iter().enumerate() {
+        let (rx, ry, rw, rh) = theme_menu_item_rect(idx);
+        let hovered = app.theme_menu_hover == Some(idx);
+        let selected = *theme == app.theme;
+        let bg = if hovered {
+            0x1B4076
+        } else if selected {
+            0x1B2A55
+        } else {
+            0x000818
+        };
+        let border = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else {
+            PANEL_LINE_DIM
+        };
+        let fg = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else {
+            LGRAY
+        };
+        f.fill(rx, ry, rw, rh - 1, bg);
+        f.rect(rx, ry, rw, rh - 1, border);
+        if selected {
+            f.text(rx + 4, ry + 3, "*", YELLOW);
+        }
+        f.text_lim(rx + 14, ry + 3, theme.name(), fg, ((rw - 18) / 8) as usize);
+        spot(spots, rx, ry, rw, rh, Action::ThemeSelect(idx));
+    }
 }
 
 pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {

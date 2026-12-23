@@ -88,7 +88,7 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     spot(spots, 170, 160, 20, 14, Action::SamplePrev);
     f.button(192, 160, 20, 14, ">", LGRAY, 0x000066, false);
     spot(spots, 192, 160, 20, 14, Action::SampleNext);
-    f.button(218, 160, 84, 14, "Import WAV", LGRAY, 0x000066, false);
+    f.button(218, 160, 84, 14, "Import...", LGRAY, 0x000066, false);
     spot(spots, 218, 160, 84, 14, Action::SampleImport);
     f.button(304, 160, 52, 14, "New", LGRAY, 0x000066, false);
     spot(spots, 304, 160, 52, 14, Action::SampleNew);
@@ -251,7 +251,7 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         f.text_center(
             wx + ww / 2,
             wy + wh / 2 + 6,
-            "Import a WAV or add a blank sample",
+            "Import audio or add a blank sample",
             0x446688,
         );
     }
@@ -522,7 +522,7 @@ pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
             );
         }
         Some(_) => {
-            f.text(ix, iy, "Sample is empty. Use New or Import WAV.", DGRAY);
+            f.text(ix, iy, "Sample is empty. Use New or Import.", DGRAY);
         }
         None => {
             f.text(

@@ -10,7 +10,7 @@ LoomTrak itself is MIT-licensed (see [`LICENSE`](LICENSE)). This file reproduces
 
 1. [Apache License 2.0](#1-apache-license-20) — alsa 0.9.1, pin-project-lite 0.2.19, raw-window-handle 0.6.2, simdutf8 0.1.5
 2. [Apache License 2.0](#2-apache-license-20) — autocfg 1.5.2, bitflags 1.3.2, bitflags 2.13.2, bumpalo 3.20.4, … (+46)
-3. [Apache License 2.0](#3-apache-license-20) — clang-sys 1.9.1
+3. [Apache License 2.0](#3-apache-license-20) — clang-sys 1.9.1, claxon 0.4.3
 4. [Apache License 2.0](#4-apache-license-20) — console_error_panic_hook 0.1.7
 5. [Apache License 2.0](#5-apache-license-20) — cpal 0.15.3, java-locator 0.1.10, ndk 0.8.0, ndk-context 0.1.1, … (+1)
 6. [Apache License 2.0](#6-apache-license-20) — downcast-rs 1.2.1, minimal-lexical 0.2.1, process_path 0.1.4
@@ -19,7 +19,7 @@ LoomTrak itself is MIT-licensed (see [`LICENSE`](LICENSE)). This file reproduces
 9. [Apache License 2.0](#9-apache-license-20) — itoa 1.0.19, libc 0.2.191, mach2 0.4.3, num_enum 0.7.6, … (+17)
 10. [Apache License 2.0](#10-apache-license-20) — jni-sys 0.3.1, jni-sys 0.4.1, jni-sys-macros 0.4.1
 11. [Apache License 2.0](#11-apache-license-20) — linux-raw-sys 0.12.1, rustix 1.1.6
-12. [Apache License 2.0](#12-apache-license-20) — proc-macro-crate 3.5.0
+12. [Apache License 2.0](#12-apache-license-20) — proc-macro-crate 3.5.0, sori-mp3-core 0.1.1, sori-mp3-dec 0.1.2
 13. [Apache License 2.0](#13-apache-license-20) — toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
 14. [Apache License 2.0](#14-apache-license-20) — web-time 1.1.0
 15. [Apache License 2.0](#15-apache-license-20) — winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
@@ -84,28 +84,29 @@ LoomTrak itself is MIT-licensed (see [`LICENSE`](LICENSE)). This file reproduces
 74. [MIT License](#74-mit-license) — shlex 1.3.0, shlex 2.0.1
 75. [MIT License](#75-mit-license) — slab 0.4.12
 76. [MIT License](#76-mit-license) — smallvec 1.16.6
-77. [MIT License](#77-mit-license) — tempfile 3.27.0
-78. [MIT License](#78-mit-license) — tokio 1.54.2
-79. [MIT License](#79-mit-license) — toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
-80. [MIT License](#80-mit-license) — version-compare 0.1.1
-81. [MIT License](#81-mit-license) — wayland-backend 0.3.17, wayland-client 0.31.15, wayland-cursor 0.31.14, wayland-protocols 0.32.13, … (+2)
-82. [MIT License](#82-mit-license) — web-time 1.1.0
-83. [MIT License](#83-mit-license) — winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
-84. [MIT License](#84-mit-license) — windows 0.54.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.54.0, … (+31)
-85. [MIT License](#85-mit-license) — winnow 1.0.5
-86. [MIT License](#86-mit-license) — xcursor 0.3.12
-87. [Rust copyright and license notices](#87-rust-copyright-and-license-notices) — cesu8 1.1.0
-88. [The Unlicense](#88-the-unlicense) — aho-corasick 1.1.5, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, … (+1)
-89. [Unicode License v3](#89-unicode-license-v3) — unicode-ident 1.0.27
-90. [Unlicense or MIT dual-license notice](#90-unlicense-or-mit-dual-license-notice) — aho-corasick 1.1.5, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, … (+1)
-91. [zlib License](#91-zlib-license) — raw-window-handle 0.6.2
-92. [zlib License](#92-zlib-license) — sdl2-sys 0.38.1
+77. [MIT License](#77-mit-license) — sori-mp3-core 0.1.1, sori-mp3-dec 0.1.2
+78. [MIT License](#78-mit-license) — tempfile 3.27.0
+79. [MIT License](#79-mit-license) — tokio 1.54.2
+80. [MIT License](#80-mit-license) — toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
+81. [MIT License](#81-mit-license) — version-compare 0.1.1
+82. [MIT License](#82-mit-license) — wayland-backend 0.3.17, wayland-client 0.31.15, wayland-cursor 0.31.14, wayland-protocols 0.32.13, … (+2)
+83. [MIT License](#83-mit-license) — web-time 1.1.0
+84. [MIT License](#84-mit-license) — winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
+85. [MIT License](#85-mit-license) — windows 0.54.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.54.0, … (+31)
+86. [MIT License](#86-mit-license) — winnow 1.0.5
+87. [MIT License](#87-mit-license) — xcursor 0.3.12
+88. [Rust copyright and license notices](#88-rust-copyright-and-license-notices) — cesu8 1.1.0
+89. [The Unlicense](#89-the-unlicense) — aho-corasick 1.1.5, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, … (+1)
+90. [Unicode License v3](#90-unicode-license-v3) — unicode-ident 1.0.27
+91. [Unlicense or MIT dual-license notice](#91-unlicense-or-mit-dual-license-notice) — aho-corasick 1.1.5, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, … (+1)
+92. [zlib License](#92-zlib-license) — raw-window-handle 0.6.2
+93. [zlib License](#93-zlib-license) — sdl2-sys 0.38.1
 
 ---
 
 ## 1. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`, `LICENSE-APACHE.md`, `LICENSE-Apache`  
+Package file(s): `LICENSE-APACHE`, `LICENSE-APACHE.md`, `LICENSE-Apache`
 Used by 4 package(s): `alsa` 0.9.1, `pin-project-lite` 0.2.19, `raw-window-handle` 0.6.2, `simdutf8` 0.1.5
 
 ```text
@@ -290,7 +291,7 @@ Used by 4 package(s): `alsa` 0.9.1, `pin-project-lite` 0.2.19, `raw-window-handl
 
 ## 2. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 50 package(s): `autocfg` 1.5.2, `bitflags` 1.3.2, `bitflags` 2.13.2, `bumpalo` 3.20.4, `cc` 1.15.0
 `cexpr` 0.6.0, `cfg-if` 1.0.5, `core-foundation` 0.10.1, `core-foundation-sys` 0.8.7
 `coreaudio-rs` 0.11.3, `either` 1.19.0, `equivalent` 1.0.3, `errno` 0.3.15, `fastrand` 2.5.0
@@ -510,8 +511,8 @@ limitations under the License.
 
 ## 3. Apache License 2.0
 
-Package file(s): `LICENSE.txt`  
-Used by 1 package(s): `clang-sys` 1.9.1
+Package file(s): `LICENSE.txt`, `license`
+Used by 2 package(s): `clang-sys` 1.9.1, `claxon` 0.4.3
 
 ```text
 
@@ -720,7 +721,7 @@ Used by 1 package(s): `clang-sys` 1.9.1
 
 ## 4. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 1 package(s): `console_error_panic_hook` 0.1.7
 
 ```text
@@ -929,7 +930,7 @@ limitations under the License.
 
 ## 5. Apache License 2.0
 
-Package file(s): `LICENSE`, `LICENSE-APACHE`  
+Package file(s): `LICENSE`, `LICENSE-APACHE`
 Used by 5 package(s): `cpal` 0.15.3, `java-locator` 0.1.10, `ndk` 0.8.0, `ndk-context` 0.1.1
 `ndk-sys` 0.5.0+25.2.9519653
 
@@ -1139,7 +1140,7 @@ Used by 5 package(s): `cpal` 0.15.3, `java-locator` 0.1.10, `ndk` 0.8.0, `ndk-co
 
 ## 6. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 3 package(s): `downcast-rs` 1.2.1, `minimal-lexical` 0.2.1, `process_path` 0.1.4
 
 ```text
@@ -1348,7 +1349,7 @@ limitations under the License.
 
 ## 7. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 9 package(s): `futures` 0.3.34, `futures-channel` 0.3.34, `futures-core` 0.3.34, `futures-executor` 0.3.34
 `futures-io` 0.3.34, `futures-macro` 0.3.34, `futures-sink` 0.3.34, `futures-task` 0.3.34
 `futures-util` 0.3.34
@@ -1560,7 +1561,7 @@ limitations under the License.
 
 ## 8. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 1 package(s): `getrandom` 0.4.4
 
 ```text
@@ -1769,7 +1770,7 @@ limitations under the License.
 
 ## 9. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 21 package(s): `itoa` 1.0.19, `libc` 0.2.191, `mach2` 0.4.3, `num_enum` 0.7.6, `num_enum_derive` 0.7.6
 `proc-macro2` 1.0.107, `quote` 1.0.47, `rustc-hash` 2.1.5, `rustversion` 1.0.23, `semver` 1.0.28
 `serde` 1.0.230, `serde_core` 1.0.230, `serde_derive` 1.0.230, `serde_json` 1.0.157
@@ -1957,7 +1958,7 @@ END OF TERMS AND CONDITIONS
 
 ## 10. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 3 package(s): `jni-sys` 0.3.1, `jni-sys` 0.4.1, `jni-sys-macros` 0.4.1
 
 ```text
@@ -2167,7 +2168,7 @@ Used by 3 package(s): `jni-sys` 0.3.1, `jni-sys` 0.4.1, `jni-sys-macros` 0.4.1
 
 ## 11. Apache License 2.0
 
-Package file(s): `LICENSE-Apache-2.0_WITH_LLVM-exception`  
+Package file(s): `LICENSE-Apache-2.0_WITH_LLVM-exception`
 Used by 2 package(s): `linux-raw-sys` 0.12.1, `rustix` 1.1.6
 
 ```text
@@ -2395,8 +2396,8 @@ Software.
 
 ## 12. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
-Used by 1 package(s): `proc-macro-crate` 3.5.0
+Package file(s): `LICENSE-APACHE`
+Used by 3 package(s): `proc-macro-crate` 3.5.0, `sori-mp3-core` 0.1.1, `sori-mp3-dec` 0.1.2
 
 ```text
                               Apache License
@@ -2604,7 +2605,7 @@ limitations under the License.
 
 ## 13. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 3 package(s): `toml_datetime` 1.1.3+spec-1.1.0, `toml_edit` 0.25.22+spec-1.1.0, `toml_parser` 1.1.7+spec-1.1.0
 
 ```text
@@ -2814,7 +2815,7 @@ Used by 3 package(s): `toml_datetime` 1.1.3+spec-1.1.0, `toml_edit` 0.25.22+spec
 
 ## 14. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 1 package(s): `web-time` 1.1.0
 
 ```text
@@ -3023,7 +3024,7 @@ Used by 1 package(s): `web-time` 1.1.0
 
 ## 15. Apache License 2.0
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 3 package(s): `winapi` 0.3.9, `winapi-i686-pc-windows-gnu` 0.4.0, `winapi-x86_64-pc-windows-gnu` 0.4.0
 
 ```text
@@ -3232,7 +3233,7 @@ Used by 3 package(s): `winapi` 0.3.9, `winapi-i686-pc-windows-gnu` 0.4.0, `winap
 
 ## 16. Apache License 2.0
 
-Package file(s): `license-apache-2.0`  
+Package file(s): `license-apache-2.0`
 Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections` 0.3.2, `windows-core` 0.54.0
 `windows-core` 0.62.2, `windows-future` 0.3.2, `windows-implement` 0.60.2
 `windows-interface` 0.59.3, `windows-link` 0.100.0, `windows-link` 0.2.1
@@ -3452,7 +3453,7 @@ Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections`
 
 ## 17. Apache License 2.0 notice
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 1 package(s): `android_system_properties` 0.1.7
 
 ```text
@@ -3473,7 +3474,7 @@ limitations under the License.
 
 ## 18. Apache License 2.0 notice
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 1 package(s): `dasp_sample` 0.11.0
 
 ```text
@@ -3494,7 +3495,7 @@ limitations under the License.
 
 ## 19. Apache License 2.0 notice
 
-Package file(s): `COPYRIGHT`  
+Package file(s): `COPYRIGHT`
 Used by 1 package(s): `linux-raw-sys` 0.12.1
 
 ```text
@@ -3531,7 +3532,7 @@ at your option.
 
 ## 20. Apache License 2.0 notice
 
-Package file(s): `COPYRIGHT`  
+Package file(s): `COPYRIGHT`
 Used by 1 package(s): `rustix` 1.1.6
 
 ```text
@@ -3568,7 +3569,7 @@ at your option.
 
 ## 21. Apache License 2.0 notice
 
-Package file(s): `LICENSE-APACHE`  
+Package file(s): `LICENSE-APACHE`
 Used by 2 package(s): `shlex` 1.3.0, `shlex` 2.0.1
 
 ```text
@@ -3589,7 +3590,7 @@ limitations under the License.
 
 ## 22. BSD 2-Clause License
 
-Package file(s): `LICENSE-BSD`  
+Package file(s): `LICENSE-BSD`
 Used by 1 package(s): `mach2` 0.4.3
 
 ```text
@@ -3620,7 +3621,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 23. BSD 3-Clause License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `bindgen` 0.72.1
 
 ```text
@@ -3657,7 +3658,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 24. BSD 3-Clause License
 
-Package file(s): `LICENSE.md`  
+Package file(s): `LICENSE.md`
 Used by 1 package(s): `minimal-lexical` 0.2.1
 
 ```text
@@ -3702,7 +3703,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 25. BSD 3-Clause License
 
-Package file(s): `LICENSE-BSD`  
+Package file(s): `LICENSE-BSD`
 Used by 2 package(s): `num_enum` 0.7.6, `num_enum_derive` 0.7.6
 
 ```text
@@ -3737,7 +3738,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 26. ISC License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `libloading` 0.8.9
 
 ```text
@@ -3757,7 +3758,7 @@ THIS SOFTWARE.
 
 ## 27. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `aho-corasick` 1.1.5, `memchr` 2.8.4, `walkdir` 2.5.1
 
 ```text
@@ -3786,7 +3787,7 @@ THE SOFTWARE.
 
 ## 28. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `alsa` 0.9.1
 
 ```text
@@ -3815,7 +3816,7 @@ SOFTWARE.
 
 ## 29. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `alsa-sys` 0.3.1
 
 ```text
@@ -3844,7 +3845,7 @@ SOFTWARE.
 
 ## 30. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `android-build` 0.1.4
 
 ```text
@@ -3861,7 +3862,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## 31. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `android_system_properties` 0.1.7
 
 ```text
@@ -3889,7 +3890,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 32. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `autocfg` 1.5.2
 
 ```text
@@ -3922,7 +3923,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 33. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 9 package(s): `bitflags` 1.3.2, `bitflags` 2.13.2, `glob` 0.3.4, `log` 0.4.35, `num-derive` 0.4.2
 `num-traits` 0.2.19, `regex` 1.13.2, `regex-automata` 0.4.19, `regex-syntax` 0.8.12
 
@@ -3956,7 +3957,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 34. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `bumpalo` 3.20.4
 
 ```text
@@ -3989,7 +3990,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 35. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `bytes` 1.12.2
 
 ```text
@@ -4022,7 +4023,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 36. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 13 package(s): `cc` 1.15.0, `cfg-if` 1.0.5, `find-msvc-tools` 0.1.18, `jobserver` 0.1.36, `js-sys` 0.3.107
 `pkg-config` 0.3.34, `scoped-tls` 1.0.1, `wasm-bindgen` 0.2.130, `wasm-bindgen-futures` 0.4.80
 `wasm-bindgen-macro` 0.2.130, `wasm-bindgen-macro-support` 0.2.130
@@ -4058,7 +4059,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 37. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `cexpr` 0.6.0
 
 ```text
@@ -4091,7 +4092,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 38. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `combine` 4.6.10
 
 ```text
@@ -4121,7 +4122,7 @@ THE SOFTWARE.
 
 ## 39. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `console_error_panic_hook` 0.1.7
 
 ```text
@@ -4154,7 +4155,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 40. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 2 package(s): `core-foundation` 0.10.1, `core-foundation-sys` 0.8.7
 
 ```text
@@ -4187,7 +4188,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 41. MIT License
 
-Package file(s): `LICENSE`, `LICENSE-MIT`  
+Package file(s): `LICENSE`, `LICENSE-MIT`
 Used by 4 package(s): `coreaudio-rs` 0.11.3, `coreaudio-sys` 0.2.18, `either` 1.19.0, `itertools` 0.13.0
 
 ```text
@@ -4220,7 +4221,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 42. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `coremidi` 0.9.2
 
 ```text
@@ -4249,7 +4250,7 @@ THE SOFTWARE.
 
 ## 43. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `coremidi-sys` 3.2.1
 
 ```text
@@ -4278,7 +4279,7 @@ THE SOFTWARE.
 
 ## 44. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `dasp_sample` 0.11.0
 
 ```text
@@ -4307,7 +4308,7 @@ SOFTWARE.
 
 ## 45. MIT License
 
-Package file(s): `LICENSE.txt`  
+Package file(s): `LICENSE.txt`
 Used by 1 package(s): `dlib` 0.5.3
 
 ```text
@@ -4334,7 +4335,7 @@ THE SOFTWARE.
 
 ## 46. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `downcast-rs` 1.2.1
 
 ```text
@@ -4367,7 +4368,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 47. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `equivalent` 1.0.3
 
 ```text
@@ -4400,7 +4401,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 48. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `errno` 0.3.15
 
 ```text
@@ -4433,7 +4434,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 49. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 30 package(s): `fastrand` 2.5.0, `itoa` 1.0.19, `lazy_static` 1.5.1, `linux-raw-sys` 0.12.1
 `minimal-lexical` 0.2.1, `num_enum` 0.7.6, `num_enum_derive` 0.7.6, `once_cell` 1.21.4
 `pin-project-lite` 0.2.19, `proc-macro-crate` 3.5.0, `proc-macro2` 1.0.107, `quote` 1.0.47
@@ -4470,7 +4471,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 50. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `font8x8` 0.3.1
 
 ```text
@@ -4499,7 +4500,7 @@ SOFTWARE.
 
 ## 51. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 9 package(s): `futures` 0.3.34, `futures-channel` 0.3.34, `futures-core` 0.3.34, `futures-executor` 0.3.34
 `futures-io` 0.3.34, `futures-macro` 0.3.34, `futures-sink` 0.3.34, `futures-task` 0.3.34
 `futures-util` 0.3.34
@@ -4535,7 +4536,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 52. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `getrandom` 0.4.4
 
 ```text
@@ -4569,7 +4570,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 53. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `hashbrown` 0.17.2
 
 ```text
@@ -4602,7 +4603,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 54. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `indexmap` 2.15.0
 
 ```text
@@ -4635,7 +4636,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 55. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `jni` 0.21.1
 
 ```text
@@ -4664,7 +4665,7 @@ SOFTWARE.
 
 ## 56. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `jni-sys` 0.3.1, `jni-sys` 0.4.1, `jni-sys-macros` 0.4.1
 
 ```text
@@ -4691,7 +4692,7 @@ SOFTWARE.
 
 ## 57. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `libc` 0.2.191
 
 ```text
@@ -4724,7 +4725,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 58. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `libredox` 0.1.25
 
 ```text
@@ -4753,7 +4754,7 @@ SOFTWARE.
 
 ## 59. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 5 package(s): `lock_api` 0.4.14, `parking_lot` 0.12.5, `parking_lot_core` 0.9.12, `process_path` 0.1.4
 `rustc_version` 0.4.1
 
@@ -4787,7 +4788,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 60. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `mach2` 0.4.3
 
 ```text
@@ -4820,7 +4821,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 61. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `midir` 0.11.2
 
 ```text
@@ -4849,7 +4850,7 @@ THE SOFTWARE.
 
 ## 62. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `minifb` 0.29.1
 
 ```text
@@ -4878,7 +4879,7 @@ SOFTWARE.
 
 ## 63. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `minifb` 0.29.1
 
 ```text
@@ -4911,7 +4912,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 64. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 4 package(s): `ndk` 0.8.0, `ndk-context` 0.1.1, `ndk-sys` 0.5.0+25.2.9519653, `simdutf8` 0.1.5
 
 ```text
@@ -4938,7 +4939,7 @@ SOFTWARE.
 
 ## 65. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `nom` 7.1.3
 
 ```text
@@ -4966,7 +4967,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 66. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `orbclient` 0.4.6
 
 ```text
@@ -4995,7 +4996,7 @@ SOFTWARE.
 
 ## 67. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `plain` 0.2.3
 
 ```text
@@ -5028,7 +5029,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 68. MIT License
 
-Package file(s): `LICENSE-MIT.md`  
+Package file(s): `LICENSE-MIT.md`
 Used by 1 package(s): `quick-xml` 0.41.0
 
 ```text
@@ -5059,7 +5060,7 @@ THE SOFTWARE.
 
 ## 69. MIT License
 
-Package file(s): `LICENSE-MIT.md`  
+Package file(s): `LICENSE-MIT.md`
 Used by 1 package(s): `raw-window-handle` 0.6.2
 
 ```text
@@ -5088,7 +5089,7 @@ SOFTWARE.
 
 ## 70. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 2 package(s): `redox_syscall` 0.5.18, `redox_syscall` 0.9.5
 
 ```text
@@ -5118,7 +5119,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 71. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 2 package(s): `same-file` 1.0.6, `winapi-util` 0.1.11
 
 ```text
@@ -5147,7 +5148,7 @@ THE SOFTWARE.
 
 ## 72. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `scopeguard` 1.2.0
 
 ```text
@@ -5180,7 +5181,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 73. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 2 package(s): `sdl2` 0.38.1, `sdl2-sys` 0.38.1
 
 ```text
@@ -5208,7 +5209,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 74. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 2 package(s): `shlex` 1.3.0, `shlex` 2.0.1
 
 ```text
@@ -5237,7 +5238,7 @@ THE SOFTWARE.
 
 ## 75. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `slab` 0.4.12
 
 ```text
@@ -5270,7 +5271,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 76. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `smallvec` 1.16.6
 
 ```text
@@ -5303,7 +5304,36 @@ DEALINGS IN THE SOFTWARE.
 
 ## 77. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
+Used by 2 package(s): `sori-mp3-core` 0.1.1, `sori-mp3-dec` 0.1.2
+
+```text
+MIT License
+
+Copyright (c) 2026 Jeff (p14jeffwest)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## 78. MIT License
+
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `tempfile` 3.27.0
 
 ```text
@@ -5334,9 +5364,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 78. MIT License
+## 79. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `tokio` 1.54.2
 
 ```text
@@ -5363,9 +5393,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 79. MIT License
+## 80. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `toml_datetime` 1.1.3+spec-1.1.0, `toml_edit` 0.25.22+spec-1.1.0, `toml_parser` 1.1.7+spec-1.1.0
 
 ```text
@@ -5390,9 +5420,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 80. MIT License
+## 81. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `version-compare` 0.1.1
 
 ```text
@@ -5418,9 +5448,9 @@ SOFTWARE.
 
 ```
 
-## 81. MIT License
+## 82. MIT License
 
-Package file(s): `LICENSE.txt`  
+Package file(s): `LICENSE.txt`
 Used by 6 package(s): `wayland-backend` 0.3.17, `wayland-client` 0.31.15, `wayland-cursor` 0.31.14
 `wayland-protocols` 0.32.13, `wayland-scanner` 0.31.11, `wayland-sys` 0.31.11
 
@@ -5446,9 +5476,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 82. MIT License
+## 83. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `web-time` 1.1.0
 
 ```text
@@ -5475,9 +5505,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 83. MIT License
+## 84. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `winapi` 0.3.9, `winapi-i686-pc-windows-gnu` 0.4.0, `winapi-x86_64-pc-windows-gnu` 0.4.0
 
 ```text
@@ -5502,9 +5532,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 84. MIT License
+## 85. MIT License
 
-Package file(s): `license-mit`  
+Package file(s): `license-mit`
 Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections` 0.3.2, `windows-core` 0.54.0
 `windows-core` 0.62.2, `windows-future` 0.3.2, `windows-implement` 0.60.2
 `windows-interface` 0.59.3, `windows-link` 0.100.0, `windows-link` 0.2.1
@@ -5542,9 +5572,9 @@ Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections`
     SOFTWARE
 ```
 
-## 85. MIT License
+## 86. MIT License
 
-Package file(s): `LICENSE-MIT`  
+Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `winnow` 1.0.5
 
 ```text
@@ -5568,9 +5598,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 86. MIT License
+## 87. MIT License
 
-Package file(s): `LICENSE`  
+Package file(s): `LICENSE`
 Used by 1 package(s): `xcursor` 0.3.12
 
 ```text
@@ -5597,9 +5627,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 87. Rust copyright and license notices
+## 88. Rust copyright and license notices
 
-Package file(s): `COPYRIGHT-RUST.txt`  
+Package file(s): `COPYRIGHT-RUST.txt`
 Used by 1 package(s): `cesu8` 1.1.0
 
 ```text
@@ -6027,9 +6057,9 @@ their own copyright notices and license terms:
   copyright itself, held by the contributor.
 ```
 
-## 88. The Unlicense
+## 89. The Unlicense
 
-Package file(s): `UNLICENSE`  
+Package file(s): `UNLICENSE`
 Used by 5 package(s): `aho-corasick` 1.1.5, `memchr` 2.8.4, `same-file` 1.0.6, `walkdir` 2.5.1, `winapi-util` 0.1.11
 
 ```text
@@ -6059,9 +6089,9 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-## 89. Unicode License v3
+## 90. Unicode License v3
 
-Package file(s): `LICENSE-UNICODE`  
+Package file(s): `LICENSE-UNICODE`
 Used by 1 package(s): `unicode-ident` 1.0.27
 
 ```text
@@ -6106,9 +6136,9 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-## 90. Unlicense or MIT dual-license notice
+## 91. Unlicense or MIT dual-license notice
 
-Package file(s): `COPYING`  
+Package file(s): `COPYING`
 Used by 5 package(s): `aho-corasick` 1.1.5, `memchr` 2.8.4, `same-file` 1.0.6, `walkdir` 2.5.1, `winapi-util` 0.1.11
 
 ```text
@@ -6117,9 +6147,9 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ```
 
-## 91. zlib License
+## 92. zlib License
 
-Package file(s): `LICENSE-ZLIB.md`  
+Package file(s): `LICENSE-ZLIB.md`
 Used by 1 package(s): `raw-window-handle` 0.6.2
 
 ```text
@@ -6136,9 +6166,9 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-## 92. zlib License
+## 93. zlib License
 
-Package file(s): `SDL-LICENSE.txt`  
+Package file(s): `SDL-LICENSE.txt`
 Used by 1 package(s): `sdl2-sys` 0.38.1
 
 ```text

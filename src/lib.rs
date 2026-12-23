@@ -3,6 +3,7 @@
 //! converting them into the XM-shaped song model.
 
 pub mod audio;
+pub mod audiofile;
 pub mod demo;
 pub mod drumsynth;
 pub mod engine;

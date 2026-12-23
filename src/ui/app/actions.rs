@@ -42,11 +42,20 @@ impl App {
                 self.map_drag_moved = false;
                 self.map_drag_changed = false;
                 self.map_drag_before = None;
+                self.jam_scale_menu_open = false;
+                self.jam_scale_menu_hover = None;
+                self.chord_type_menu_open = false;
+                self.chord_type_menu_hover = None;
+                self.theme_menu_open = false;
+                self.theme_menu_hover = None;
+                self.instrument_list_focus = false;
                 if s == Screen::Jam {
                     self.sync_jam_page_to_focus();
                 }
             }
             Action::ThemeCycle => self.cycle_theme(),
+            Action::ThemeMenu => self.theme_menu_toggle(),
+            Action::ThemeSelect(idx) => self.theme_select(idx),
             Action::GroupCreate => self.create_channel_group(),
             Action::GroupSelect(idx) => self.select_channel_group(idx),
             Action::GroupToggle(idx) => self.toggle_channel_group(idx),
@@ -84,6 +93,8 @@ impl App {
             Action::GridNoteAuto => self.grid_note_auto(),
             Action::GridNoteRootStep(delta) => self.grid_note_root_step(delta),
             Action::GridNoteScaleStep(delta) => self.grid_note_scale_step(delta),
+            Action::GridNoteScaleMenu => self.grid_note_scale_menu_toggle(),
+            Action::GridNoteScaleSelect(idx) => self.grid_note_scale_select(idx),
             Action::GridNoteOctStep(delta) => self.grid_note_oct_step(delta),
             Action::GridFxOpen => self.open_grid_fx_assist(),
             Action::GridColumnRoot => self.grid_toggle_root_latch(),
@@ -174,6 +185,8 @@ impl App {
             Action::CycleCopyScope => self.cycle_copy_scope(),
             Action::ToggleChordMode => self.toggle_chord_mode(),
             Action::CycleChordType => self.cycle_chord_type(),
+            Action::ChordTypeMenu => self.chord_type_menu_toggle(),
+            Action::ChordTypeSelect(idx) => self.chord_type_select(idx),
             Action::OpenPatternTools => self.open_pattern_tools(),
             Action::OpenSoundLab => self.open_sound_lab(),
             Action::OpenAudioMonitor => self.open_audio_monitor(),
@@ -660,9 +673,21 @@ impl App {
             }
             Action::JamPagePrev => self.jam_change_page(-1),
             Action::JamPageNext => self.jam_change_page(1),
-            Action::JamScaleCycle => {
-                self.jam_scale = (self.jam_scale + 1) % JAM_SCALES.len();
-                self.set_status(format!("Jam scale: {}", JAM_SCALES[self.jam_scale].0));
+            Action::JamScaleMenu => {
+                self.jam_scale_menu_open = !self.jam_scale_menu_open;
+                self.jam_scale_menu_hover = if self.jam_scale_menu_open {
+                    Some(self.jam_scale.min(JAM_SCALES.len().saturating_sub(1)))
+                } else {
+                    None
+                };
+            }
+            Action::JamScaleSelect(idx) => {
+                if idx < JAM_SCALES.len() {
+                    self.jam_scale = idx;
+                    self.jam_scale_menu_open = false;
+                    self.jam_scale_menu_hover = None;
+                    self.set_status(format!("Jam scale: {}", JAM_SCALES[idx].0));
+                }
             }
             Action::JamRootCycle => {
                 self.jam_root = (self.jam_root + 1) % 12;
@@ -682,6 +707,7 @@ impl App {
             Action::FileEntry(i) => self.file_click_entry(i),
             Action::FileUp => self.file_go_parent(),
             Action::FileConfirm => self.file_confirm(),
+            Action::FileToggleGroup => self.file_toggle_group_import(),
             Action::FileCancel => self.file_cancel(),
             Action::FileFocusFilename => {
                 if let Some(Dialog::File(state)) = self.dialog.as_mut() {
@@ -699,6 +725,12 @@ impl App {
             Action::ConfirmNo => {
                 self.dialog = None;
                 self.set_status("Cancelled");
+            }
+            Action::DropImportGrouped => self.resolve_drop_import(true),
+            Action::DropImportSeparate => self.resolve_drop_import(false),
+            Action::DropImportCancel => {
+                self.dialog = None;
+                self.set_status("Drop import cancelled");
             }
             Action::PromptOk => self.commit_prompt(),
             Action::PromptCancel => {

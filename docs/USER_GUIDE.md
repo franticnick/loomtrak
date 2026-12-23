@@ -92,7 +92,7 @@ pause/resume, and **`F8`** to stop.
     Shift-click a row range to prepare an instrument group silently (`Ctrl+G`
     on F3; see **Instrument groups** below). The panel header has tiny **+** and **-**
     buttons: **+** opens the **Add Instrument** chooser (new blank slot,
-    import WAV as a new instrument, Starter Kit, or one of the five built-in
+    import audio as a new instrument, Starter Kit, or one of the five built-in
     drum kits as instruments + sidebar group), while **-** clears the selected
     instrument after confirmation (samples, sample map and envelopes; pattern
     notes keep their instrument numbers and the removal is undoable). With a
@@ -277,8 +277,10 @@ modes without remembering every shortcut:
   (`Ctrl+W`).
 - **`REC`** toggles live recording (`Ctrl+R`).
 - **`CP:`** cycles the copy scope (`Ctrl+Shift+F`).
-- **`CHORD`** toggles chord mode (`Ctrl+H`); the adjacent button cycles the
-  chord type (`Ctrl+Shift+H`).
+- **`CHORD`** toggles chord mode (`Ctrl+H`); the adjacent type button (e.g.
+  `MAJOR`, `OCTAVE`) opens a drop-up list of all eight chord types above the
+  toolbar (click a row, or `Up`/`Down` + `Enter`; `Esc` or clicking outside
+  closes). `Ctrl+Shift+H` still cycles quickly.
 - **`PLAY SEL`** or **right-click inside the pattern grid** loop-previews only
   the selected rows and channels (other channels are filtered from the audio;
   `F8`/STOP ends it). **`SEL`** shows the current selection size (or `SEL --`).
@@ -315,8 +317,8 @@ When note or note-off entry with the edit step reaches past the last row:
 ### Chord mode (`Ctrl+H` / `CHORD`)
 
 XM channels are monophonic, so chord mode spreads a chord across the current
-channel and the following channels. Enable **`CHORD`** (`Ctrl+H`) and cycle the
-type with **`Ctrl+Shift+H`** or the type button:
+channel and the following channels. Enable **`CHORD`** (`Ctrl+H`) and choose
+the type from the type button's drop-up menu or cycle with **`Ctrl+Shift+H`**:
 
 `MAJOR`, `MINOR`, `DIM`, `SUS4`, `SUS2`, `MIN7`, `MAJ7`, `OCTAVE`.
 
@@ -615,7 +617,7 @@ snapshot.
   this map; F4 previews the selected sample directly).
 - **Sample list:** up to 16 samples per instrument; **click a sample cell** to
   select it and start/restart its C-4 preview (clicking another switches the
-  audition; **PLAY [Space]** still toggles); `Import WAV`, `New`,
+  audition; **PLAY [Space]** still toggles); `Import`, `New`,
   `Delete`, `Name`. The bottom workflow row adds **`New Ins`** (selects the
   first empty instrument slot ready for a sample), **`Dup Ins`** (duplicates the
   current instrument to a free slot), **`Dup Smp`** (duplicates the selected
@@ -690,9 +692,28 @@ you can see them on first launch.
   opens the **Add Instrument** chooser:
   - **New blank instrument** selects the first empty slot (same as `New Ins`;
     `Enter`/`N` in the dialog).
-  - **Import WAV as new instrument** selects an empty slot and opens the WAV
-    browser; the loaded file becomes a new instrument mapped to all notes
-    (`W`).
+  - **Import audio as new instrument** selects an empty slot and opens the
+    audio browser (WAV, MP3 or FLAC). Click a file to select it, Ctrl-click to
+    toggle rows, Shift-click for a range, Space to toggle the current row and
+    Ctrl+A to mark all audio files; Enter or **Import** creates one new
+    instrument per marked file, mapped to all notes (`W`). Enable **`GROUP
+    IMPORTED`** (`G`) to put the imported instruments into a sidebar instrument
+    group named after the folder (contiguous free slots required; the whole
+    import and group are one undo step).
+  - **Drag and drop audio:** drag one or more `.wav`/`.wave`, `.mp3` or `.flac`
+    files (or a folder of supported audio files) from Finder/File Explorer onto
+    the LoomTrak window. MP3 uses pure-Rust `sori-mp3-dec`, FLAC uses pure-Rust
+    `claxon` and WAV uses the local RIFF parser; stereo is downmixed to mono and
+    audio is capped at the tracker sample limit. Files fill empty slots (the
+    currently selected slot first if it is still empty, then free slots in
+    order); each becomes a one-sample instrument mapped to all notes and named
+    from its filename. Dropping multiple files opens a prompt: choose
+    **`SEPARATELY`** (`S`/`Enter`) or **`GROUPED`** (`G`, also creates a sidebar
+    instrument group named after the source folder); `Esc` cancels. A multi-file
+    drop is a single undo step, and unsupported or corrupt files are listed in a
+    dialog. Sample data is copied into the
+    module and embedded in `.loomtrak` projects (and XM saves), so the original
+    audio files are not referenced and may be moved or deleted afterwards.
   - **Starter Kit** loads the 28-instrument procedural bank (confirm before
     replacing non-empty slots; `S`; overlapping sidebar groups are dropped or
     trimmed).
@@ -701,6 +722,9 @@ you can see them on first launch.
     sidebar instrument group only — no channels or GRID instruments are created; map
     them later from GRID setup. A duplicate kit name gets a ` 2` suffix.
   **-** clears the selected instrument (confirm; undoable; pattern notes stay).
+  `Del` does the same when the INSTRUMENTS list has focus (click the list on
+  any screen), or on the Instrument screen when no envelope point is selected.
+  Clicking elsewhere clears list focus so Delete keeps its normal editor action.
   Empty slots report that there is nothing to remove.
 - **Create:** Shift-click an instrument row to extend a contiguous range from
   the selected anchor (for example select 02, Shift-click 04 → 02–04), then
@@ -818,7 +842,7 @@ non-destructive draft audio preview.
 | Right-click on GRID | Open the floating **SOUND PALETTE** popup near the pointer for the active GRID's column instruments (right-click again, `Esc`, or clicking outside closes it) |
 | Hover a palette swatch | Audition that instrument at its column root note and highlight the swatch |
 | Click a palette swatch | Select that instrument as the paint color and close the popup; the grid info strip shows `PAINT` + color chip |
-| **NOTE** button (shows current pitch + scale) | Open the floating note & scale picker: `ROOT`/`SCALE` steppers, `OCT` two-octave pager, `AUTO` follow-column-root, and note tiles |
+| **NOTE** button (shows current pitch + scale) | Open the floating note & scale picker: `ROOT`/`SCALE` controls (click the SCALE value `v` for a dropdown of all scales; steppers still work), `OCT` two-octave pager, `AUTO` follow-column-root, and note tiles |
 | Hover a note tile | Audition the active paint sound at that pitch; click a tile to set the pencil pitch and close the picker (`AUTO` clears it) |
 | **OFF** (note picker) | Pick key-off as the pencil pitch; painting writes an `OFF` cell that stops a sustained note (FX preserved) |
 | **FX** button / `Shift+Enter` | Open FX Assist for the selected GRID cell (effect-only cells included); changes auto-audition the draft effect, `TEST`/`Space` toggles a continuous preview, `AUTO`/`A` toggles auto-preview; Apply Next advances step-by-step and cells show `FX` codes |
@@ -887,8 +911,9 @@ non-destructive draft audio preview.
   special handling.
 - **Note & scale picker:** the **NOTE** button (showing current pitch + scale,
   e.g. `NOTE C-4 MIN`) opens a visual popup with `ROOT` (`C..B`), `SCALE`
-  (Chromatic, Minor, Major, Dorian, Penta Min/Maj), `OCT` (two octaves) and
-  `AUTO`. Hover a note tile to audition the active paint sound at that pitch;
+  (Chromatic, Minor, Major, Dorian, Penta Min/Maj — click the SCALE value `v`
+  to open a dropdown list, or use the `<`/`>` steppers), `OCT` (two octaves)
+  and `AUTO`. Hover a note tile to audition the active paint sound at that pitch;
   click it to set the pencil pitch (yellow outline) and close the picker.
   `AUTO` clears the explicit pitch so new cells follow the selected column root
   (cyan outline). When a non-chromatic scale is active, only scale notes are
@@ -1087,9 +1112,11 @@ Notes:
   the selected clip; `Left`/`Right` page.
 - Jam loops the current clip (pattern loops like `E6x` still work) and switches
   to the queued clip at the pattern boundary.
-- **Scale Lock:** `LOCK` on/off, `ROOT` cycles C–B, scale cycles Chromatic,
-  Minor, Major, Dorian, Penta Min, Penta Maj. Piano keys preview the selected
-  instrument snapped to the scale (octave shared with Pattern `[`/`]`).
+- **Scale Lock:** `LOCK` on/off, `ROOT` cycles C–B, and clicking the scale
+  button (`v`) opens a dropdown of Chromatic, Minor, Major, Dorian, Penta Min
+  and Penta Maj — click a row to choose (Up/Down + Enter and Esc also work).
+  Piano keys preview the selected instrument snapped to the scale (octave
+  shared with Pattern `[`/`]`).
 - Right panel shows state, clip, queued next clip, page controls, tips.
 
 ---
@@ -1128,9 +1155,11 @@ LoomTrak includes eight built-in palette presets:
 | **Steel Teal** | `steel-teal` | Slate panels with cyan/green accents |
 | **Lagoon** | `lagoon` | Teal-blue panels with aqua/green highlights |
 
-- Press **`Ctrl+Shift+T`** on any screen (or click the top-bar **THEME**
-  button just before **`? F1`**) to cycle presets; the status bar shows the new
-  theme name.
+- Click the top-bar **THEME** button just before **`? F1`** to open a popup
+  listing all eight presets: the current one is marked `*`, hover highlights a
+  row, click or `Up`/`Down` + `Enter` selects it, and `Esc`/clicking outside
+  closes without changing. **`Ctrl+Shift+T`** still cycles presets quickly from
+  any screen; the status bar shows the new theme name.
 - Interactive selection is **remembered for the next launch** automatically
   (saved on change to a small per-user config file: Linux
   `$XDG_CONFIG_HOME/loomtrak/theme` or `~/.config/loomtrak/theme`, macOS
@@ -1273,8 +1302,16 @@ LoomTrak includes eight built-in palette presets:
   vs. estimated length, extended-render mode for looping songs hitting the
   600 s cap, and **CANCEL EXPORT** (`Esc`). Cancel/error leaves an existing
   destination file untouched and removes temporary `.part` files.
-- **Import WAV:** `Ctrl+I` or Sample editor Import. RIFF/WAVE 8/16/24/32-bit PCM
-  and float32, mono/stereo.
+- **Import audio:** `Ctrl+I`, the Sample header's `Import...` button, or Add
+  Instrument → `IMPORT AUDIO AS NEW INSTRUMENT` opens the audio browser for
+  WAV, MP3 and FLAC. Multi-select with Ctrl-click, Shift-click, Space, or
+  Ctrl+A: Ctrl+I / Sample import adds all marked files as samples to the
+  current instrument; Add Instrument import creates one new instrument per
+  file and can optionally group them in the sidebar. WAV supports RIFF/WAVE
+  8/16/24/32-bit PCM and float32; MP3 supports MPEG Layer III (ID3 tags
+  skipped, LAME gapless trimming); FLAC is decoded with optional leading ID3v2
+  skipped. Mono and stereo are supported; stereo is downmixed to mono and
+  decoded audio is capped at the tracker sample limit (131070 frames).
 - **New (`Ctrl+N`):** asks before discarding unsaved changes.
 - **Overwrite protection:** saving/exporting over an existing file shows a
   confirmation dialog. `loomtrak` itself never overwrites silently.
@@ -1376,12 +1413,12 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+T` | Guided tutorial (LoomTrak Academy) |
 | `Ctrl+J` | Live Jam |
 | `Ctrl+K` | Visualizer (channel scopes, spectrum, vectorscope) |
-| `Ctrl+Shift+T` | Cycle colour theme preset (also top-bar THEME button) |
+| `Ctrl+Shift+T` | Cycle colour theme preset (top-bar THEME button opens a dropdown to pick one) |
 | `Ctrl+Shift+M` | Song Arranger / Matrix |
 | `Shift+F5` / `Ctrl+Shift+B` | GRID step sequencer |
 | `Ctrl+Shift+S` | Save native `.loomtrak` project |
 | `Ctrl+M` | Export ProTracker MOD |
-| `Ctrl+I` | Import WAV sample |
+| `Ctrl+I` | Import audio sample (WAV/MP3/FLAC) |
 | `Ctrl+O`/`Ctrl+S`/`Ctrl+N` | Open / Quick save / New |
 | `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` | Undo / Redo (global edits; Shift+Z redoes; status names the action) |
 | `Ctrl+Shift+W` | Export the current pattern to WAV (`PAT WAV`) |

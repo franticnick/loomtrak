@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.5</span>
+<span class="lt-pill">v0.9.6</span>
 </div>
 
 </div>
@@ -89,7 +89,7 @@ discoverable.
     audition it, click to pick your paint sound, then click or drag cells to
     paint multiple instruments into one channel (click selects/keeps a matching
     cell; double-click clears it). **NOTE** opens a visual root/scale/octave
-    picker with hover audition, scale snapping and **OFF** key-off; **FX** /
+    picker with a scale dropdown, hover audition, scale snapping and **OFF** key-off; **FX** /
     `Shift+Enter` opens FX Assist for the selected cell with non-destructive
     draft audio preview (auto-audition, TEST loop, Apply Next). Steps also carry
     per-step velocity and real notes, Shift-drag beat blocks copy/paste, Ctrl+E
@@ -117,8 +117,11 @@ discoverable.
     raw or from MIDI, and Add/Replace them into instruments. The framed 96-note
     sample map supports click-cycle, drag-paint and **MAP ALL**, with
     New/Duplicate/Move instrument buttons, click-to-preview and F4 sample
-    preview. The 28-instrument Starter Kit provides drums, basses, leads, pads
-    and FX — all procedural.
+    preview. Import WAV, MP3 or FLAC samples with Ctrl+I, multi-select files in
+    the import browser (optionally grouping new instruments), or drop audio
+    files onto the window (decoded and embedded in `.loomtrak`). The
+    28-instrument Starter Kit provides drums, basses, leads, pads and FX — all
+    procedural.
     The sidebar **INSTRUMENTS** list shows all 128 slots with names and sample
     counts (click to preview, double-click to rename), collapsible instrument
     groups and **+**/**-** Add/Remove Instrument buttons including the five
@@ -142,10 +145,11 @@ discoverable.
 
     ---
 
-    Switch palettes with the top-bar **THEME** button, **`Ctrl+Shift+T`**, or
-    `--theme NAME`: Classic VGA (default), Green/Amber Phosphor, Cobalt, Royal
-    Blue, Graphite Orange, Steel Teal and Lagoon. Interactive choices persist
-    for the next launch; the default stays pixel-identical.
+    Click the top-bar **THEME** button for a dropdown, press **`Ctrl+Shift+T`**
+    to cycle, or use `--theme NAME`: Classic VGA (default), Green/Amber
+    Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal and Lagoon.
+    Interactive choices persist for the next launch; the default stays
+    pixel-identical.
 
     [:octicons-arrow-right-24: Colour themes](REFERENCE.md#colour-themes)
 
@@ -267,7 +271,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | **Song / Songs in Folder** — title click: new, save, save as, project, export + folder songs | **Import Notes** — S3M/IT conversion notes opened from Song Info |
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
-| **Channel & instrument groups** — coloured group lanes, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, WAV import, Starter Kit or five drum kits |
+| **Channel & instrument groups** — coloured group lanes, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, audio import, Starter Kit or five drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
 | **GRID setup** — start-channel target, instrument groups and default drum kits | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker and FX Assist |
 

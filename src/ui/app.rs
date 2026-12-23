@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::audiofile;
 use crate::demo::build_demo_song;
 use crate::engine::{
     Engine, PlayMode, DEFAULT_CHANNEL_VOLUME, DEFAULT_MASTER_VOLUME, MAX_CHANNEL_VOLUME,
@@ -13,7 +14,6 @@ use crate::model::*;
 use crate::save_module;
 use crate::starter;
 use crate::synth;
-use crate::wav;
 use crate::wavexport::{self, WavExportHandle, WavExportOutcome};
 
 use super::context_help::{ContextHelpState, HelpTarget};
@@ -197,8 +197,12 @@ pub enum Action {
     Tab(Screen),
     /// Toggle the deck's master SCOPE between waveform and spectrum.
     DeckScopeToggle,
-    /// Cycle to the next built-in colour theme preset.
+    /// Cycle to the next built-in colour theme preset (Ctrl+Shift+T).
     ThemeCycle,
+    /// Open/close the top-bar theme dropdown.
+    ThemeMenu,
+    /// Choose theme index `idx` (into `theme::ALL_THEMES`).
+    ThemeSelect(usize),
     /// Create a channel group from the selected channel range (or cursor channel).
     GroupCreate,
     /// Select a channel-group header in the Pattern editor.
@@ -269,6 +273,10 @@ pub enum Action {
     GridNoteRootStep(i32),
     /// Cycle the active GRID's scale.
     GridNoteScaleStep(i32),
+    /// Open/close the GRID note picker's scale dropdown.
+    GridNoteScaleMenu,
+    /// Choose scale index `idx` (into `JAM_SCALES`) from the GRID dropdown.
+    GridNoteScaleSelect(usize),
     /// Page the note picker's displayed octaves.
     GridNoteOctStep(i32),
     /// Open FX Assist for the selected GRID cell.
@@ -304,6 +312,10 @@ pub enum Action {
     CycleCopyScope,
     ToggleChordMode,
     CycleChordType,
+    /// Open/close the Pattern chord-type drop-up menu.
+    ChordTypeMenu,
+    /// Choose chord type index `idx` (into `CHORD_TYPES`) from the drop-up menu.
+    ChordTypeSelect(usize),
     OpenPatternTools,
     OpenSoundLab,
     OpenAudioMonitor,
@@ -415,12 +427,16 @@ pub enum Action {
     JamPlaySelected,
     JamPagePrev,
     JamPageNext,
-    JamScaleCycle,
+    /// Open/close the Live Jam scale dropdown.
+    JamScaleMenu,
+    /// Choose scale index `idx` (into `JAM_SCALES`) from the Jam dropdown.
+    JamScaleSelect(usize),
     JamRootCycle,
     JamScaleLockToggle,
     FileEntry(usize),
     FileUp,
     FileConfirm,
+    FileToggleGroup,
     FileCancel,
     FileFocusFilename,
     FileFocusList,
@@ -479,6 +495,9 @@ pub enum Action {
     WavExportCancel,
     ConfirmYes,
     ConfirmNo,
+    DropImportGrouped,
+    DropImportSeparate,
+    DropImportCancel,
     PromptOk,
     PromptCancel,
     DialogOk,
@@ -527,6 +546,26 @@ pub struct FileState {
     pub filename: String,
     pub filename_focus: bool,
     pub error: Option<String>,
+    /// Import-sample multi-selection flags parallel to `entries`.
+    pub marked: Vec<bool>,
+    /// Anchor row for Shift-range multi-selection.
+    pub anchor: usize,
+    /// Create a sidebar instrument group for a multi-file new-instrument import.
+    pub group_import: bool,
+    /// True when the Add Instrument chooser opened this import (one new
+    /// instrument per selected file instead of adding samples to one).
+    pub import_as_new: bool,
+}
+
+impl FileState {
+    /// Number of marked audio-file rows in the import browser.
+    pub fn import_selection_count(&self) -> usize {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| !e.is_dir && self.marked.get(*i).copied().unwrap_or(false))
+            .count()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -560,6 +599,13 @@ pub enum Dialog {
         title: String,
         message: String,
         action: ConfirmAction,
+    },
+    /// Multi-file drop prompt: import each file separately or group the new
+    /// instruments together. `errors` carries path/validation errors gathered
+    /// before the prompt so they are reported after the choice.
+    DropImport {
+        paths: Vec<PathBuf>,
+        errors: Vec<String>,
     },
     Message {
         title: String,
@@ -648,6 +694,10 @@ pub struct GridNotePicker {
     pub octave: u8,
     /// Note byte currently under the pointer (auditioned on hover).
     pub hover: Option<u8>,
+    /// Scale dropdown open beneath the SCALE value box.
+    pub scale_menu_open: bool,
+    /// Hovered scale index in the dropdown.
+    pub scale_hover: Option<usize>,
 }
 
 /// Mode of the GRID rhythm generator dialog.
@@ -1073,10 +1123,17 @@ pub struct App {
     pub dialog: Option<Dialog>,
     pub hotspots: Vec<Hotspot>,
     pub quit: bool,
+    /// Ctrl modifier sampled for the current mouse event (multi-select clicks).
+    pub mouse_ctrl: bool,
+    /// True when the most recent click focused the sidebar INSTRUMENTS list.
+    pub instrument_list_focus: bool,
     /// Colour palette preset remapped over the rendered frame.
     pub theme: Theme,
     /// When set, theme changes are saved to this per-user preference file.
     pub theme_config_path: Option<PathBuf>,
+    /// Top-bar theme dropdown state.
+    pub theme_menu_open: bool,
+    pub theme_menu_hover: Option<usize>,
 
     // Pattern editor
     pub cursor_row: usize,
@@ -1103,6 +1160,9 @@ pub struct App {
     pub chord_mode: bool,
     /// Index into `CHORD_TYPES`.
     pub chord_type: usize,
+    /// Pattern chord-type drop-up menu state.
+    pub chord_type_menu_open: bool,
+    pub chord_type_menu_hover: Option<usize>,
     /// Remember the last Pattern Tools selection.
     pub last_pattern_tool: usize,
     /// Remember the last Sound Lab preset selection.
@@ -1134,6 +1194,9 @@ pub struct App {
     pub jam_root: u8,
     pub jam_scale_lock: bool,
     pub jam_last_note: Option<u8>,
+    /// Live Jam scale dropdown state.
+    pub jam_scale_menu_open: bool,
+    pub jam_scale_menu_hover: Option<usize>,
     pub selected_instrument: u8,
     pub selected_sample: usize,
     pub inst_list_scroll: usize,
@@ -1319,8 +1382,12 @@ impl App {
             dialog: None,
             hotspots: Vec::new(),
             quit: false,
+            mouse_ctrl: false,
+            instrument_list_focus: false,
             theme: Theme::ClassicVga,
             theme_config_path: None,
+            theme_menu_open: false,
+            theme_menu_hover: None,
             cursor_row: 0,
             cursor_channel: 0,
             cursor_pos: 0,
@@ -1334,6 +1401,8 @@ impl App {
             pattern_wrap_next: false,
             chord_mode: false,
             chord_type: 0,
+            chord_type_menu_open: false,
+            chord_type_menu_hover: None,
             last_pattern_tool: 0,
             last_sound_lab_preset: 0,
             live_record: false,
@@ -1354,6 +1423,8 @@ impl App {
             jam_root: 0,
             jam_scale_lock: true,
             jam_last_note: None,
+            jam_scale_menu_open: false,
+            jam_scale_menu_hover: None,
             selected_instrument: 1,
             selected_sample: 0,
             inst_list_scroll: 0,
@@ -1455,13 +1526,38 @@ impl App {
         self.status = Some((msg.into(), Instant::now()));
     }
 
-    /// Advance to the next built-in colour theme preset.
-    pub fn cycle_theme(&mut self) {
-        self.theme = self.theme.next();
+    /// Apply a built-in theme preset and persist it when configured.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
         if let Some(path) = &self.theme_config_path {
             let _ = super::theme::save_to_path(path, self.theme);
         }
         self.set_status(format!("Theme: {}", self.theme.name()));
+    }
+
+    /// Advance to the next built-in colour theme preset.
+    pub fn cycle_theme(&mut self) {
+        let next = self.theme.next();
+        self.set_theme(next);
+    }
+
+    /// Open/close the top-bar theme dropdown.
+    pub fn theme_menu_toggle(&mut self) {
+        self.theme_menu_open = !self.theme_menu_open;
+        self.theme_menu_hover = if self.theme_menu_open {
+            Some(self.theme.index())
+        } else {
+            None
+        };
+    }
+
+    /// Pick a theme from the dropdown by index and close it.
+    pub fn theme_select(&mut self, idx: usize) {
+        if let Some(&theme) = Theme::all().get(idx) {
+            self.set_theme(theme);
+        }
+        self.theme_menu_open = false;
+        self.theme_menu_hover = None;
     }
 
     /// Advance the spectrum analyzer once per UI frame.
@@ -1497,6 +1593,12 @@ impl App {
         self.midi_sustain = false;
         self.mixer_drag = None;
         self.fx_drag = None;
+        self.jam_scale_menu_open = false;
+        self.jam_scale_menu_hover = None;
+        self.chord_type_menu_open = false;
+        self.chord_type_menu_hover = None;
+        self.theme_menu_open = false;
+        self.theme_menu_hover = None;
         // Always remember the active tab, even when a dialog supplies the
         // initial help topic. That keeps F1 aware of the currently open tab.
         let mut state = ContextHelpState::new(target);

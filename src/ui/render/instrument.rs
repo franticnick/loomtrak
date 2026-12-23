@@ -356,7 +356,7 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
 
     if ins.samples.is_empty() {
         f.text(328, 168, "No samples in this instrument yet.", DGRAY);
-        f.text(328, 180, "Use Import to load a WAV file,", DGRAY);
+        f.text(328, 180, "Use Import to load an audio file,", DGRAY);
         f.text(328, 192, "or New to add a blank sample.", DGRAY);
     } else {
         for i in 0..ins.samples.len().min(MAX_SAMPLES_PER_INSTRUMENT) {
@@ -394,7 +394,7 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
     }
     // Buttons under sample list.
     let btn_y = 278;
-    f.button(326, btn_y, 88, 14, "Import WAV", LGRAY, 0x000066, false);
+    f.button(326, btn_y, 88, 14, "Import...", LGRAY, 0x000066, false);
     spot(spots, 326, btn_y, 88, 14, Action::SampleImport);
     f.button(418, btn_y, 56, 14, "New", LGRAY, 0x000066, false);
     spot(spots, 418, btn_y, 56, 14, Action::SampleNew);
@@ -773,7 +773,7 @@ pub(super) fn draw_instrument_bottom(
             f.text_center(
                 wx + ww / 2,
                 wy + wh / 2 + 6,
-                "Use the sample list above, or F4 to import a WAV",
+                "Use the sample list above, or F4 to import audio",
                 0x446688,
             );
         }

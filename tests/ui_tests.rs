@@ -579,6 +579,8 @@ fn import_wav_and_sample_operations() {
         _ => panic!("expected file dialog"),
     };
     app.file_click_entry(idx);
+    assert!(matches!(app.dialog, Some(Dialog::File(_))));
+    app.file_confirm();
     assert!(app.dialog.is_none());
     {
         let eng = app.lock();
@@ -1069,6 +1071,97 @@ fn jam_screen_clip_launcher_queue_launch_and_scale_lock() {
 }
 
 #[test]
+fn jam_scale_button_opens_dropdown_and_selects_scale() {
+    let mut app = make_app(build_demo_song());
+    app.execute_action(Action::Tab(Screen::Jam));
+    let scales = loomtrak::model::JAM_SCALES;
+    assert_eq!(
+        app.jam_scale,
+        scales.iter().position(|s| s.0 == "MINOR").unwrap()
+    );
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::JamScaleMenu));
+    assert!(!spots
+        .iter()
+        .any(|h| matches!(h.action, Action::JamScaleSelect(_))));
+
+    // Clicking the scale button opens the full dropdown instead of cycling.
+    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    assert!(app.jam_scale_menu_open);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for idx in 0..scales.len() {
+        assert!(
+            spots
+                .iter()
+                .any(|h| h.action == Action::JamScaleSelect(idx)),
+            "Jam scale row {idx} missing"
+        );
+    }
+
+    // Hovering a row tracks it; clicking MAJOR selects and closes the menu.
+    let row = spots
+        .iter()
+        .find(|h| h.action == Action::JamScaleSelect(2))
+        .cloned()
+        .expect("MAJOR row");
+    app.handle_mouse(row.x + row.w / 2, row.y + row.h / 2, false, false, None);
+    assert_eq!(app.jam_scale_menu_hover, Some(2));
+    let major = scales.iter().position(|s| s.0 == "MAJOR").unwrap();
+    assert!(click_spot(&mut app, Action::JamScaleSelect(major)));
+    assert_eq!(app.jam_scale, major);
+    assert!(!app.jam_scale_menu_open);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Jam scale: MAJOR"));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(!spots
+        .iter()
+        .any(|h| matches!(h.action, Action::JamScaleSelect(_))));
+
+    // Keyboard navigation: Down moves highlight, Enter chooses, Esc closes.
+    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    let start = app.jam_scale;
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.jam_scale_menu_hover, Some((start + 1) % scales.len()));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.jam_scale, (start + 1) % scales.len());
+    assert!(!app.jam_scale_menu_open);
+    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(!app.jam_scale_menu_open);
+    assert_eq!(app.screen, Screen::Jam);
+
+    // Clicking outside the dropdown closes it without launching a clip.
+    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    let clip = {
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        spots
+            .iter()
+            .find(|h| h.action == Action::JamClip(0))
+            .cloned()
+            .expect("clip 0")
+    };
+    let before = app.lock().song_pos;
+    app.handle_mouse(clip.x + clip.w / 2, clip.y + clip.h / 2, true, false, None);
+    assert!(!app.jam_scale_menu_open);
+    assert_eq!(app.lock().song_pos, before);
+    assert!(!app.lock().playing);
+}
+
+#[test]
 fn jam_pages_navigation_with_many_orders() {
     let mut m = build_demo_song();
     m.orders = (0..70).map(|i| (i % m.patterns.len()) as u16).collect();
@@ -1356,6 +1449,10 @@ fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
         filename: String::new(),
         filename_focus: false,
         error: None,
+        marked: Vec::new(),
+        anchor: 0,
+        group_import: false,
+        import_as_new: false,
     }));
     let _ = {
         let eng = app.lock();
@@ -3320,9 +3417,40 @@ fn pattern_toolbar_buttons_toggle_editor_modes() {
     assert_eq!(app.copy_scope, CopyScope::NoteIns);
     assert!(click_spot(&mut app, Action::ToggleChordMode));
     assert!(app.chord_mode);
+    // The chord-type button opens a drop-up menu instead of cycling.
+    assert!(!app.chord_type_menu_open);
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    assert!(app.chord_type_menu_open);
     let before = app.chord_type;
-    assert!(click_spot(&mut app, Action::CycleChordType));
-    assert_ne!(app.chord_type, before);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    for idx in 0..loomtrak::ui::app::CHORD_TYPES.len() {
+        assert!(
+            app.hotspots
+                .iter()
+                .any(|h| h.action == Action::ChordTypeSelect(idx)),
+            "chord menu row {idx} missing"
+        );
+    }
+    let target = (before + 2) % loomtrak::ui::app::CHORD_TYPES.len();
+    let row = app
+        .hotspots
+        .iter()
+        .find(|h| h.action == Action::ChordTypeSelect(target))
+        .cloned()
+        .expect("chord menu target row");
+    app.handle_mouse(row.x + row.w / 2, row.y + row.h / 2, false, false, None);
+    assert_eq!(app.chord_type_menu_hover, Some(target));
+    assert!(click_spot(&mut app, Action::ChordTypeSelect(target)));
+    assert_eq!(app.chord_type, target);
+    assert!(!app.chord_type_menu_open);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains(loomtrak::ui::app::CHORD_TYPES[target].0));
 
     // Switching tools via the modal list works by clicking the rendered row.
     app.open_pattern_tools();
@@ -3333,6 +3461,71 @@ fn pattern_toolbar_buttons_toggle_editor_modes() {
     }
     app.execute_action(Action::PatternToolCancel);
     assert!(app.dialog.is_none());
+}
+
+#[test]
+fn pattern_chord_type_menu_dropup_keyboard_and_outside_close() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Pattern;
+    let count = loomtrak::ui::app::CHORD_TYPES.len();
+    let (mx, my, mw, mh) = loomtrak::ui::layout::pat_chord_menu_rect();
+    assert!(
+        my + mh <= loomtrak::ui::layout::PAT_TOOLBAR_Y,
+        "chord menu should drop up above the pattern toolbar"
+    );
+    assert!(mx >= 0 && mx + mw <= loomtrak::ui::layout::MAIN_W);
+
+    // Clicking the chord-type button opens the menu without changing type.
+    let start = app.chord_type;
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    assert!(app.chord_type_menu_open);
+    assert_eq!(app.chord_type, start);
+    assert!(
+        app.chord_type_menu_hover.is_none() || app.chord_type_menu_hover == Some(start),
+        "menu opens on the current type or awaits pointer hover"
+    );
+
+    // Down moves the highlight, Enter selects, status reports the choice.
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.chord_type_menu_hover, Some((start + 1) % count));
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.chord_type_menu_hover, Some((start + 2) % count));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.chord_type, (start + 2) % count);
+    assert!(!app.chord_type_menu_open);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains(loomtrak::ui::app::CHORD_TYPES[(start + 2) % count].0));
+
+    // Esc closes without changing the chord type.
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    let before = app.chord_type;
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(!app.chord_type_menu_open);
+    assert_eq!(app.chord_type, before);
+
+    // Clicking outside closes without triggering anything under the menu.
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    let before = app.chord_type;
+    app.handle_mouse(100, 300, true, false, None);
+    app.handle_mouse(100, 300, false, false, None);
+    assert!(!app.chord_type_menu_open);
+    assert_eq!(app.chord_type, before);
+
+    // Clicking the chord-type button again closes the menu.
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    assert!(!app.chord_type_menu_open);
+
+    // Ctrl+Shift+H still cycles and switching tabs closes the menu.
+    let before = app.chord_type;
+    app.handle_keys(&[Key::H], true, true);
+    assert_eq!(app.chord_type, (before + 1) % count);
+    assert!(click_spot(&mut app, Action::ChordTypeMenu));
+    app.execute_action(Action::Tab(Screen::Orders));
+    assert!(!app.chord_type_menu_open);
+    assert_eq!(app.chord_type_menu_hover, None);
 }
 
 #[test]
@@ -6905,17 +7098,17 @@ fn visual_regression_golden_pixel_hashes() {
 
     let expected: &[(&str, u64)] = &[
         ("pattern", 0xc579_90e3_0734_ad9c),
-        ("instrument", 0x7a13_7d63_ab5b_986c),
-        ("sample", 0x65d4_d272_ac90_7b0b),
+        ("instrument", 0x631c_9cf8_1829_ad94),
+        ("sample", 0x0a45_fd79_3481_502b),
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
-        ("jam", 0x7ff6_7964_5b6d_6e80),
-        ("help", 0xfcb2_cff1_07c0_3dd1),
+        ("jam", 0x1451_20d5_bc94_ddac),
+        ("help", 0xd910_528e_7afa_9326),
         ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0x7766_19bc_d533_a55c),
+        ("dialog_song_info", 0x5f4c_de8c_a8c8_9e61),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
-        ("context_help_pattern", 0x4774_efd3_5bf0_0783),
+        ("context_help_pattern", 0x2607_303f_88b1_79cf),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -7026,13 +7219,644 @@ fn theme_presets_parse_cycle_and_map() {
 }
 
 #[test]
+fn dropped_wavs_add_instruments_and_save_inside_loomtrak() {
+    let dir = temp_dir("drop_wavs");
+    let kick = dir.join("My Kick.wav");
+    let snare = dir.join("Snare.wav");
+    let kick_data: Vec<f32> = (0..441).map(|i| ((i as f32) * 0.05).sin() * 0.5).collect();
+    let snare_data: Vec<f32> = (0..220).map(|i| ((i as f32) * 0.2).sin() * 0.3).collect();
+    loomtrak::wav::write_wav_mono(&kick, 44100, &kick_data).unwrap();
+    loomtrak::wav::write_wav_mono(&snare, 44100, &snare_data).unwrap();
+
+    let mut app = make_app(Module::new(4));
+    app.handle_dropped_files(vec![kick.clone(), snare.clone()]);
+    // Multi-file drop asks grouped vs separate before importing.
+    assert!(matches!(app.dialog, Some(Dialog::DropImport { .. })));
+    app.handle_keys(&[Key::S], false, false);
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[0].name, "My Kick");
+        assert_eq!(m.instruments[0].samples.len(), 1);
+        assert_eq!(m.instruments[0].samples[0].name, "My Kick");
+        assert_eq!(m.instruments[0].samples[0].data.len(), 441);
+        assert!(m.instruments[0].sample_map.iter().all(|&v| v == 0));
+        assert_eq!(m.instruments[1].name, "Snare");
+        assert_eq!(m.instruments[1].samples[0].data.len(), 220);
+        assert!(m.modified);
+    }
+    assert_eq!(app.selected_instrument, 2);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Imported 2 audio files as instruments 01-02"));
+
+    // A multi-file drop is a single undo step.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert!(eng.module.instruments[0].is_unused_slot());
+        assert!(eng.module.instruments[1].is_unused_slot());
+    }
+    app.do_redo();
+    assert_eq!(app.lock().module.instruments[1].name, "Snare");
+
+    // Saving a .loomtrak project embeds the dropped sample data, so deleting
+    // the original WAVs afterwards does not break the project.
+    let project = dir.join("dropped.loomtrak");
+    app.perform_save(project.clone(), FileMode::SaveProject);
+    assert!(project.exists());
+    std::fs::remove_file(&kick).unwrap();
+    std::fs::remove_file(&snare).unwrap();
+    let loaded = loomtrak::load_module(&project).unwrap();
+    assert_eq!(loaded.instruments[0].name, "My Kick");
+    assert_eq!(loaded.instruments[0].samples.len(), 1);
+    assert_eq!(loaded.instruments[0].samples[0].data.len(), 441);
+    assert_eq!(loaded.instruments[1].name, "Snare");
+    assert_eq!(loaded.instruments[1].samples[0].data.len(), 220);
+    let orig_peak = kick_data.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let loaded_peak = loaded.instruments[0].samples[0]
+        .data
+        .iter()
+        .fold(0.0f32, |a, b| a.max(b.abs()));
+    assert!((orig_peak - loaded_peak).abs() < 0.001);
+
+    // Unsupported dropped files report a clear error dialog.
+    let txt = dir.join("notes.txt");
+    std::fs::write(&txt, b"not audio").unwrap();
+    app.handle_dropped_files(vec![txt]);
+    match &app.dialog {
+        Some(Dialog::Message { title, error, .. }) => {
+            assert_eq!(title, "Drop import failed");
+            assert!(*error);
+        }
+        other => panic!("expected drop error dialog, got {other:?}"),
+    }
+}
+
+#[test]
+fn dropped_mp3_and_flac_decode_and_embed_in_loomtrak() {
+    // Fixtures are tiny self-generated mono MP3 (with ID3v2 tag) and stereo FLAC.
+    let dir = temp_dir("drop_mp3_flac");
+    let mp3 = dir.join("Lead.mp3");
+    let flac = dir.join("Pad.FLAC");
+    std::fs::write(&mp3, include_bytes!("fixtures/tone_mono.mp3")).unwrap();
+    std::fs::write(&flac, include_bytes!("fixtures/tone_stereo.flac")).unwrap();
+
+    let mut app = make_app(Module::new(4));
+    app.handle_dropped_files(vec![mp3.clone(), flac.clone()]);
+    assert!(matches!(app.dialog, Some(Dialog::DropImport { .. })));
+    app.handle_keys(&[Key::S], false, false);
+    assert!(app.dialog.is_none());
+    let (mp3_len, flac_len) = {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[0].name, "Lead");
+        assert_eq!(m.instruments[0].samples.len(), 1);
+        assert_eq!(m.instruments[0].samples[0].name, "Lead");
+        let mp3_samples = &m.instruments[0].samples[0].data;
+        assert!(
+            (2000..=2700).contains(&mp3_samples.len()),
+            "unexpected mp3 frames {}",
+            mp3_samples.len()
+        );
+        let mp3_peak = mp3_samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(mp3_peak > 0.05, "mp3 peak too low: {mp3_peak}");
+        assert!(m.instruments[0].sample_map.iter().all(|&v| v == 0));
+        assert_eq!(m.instruments[1].name, "Pad");
+        assert_eq!(m.instruments[1].samples.len(), 1);
+        assert_eq!(m.instruments[1].samples[0].name, "Pad");
+        let flac_samples = &m.instruments[1].samples[0].data;
+        assert_eq!(flac_samples.len(), 2205);
+        let flac_peak = flac_samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(flac_peak > 0.05, "flac peak too low: {flac_peak}");
+        assert!(m.modified);
+        (mp3_samples.len(), flac_samples.len())
+    };
+    assert_eq!(app.selected_instrument, 2);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Imported 2 audio files as instruments 01-02"));
+
+    // A folder drop finds MP3 and FLAC files and ignores unrelated files.
+    let folder = dir.join("mix");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("A.mp3"),
+        include_bytes!("fixtures/tone_mono.mp3"),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("B.flac"),
+        include_bytes!("fixtures/tone_stereo.flac"),
+    )
+    .unwrap();
+    std::fs::write(folder.join("skip.txt"), b"not audio").unwrap();
+    let mut folder_app = make_app(Module::new(4));
+    folder_app.handle_dropped_files(vec![folder.clone()]);
+    assert!(matches!(folder_app.dialog, Some(Dialog::DropImport { .. })));
+    folder_app.handle_keys(&[Key::S], false, false);
+    assert!(folder_app.dialog.is_none());
+    {
+        let eng = folder_app.lock();
+        assert_eq!(eng.module.instruments[0].name, "A");
+        assert_eq!(eng.module.instruments[1].name, "B");
+        assert_eq!(eng.module.instruments[1].samples[0].data.len(), 2205);
+    }
+
+    // A corrupt file with a supported extension reports a decoder error.
+    let bad = dir.join("broken.mp3");
+    std::fs::write(&bad, b"not really mp3 data").unwrap();
+    let mut bad_app = make_app(Module::new(4));
+    bad_app.handle_dropped_files(vec![bad]);
+    match &bad_app.dialog {
+        Some(Dialog::Message {
+            title,
+            lines,
+            error,
+        }) => {
+            assert_eq!(title, "Import failed");
+            assert!(*error);
+            assert!(
+                lines.iter().any(|l| l.contains("MP3")),
+                "expected MP3 error in {lines:?}"
+            );
+        }
+        other => panic!("expected drop error dialog, got {other:?}"),
+    }
+
+    // Saving a .loomtrak project embeds the decoded audio, so deleting the
+    // original MP3/FLAC files does not break the project.
+    let project = dir.join("audio.loomtrak");
+    app.perform_save(project.clone(), FileMode::SaveProject);
+    assert!(project.exists());
+    std::fs::remove_file(&mp3).unwrap();
+    std::fs::remove_file(&flac).unwrap();
+    let loaded = loomtrak::load_module(&project).unwrap();
+    assert_eq!(loaded.instruments[0].name, "Lead");
+    assert_eq!(loaded.instruments[0].samples[0].data.len(), mp3_len);
+    assert_eq!(loaded.instruments[1].name, "Pad");
+    assert_eq!(loaded.instruments[1].samples[0].data.len(), flac_len);
+}
+
+#[test]
+fn multiple_dropped_files_prompt_grouped_separately_or_cancel() {
+    let dir = temp_dir("drop_prompt");
+    let folder = dir.join("Drop Group");
+    std::fs::create_dir_all(&folder).unwrap();
+    let one = folder.join("One.wav");
+    let two = folder.join("Two.wav");
+    let one_data: Vec<f32> = (0..64).map(|i| (i as f32 * 0.1).sin() * 0.4).collect();
+    let two_data: Vec<f32> = (0..48).map(|i| (i as f32 * 0.2).sin() * 0.3).collect();
+    loomtrak::wav::write_wav_mono(&one, 8363, &one_data).unwrap();
+    loomtrak::wav::write_wav_mono(&two, 8363, &two_data).unwrap();
+
+    // Cancel leaves the module untouched.
+    let mut app = make_app(Module::new(4));
+    app.handle_dropped_files(vec![one.clone(), two.clone()]);
+    assert!(matches!(app.dialog, Some(Dialog::DropImport { .. })));
+    {
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        for action in [
+            Action::DropImportGrouped,
+            Action::DropImportSeparate,
+            Action::DropImportCancel,
+        ] {
+            assert!(
+                spots.iter().any(|h| h.action == action),
+                "drop prompt missing {action:?}"
+            );
+        }
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        assert!(!eng.module.modified);
+        assert!(eng.module.instruments[0].is_unused_slot());
+        assert!(eng.module.instrument_groups.is_empty());
+    }
+
+    // Grouped choice creates one sidebar group around the new instruments.
+    app.handle_dropped_files(vec![one.clone(), two.clone()]);
+    assert!(matches!(app.dialog, Some(Dialog::DropImport { .. })));
+    app.handle_keys(&[Key::G], false, false);
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[0].name, "One");
+        assert_eq!(m.instruments[1].name, "Two");
+        assert_eq!(m.instruments[0].samples[0].data.len(), 64);
+        assert_eq!(m.instruments[1].samples[0].data.len(), 48);
+        assert_eq!(m.instrument_groups.len(), 1);
+        let g = &m.instrument_groups[0];
+        assert_eq!(
+            (g.name.as_str(), g.start, g.count, g.collapsed),
+            ("Drop Group", 0, 2, false)
+        );
+    }
+    assert_eq!(app.selected_instrument_group, Some(0));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Imported 2 audio files as instruments 01-02 in group 'Drop Group'"));
+    // One undo removes both instruments and the group.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert!(eng.module.instrument_groups.is_empty());
+        assert!(eng.module.instruments[0].is_unused_slot());
+        assert!(eng.module.instruments[1].is_unused_slot());
+    }
+
+    // Clicking SEPARATELY imports without creating a group.
+    app.select_instrument(1);
+    app.handle_dropped_files(vec![one.clone(), two.clone()]);
+    assert!(click_spot(&mut app, Action::DropImportSeparate));
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.instruments[0].name, "One");
+        assert_eq!(eng.module.instruments[1].name, "Two");
+        assert!(eng.module.instrument_groups.is_empty());
+    }
+
+    // A single dropped file imports immediately without prompting.
+    let mut single = make_app(Module::new(4));
+    single.handle_dropped_files(vec![one.clone()]);
+    assert!(single.dialog.is_none());
+    assert_eq!(single.lock().module.instruments[0].name, "One");
+
+    // A folder drop with multiple files prompts too; CANCEL hotspot cancels.
+    let mut folder_app = make_app(Module::new(4));
+    folder_app.handle_dropped_files(vec![folder.clone()]);
+    assert!(matches!(folder_app.dialog, Some(Dialog::DropImport { .. })));
+    assert!(click_spot(&mut folder_app, Action::DropImportCancel));
+    assert!(folder_app.dialog.is_none());
+    assert!(!folder_app.lock().module.modified);
+
+    // Validation errors gathered alongside valid files survive the prompt.
+    let txt = dir.join("readme.txt");
+    std::fs::write(&txt, b"not audio").unwrap();
+    let mut mixed = make_app(Module::new(4));
+    mixed.handle_dropped_files(vec![one.clone(), two.clone(), txt]);
+    assert!(matches!(mixed.dialog, Some(Dialog::DropImport { .. })));
+    mixed.handle_keys(&[Key::S], false, false);
+    {
+        let eng = mixed.lock();
+        assert_eq!(eng.module.instruments[0].name, "One");
+        assert_eq!(eng.module.instruments[1].name, "Two");
+    }
+    match &mixed.dialog {
+        Some(Dialog::Message {
+            title,
+            lines,
+            error,
+        }) => {
+            assert_eq!(title, "Some files skipped");
+            assert!(!error);
+            assert!(lines.join(" ").contains("not a supported audio file"));
+        }
+        other => panic!("expected skipped-file dialog, got {other:?}"),
+    }
+}
+
+#[test]
+fn import_audio_browser_lists_and_imports_mp3_flac() {
+    let dir = temp_dir("import_mp3_flac");
+    std::fs::write(
+        dir.join("tone_mono.mp3"),
+        include_bytes!("fixtures/tone_mono.mp3"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tone_stereo.flac"),
+        include_bytes!("fixtures/tone_stereo.flac"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("notes.txt"), b"not audio").unwrap();
+
+    let mut app = make_app(Module::new(4));
+    app.last_dir = dir.clone();
+    app.select_instrument(2);
+    app.execute_action(Action::SampleImport);
+    let idx = match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert!(
+                st.entries.iter().any(|e| e.name == "tone_mono.mp3"),
+                "mp3 listed in import browser"
+            );
+            assert!(
+                st.entries.iter().any(|e| e.name == "tone_stereo.flac"),
+                "flac listed in import browser"
+            );
+            assert!(
+                !st.entries.iter().any(|e| e.name == "notes.txt"),
+                "unrelated files stay filtered out"
+            );
+            st.entries
+                .iter()
+                .position(|e| e.name == "tone_mono.mp3")
+                .unwrap()
+        }
+        other => panic!("expected audio file dialog, got {other:?}"),
+    };
+    app.file_click_entry(idx);
+    assert!(matches!(app.dialog, Some(Dialog::File(_))));
+    app.file_confirm();
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[1];
+        assert_eq!(ins.samples.len(), 1);
+        assert_eq!(ins.samples[0].name, "tone_mono");
+        assert!((2000..=2700).contains(&ins.samples[0].data.len()));
+        assert_eq!(ins.name, "tone_mono");
+    }
+
+    app.execute_action(Action::SampleImport);
+    let idx = match &app.dialog {
+        Some(Dialog::File(st)) => st
+            .entries
+            .iter()
+            .position(|e| e.name == "tone_stereo.flac")
+            .expect("flac listed in import browser"),
+        other => panic!("expected audio file dialog, got {other:?}"),
+    };
+    app.file_click_entry(idx);
+    assert!(matches!(app.dialog, Some(Dialog::File(_))));
+    app.file_confirm();
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[1];
+        assert_eq!(ins.samples.len(), 2);
+        assert_eq!(ins.samples[1].name, "tone_stereo");
+        assert_eq!(ins.samples[1].data.len(), 2205);
+        assert!(ins.sample_map.iter().all(|&v| v == 0));
+    }
+}
+
+#[test]
+fn import_browser_multi_select_and_group_instruments() {
+    let dir = temp_dir("multi_import");
+    let folder = dir.join("Drum Folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, frames) in [("Kick.wav", 100usize), ("Snare.wav", 120), ("Hat.wav", 80)] {
+        let data: Vec<f32> = (0..frames)
+            .map(|i| ((i as f32) * 0.15).sin() * 0.4)
+            .collect();
+        loomtrak::wav::write_wav_mono(&folder.join(name), 8363, &data).unwrap();
+    }
+
+    // Add Instrument -> Import Audio as New Instrument opens a multi-select
+    // browser with the GROUP IMPORTED toggle.
+    let mut app = make_app(Module::new(4));
+    app.last_dir = folder.clone();
+    app.open_import_new_instrument();
+    {
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        assert!(
+            spots.iter().any(|h| h.action == Action::FileToggleGroup),
+            "group toggle should be rendered in new-instrument import"
+        );
+    }
+    let (kick_idx, snare_idx, hat_idx) = match app.dialog.as_ref() {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.mode, FileMode::ImportSample);
+            assert!(st.import_as_new);
+            assert!(!st.group_import);
+            let pos = |name: &str| {
+                st.entries
+                    .iter()
+                    .position(|e| e.name == name)
+                    .unwrap_or_else(|| panic!("{name} listed"))
+            };
+            (pos("Kick.wav"), pos("Snare.wav"), pos("Hat.wav"))
+        }
+        other => panic!("expected import browser, got {other:?}"),
+    };
+
+    // Plain click selects, Shift-click extends a range.
+    assert!(click_spot(&mut app, Action::FileEntry(kick_idx)));
+    assert!(matches!(app.dialog, Some(Dialog::File(_))));
+    let (snare_row, hat_row) = {
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        let find = |idx: usize| {
+            spots
+                .iter()
+                .find(|h| h.action == Action::FileEntry(idx))
+                .cloned()
+                .unwrap_or_else(|| panic!("row {idx} missing"))
+        };
+        (find(snare_idx), find(hat_idx))
+    };
+    app.handle_mouse(snare_row.x + 20, snare_row.y + 5, true, true, None);
+    app.handle_mouse(snare_row.x + 20, snare_row.y + 5, false, true, None);
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("import browser closed");
+        };
+        assert_eq!(st.import_selection_count(), 2);
+        assert!(st.marked[kick_idx] && st.marked[snare_idx]);
+        assert!(!st.marked[hat_idx]);
+    }
+    // Ctrl-click Hat adds it; Ctrl-click Snare toggles it off and back on.
+    app.mouse_ctrl = true;
+    app.handle_mouse(hat_row.x + 20, hat_row.y + 5, true, false, None);
+    app.handle_mouse(hat_row.x + 20, hat_row.y + 5, false, false, None);
+    app.handle_mouse(snare_row.x + 20, snare_row.y + 5, true, false, None);
+    app.handle_mouse(snare_row.x + 20, snare_row.y + 5, false, false, None);
+    app.mouse_ctrl = false;
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("import browser closed");
+        };
+        assert_eq!(st.import_selection_count(), 2);
+        assert!(st.marked[kick_idx] && st.marked[hat_idx]);
+        assert!(!st.marked[snare_idx]);
+    }
+    app.mouse_ctrl = true;
+    app.handle_mouse(snare_row.x + 20, snare_row.y + 5, true, false, None);
+    app.handle_mouse(snare_row.x + 20, snare_row.y + 5, false, false, None);
+    app.mouse_ctrl = false;
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("import browser closed");
+        };
+        assert_eq!(st.import_selection_count(), 3);
+    }
+    // Space toggles the current (Snare) row off and back on.
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(
+        app.dialog.as_ref().map(|d| match d {
+            Dialog::File(st) => st.import_selection_count(),
+            _ => 0,
+        }),
+        Some(2)
+    );
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(
+        app.dialog.as_ref().map(|d| match d {
+            Dialog::File(st) => st.import_selection_count(),
+            _ => 0,
+        }),
+        Some(3)
+    );
+
+    // Click the GROUP IMPORTED toggle through its rendered hotspot.
+    assert!(click_spot(&mut app, Action::FileToggleGroup));
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::File(st)) if st.group_import
+    ));
+    app.file_confirm();
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[0].name, "Hat");
+        assert_eq!(m.instruments[1].name, "Kick");
+        assert_eq!(m.instruments[2].name, "Snare");
+        assert_eq!(m.instruments[0].samples[0].data.len(), 80);
+        assert_eq!(m.instruments[1].samples[0].data.len(), 100);
+        assert_eq!(m.instruments[2].samples[0].data.len(), 120);
+        assert!(m.instruments[0..3]
+            .iter()
+            .all(|ins| ins.sample_map.iter().all(|&v| v == 0)));
+        assert_eq!(m.instrument_groups.len(), 1);
+        let g = &m.instrument_groups[0];
+        assert_eq!(
+            (g.name.as_str(), g.start, g.count, g.collapsed),
+            ("Drum Folder", 0, 3, false)
+        );
+    }
+    assert_eq!(app.selected_instrument, 3);
+    assert_eq!(app.selected_instrument_group, Some(0));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Imported 3 audio files as instruments 01-03 in group 'Drum Folder'"));
+
+    // One undo removes both the imported instruments and the group.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert!(eng.module.instrument_groups.is_empty());
+        assert!(eng.module.instruments[0].is_unused_slot());
+        assert!(eng.module.instruments[2].is_unused_slot());
+    }
+    app.do_redo();
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
+
+    // Ctrl+I / Sample Import uses Ctrl+A multi-select to add several samples
+    // to the current instrument instead of creating new instruments.
+    let mut samples_app = make_app(Module::new(4));
+    samples_app.last_dir = folder.clone();
+    samples_app.select_instrument(2);
+    samples_app.execute_action(Action::SampleImport);
+    samples_app.handle_keys(&[Key::A], false, true);
+    {
+        let Some(Dialog::File(st)) = samples_app.dialog.as_ref() else {
+            panic!("sample import browser closed");
+        };
+        assert!(!st.import_as_new);
+        assert_eq!(st.import_selection_count(), 3);
+        let (_, spots) = {
+            let eng = samples_app.lock();
+            render::render(&samples_app, &eng)
+        };
+        assert!(
+            !spots.iter().any(|h| h.action == Action::FileToggleGroup),
+            "group toggle is only for new-instrument import"
+        );
+    }
+    samples_app.file_confirm();
+    assert!(samples_app.dialog.is_none());
+    {
+        let eng = samples_app.lock();
+        let ins = &eng.module.instruments[1];
+        assert_eq!(ins.samples.len(), 3);
+        assert_eq!(ins.samples[0].name, "Hat");
+        assert_eq!(ins.samples[1].name, "Kick");
+        assert_eq!(ins.samples[2].name, "Snare");
+        assert!(eng.module.instrument_groups.is_empty());
+    }
+    assert!(samples_app
+        .status_message()
+        .unwrap_or("")
+        .contains("Imported 3 audio file(s)"));
+
+    // Without a contiguous free run, grouping is skipped with a notice while
+    // the files are still imported into free slots.
+    let mut fragmented = Module::new(4);
+    for (i, ins) in fragmented.instruments.iter_mut().enumerate() {
+        if i != 0 && i != 2 {
+            ins.name = format!("Filled {i}");
+            ins.samples.push(loomtrak::model::Sample {
+                name: "x".into(),
+                data: vec![0.0; 4],
+                ..Default::default()
+            });
+        }
+    }
+    let mut frag_app = make_app(fragmented);
+    frag_app.last_dir = folder.clone();
+    frag_app.select_instrument(1);
+    frag_app.open_import_new_instrument();
+    match frag_app.dialog.as_mut() {
+        Some(Dialog::File(st)) => {
+            st.group_import = true;
+            st.marked = vec![false; st.entries.len()];
+            for (i, e) in st.entries.iter().enumerate() {
+                if e.name == "Kick.wav" || e.name == "Snare.wav" {
+                    st.marked[i] = true;
+                }
+            }
+        }
+        _ => panic!("expected fragmented import browser"),
+    }
+    frag_app.file_confirm();
+    {
+        let eng = frag_app.lock();
+        assert_eq!(eng.module.instruments[0].name, "Kick");
+        assert_eq!(eng.module.instruments[2].name, "Snare");
+        assert!(eng.module.instrument_groups.is_empty());
+    }
+    match &frag_app.dialog {
+        Some(Dialog::Message {
+            title,
+            lines,
+            error,
+        }) => {
+            assert_eq!(title, "Import notes");
+            assert!(!error);
+            assert!(lines.iter().any(|l| l.contains("no contiguous free")));
+        }
+        other => panic!("expected import notes dialog, got {other:?}"),
+    }
+}
+
+#[test]
 fn theme_cycle_hotkey_manual_button_and_render() {
     let dir = temp_dir("theme_cfg");
     let cfg = dir.join("nested").join("theme");
     assert_eq!(theme::load_from_path(&cfg), None);
     let mut app = make_app(build_demo_song());
     app.theme_config_path = Some(cfg.clone());
-    let mut plain = make_app(build_demo_song());
+    let plain = make_app(build_demo_song());
     assert_eq!(app.theme, Theme::ClassicVga);
     let (classic_frame, _) = {
         let eng = plain.lock();
@@ -7053,21 +7877,59 @@ fn theme_cycle_hotkey_manual_button_and_render() {
     assert_eq!(app.theme, Theme::AmberPhosphor);
     assert_eq!(app.screen, Screen::Tutorial);
 
-    // The top bar exposes a clickable THEME button before ? F1.
+    // The top bar THEME button opens a dropdown instead of cycling blindly.
     app.screen = Screen::Pattern;
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
     app.hotspots = spots;
-    assert!(app.hotspots.iter().any(|h| h.action == Action::ThemeCycle));
-    assert!(click_spot(&mut app, Action::ThemeCycle));
+    assert!(app.hotspots.iter().any(|h| h.action == Action::ThemeMenu));
+    assert!(click_spot(&mut app, Action::ThemeMenu));
+    assert!(app.theme_menu_open);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for idx in 0..Theme::all().len() {
+        assert!(
+            spots.iter().any(|h| h.action == Action::ThemeSelect(idx)),
+            "theme dropdown row {idx} missing"
+        );
+    }
+    // Hovering tracks the highlighted row; clicking Cobalt selects and closes.
+    let row = spots
+        .iter()
+        .find(|h| h.action == Action::ThemeSelect(3))
+        .cloned()
+        .expect("Cobalt row");
+    app.handle_mouse(row.x + row.w / 2, row.y + row.h / 2, false, false, None);
+    assert_eq!(app.theme_menu_hover, Some(3));
+    assert!(click_spot(&mut app, Action::ThemeSelect(3)));
     assert_eq!(app.theme, Theme::Cobalt);
+    assert!(!app.theme_menu_open);
     assert_eq!(
         theme::load_from_path(&cfg),
         Some(Theme::Cobalt),
         "interactive theme change should persist for the next launch"
     );
+
+    // Up/Down + Enter choose a theme; Esc or clicking outside closes.
+    assert!(click_spot(&mut app, Action::ThemeMenu));
+    let start = app.theme.index();
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.theme_menu_hover, Some((start + 1) % Theme::all().len()));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.theme, Theme::RoyalBlue);
+    assert!(!app.theme_menu_open);
+    assert!(click_spot(&mut app, Action::ThemeMenu));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(!app.theme_menu_open);
+    let before = app.theme;
+    assert!(click_spot(&mut app, Action::ThemeMenu));
+    app.handle_mouse(100, 300, true, false, None);
+    assert!(!app.theme_menu_open);
+    assert_eq!(app.theme, before);
 
     // Config files tolerate surrounding whitespace and reject unknown slugs.
     std::fs::write(&cfg, "  lagoon\n").unwrap();
@@ -8071,6 +8933,77 @@ fn grid_note_picker_selects_scale_snaps_and_paints_pitches() {
         assert_eq!(cell.note, 49);
         assert_eq!(cell.instrument, ins0);
     }
+}
+
+#[test]
+fn grid_note_picker_scale_dropdown_selects_scale() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    assert!(click_spot(&mut app, Action::GridNotePickerOpen));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteScaleMenu));
+    assert!(!spots
+        .iter()
+        .any(|h| matches!(h.action, Action::GridNoteScaleSelect(_))));
+
+    // Clicking the SCALE value ("MINOR") opens the dropdown list.
+    assert!(click_spot(&mut app, Action::GridNoteScaleMenu));
+    assert!(app.grid_note_picker.is_some_and(|p| p.scale_menu_open));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for idx in 0..loomtrak::model::JAM_SCALES.len() {
+        assert!(
+            spots
+                .iter()
+                .any(|h| h.action == Action::GridNoteScaleSelect(idx)),
+            "scale dropdown row {idx} missing"
+        );
+    }
+
+    // Hovering a dropdown row highlights it without auditioning notes.
+    let row = spots
+        .iter()
+        .find(|h| h.action == Action::GridNoteScaleSelect(4))
+        .cloned()
+        .expect("penta min row");
+    app.handle_mouse(row.x + row.w / 2, row.y + row.h / 2, false, false, None);
+    assert_eq!(app.grid_note_picker.and_then(|p| p.scale_hover), Some(4));
+    assert!(!app.sample_preview_active);
+
+    // Clicking MAJOR selects it, closes the dropdown, keeps the picker open,
+    // and filters the note tiles to C Major notes.
+    let major = loomtrak::model::JAM_SCALES
+        .iter()
+        .position(|s| s.0 == "MAJOR")
+        .unwrap();
+    assert!(click_spot(&mut app, Action::GridNoteScaleSelect(major)));
+    {
+        let eng = app.lock();
+        let grid = &eng.module.grids[0];
+        assert_eq!(grid.scale_idx(), major);
+        assert_eq!(grid.scale_name(), "MAJOR");
+    }
+    let popup = app.grid_note_picker.expect("picker remains open");
+    assert!(!popup.scale_menu_open);
+    assert_eq!(popup.scale_hover, None);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridNoteSelect(49)));
+    assert!(!spots.iter().any(|h| h.action == Action::GridNoteSelect(50)));
+
+    // Clicking the value again toggles the dropdown closed again.
+    assert!(click_spot(&mut app, Action::GridNoteScaleMenu));
+    assert!(app.grid_note_picker.is_some_and(|p| p.scale_menu_open));
+    assert!(click_spot(&mut app, Action::GridNoteScaleMenu));
+    assert!(app.grid_note_picker.is_some_and(|p| !p.scale_menu_open));
 }
 
 #[test]
@@ -9294,6 +10227,49 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
         assert_eq!(eng.module.instruments[0].name, "Kick");
         assert!(eng.module.instruments[0].has_samples());
     }
+
+    // On the Instrument screen, Del removes the selected instrument (same
+    // confirmation as the sidebar '-' button) when no envelope point is selected.
+    app.screen = Screen::Instrument;
+    app.instrument_list_focus = false;
+    app.env_point_sel = None;
+    app.selected_instrument_group = None;
+    app.select_instrument(1);
+    app.handle_keys(&[Key::Delete], false, false);
+    match &app.dialog {
+        Some(Dialog::Confirm {
+            action: ConfirmAction::RemoveInstrument,
+            ..
+        }) => {}
+        other => panic!("expected RemoveInstrument confirmation, got {other:?}"),
+    }
+    app.execute_action(Action::ConfirmNo);
+    assert!(app.lock().module.instruments[0].has_samples());
+
+    // After clicking the sidebar INSTRUMENTS list, Del removes the selected
+    // instrument from any screen; clicking elsewhere returns Delete to the editor.
+    let mut focus_app = make_app(build_demo_song());
+    focus_app.screen = Screen::Pattern;
+    assert!(click_spot(&mut focus_app, Action::InstrumentSelect(0)));
+    assert!(focus_app.instrument_list_focus);
+    focus_app.handle_keys(&[Key::Delete], false, false);
+    match &focus_app.dialog {
+        Some(Dialog::Confirm {
+            action: ConfirmAction::RemoveInstrument,
+            ..
+        }) => {}
+        other => panic!("expected RemoveInstrument confirmation, got {other:?}"),
+    }
+    focus_app.execute_action(Action::ConfirmYes);
+    assert!(focus_app.lock().module.instruments[0].is_unused_slot());
+    focus_app.do_undo();
+    assert!(focus_app.lock().module.instruments[0].has_samples());
+    focus_app.handle_mouse(300, 200, true, false, None);
+    focus_app.handle_mouse(300, 200, false, false, None);
+    assert!(!focus_app.instrument_list_focus);
+    focus_app.handle_keys(&[Key::Delete], false, false);
+    assert!(focus_app.dialog.is_none());
+    assert!(focus_app.lock().module.instruments[0].has_samples());
 
     // With an instrument-group header selected, minus asks for an instrument.
     app.selected_instrument_group = Some(0);

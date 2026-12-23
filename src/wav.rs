@@ -148,14 +148,16 @@ pub fn load_wav_file(path: &Path) -> Result<WavData> {
 
 /// Convert WAV data into a tracker sample (no loop, 16-bit storage preferred).
 pub fn wav_to_sample(wav: &WavData, name: &str) -> Sample {
-    let mut data = wav.samples.clone();
-    let truncated = data.len() > MAX_SAMPLE_FRAMES;
-    if truncated {
-        data.truncate(MAX_SAMPLE_FRAMES);
-    }
+    sample_from_f32(&wav.samples, name)
+}
+
+/// Convert mono normalized samples into a tracker sample, truncating to the
+/// tracker's maximum sample length.
+pub fn sample_from_f32(samples: &[f32], name: &str) -> Sample {
+    let len = samples.len().min(MAX_SAMPLE_FRAMES);
     Sample {
         name: name.chars().take(22).collect(),
-        data,
+        data: samples[..len].to_vec(),
         volume: 64,
         finetune: 0,
         panning: 128,

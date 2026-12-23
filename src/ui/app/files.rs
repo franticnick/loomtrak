@@ -1,6 +1,7 @@
 //! `impl App` methods extracted from the monolithic app module.
 
 use super::*;
+use crate::ui::input::file_scroll_into_view;
 
 impl App {
     pub fn module_display_name(&self) -> String {
@@ -95,6 +96,10 @@ impl App {
                     | FileMode::ExportMod
             ),
             error: None,
+            marked: Vec::new(),
+            anchor: 0,
+            group_import: false,
+            import_as_new: false,
         };
         Self::refresh_file_entries(&mut state);
         self.dialog = Some(Dialog::File(state));
@@ -106,8 +111,9 @@ impl App {
             FileMode::OpenModule => is_module_filename(name),
             FileMode::SaveModule => lower.ends_with(".xm"),
             FileMode::SaveProject => lower.ends_with(".loomtrak"),
-            FileMode::ExportWav | FileMode::ExportPatternWav | FileMode::ImportSample => {
-                lower.ends_with(".wav")
+            FileMode::ExportWav | FileMode::ExportPatternWav => lower.ends_with(".wav"),
+            FileMode::ImportSample => {
+                audiofile::is_supported_audio_path(std::path::Path::new(name))
             }
             FileMode::ExportMod => lower.ends_with(".mod"),
         }
@@ -164,6 +170,8 @@ impl App {
         entries.extend(files);
         state.entries = entries;
         state.selected = state.selected.min(state.entries.len().saturating_sub(1));
+        state.marked = vec![false; state.entries.len()];
+        state.anchor = state.selected;
         state.error = None;
     }
 
@@ -173,6 +181,56 @@ impl App {
     }
 
     pub fn file_confirm(&mut self) {
+        let import_mode = matches!(
+            self.dialog.as_ref(),
+            Some(Dialog::File(state)) if state.mode == FileMode::ImportSample
+        );
+        if import_mode {
+            let (selected_entry, marked_paths, import_as_new, group_import) =
+                match self.dialog.as_ref() {
+                    Some(Dialog::File(state)) => (
+                        state.entries.get(state.selected).cloned(),
+                        state
+                            .entries
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, e)| {
+                                !e.is_dir && state.marked.get(*i).copied().unwrap_or(false)
+                            })
+                            .map(|(_, e)| e.path.clone())
+                            .collect::<Vec<_>>(),
+                        state.import_as_new,
+                        state.group_import,
+                    ),
+                    _ => unreachable!(),
+                };
+            if marked_paths.is_empty() {
+                if let Some(entry) = selected_entry {
+                    if entry.is_dir {
+                        self.file_enter_dir(entry.path);
+                    } else {
+                        self.dialog = None;
+                        if import_as_new {
+                            self.import_audio_as_new_instruments(vec![entry.path], false);
+                        } else {
+                            self.import_sample_from(entry.path);
+                        }
+                    }
+                }
+            } else {
+                self.dialog = None;
+                if import_as_new {
+                    self.import_audio_as_new_instruments(marked_paths, group_import);
+                } else if marked_paths.len() == 1 {
+                    if let Some(path) = marked_paths.into_iter().next() {
+                        self.import_sample_from(path);
+                    }
+                } else {
+                    self.import_samples_into_current(marked_paths);
+                }
+            }
+            return;
+        }
         let Some(Dialog::File(state)) = self.dialog.as_mut() else {
             return;
         };
@@ -214,22 +272,17 @@ impl App {
                     self.perform_save(path, mode);
                 }
             }
-            FileMode::OpenModule | FileMode::ImportSample => {
+            FileMode::OpenModule => {
                 if let Some(entry) = state.entries.get(state.selected).cloned() {
                     if entry.is_dir {
                         self.file_enter_dir(entry.path);
                     } else {
-                        let path = entry.path.clone();
-                        let mode = state.mode;
                         self.dialog = None;
-                        match mode {
-                            FileMode::OpenModule => self.confirm_or_open_module(path),
-                            FileMode::ImportSample => self.import_sample_from(path),
-                            _ => {}
-                        }
+                        self.confirm_or_open_module(entry.path);
                     }
                 }
             }
+            FileMode::ImportSample => {}
         }
     }
 
@@ -238,6 +291,7 @@ impl App {
             state.dir = dir;
             state.selected = 0;
             state.scroll = 0;
+            state.anchor = 0;
             Self::refresh_file_entries(state);
         }
     }
@@ -265,6 +319,8 @@ impl App {
                 state.selected = 0;
                 state.scroll = 0;
                 state.error = None;
+                state.group_import = false;
+                state.import_as_new = false;
                 Self::refresh_file_entries(state);
                 true
             }
@@ -277,26 +333,75 @@ impl App {
     }
 
     pub fn file_click_entry(&mut self, idx: usize) {
-        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+        self.file_click_entry_modified(idx, false, false);
+    }
+
+    /// Click a file-list row. In the audio import dialog plain click selects,
+    /// Ctrl-click toggles a row, and Shift-click selects a range; other modes
+    /// keep their original single-click open/save-name behavior.
+    pub fn file_click_entry_modified(&mut self, idx: usize, shift: bool, ctrl: bool) {
+        let Some(Dialog::File(state)) = self.dialog.as_ref() else {
             return;
         };
+        let mode = state.mode;
         let Some(entry) = state.entries.get(idx).cloned() else {
+            return;
+        };
+        if mode == FileMode::ImportSample && !entry.is_dir {
+            let total = state.entries.len();
+            let is_file: Vec<bool> = state.entries.iter().map(|e| !e.is_dir).collect();
+            let anchor = state.anchor.min(total.saturating_sub(1));
+            let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+                return;
+            };
+            if shift {
+                let (lo, hi) = if anchor <= idx {
+                    (anchor, idx)
+                } else {
+                    (idx, anchor)
+                };
+                for (i, mark) in state.marked.iter_mut().enumerate() {
+                    *mark = i >= lo && i <= hi && is_file.get(i).copied().unwrap_or(false);
+                }
+                state.selected = idx;
+            } else if ctrl {
+                let mark = !state.marked.get(idx).copied().unwrap_or(false);
+                if let Some(m) = state.marked.get_mut(idx) {
+                    *m = mark;
+                }
+                state.selected = idx;
+                state.anchor = idx;
+            } else {
+                for mark in state.marked.iter_mut() {
+                    *mark = false;
+                }
+                if let Some(m) = state.marked.get_mut(idx) {
+                    *m = true;
+                }
+                state.selected = idx;
+                state.anchor = idx;
+            }
+            state.filename_focus = false;
+            state.error = None;
+            file_scroll_into_view(state);
+            return;
+        }
+        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
             return;
         };
         state.selected = idx;
         match state.mode {
-            FileMode::OpenModule | FileMode::ImportSample => {
+            FileMode::OpenModule => {
                 if entry.is_dir {
                     self.file_enter_dir(entry.path);
                 } else {
-                    let mode = state.mode;
-                    let path = entry.path.clone();
                     self.dialog = None;
-                    match mode {
-                        FileMode::OpenModule => self.confirm_or_open_module(path),
-                        FileMode::ImportSample => self.import_sample_from(path),
-                        _ => {}
-                    }
+                    self.confirm_or_open_module(entry.path);
+                }
+            }
+            FileMode::ImportSample => {
+                if entry.is_dir {
+                    self.file_enter_dir(entry.path);
                 }
             }
             FileMode::SaveModule
@@ -313,6 +418,91 @@ impl App {
                         state.error = None;
                     }
                 }
+            }
+        }
+    }
+
+    /// Move the file-dialog cursor; in audio import mode Shift extends the
+    /// marked range, otherwise the cursor file becomes the only selection.
+    pub fn file_select_move(&mut self, new_selected: usize, shift: bool) {
+        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+            return;
+        };
+        let total = state.entries.len();
+        let new = new_selected.min(total.saturating_sub(1));
+        state.selected = new;
+        state.filename_focus = false;
+        if state.mode == FileMode::ImportSample && total > 0 {
+            let is_file: Vec<bool> = state.entries.iter().map(|e| !e.is_dir).collect();
+            if shift {
+                let anchor = state.anchor.min(total - 1);
+                let (lo, hi) = if anchor <= new {
+                    (anchor, new)
+                } else {
+                    (new, anchor)
+                };
+                for (i, mark) in state.marked.iter_mut().enumerate() {
+                    *mark = i >= lo && i <= hi && is_file.get(i).copied().unwrap_or(false);
+                }
+            } else {
+                state.anchor = new;
+                for mark in state.marked.iter_mut() {
+                    *mark = false;
+                }
+                if is_file.get(new).copied().unwrap_or(false) {
+                    if let Some(m) = state.marked.get_mut(new) {
+                        *m = true;
+                    }
+                }
+            }
+            state.error = None;
+        }
+        file_scroll_into_view(state);
+    }
+
+    /// Toggle the current file row's mark in audio import mode (Space).
+    pub fn file_toggle_mark_current(&mut self) {
+        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+            return;
+        };
+        if state.mode != FileMode::ImportSample {
+            return;
+        }
+        let Some(entry) = state.entries.get(state.selected) else {
+            return;
+        };
+        if entry.is_dir {
+            return;
+        }
+        let idx = state.selected;
+        if let Some(mark) = state.marked.get_mut(idx) {
+            *mark = !*mark;
+        }
+        state.anchor = idx;
+        state.error = None;
+    }
+
+    /// Mark every audio file in the current folder (Ctrl+A).
+    pub fn file_select_all_audio(&mut self) {
+        let Some(Dialog::File(state)) = self.dialog.as_mut() else {
+            return;
+        };
+        if state.mode != FileMode::ImportSample {
+            return;
+        }
+        for (i, mark) in state.marked.iter_mut().enumerate() {
+            *mark = state.entries.get(i).is_some_and(|entry| !entry.is_dir);
+        }
+        state.anchor = 0;
+        state.error = None;
+    }
+
+    /// Toggle grouping imported instruments in the Add Instrument import flow.
+    pub fn file_toggle_group_import(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            if state.mode == FileMode::ImportSample && state.import_as_new {
+                state.group_import = !state.group_import;
+                state.error = None;
             }
         }
     }

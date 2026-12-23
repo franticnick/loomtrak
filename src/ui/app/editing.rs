@@ -942,8 +942,7 @@ impl App {
         }
     }
 
-    pub fn cycle_chord_type(&mut self) {
-        self.chord_type = (self.chord_type + 1) % CHORD_TYPES.len();
+    fn announce_chord_type(&mut self) {
         if self.chord_mode {
             self.set_status(format!("Chord type: {}", self.chord_name()));
         } else {
@@ -952,6 +951,33 @@ impl App {
                 self.chord_name()
             ));
         }
+    }
+
+    pub fn cycle_chord_type(&mut self) {
+        self.chord_type = (self.chord_type + 1) % CHORD_TYPES.len();
+        self.chord_type_menu_open = false;
+        self.chord_type_menu_hover = None;
+        self.announce_chord_type();
+    }
+
+    /// Open/close the Pattern toolbar chord-type drop-up menu.
+    pub fn chord_type_menu_toggle(&mut self) {
+        self.chord_type_menu_open = !self.chord_type_menu_open;
+        self.chord_type_menu_hover = if self.chord_type_menu_open {
+            Some(self.chord_type % CHORD_TYPES.len())
+        } else {
+            None
+        };
+    }
+
+    /// Pick chord type index `idx` from the drop-up menu and close it.
+    pub fn chord_type_select(&mut self, idx: usize) {
+        if idx < CHORD_TYPES.len() {
+            self.chord_type = idx;
+            self.announce_chord_type();
+        }
+        self.chord_type_menu_open = false;
+        self.chord_type_menu_hover = None;
     }
 
     pub fn toggle_live_record(&mut self) {

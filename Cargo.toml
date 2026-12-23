@@ -1,6 +1,6 @@
 [package]
 name = "loomtrak"
-version = "0.9.5"
+version = "0.9.6"
 edition = "2021"
 rust-version = "1.85"
 authors = ["LoomTrak contributors"]
@@ -22,11 +22,23 @@ name = "loomtrak"
 path = "src/lib.rs"
 
 [dependencies]
+claxon = "0.4.3"
 cpal = "0.15.3"
 font8x8 = "0.3.1"
 libc = "0.2"
 midir = "0.11.2"
 minifb = "0.29.1"
+sori-mp3-dec = "0.1.2"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+raw-window-handle = "0.6"
+x11-dl = "2.21"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winapi = { version = "0.3.9", features = ["basetsd", "libloaderapi", "minwindef", "shellapi", "windef", "winuser"] }
+
+[build-dependencies]
+cc = "1"
 
 
 [package.metadata.deb]

@@ -14,6 +14,7 @@ use super::app::*;
 use super::fx_assist;
 use super::layout::*;
 use super::pattern_tools;
+use super::theme::Theme;
 use super::tutorial;
 
 /// Map tracker piano keys to semitone offsets from the current octave.
@@ -898,6 +899,116 @@ impl App {
     }
 
     fn handle_global_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        // A floating dropdown captures navigation keys while open.
+        if self.theme_menu_open {
+            let count = Theme::all().len();
+            match key {
+                Key::Escape => {
+                    self.theme_menu_open = false;
+                    self.theme_menu_hover = None;
+                    return;
+                }
+                Key::Up | Key::Down => {
+                    let cur = self
+                        .theme_menu_hover
+                        .unwrap_or(self.theme.index())
+                        .min(count.saturating_sub(1));
+                    let next = if key == Key::Up {
+                        (cur + count.saturating_sub(1)) % count.max(1)
+                    } else {
+                        (cur + 1) % count.max(1)
+                    };
+                    self.theme_menu_hover = Some(next);
+                    return;
+                }
+                Key::Enter => {
+                    if let Some(idx) = self.theme_menu_hover {
+                        self.execute_action(Action::ThemeSelect(idx));
+                    }
+                    return;
+                }
+                _ => {
+                    self.theme_menu_open = false;
+                    self.theme_menu_hover = None;
+                }
+            }
+        }
+        if self.jam_scale_menu_open {
+            let count = JAM_SCALES.len();
+            match key {
+                Key::Escape => {
+                    self.jam_scale_menu_open = false;
+                    self.jam_scale_menu_hover = None;
+                    return;
+                }
+                Key::Up | Key::Down => {
+                    let cur = self
+                        .jam_scale_menu_hover
+                        .unwrap_or(self.jam_scale.min(count.saturating_sub(1)));
+                    let next = if key == Key::Up {
+                        (cur + count.saturating_sub(1)) % count.max(1)
+                    } else {
+                        (cur + 1) % count.max(1)
+                    };
+                    self.jam_scale_menu_hover = Some(next);
+                    return;
+                }
+                Key::Enter => {
+                    if let Some(idx) = self.jam_scale_menu_hover {
+                        self.execute_action(Action::JamScaleSelect(idx));
+                    }
+                    return;
+                }
+                _ => {
+                    self.jam_scale_menu_open = false;
+                    self.jam_scale_menu_hover = None;
+                }
+            }
+        }
+        if self.chord_type_menu_open {
+            let count = CHORD_TYPES.len();
+            match key {
+                Key::Escape => {
+                    self.chord_type_menu_open = false;
+                    self.chord_type_menu_hover = None;
+                    return;
+                }
+                Key::Up | Key::Down => {
+                    let cur = self
+                        .chord_type_menu_hover
+                        .unwrap_or(self.chord_type.min(count.saturating_sub(1)));
+                    let next = if key == Key::Up {
+                        (cur + count.saturating_sub(1)) % count.max(1)
+                    } else {
+                        (cur + 1) % count.max(1)
+                    };
+                    self.chord_type_menu_hover = Some(next);
+                    return;
+                }
+                Key::Enter => {
+                    if let Some(idx) = self.chord_type_menu_hover {
+                        self.execute_action(Action::ChordTypeSelect(idx));
+                    }
+                    return;
+                }
+                _ => {
+                    self.chord_type_menu_open = false;
+                    self.chord_type_menu_hover = None;
+                }
+            }
+        }
+        // Delete removes the selected instrument while the INSTRUMENTS list
+        // has focus (equivalent to its '-' button).
+        if key == Key::Delete
+            && !shift
+            && !ctrl
+            && self.instrument_list_focus
+            && self.selected_instrument_group.is_none()
+            && self.selected_field.is_none()
+        {
+            self.request_remove_instrument();
+            return;
+        }
         // Function keys first.
         match key {
             Key::F1 => {
@@ -2074,7 +2185,14 @@ impl App {
                 };
                 self.env_point_sel = None;
             }
-            Key::Delete | Key::Backspace => self.delete_selected_env_point(),
+            Key::Delete => {
+                if self.env_point_sel.is_some() {
+                    self.delete_selected_env_point();
+                } else {
+                    self.request_remove_instrument();
+                }
+            }
+            Key::Backspace => self.delete_selected_env_point(),
             _ => {}
         }
     }
@@ -2336,6 +2454,12 @@ impl App {
                     self.dialog = None;
                     self.set_status("Cancelled");
                 }
+                _ => {}
+            },
+            Dialog::DropImport { .. } => match key {
+                Key::G => self.execute_action(Action::DropImportGrouped),
+                Key::S | Key::Enter => self.execute_action(Action::DropImportSeparate),
+                Key::Escape | Key::Backspace => self.execute_action(Action::DropImportCancel),
                 _ => {}
             },
             Dialog::Prompt { .. } => match key {
@@ -2762,10 +2886,29 @@ impl App {
                 | FileMode::ExportMod
         );
         let focus_name = filename_mode && state.filename_focus;
+        let import_mode = mode == FileMode::ImportSample;
+        let import_as_new = state.import_as_new;
+        let selected = state.selected;
+        let total = state.entries.len();
+        let last = total.saturating_sub(1);
 
         if key == Key::F9 && filename_mode {
             self.execute_action(Action::FileSwitchLoad);
             return;
+        }
+        if import_mode {
+            if key == Key::Space {
+                self.file_toggle_mark_current();
+                return;
+            }
+            if key == Key::G && import_as_new && !ctrl && !shift {
+                self.file_toggle_group_import();
+                return;
+            }
+            if key == Key::A && ctrl {
+                self.file_select_all_audio();
+                return;
+            }
         }
         match key {
             Key::Escape => {
@@ -2786,11 +2929,8 @@ impl App {
                     if let Some(Dialog::File(state)) = self.dialog.as_mut() {
                         state.filename_focus = false;
                     }
-                } else if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                    if state.selected > 0 {
-                        state.selected -= 1;
-                    }
-                    file_scroll_into_view(state);
+                } else {
+                    self.file_select_move(selected.saturating_sub(1), shift);
                 }
                 return;
             }
@@ -2799,45 +2939,25 @@ impl App {
                     if let Some(Dialog::File(state)) = self.dialog.as_mut() {
                         state.filename_focus = false;
                     }
-                } else if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                    if state.selected + 1 < state.entries.len() {
-                        state.selected += 1;
-                    }
-                    file_scroll_into_view(state);
+                } else {
+                    self.file_select_move((selected + 1).min(last), shift);
                 }
                 return;
             }
             Key::PageUp => {
-                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                    state.selected = state.selected.saturating_sub(FILE_VISIBLE_ROWS);
-                    state.filename_focus = false;
-                    file_scroll_into_view(state);
-                }
+                self.file_select_move(selected.saturating_sub(FILE_VISIBLE_ROWS), shift);
                 return;
             }
             Key::PageDown => {
-                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                    let last = state.entries.len().saturating_sub(1);
-                    state.selected = (state.selected + FILE_VISIBLE_ROWS).min(last);
-                    state.filename_focus = false;
-                    file_scroll_into_view(state);
-                }
+                self.file_select_move((selected + FILE_VISIBLE_ROWS).min(last), shift);
                 return;
             }
             Key::Home => {
-                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                    state.selected = 0;
-                    state.filename_focus = false;
-                    file_scroll_into_view(state);
-                }
+                self.file_select_move(0, shift);
                 return;
             }
             Key::End => {
-                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                    state.selected = state.entries.len().saturating_sub(1);
-                    state.filename_focus = false;
-                    file_scroll_into_view(state);
-                }
+                self.file_select_move(last, shift);
                 return;
             }
             Key::Enter => {
@@ -2953,6 +3073,12 @@ impl App {
     ) {
         let clicked = down && !self.mouse_prev_down;
         let released = !down && self.mouse_prev_down;
+        if clicked && self.dialog.is_none() && self.context_help.is_none() {
+            self.instrument_list_focus = x >= SIDEBAR_X
+                && x < SIDEBAR_X + SIDEBAR_W
+                && y >= SIDEBAR_INSTRUMENTS_Y
+                && y < SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H;
+        }
 
         if let Some((sx, sy)) = scroll {
             self.handle_scroll(x, y, sx, sy, shift);
@@ -2962,6 +3088,76 @@ impl App {
             if clicked {
                 if let Some(action) = self.hotspot_at(x, y) {
                     self.execute_action(action);
+                }
+            }
+            self.mouse_prev_down = down;
+            return;
+        }
+
+        if self.dialog.is_none() && self.theme_menu_open {
+            let hit = theme_menu_hit(x, y);
+            if self.theme_menu_hover != hit {
+                self.theme_menu_hover = hit;
+            }
+            if clicked {
+                match self.hotspot_at(x, y) {
+                    Some(action @ Action::ThemeMenu) | Some(action @ Action::ThemeSelect(_)) => {
+                        self.execute_action(action);
+                    }
+                    _ => {
+                        self.theme_menu_open = false;
+                        self.theme_menu_hover = None;
+                    }
+                }
+            }
+            self.mouse_prev_down = down;
+            return;
+        }
+
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.screen == Screen::Pattern
+            && self.chord_type_menu_open
+        {
+            let hit = pat_chord_menu_hit(x, y);
+            if self.chord_type_menu_hover != hit {
+                self.chord_type_menu_hover = hit;
+            }
+            if clicked {
+                match self.hotspot_at(x, y) {
+                    Some(action @ Action::ChordTypeMenu)
+                    | Some(action @ Action::ChordTypeSelect(_)) => {
+                        self.execute_action(action);
+                    }
+                    _ => {
+                        self.chord_type_menu_open = false;
+                        self.chord_type_menu_hover = None;
+                    }
+                }
+            }
+            self.mouse_prev_down = down;
+            return;
+        }
+
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.screen == Screen::Jam
+            && self.jam_scale_menu_open
+        {
+            let hit = jam_scale_menu_hit(x, y);
+            if self.jam_scale_menu_hover != hit {
+                self.jam_scale_menu_hover = hit;
+            }
+            if clicked {
+                let action = self.hotspot_at(x, y);
+                match action {
+                    Some(Action::JamScaleMenu) | Some(Action::JamScaleSelect(_)) => {
+                        self.execute_action(action.unwrap());
+                    }
+                    _ => {
+                        self.jam_scale_menu_open = false;
+                        self.jam_scale_menu_hover = None;
+                    }
                 }
             }
             self.mouse_prev_down = down;
@@ -3007,7 +3203,12 @@ impl App {
             }
             if clicked {
                 if let Some(action) = self.hotspot_at(x, y) {
-                    self.execute_action(action);
+                    match action {
+                        Action::FileEntry(i) => {
+                            self.file_click_entry_modified(i, shift, self.mouse_ctrl);
+                        }
+                        other => self.execute_action(other),
+                    }
                 }
             }
             self.mouse_prev_down = down;
@@ -3764,6 +3965,8 @@ impl App {
             if inside {
                 if let Some(action) = self.hotspot_at(x, y) {
                     self.execute_action(action);
+                } else if popup.scale_menu_open {
+                    self.grid_note_scale_menu_toggle();
                 }
             } else {
                 self.grid_close_note_picker();
@@ -4078,12 +4281,11 @@ impl App {
             self.fx_assist_refresh_preview();
             return;
         }
-        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+        if let Some(Dialog::File(state)) = self.dialog.as_ref() {
             let last = state.entries.len().saturating_sub(1);
             let cur = state.selected as i32 + dir * 3;
-            state.selected = cur.clamp(0, last as i32) as usize;
-            state.filename_focus = false;
-            file_scroll_into_view(state);
+            let new = cur.clamp(0, last as i32) as usize;
+            self.file_select_move(new, false);
             return;
         }
         // Wheel over the deck order list steps the selected order on every screen.

@@ -153,6 +153,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "claxon"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
+
+[[package]]
 name = "combine"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -636,13 +642,19 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loomtrak"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
+ "cc",
+ "claxon",
  "cpal",
  "font8x8",
  "libc",
  "midir",
  "minifb",
+ "raw-window-handle",
+ "sori-mp3-dec",
+ "winapi",
+ "x11-dl",
 ]
 
 [[package]]
@@ -1163,6 +1175,21 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "sori-mp3-core"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a4c81f60a070f85752de3799f3581fab4dfa35fa6b04ce579ff901430eba281"
+
+[[package]]
+name = "sori-mp3-dec"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4b160a961de506259bdebff3f22379f350fef8648d7e47f0811e8145c353114d"
+dependencies = [
+ "sori-mp3-core",
+]
 
 [[package]]
 name = "syn"

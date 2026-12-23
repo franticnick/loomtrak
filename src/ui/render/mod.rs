@@ -64,6 +64,9 @@ pub fn render(app: &App, eng: &Engine) -> (Frame, Vec<Hotspot>) {
     }
     draw_sidebar(&mut f, app, eng, &mut spots);
     draw_status(&mut f, app, eng);
+    if app.theme_menu_open && app.dialog.is_none() && app.context_help.is_none() {
+        draw_theme_menu(&mut f, app, &mut spots);
+    }
     if let Some(dialog) = &app.dialog {
         spots.clear();
         draw_modal(&mut f, app, eng, dialog, &mut spots);

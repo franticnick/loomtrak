@@ -116,13 +116,13 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `P` or `Pause`, or top-bar `PAUSE`/`RESUME` | Pause / resume playback in place (position, row, tick, envelopes and sample offsets freeze; audio goes silent until resumed) |
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
 | Click the song title in the top bar | Open the **Song / Songs in Folder** dialog (also for unsaved songs): **OPEN...** (`O`), **NEW SONG** (`N`), **SAVE** (`S`), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`), **PAT WAV** (`T`), plus the sorted folder song list (click a row or press Enter to load; unsaved songs still list the last folder; same auto-play/unsaved rules); **INFO**/`I` opens Song Info |
-| `Ctrl+Shift+T` | Cycle the colour theme preset (also the top-bar **THEME** button before `? F1`); status bar shows the name |
+| `Ctrl+Shift+T` | Cycle the colour theme preset; the top-bar **THEME** button before `? F1` opens a dropdown of all eight presets (`Up`/`Down` + `Enter`, `Esc`/outside closes); status bar shows the name |
 | `F9` / `F10` / `F11` | Open module / Save module as XM / Export song to WAV; while a Save/Export file dialog is open, `F9` or **Load Song** switches it to Open mode in place |
 | `Ctrl+Shift+W` or top-bar `PAT WAV` | Export only the current pattern to WAV once |
 | `Ctrl+Shift+R` or top-bar `RESCAN` | Close and reopen all MIDI inputs (re-applies Launchkey DAW setup) |
 | `Ctrl+M` | Export as ProTracker MOD |
 | `Ctrl+O` / `Ctrl+S` / `Ctrl+N` | Open / Quick save / New module |
-| `Ctrl+I` | Import a WAV sample into the current instrument |
+| `Ctrl+I` | Import an audio sample (WAV/MP3/FLAC) into the current instrument |
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / Redo any module edit (pattern, instrument, sample, arranger, orders, song settings); visible UNDO/REDO buttons live in the sidebar Inspector and Pattern toolbar |
 | `Ctrl+F` | Toggle pattern-view follow during playback |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next supported module or project in the same folder (wraps around; the `<` / `>` buttons just before PLAY in the top bar and the Song Info `< PREV` / `NEXT >` buttons do the same; asks before discarding unsaved changes) |
@@ -441,9 +441,13 @@ last row). Both are undoable with `Ctrl+Z`.
 **Pattern toolbar:** the clickable strip under the rows shows `TOOLS`, edit
 `STEP -/+`, `WRAP`, `REC`, `CP:` copy scope, `CHORD` + chord type, `EDIT`,
 `UNDO`/`REDO`, `PLAY SEL` (loop-preview the selected rows/channels) and the
-current selection size. Each button triggers the same
-action as its shortcut. The sidebar Inspector also shows global Undo/Redo
-buttons with history counts on every screen.
+current selection size. Clicking the chord-type button (e.g. `MAJOR`,
+`OCTAVE`) opens a drop-up menu above the toolbar listing all eight types with
+the current type marked `*`; hover highlights a row, clicking selects and closes
+it, `Up`/`Down` + `Enter` navigate, and `Esc`/clicking outside/switching tabs
+closes it (`Ctrl+Shift+H` still cycles). Other buttons trigger the same action
+as their shortcut. The sidebar Inspector also shows global Undo/Redo buttons
+with history counts on every screen.
 
 **Pattern Tools (`Ctrl+P` / `TOOLS`):** operate on the current block selection
 (`Shift+Arrows` or mouse drag). The modal lists FILL DOWN (repeat the selected rows down to
@@ -463,11 +467,11 @@ the next order/pattern at the exact offset (and wraps in place at the last
 order).
 
 **Chord mode (`Ctrl+H` / `CHORD`):** spreads notes across the current and
-following channels using the selected chord type (`Ctrl+Shift+H` or the type
-button cycles MAJOR, MINOR, DIM, SUS4, SUS2, MIN7, MAJ7, OCTAVE). Applies to
-keyboard/MIDI step entry, note-off entry and live recording; notes outside
-C-0..B-7 or beyond the last channel are skipped, and live note-offs cover the
-same chord channels.
+following channels using the selected chord type (pick MAJOR, MINOR, DIM, SUS4,
+SUS2, MIN7, MAJ7 or OCTAVE from the type button's drop-up menu, or cycle with
+`Ctrl+Shift+H`). Applies to keyboard/MIDI step entry, note-off entry and live
+recording; notes outside C-0..B-7 or beyond the last channel are skipped, and
+live note-offs cover the same chord channels.
 
 **Playback follow:** while playing, the pattern view automatically keeps the
 active row centered vertically and scrolls the pattern stream continuously
@@ -647,14 +651,18 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   use a trailing `IGRP` chunk in `.loomtrak` projects and are
   ignored by XM/MOD export. The panel header also has **+** and **-** buttons:
   **+** opens the **Add Instrument** chooser — **new blank** (first empty
-  slot), **import WAV as new instrument** (empty slot + WAV browser), **Starter
+  slot), **import audio as new instrument** (empty slot + WAV/MP3/FLAC multi-select browser; one instrument per file, optional `GROUP IMPORTED` sidebar group), **Starter
   Kit** (28 instruments, with replacement confirmation), or the five default
   **drum kits** (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH; ten instruments + sidebar
   instrument group only, no channels/GRID). Dialog shortcuts: `Enter`/`N`, `W`,
   `S`, `1`–`5`, `Esc`. **-** clears the selected instrument after confirmation
   (samples, sample map and envelopes; pattern notes stay untouched) and is
   undoable. With a group header selected, **-** asks you to select an instrument
-  first.
+  first. Pressing `Delete` while the sidebar INSTRUMENTS list has focus (after
+  clicking in that panel) opens the same removal confirmation on any screen;
+  clicking elsewhere returns Delete to the active editor. On the Instrument
+  screen `Delete` also removes the selected instrument when no envelope point
+  is selected (a selected envelope point takes priority).
 - Click the envelope graph to add a point (envelopes switch on automatically);
   drag points to edit them. Points stay sorted by tick; `Delete` removes the
   selected point or right-click removes the hovered point (minimum two points
@@ -694,7 +702,7 @@ Sample operations and Sound Lab Add/Replace join the global undo stack.
   sample `00`; adding a later sample keeps existing mappings and shows a hint to
   map notes via SAMPLE MAP or MAP ALL. (F3 piano/MIDI keys follow the map; F4
   previews the selected sample directly.)
-- The sample list selects the active sample; `Import WAV`, `New`, `Delete` and
+- The sample list selects the active sample; `Import` (single file, or multi-select marked files as additional samples), `New`, `Delete` and
   `Name` manage samples. The workflow row offers **`New Ins`** (select the
   first empty instrument slot), **`Dup Ins`** (copy the current instrument to a
   free slot with a ` Copy` name), **`Dup Smp`** (append a copy of the selected
@@ -744,7 +752,7 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | Right-click on GRID | Open the floating SOUND PALETTE popup near the pointer (right-click again, `Esc`, or clicking outside closes it) |
 | Hover a palette swatch | Audition that instrument at its column root note and highlight the swatch |
 | Click a palette swatch | Select that instrument as the paint color and close the popup |
-| **NOTE** button | Open the GRID note & scale picker popup (`ROOT`/`SCALE`/`OCT` steppers, `AUTO`, note tiles) |
+| **NOTE** button | Open the GRID note & scale picker popup (`ROOT`/`SCALE` controls — click the SCALE value `v` for a dropdown list, steppers remain — `OCT` pager, `AUTO`, note tiles) |
 | Hover a note tile | Audition the active paint sound at that pitch; click a tile to set the pencil pitch (`AUTO` follows the column root) |
 | **OFF** (note picker) | Set key-off as the pencil pitch; painted cells write `NOTE_OFF` (red `OFF` badge, no instrument/volume, FX preserved) |
 | **FX** button / `Shift+Enter` | Open FX Assist for the selected GRID cell in GRID context (`Apply Next` advances to the next GRID step/page); changes auto-preview the draft cell, `TEST`/`Space` toggles a loop, `AUTO`/`A` toggles auto preview |
@@ -829,7 +837,11 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 - **Note & scale picker:** the NOTE button opens a popup listing the active
   GRID's scale notes across two octaves (`scale_notes_in_two_octaves`) with key
   root (`scale_root`), scale index (`scale` into `JAM_SCALES`), octave pager and
-  `AUTO`. Hovering a note auditions the active paint sound at that pitch;
+  `AUTO`. Clicking the SCALE value box toggles a dropdown of all six scales
+  (`GridNoteScaleMenu` / `GridNoteScaleSelect`, layout helpers
+  `grid_note_scale_menu_rect`/`_hit`); hovering highlights a row, clicking
+  chooses it, closes the dropdown and keeps the picker open with updated note
+  tiles; `<`/`>` steppers remain available. Hovering a note auditions the active paint sound at that pitch;
   selecting a tile sets `App::grid_paint_note` and closes the picker. Explicit
   pitches make click semantics pitch-aware: same sound + different pitch
   repaints the note keeping velocity/FX, exact match selects/keeps the cell,
@@ -1031,6 +1043,37 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 - Arranger lane overrides, materialize (`To Pat`), order edits and song-setting
   changes are undoable through the global Undo/Redo history (`Ctrl+Z` /
   `Ctrl+Y` / buttons in the sidebar Inspector).
+- **External audio drops (WAV, MP3, FLAC):** dropping `.wav`/`.wave`, `.mp3`
+  or `.flac` files, or a folder containing supported audio files, onto the
+  window calls `App::handle_dropped_files`. Decoding goes through
+  `audiofile::load_audio_file`: WAV uses the local RIFF parser, MP3 uses
+  pure-Rust `sori-mp3-dec` (MPEG Layer III, ID3/APE tags skipped, LAME gapless
+  trim), and FLAC uses pure-Rust `claxon` (optional leading ID3v2 skipped).
+  Stereo is downmixed to mono and decoding stops at `MAX_SAMPLE_FRAMES`. The
+  selected slot is filled first when it is unused; remaining files take free
+  slots in order, each becoming a one-sample instrument mapped across all notes
+  and named from the file stem (`audio_to_sample`). A multi-file drop first
+  shows `Dialog::DropImport` with SEPARATELY (`S`/Enter), GROUPED (`G`) and
+  CANCEL (`Esc`) choices: grouped imports also create a sidebar instrument group
+  named after the source folder when contiguous free slots are available.
+  The batch is one undo step (`import audio instrument(s)`). Unsupported/corrupt
+  files, unsupported channel counts
+  and empty audio are reported in a message dialog. Sample PCM is copied into
+  the module, so `.loomtrak` projects (and XM exports) are self-contained with
+  no external sample paths. The sample Import browser (Ctrl+I / Import... / Add
+  Instrument) lists the same `.wav`/`.wave`/`.mp3`/`.flac` formats; click
+  selects, Ctrl-click toggles, Shift-click ranges, Space toggles, Ctrl+A marks
+  all, and Enter/Import imports marked files. Add Instrument import creates one
+  new instrument per file and its `GROUP IMPORTED` toggle (`G`) creates a
+  sidebar instrument group named after the folder when contiguous free slots
+  are available (one undo step; otherwise a notice is shown). Platform backends:
+  Linux X11 uses an InputOnly XDND overlay child window (`XdndAware` v5) and
+  registers it as the top-level window's `XdndProxy`, so GTK/Nemo and Qt
+  file managers (which ignore `InputOnly` children during target discovery)
+  forward drops through the proxy; Windows subclasses the minifb window proc
+  with `DragAcceptFiles` / `WM_DROPFILES`; macOS registers the view hierarchy
+  for Cocoa file drops and reads file URLs. Wayland-native minifb sessions currently have no external
+  drop hook (X11/XWayland works).
 
 ### Live Jam (`Ctrl+J` / `JAM` tab)
 
@@ -1050,8 +1093,10 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
   loops (`E6x`) still work inside the clip. Switching to the Pattern screen
   while Jam plays follows the playing clip when playback follow is on.
 - **Scale lock:** `LOCK` toggles scale snapping, `ROOT` cycles C…B, and the
-  scale button cycles `CHROMATIC`, `MINOR`, `MAJOR`, `DORIAN`, `PENTA MIN`,
-  `PENTA MAJ`. Piano keys (`Z S X D C V G B H N J M`, `Q 2 W 3 E R 5 T 6 Y 7 U`)
+  scale button (`v`/`^`) opens a dropdown of `CHROMATIC`, `MINOR`, `MAJOR`,
+  `DORIAN`, `PENTA MIN`, `PENTA MAJ` (hover highlights, click selects and
+  closes; Up/Down + Enter and Esc work; clicking outside closes without
+  launching a clip). Piano keys (`Z S X D C V G B H N J M`, `Q 2 W 3 E R 5 T 6 Y 7 U`)
   preview the selected instrument snapped to the nearest scale note (ties
   prefer the lower note when lock is on). The `NOTE` line shows the last note
   played. The key octave is shared with the Pattern editor (`[`/`]`).
@@ -1080,8 +1125,11 @@ accents (EDIT yellow/amber, REC red, limiter/VU colours) distinguishable.
 | Steel Teal | `steel-teal` | Slate-blue panels with cyan/green accents (aliases `steel`, `teal`) |
 | Lagoon | `lagoon` | Teal-blue panels with aqua/green highlights (aliases `aqua`) |
 
-- Cycle from any screen with `Ctrl+Shift+T` or click the top-bar **THEME**
-  button just before `? F1`; the status bar shows the new preset name. Interactive changes are
+- Click the top-bar **THEME** button just before `? F1` to open a dropdown
+  listing all eight presets below the button (current preset marked `*`, hover
+  highlight, click or `Up`/`Down` + `Enter` selects, `Esc` or clicking outside
+  closes). `Ctrl+Shift+T` still cycles presets quickly from any screen; the
+  status bar shows the new preset name. Interactive changes are
   persisted immediately to a per-user config file (Linux
   `$XDG_CONFIG_HOME/loomtrak/theme` or `~/.config/loomtrak/theme`, macOS
   `~/Library/Application Support/loomtrak/theme`, Windows
@@ -1337,11 +1385,11 @@ dropped feature is listed in the import notes.
 ## Testing and verification
 
 ```bash
-cargo test                 # 234 tests: 129 library unit + 105 UI integration
+cargo test                 # 248 tests: 135 library unit + 113 UI integration
 cargo build --release
 ```
 
-The suite covers the XM/MOD/WAV parsers, S3M/IT import (synthetic S3M and
+The suite covers the XM/MOD/WAV parsers, WAV/MP3/FLAC audio import decoding (generated MP3 and FLAC fixtures, ID3-tagged FLAC, corrupt audio rejection), multi-select/grouped import-browser flows and drop prompt, S3M/IT import (synthetic S3M and
 IT files built in memory: headers, orders with `+++`/`---` markers, 8/16-bit
 signed/unsigned/stereo/looped samples, packed patterns with IT mask/last-value
 reuse, effect and volume-column conversion, channel panning, instrument
@@ -1353,12 +1401,12 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence, FX badges/FX Assist GRID context/Apply Next/FX transforms, non-destructive FX preview override/AUTO/TEST/Space, click-select vs double-click clear, column extend/detach without channel deletion and column-edit state reset, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/Pattern chord-type drop-up menu/WAV MP3 FLAC decode and drag-drop/import-browser decoding with `.loomtrak` embedding, import-browser multi-select/range/Ctrl+A/Space toggling, GROUP IMPORTED sidebar grouping and notice, multi-file drop grouped/separately/cancel prompt, multi-sample batch import, mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, external audio drag/drop import into new instruments with self-contained `.loomtrak` round-trip, `text/uri-list` parsing, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist GRID context/Apply Next/FX transforms, non-destructive FX preview override/AUTO/TEST/Space, click-select vs double-click clear, column extend/detach without channel deletion and column-edit state reset, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
-Jam clip launch/queue/paging/scale lock, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation, clicked-tab F1 targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching,
+Jam clip launch/queue/paging/scale lock and scale dropdown, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation, clicked-tab F1 targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
-apply/undo including GRID context, Apply Next, and non-destructive draft preview, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME button and `Ctrl+Shift+T`, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
+apply/undo including GRID context, Apply Next, and non-destructive draft preview, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME dropdown and `Ctrl+Shift+T` shortcut, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,
 flattening/dedupe/pattern-limit errors, lane picker/To Pat UI flow and project
 shortcuts, background WAV export progress/cancellation and streaming header
@@ -1406,7 +1454,8 @@ reconstruction of either 1990s binary:
   mixer pages through 10-channel banks.
 - File support covers XM load/save, 31-sample ProTracker-style MOD load/export,
   S3M and IT loading (converted to XM, see [S3M and IT import](#s3m-and-it-import)),
-  native `.loomtrak` projects, and WAV import/export. It does not implement XI
+  native `.loomtrak` projects, WAV/MP3/FLAC audio import, and WAV export. It
+  does not implement XI
   instrument files, ADPCM/OXM compressed XM samples, XM stereo samples (skipped
   on load), 15-sample Soundtracker MODs, Startrekker `FLT8` split-pattern MODs,
   or every legacy tracker format. MOD export is intentionally lossy as detailed

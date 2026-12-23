@@ -28,11 +28,16 @@ LICENSE_FILE_RE = re.compile(
 )
 
 DIRECT_NOTES = {
+    "claxon": "Pure-Rust FLAC decoding for audio sample import",
     "cpal": "Cross-platform audio output (ALSA on Linux, CoreAudio on macOS, Windows audio APIs)",
     "font8x8": "8×8 bitmap glyphs for the VGA-style UI (crate MIT; glyph data derives from public-domain VGA fonts)",
     "libc": "Small OS/libc calls (restores default SIGPIPE behavior in the CLI)",
     "midir": "Cross-platform MIDI keyboard input (ALSA sequencer on Linux, CoreMIDI on macOS, WinMM on Windows)",
     "minifb": "Windowed framebuffer presentation, resize/input handling and X11 window icon",
+    "raw-window-handle": "Native window-handle access for external drag-and-drop on Linux and macOS",
+    "sori-mp3-dec": "Pure-Rust MP3 (MPEG Layer III) decoding for audio sample import",
+    "winapi": "Windows DragAcceptFiles/WM_DROPFILES and window-procedure hook for external file drops",
+    "x11-dl": "X11 XDND drag-and-drop overlay window on Linux/X11",
 }
 
 
@@ -425,7 +430,7 @@ normal and build dependencies.
 ## Complete resolved dependency inventory
 
 Every third-party package in `Cargo.lock` for all targets. "Direct" marks the
-four direct dependencies; "Linux build" marks packages included in the Linux
+{len(direct_pkgs)} direct dependencies; "Linux build" marks packages included in the Linux
 x86_64 build. Links in the last column point to the reproduced license files
 in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 
@@ -569,7 +574,7 @@ not linked into LoomTrak and are not redistributed in this repository:
             [f"`{p['name']}` {p['version']}" for p in pkgs], width=96
         )
         notices.append(f"\n## {i}. {group['label']}\n\n")
-        notices.append(f"Package file(s): {filenames}  \n")
+        notices.append(f"Package file(s): {filenames}\n")
         notices.append(f"Used by {len(pkgs)} package(s): {pkg_names}\n")
         fence = "```"
         while fence in group["text"]:

@@ -504,9 +504,573 @@ impl App {
         }
     }
 
+    fn decode_audio_import_paths(
+        paths: &[PathBuf],
+    ) -> (Vec<(PathBuf, String, Sample)>, Vec<String>) {
+        let mut loaded = Vec::new();
+        let mut errors = Vec::new();
+        for path in paths {
+            match audiofile::load_audio_file(path) {
+                Ok(data) => {
+                    let stem = path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| "Sample".into());
+                    if data.samples.is_empty() {
+                        errors.push(format!("{}: audio contains no frames", path.display()));
+                        continue;
+                    }
+                    let sample = audiofile::audio_to_sample(&data, &stem);
+                    loaded.push((path.clone(), stem, sample));
+                }
+                Err(e) => errors.push(format!("{}: {e}", path.display())),
+            }
+        }
+        (loaded, errors)
+    }
+
+    fn import_group_desired_name(paths: &[PathBuf]) -> String {
+        paths
+            .first()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(|n| n.chars().take(MAX_GROUP_NAME_CHARS).collect())
+            .unwrap_or_else(|| "IMPORTED".into())
+    }
+
+    fn unique_instrument_group_name(groups: &[InstrumentGroup], desired: &str) -> String {
+        let base: String = desired.trim().chars().take(MAX_GROUP_NAME_CHARS).collect();
+        let base = if base.is_empty() {
+            "IMPORTED".to_string()
+        } else {
+            base
+        };
+        if !groups.iter().any(|g| g.name.eq_ignore_ascii_case(&base)) {
+            return base;
+        }
+        for n in 2..=999usize {
+            let suffix = format!(" {n}");
+            let keep = MAX_GROUP_NAME_CHARS.saturating_sub(suffix.chars().count());
+            let prefix: String = base.chars().take(keep).collect();
+            let candidate = format!("{prefix}{suffix}");
+            if !groups
+                .iter()
+                .any(|g| g.name.eq_ignore_ascii_case(&candidate))
+            {
+                return candidate;
+            }
+        }
+        base
+    }
+
+    fn choose_import_slots(
+        module: &Module,
+        count: usize,
+        prefer: Option<usize>,
+        group: bool,
+    ) -> (Vec<usize>, bool, Option<String>) {
+        let total = module.instruments.len();
+        if total == 0 {
+            return (Vec::new(), false, None);
+        }
+        let is_free = |i: usize| Self::instrument_is_empty(&module.instruments[i]);
+        let mut slots = Vec::new();
+        let mut make_group = false;
+        let mut notice = None;
+        if group && count >= 2 {
+            if module.instrument_groups.len() >= MAX_INSTRUMENT_GROUPS {
+                notice = Some("Group not created: instrument group limit reached".into());
+            } else {
+                let run_ok = |s: usize| {
+                    s + count <= total
+                        && (s..s + count)
+                            .all(|i| is_free(i) && module.instrument_group_at(i).is_none())
+                };
+                let mut run = None;
+                if let Some(p) = prefer {
+                    if p < total && is_free(p) && run_ok(p) {
+                        run = Some(p);
+                    }
+                }
+                if run.is_none() {
+                    for s in 0..=total.saturating_sub(count) {
+                        if run_ok(s) {
+                            run = Some(s);
+                            break;
+                        }
+                    }
+                }
+                if let Some(s) = run {
+                    slots = (s..s + count).collect();
+                    make_group = true;
+                } else {
+                    notice = Some("Group not created: no contiguous free instrument slots".into());
+                }
+            }
+        }
+        if slots.is_empty() {
+            let start = prefer.filter(|&i| i < total && is_free(i)).unwrap_or(0);
+            for step in 0..total {
+                let i = (start + step) % total;
+                if is_free(i) {
+                    slots.push(i);
+                }
+            }
+        }
+        (slots, make_group, notice)
+    }
+
+    fn show_import_as_new_report(
+        &mut self,
+        imported: &[(usize, String, usize)],
+        errors: Vec<String>,
+        notices: Vec<String>,
+        group: Option<&str>,
+    ) {
+        if let Some((slot, stem, _)) = imported.first() {
+            let msg = if imported.len() == 1 {
+                format!("Imported '{}' as instrument {:02X}", stem, slot + 1)
+            } else {
+                let lo = imported.iter().map(|x| x.0).min().unwrap_or(*slot);
+                let hi = imported.iter().map(|x| x.0).max().unwrap_or(*slot);
+                let base = format!(
+                    "Imported {} audio files as instruments {:02X}-{:02X}",
+                    imported.len(),
+                    lo + 1,
+                    hi + 1
+                );
+                match group {
+                    Some(name) => format!("{base} in group '{name}'"),
+                    None => base,
+                }
+            };
+            self.set_status(msg);
+        }
+        if errors.is_empty() && notices.is_empty() {
+            return;
+        }
+        let mut lines = Vec::new();
+        if !imported.is_empty() {
+            lines.push(format!(
+                "Imported {} audio file(s) as new instruments.",
+                imported.len()
+            ));
+            if let Some(name) = group {
+                lines.push(format!("Created instrument group '{name}'."));
+            }
+        }
+        for notice in notices {
+            lines.extend(wrap_text(&notice, 62));
+        }
+        for error in &errors {
+            lines.extend(wrap_text(error, 62));
+        }
+        let (title, error) = if imported.is_empty() {
+            ("Import failed".to_string(), true)
+        } else if !errors.is_empty() {
+            ("Some files skipped".to_string(), false)
+        } else {
+            ("Import notes".to_string(), false)
+        };
+        self.dialog = Some(Dialog::Message {
+            title,
+            lines,
+            error,
+        });
+    }
+
+    fn show_drop_report(&mut self, imported: &[(usize, String, usize)], errors: Vec<String>) {
+        if let Some((slot, stem, _)) = imported.first() {
+            let msg = if imported.len() == 1 {
+                format!("Dropped '{}' as instrument {:02X}", stem, slot + 1)
+            } else {
+                format!(
+                    "Dropped {} audio files as instruments {:02X}-{:02X}",
+                    imported.len(),
+                    slot + 1,
+                    imported.last().map(|x| x.0).unwrap_or(*slot) + 1
+                )
+            };
+            self.set_status(msg);
+        }
+        if errors.is_empty() {
+            return;
+        }
+        let mut lines = Vec::new();
+        if !imported.is_empty() {
+            lines.push(format!(
+                "Imported {} audio file(s) as new instruments.",
+                imported.len()
+            ));
+        }
+        for error in errors {
+            lines.extend(wrap_text(&error, 62));
+        }
+        self.dialog = Some(Dialog::Message {
+            title: if imported.is_empty() {
+                "Drop import failed".into()
+            } else {
+                "Some dropped files skipped".into()
+            },
+            lines,
+            error: imported.is_empty(),
+        });
+    }
+
+    /// Import audio files (WAV, MP3, FLAC) dropped from Finder/File Explorer
+    /// as new instruments. Each file is decoded and copied into the module as
+    /// a normal sample (embedded in the project/XM on save), so the project
+    /// stays self-contained.
+    pub fn handle_dropped_files(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let mut audio_paths: Vec<PathBuf> = Vec::new();
+        let mut errors: Vec<String> = Vec::new();
+        for path in paths {
+            if path.is_dir() {
+                let mut found = Vec::new();
+                match std::fs::read_dir(&path) {
+                    Ok(rd) => {
+                        for entry in rd.flatten() {
+                            let p = entry.path();
+                            if p.is_file() && audiofile::is_supported_audio_path(&p) {
+                                found.push(p);
+                            }
+                        }
+                    }
+                    Err(e) => errors.push(format!("{}: {e}", path.display())),
+                }
+                found.sort();
+                if found.is_empty() {
+                    errors.push(format!("{}: no supported audio files", path.display()));
+                } else {
+                    audio_paths.extend(found);
+                }
+            } else if audiofile::is_supported_audio_path(&path) {
+                if path.is_file() {
+                    audio_paths.push(path);
+                } else {
+                    errors.push(format!("{}: file not found", path.display()));
+                }
+            } else {
+                errors.push(format!(
+                    "{}: not a supported audio file (WAV/MP3/FLAC)",
+                    path.display()
+                ));
+            }
+        }
+        if audio_paths.is_empty() {
+            self.show_drop_report(&[], errors);
+            return;
+        }
+        if audio_paths.len() > 1 {
+            self.dialog = Some(Dialog::DropImport {
+                paths: audio_paths,
+                errors,
+            });
+        } else {
+            self.import_audio_as_new_instruments_with_errors(audio_paths, false, errors);
+        }
+    }
+
+    /// Apply the user's choice from the multi-file drop prompt.
+    pub fn resolve_drop_import(&mut self, group: bool) {
+        let Some(Dialog::DropImport { paths, errors }) = self.dialog.take() else {
+            return;
+        };
+        self.import_audio_as_new_instruments_with_errors(paths, group, errors);
+    }
+
+    /// Import one or more audio files as new instruments (Add Instrument
+    /// chooser, multi-select Import browser or drag and drop). Optionally
+    /// creates a sidebar instrument group spanning the newly imported
+    /// instruments.
+    pub fn import_audio_as_new_instruments(&mut self, paths: Vec<PathBuf>, group: bool) {
+        self.import_audio_as_new_instruments_with_errors(paths, group, Vec::new());
+    }
+
+    pub fn import_audio_as_new_instruments_with_errors(
+        &mut self,
+        paths: Vec<PathBuf>,
+        group: bool,
+        extra_errors: Vec<String>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let desired_group = Self::import_group_desired_name(&paths);
+        let last_dir = paths
+            .last()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+        let (loaded, mut errors) = Self::decode_audio_import_paths(&paths);
+        errors.extend(extra_errors);
+        if loaded.is_empty() {
+            let mut lines = Vec::new();
+            for error in errors {
+                lines.extend(wrap_text(&error, 62));
+            }
+            self.dialog = Some(Dialog::Message {
+                title: "Import failed".into(),
+                lines,
+                error: true,
+            });
+            return;
+        }
+        let mut imported: Vec<(usize, String, usize)> = Vec::new();
+        let mut notices = Vec::new();
+        let mut group_idx = None;
+        let mut group_name_out = None;
+        let mut overflow = 0usize;
+        {
+            let mut eng = self.lock();
+            let module = &mut eng.module;
+            if module.instruments.is_empty() {
+                drop(eng);
+                self.show_import_as_new_report(
+                    &[],
+                    vec!["All 128 instruments are in use".into()],
+                    Vec::new(),
+                    None,
+                );
+                return;
+            }
+            let total = module.instruments.len();
+            let cur = (self.selected_instrument.saturating_sub(1) as usize).min(total - 1);
+            let prefer = Self::instrument_is_empty(&module.instruments[cur]).then_some(cur);
+            let count = loaded.len();
+            let (slots, make_group, slot_notice) =
+                Self::choose_import_slots(module, count, prefer, group);
+            if let Some(note) = slot_notice {
+                notices.push(note);
+            }
+            if slots.is_empty() {
+                drop(eng);
+                self.show_import_as_new_report(
+                    &[],
+                    vec!["All 128 instruments are in use".into()],
+                    Vec::new(),
+                    None,
+                );
+                return;
+            }
+            let before = module.clone();
+            let mut changed = false;
+            for (i, (_path, stem, sample)) in loaded.into_iter().enumerate() {
+                let Some(&slot) = slots.get(i) else {
+                    overflow += 1;
+                    continue;
+                };
+                let frames = sample.data.len();
+                let ins = &mut module.instruments[slot];
+                *ins = Instrument::default();
+                if ins.add_sample(sample).is_some() {
+                    ins.sample_map = [0; 96];
+                    ins.name = stem.chars().take(22).collect();
+                    imported.push((slot, stem, frames));
+                    changed = true;
+                }
+            }
+            if make_group && imported.len() >= 2 {
+                let contiguous = imported
+                    .iter()
+                    .enumerate()
+                    .all(|(k, (slot, _, _))| *slot == imported[0].0 + k);
+                if contiguous && module.instrument_groups.len() < MAX_INSTRUMENT_GROUPS {
+                    let name = Self::unique_instrument_group_name(
+                        &module.instrument_groups,
+                        &desired_group,
+                    );
+                    let start = imported[0].0;
+                    let count = imported.len();
+                    module.instrument_groups.push(InstrumentGroup {
+                        name: name.clone(),
+                        start,
+                        count,
+                        collapsed: false,
+                    });
+                    module.sanitize_instrument_groups();
+                    group_idx = module
+                        .instrument_groups
+                        .iter()
+                        .position(|g| g.start == start && g.count == count && g.name == name);
+                    if group_idx.is_some() {
+                        group_name_out = Some(name);
+                        changed = true;
+                    }
+                } else if contiguous {
+                    notices.push("Group not created: instrument group limit reached".into());
+                } else {
+                    notices.push("Group not created: imported slots were not contiguous".into());
+                }
+            }
+            module.modified |= changed;
+            drop(eng);
+            if changed {
+                let label = if imported.len() == 1 {
+                    "import audio instrument"
+                } else {
+                    "import audio instruments"
+                };
+                self.record_module_undo_labeled(before, label);
+            }
+        }
+        if overflow > 0 {
+            errors.push(format!(
+                "{overflow} file(s) skipped: all 128 instruments are in use"
+            ));
+        }
+        if let Some(parent) = last_dir {
+            if !parent.as_os_str().is_empty() {
+                self.last_dir = parent;
+            }
+        }
+        if let Some(&(slot, _, _)) = imported.last() {
+            self.selected_instrument_group = group_idx;
+            self.instrument_sel = None;
+            self.selected_group = None;
+            self.apply_instrument_selection((slot + 1) as u8);
+            self.selected_sample = 0;
+            self.wave_sel = None;
+            self.env_point_sel = None;
+            self.selected_field = None;
+            self.num_edit = None;
+            self.ensure_instrument_scroll();
+        }
+        self.show_import_as_new_report(&imported, errors, notices, group_name_out.as_deref());
+    }
+
+    /// Import multiple audio files as additional samples in the currently
+    /// selected instrument (Ctrl+I multi-selection in the audio browser).
+    pub fn import_samples_into_current(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let last_dir = paths
+            .last()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+        let (loaded, mut errors) = Self::decode_audio_import_paths(&paths);
+        if loaded.is_empty() {
+            let mut lines = Vec::new();
+            for error in errors {
+                lines.extend(wrap_text(&error, 62));
+            }
+            self.dialog = Some(Dialog::Message {
+                title: "Import failed".into(),
+                lines,
+                error: true,
+            });
+            return;
+        }
+        let ins_idx = (self.selected_instrument.max(1) - 1) as usize;
+        let mut imported = 0usize;
+        let mut skipped = 0usize;
+        let mut last_sample_idx = 0usize;
+        let mut before_done = false;
+        {
+            let mut eng = self.lock();
+            if ins_idx >= eng.module.instruments.len() {
+                drop(eng);
+                self.dialog = Some(Dialog::Message {
+                    title: "Import failed".into(),
+                    lines: vec!["Selected instrument slot does not exist.".into()],
+                    error: true,
+                });
+                return;
+            }
+            let before = eng.module.clone();
+            let mut changed = false;
+            {
+                let ins = &mut eng.module.instruments[ins_idx];
+                for (_path, stem, sample) in loaded {
+                    if ins.samples.len() >= MAX_SAMPLES_PER_INSTRUMENT {
+                        skipped += 1;
+                        continue;
+                    }
+                    let next_idx = ins.samples.len();
+                    if ins.add_sample(sample).is_some() {
+                        if next_idx == 0 {
+                            ins.sample_map = [0; 96];
+                            if ins.name.is_empty() {
+                                ins.name = stem.chars().take(22).collect();
+                            }
+                        }
+                        last_sample_idx = next_idx;
+                        imported += 1;
+                        changed = true;
+                    } else {
+                        skipped += 1;
+                    }
+                }
+            }
+            if changed {
+                eng.module.modified = true;
+                before_done = true;
+            }
+            drop(eng);
+            if before_done {
+                self.record_module_undo_labeled(
+                    before,
+                    if imported == 1 {
+                        "import sample"
+                    } else {
+                        "import samples"
+                    },
+                );
+            }
+        }
+        if skipped > 0 {
+            errors.push(format!(
+                "{skipped} file(s) skipped: this instrument already has the maximum of 16 samples"
+            ));
+        }
+        if let Some(parent) = last_dir {
+            if !parent.as_os_str().is_empty() {
+                self.last_dir = parent;
+            }
+        }
+        if imported > 0 {
+            self.selected_sample = last_sample_idx;
+            self.wave_sel = None;
+            self.selected_field = None;
+            self.num_edit = None;
+            self.set_status(format!(
+                "Imported {} audio file(s) as sample(s) in instrument {:02X}",
+                imported,
+                ins_idx + 1
+            ));
+        }
+        if !errors.is_empty() {
+            let mut lines = Vec::new();
+            if imported > 0 {
+                lines.push(format!(
+                    "Imported {} audio file(s) into instrument {:02X}.",
+                    imported,
+                    ins_idx + 1
+                ));
+            }
+            for error in errors {
+                lines.extend(wrap_text(&error, 62));
+            }
+            self.dialog = Some(Dialog::Message {
+                title: if imported == 0 {
+                    "Import failed".into()
+                } else {
+                    "Some files skipped".into()
+                },
+                lines,
+                error: imported == 0,
+            });
+        }
+    }
+
     pub fn import_sample_from(&mut self, path: PathBuf) {
-        let wav_data = match wav::load_wav_file(&path) {
-            Ok(w) => w,
+        let audio = match audiofile::load_audio_file(&path) {
+            Ok(a) => a,
             Err(e) => {
                 self.dialog = Some(Dialog::Message {
                     title: "Import failed".into(),
@@ -520,7 +1084,7 @@ impl App {
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "Sample".into());
-        let new_sample = wav::wav_to_sample(&wav_data, &stem);
+        let new_sample = audiofile::audio_to_sample(&audio, &stem);
         let frames = new_sample.data.len();
         let ins_idx = (self.selected_instrument - 1) as usize;
         let mut failed = false;
@@ -832,7 +1396,7 @@ impl App {
     }
 
     /// Pick an empty instrument slot (the current one when it is already
-    /// empty) and open the WAV browser so the import creates a new instrument.
+    /// empty) and open the audio browser so the import creates a new instrument.
     pub fn open_import_new_instrument(&mut self) {
         let cur = (self.current_instrument_number() - 1) as usize;
         let target = {
@@ -861,8 +1425,12 @@ impl App {
                 self.num_edit = None;
                 self.ensure_instrument_scroll();
                 self.open_file_browser(FileMode::ImportSample);
+                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                    state.import_as_new = true;
+                    state.filename_focus = false;
+                }
                 self.set_status(format!(
-                    "Import WAV as new instrument {:02X} - choose a WAV file",
+                    "Import audio as new instrument {:02X} - select one or more WAV, MP3 or FLAC files",
                     idx + 1
                 ));
             }

@@ -218,31 +218,31 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
   `LoomTrak-*-linux-aarch64.tar.gz`; the GUI defaults to `--scale 1` (960×540)
   on ARM64, pass `--scale 2` for FullHD.
 - **File formats:** XM 1.04 load/save, ProTracker MOD load and 4-channel export,
-  native `.loomtrak` projects (XM data + arranger matrix), WAV import and
-  render. Details and limits are in the [Reference](REFERENCE.md).
+  native `.loomtrak` projects (XM data + arranger matrix), WAV/MP3/FLAC audio
+  import and WAV render. Details and limits are in the [Reference](REFERENCE.md).
 
 ---
 
 ## Testing
 
 ```bash
-cargo test               # 234 tests: 129 library unit + 105 UI integration
+cargo test               # 248 tests: 135 library unit + 113 UI integration
 cargo test --release
 cargo build --release
 ```
 
-The suite covers XM/MOD/WAV parsers and round-trips, S3M/IT import (synthetic
+The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT import (synthetic
 modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
 machinery (loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
-playback, pattern editing and block operations, playback follow, dual-engine
+playback, pattern editing/block operations and the Pattern chord-type drop-up menu, playback follow, dual-engine
 toggle, FX Assist mapping and UI flow (including GRID context and
 non-destructive draft preview), instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided
 tutorial, contextual help topics/maps/dialog `?`/navigation, clickable map/legend detail pages, keyboard drill-down/back, clicked-tab F1 targeting and dialog TAB HELP origin switching, visualizer FFT/
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
-import notes dialog, colour theme presets/cycle/top-bar button/palette remap,
+import notes dialog, colour theme presets/cycle/top-bar dropdown/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),
-GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence, FX badges/FX Assist Apply Next/FX transforms, non-destructive FX preview AUTO/TEST/Space, double-click clear, column-edit state reset, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, and default procedural drum kits,
+GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist Apply Next/FX transforms, non-destructive FX preview AUTO/TEST/Space, double-click clear, column-edit state reset, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, and default procedural drum kits,
 golden-pixel and deterministic-audio regression smoke checks, interactive
 scrollbars, mixer volume/master scaling and fader drag/reset, Launchkey
 mapping/LED feedback, background WAV export progress/cancel, aspect-fit mouse

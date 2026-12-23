@@ -808,18 +808,17 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         0,
         Action::ToggleChordMode,
     );
-    x += 46;
     pat_toolbar_button(
         f,
         spots,
-        x,
-        62,
+        PAT_CHORD_TYPE_BTN_X,
+        PAT_CHORD_TYPE_BTN_W,
         app.chord_name(),
-        app.chord_mode,
+        app.chord_mode || app.chord_type_menu_open,
         0,
-        Action::CycleChordType,
+        Action::ChordTypeMenu,
     );
-    x += 66;
+    x = PAT_CHORD_TYPE_BTN_X + PAT_CHORD_TYPE_BTN_W + 4;
     let edit_label = if app.edit_mode { "EDIT ON" } else { "EDIT OFF" };
     pat_toolbar_button(
         f,
@@ -875,4 +874,49 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
     };
     let max_chars = ((MAIN_W - sel_x - 2) / 8).max(1) as usize;
     f.text_lim(sel_x, y + 1, &sel_txt, DGRAY, max_chars);
+    if app.chord_type_menu_open {
+        draw_chord_type_menu(f, app, spots);
+    }
+}
+
+fn draw_chord_type_menu(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {
+    let (x, y, w, h) = pat_chord_menu_rect();
+    f.fill(x + 2, y + 2, w, h, 0x000004);
+    f.fill(x, y, w, h, 0x00081A);
+    f.rect(x, y, w, h, WHITE);
+    f.fill(x + 1, y + 1, w - 2, PAT_CHORD_MENU_HEADER_H - 1, PANEL_HEAD);
+    f.text(x + 6, y + 4, "CHORD TYPE", YELLOW);
+    for (idx, (name, _)) in CHORD_TYPES.iter().enumerate() {
+        let (rx, ry, rw, rh) = pat_chord_menu_item_rect(idx);
+        let hovered = app.chord_type_menu_hover == Some(idx);
+        let selected = app.chord_type % CHORD_TYPES.len() == idx;
+        let bg = if hovered {
+            0x1B4076
+        } else if selected {
+            0x1B2A55
+        } else {
+            0x000818
+        };
+        let border = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else {
+            PANEL_LINE_DIM
+        };
+        let fg = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else {
+            LGRAY
+        };
+        f.fill(rx, ry, rw, rh - 1, bg);
+        f.rect(rx, ry, rw, rh - 1, border);
+        if selected {
+            f.text(rx + 4, ry + 3, "*", YELLOW);
+        }
+        f.text_lim(rx + 14, ry + 3, name, fg, ((rw - 18) / 8) as usize);
+        spot(spots, rx, ry, rw, rh, Action::ChordTypeSelect(idx));
+    }
 }

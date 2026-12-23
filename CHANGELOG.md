@@ -4,6 +4,79 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.6 — 2026-12-24
+
+- **Drag & drop audio instruments (WAV, MP3, FLAC):** drop one or more
+  `.wav`/`.wave`, `.mp3` or `.flac` files (or a folder of supported audio
+  files) from Finder, File Explorer or a Linux file manager onto the LoomTrak
+  window to add them directly as new instruments. MP3 (MPEG Layer III,
+  including ID3 tags and LAME gapless metadata) is decoded by the pure-Rust
+  MIT/Apache-2.0 `sori-mp3-dec` crate; FLAC by the pure-Rust Apache-2.0
+  `claxon` crate; WAV uses the local RIFF parser. Stereo is downmixed to mono
+  and decoded audio is capped at the tracker sample limit. The selected slot is
+  used first when empty, then free slots in order; each file becomes a
+  one-sample instrument mapped to all notes and named from its filename. A
+  multi-file drop opens a prompt: **SEPARATELY (S/Enter)** imports each file
+  on its own, **GROUPED (G)** also creates a sidebar instrument group named
+  after the source folder (contiguous free slots required, with the same
+  fallback notice), and **CANCEL (Esc)** cancels; the batch is one undoable
+  edit, invalid/unsupported files are listed in a dialog, and dropped audio is
+  copied into the module and embedded in `.loomtrak` projects (and XM saves),
+  so projects stay self-contained without the original files. Native drop
+  backends: X11 XDND overlay registered as the
+  top-level window's `XdndProxy` for GTK/Nemo/Qt compatibility, Windows
+  `WM_DROPFILES`, macOS `NSDraggingDestination` (Wayland-native minifb sessions
+  currently have no external drop hook).
+- **Audio import everywhere + multi-select/grouping:** the sample Import
+  browser (`Ctrl+I`, Sample `Import...` button and Add Instrument → `IMPORT
+  AUDIO AS NEW INSTRUMENT`) now lists `.wav`/`.wave`, `.mp3` and `.flac` files.
+  In the Import Audio browser, click selects, Ctrl-click toggles, Shift-click
+  selects a range, Space toggles the current row, and Ctrl+A marks every audio
+  file; Enter or Import confirms all marked files. Add Instrument import
+  creates one new instrument per selected file and offers a `GROUP IMPORTED`
+  toggle (`G`): when enabled, imported instruments are placed in a sidebar
+  instrument group named after the folder (contiguous free slots required,
+  with a notice if grouping cannot be applied), in one undoable step. Ctrl+I /
+  Sample import multi-selection adds all marked files as samples to the
+  current instrument. Only permissive MIT/Apache-2.0 dependencies were added
+  (`sori-mp3-dec`/`sori-mp3-core`, `claxon`).
+- **Delete instrument shortcut:** pressing `Del` with an instrument selected
+  in the sidebar INSTRUMENTS list now opens the same removal confirmation as
+  the `-` button. Clicking the list focuses it on any screen; clicking
+  elsewhere returns Delete to the active editor. On the Instrument screen
+  (`F3`) it also works without clicking the list when no envelope point is
+  selected (a selected envelope point still receives Delete first).
+- **Theme dropdown:** clicking the top-bar **THEME** button now opens a popup
+  listing all eight colour presets right below it (current preset marked with
+  `*`, hover highlight) instead of cycling one preset per click. Choose with a
+  click or `Up`/`Down` + `Enter`; `Esc` or clicking outside closes it, and
+  `Ctrl+Shift+T` still cycles quickly. Selecting a preset applies and persists
+  it immediately and closes the popup.
+- **Pattern chord-type drop-up:** clicking the chord-type button in the Pattern
+  toolbar (showing `MAJOR`, `MINOR`, `DIM`, `SUS4`, `SUS2`, `MIN7`, `MAJ7` or
+  `OCTAVE`) now opens a drop-up menu above the toolbar with all eight types and
+  the current type marked `*`, instead of cycling one type per click. Hover
+  highlights a row; clicking selects it and closes the menu. `Up`/`Down` +
+  `Enter`, `Esc`, clicking outside, and switching tabs are handled like the
+  other dropdowns; `Ctrl+Shift+H` still cycles quickly.
+- **Scale dropdowns:** clicking the **SCALE** value in the GRID note & scale
+  picker (or the scale button in Live Jam) now opens a dropdown list of all six
+  scales with the current scale highlighted, instead of stepping/cycling one at
+  a time. Hovering highlights a row; clicking selects it and closes the menu
+  (GRID keeps the note picker open so notes update immediately; Jam applies the
+  scale immediately). In Jam, `Up`/`Down` + `Enter` navigate the menu, `Esc` or
+  clicking outside closes it, and `v`/`^` on the button shows its state.
+- **Docs, help and tests:** contextual help, User Guide, Reference and README
+  updated for the theme/scale/chord-type dropdowns, audio import/drops, and
+  multi-select/grouped imports; UI tests cover opening/hovering/selecting/
+  toggling/closing dropdowns, dropping WAV/MP3/FLAC files (and folders) into
+  instruments with self-contained `.loomtrak` persistence, importing MP3/FLAC
+  through the file browser, multi-select imports with grouping, sample-batch
+  import, multi-file drop grouped/separately/cancel prompt, and fragmented-slot
+  grouping notices; library tests decode generated MP3/FLAC fixtures,
+  ID3-prefixed FLAC and reject corrupt files; unit tests cover `text/uri-list`
+  parsing. Suite: **248 tests (135 library + 113 UI)**.
+
 ## v0.9.5 — 2026-12-23
 
 - **Interactive F1 contextual help:** map pins and numbered guide rows in the

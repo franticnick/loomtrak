@@ -93,7 +93,7 @@ Visualizer.
 **Dialogs:**
 
 - File dialogs: Open module, Save XM, Save `.loomtrak` project, Export WAV,
-  Export MOD, Import WAV; Save/Export dialogs include **Load Song** / `F9` to
+  Export MOD, Import audio (WAV/MP3/FLAC); Save/Export dialogs include **Load Song** / `F9` to
   switch to Open mode in the same dialog
 - FX Assist
 - Pattern Tools
@@ -101,7 +101,7 @@ Visualizer.
 - Exporting WAV progress dialog
 - Lane Source picker
 - GRID instrument picker and GRID generator dialog (use the GRID help topic)
-- Add Instrument chooser (new blank, WAV, Starter Kit, drum kits)
+- Add Instrument chooser (new blank, audio, Starter Kit, drum kits)
 - Song / Songs in Folder dialog (Open/New/Save/Save As/Project/Export + folder list)
 - Song Info
 - Audio Monitor & Limiter
@@ -132,8 +132,8 @@ It collects:
 - Piano key mapping and volume-column commands;
 - Effect letters and parameter examples;
 - Window/resize, sidebar, engine/export and file/CLI reminders;
-- The top-bar **THEME** button (and `Ctrl+Shift+T` anywhere) cycles the eight
-  built-in colour palette presets.
+- The top-bar **THEME** button opens a dropdown to choose among the eight
+  built-in colour palette presets (`Ctrl+Shift+T` anywhere still cycles).
 
 `F1` on the MANUAL screen explains the MANUAL screen itself with the
 contextual overlay, and `Ctrl+T` opens the tutorial from there.
@@ -153,7 +153,7 @@ you can return with `Ctrl+T` after trying something in an editor.
 | 3 | Enter notes in Pattern | Piano keys, edit step, row insert/delete, EDIT vs REC, chord/toolbar | Pattern |
 | 4 | Blocks, copy and transpose | Block selection, copy scopes, track copy/paste, Pattern Tools, transpose | Pattern |
 | 5 | FX Assist: no hex typing | Effect picker, sliders, chips, presets, apply/apply-next | Pattern |
-| 6 | Instruments and samples | Envelopes, sample editor, Starter Kit, Sound Lab, WAV import | Instrument |
+| 6 | Instruments and samples | Envelopes, sample editor, Starter Kit, Sound Lab, audio import | Instrument |
 | 7 | Orders and the Arranger | Order list, song settings, Song Arranger lanes and To Pat | Matrix |
 | 8 | Live Jam and the mixer | Clip queue/launch, scale lock, mixer faders and MSTR | Jam |
 | 9 | Files, projects and export | Open/save, song title dialog, `.loomtrak` projects, MOD/WAV export, Song Info | Orders |
