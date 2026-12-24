@@ -299,6 +299,9 @@ pub enum Action {
     PlayPattern,
     PlayFromCursor,
     PlaySelection,
+    /// Toggle the Loop? checkbox on the pattern selection frame (arms F5 to
+    /// loop-preview the selected rows/channels only).
+    ToggleSelectionLoop,
     Stop,
     PauseResume,
     ToggleRecord,
@@ -995,6 +998,19 @@ impl GridSelection {
     }
 }
 
+/// Visible screen-space geometry of the pattern selection frame and its
+/// bottom-right Loop? checkbox, shared by rendering and mouse hit-testing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PatternSelectionFrame {
+    /// Frame rectangle `(x, y, w, h)` clipped to the visible pattern grid.
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    /// Loop? toggle box `(x, y, w, h)` anchored inside the frame.
+    pub toggle: (i32, i32, i32, i32),
+}
+
 /// Copied GRID beat block: step data (on/off, note, velocity) stored
 /// row-major (`cells[step][col]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1179,6 +1195,9 @@ pub struct App {
     pub follow_playback: bool,
     /// Pattern block selection and clipboard.
     pub pattern_sel: Option<PatternSelection>,
+    /// Loop? checkbox on the selection frame: when checked, F5 loop-previews
+    /// the selected rows/channels (unselected channels stay silent).
+    pub pattern_sel_loop: bool,
     pub pattern_clip: Option<PatternClip>,
     /// Selected channel-group header in the Pattern editor, if any.
     pub selected_group: Option<usize>,
@@ -1287,6 +1306,9 @@ pub struct App {
     /// Active left-button drag selecting a rectangular pattern block.
     pub pattern_drag_active: bool,
     pub pattern_drag_moved: bool,
+    /// True while the drag started on the row-number gutter and selects whole
+    /// lines across every channel.
+    pub pattern_row_drag: bool,
     /// SAMPLE MAP mouse gesture (click cycles one cell; drag paints selected sample).
     pub map_drag_active: bool,
     pub map_drag_start: usize,
@@ -1415,6 +1437,7 @@ impl App {
             side_instr_scroll: 0,
             follow_playback: true,
             pattern_sel: None,
+            pattern_sel_loop: false,
             pattern_clip: None,
             selected_group: None,
             selected_instrument_group: None,
@@ -1477,6 +1500,7 @@ impl App {
             mouse_prev_right_down: false,
             pattern_drag_active: false,
             pattern_drag_moved: false,
+            pattern_row_drag: false,
             map_drag_active: false,
             map_drag_start: 0,
             map_drag_last: 0,
@@ -1850,6 +1874,70 @@ impl App {
     }
 
     // ---- Selection helpers -------------------------------------------------
+
+    /// Visible screen-space frame rect and Loop? toggle for the current
+    /// pattern block selection, clipped to the shown rows/channels. Returns
+    /// `None` when there is no selection or it is scrolled out of view.
+    pub fn pattern_selection_frame(&self, module: &Module) -> Option<PatternSelectionFrame> {
+        if self.screen != Screen::Pattern {
+            return None;
+        }
+        let sel = self.pattern_sel?;
+        let pat_idx = self.current_pattern_index(module);
+        let rows = module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(0);
+        if rows == 0 {
+            return None;
+        }
+        let (r0, mut r1, c0, c1) = sel.bounds();
+        if r0 >= rows {
+            return None;
+        }
+        r1 = r1.min(rows - 1);
+        let lanes = module.pattern_lanes();
+        let mut slot_min: Option<usize> = None;
+        let mut slot_max: Option<usize> = None;
+        for slot in 0..PAT_VISIBLE_CHANNELS {
+            let Some(lane) = lanes.get(self.scroll_channel + slot).copied() else {
+                break;
+            };
+            if let PatternLane::Channel(ch) = lane {
+                if ch >= c0 && ch <= c1 {
+                    slot_min.get_or_insert(slot);
+                    slot_max = Some(slot);
+                }
+            }
+        }
+        let (slot_min, slot_max) = (slot_min?, slot_max?);
+        let grid_top = PAT_ROWS_Y;
+        let grid_bottom = PAT_ROWS_Y + PAT_VISIBLE_ROWS as i32 * PAT_ROW_H;
+        let view_top = self.pattern_view_top_row();
+        let row_px = self.pattern_scroll_offset();
+        let raw_y0 = PAT_ROWS_Y + (r0 as i32 - view_top) * PAT_ROW_H - row_px;
+        let raw_y1 = PAT_ROWS_Y + (r1 as i32 + 1 - view_top) * PAT_ROW_H - row_px;
+        let y0 = raw_y0.max(grid_top);
+        let y1 = raw_y1.min(grid_bottom);
+        if y1 <= y0 {
+            return None;
+        }
+        let x = PAT_GUTTER + slot_min as i32 * PAT_CELL_W - 1;
+        let w = (slot_max - slot_min + 1) as i32 * PAT_CELL_W;
+        let h = y1 - y0;
+        // Loop? box anchored inside the frame's bottom-right corner.
+        const BOX_W: i32 = 60;
+        const BOX_H: i32 = 12;
+        let bx = (x + w - BOX_W - 4).max(x + 1);
+        let by = (y0 + h - BOX_H - 2)
+            .max(y0)
+            .min(grid_bottom - BOX_H)
+            .max(grid_top);
+        Some(PatternSelectionFrame {
+            x,
+            y: y0,
+            w,
+            h,
+            toggle: (bx, by, BOX_W, BOX_H),
+        })
+    }
 
     // ---- Pattern editing ---------------------------------------------------
 

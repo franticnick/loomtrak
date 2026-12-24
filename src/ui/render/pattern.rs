@@ -711,8 +711,38 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         PAT_VISIBLE_ROWS,
         app.scroll_row,
     );
+    draw_pattern_selection_frame(f, app, module, spots);
     draw_pattern_toolbar(f, app, spots);
     draw_pattern_channel_bar(f, app, module);
+}
+
+/// Outline the selected pattern block and draw its bottom-right Loop?
+/// checkbox. Checking it arms F5 to loop the selected rows/channels only.
+fn draw_pattern_selection_frame(
+    f: &mut Frame,
+    app: &App,
+    module: &Module,
+    spots: &mut Vec<Hotspot>,
+) {
+    let Some(frame) = app.pattern_selection_frame(module) else {
+        return;
+    };
+    let armed = app.pattern_sel_loop;
+    let col = if armed { YELLOW } else { WHITE };
+    f.rect(frame.x, frame.y, frame.w, frame.h, col);
+
+    let (bx, by, bw, bh) = frame.toggle;
+    f.fill(bx, by, bw, bh, if armed { 0x1B2A55 } else { 0x000A1A });
+    f.rect(bx, by, bw, bh, col);
+    f.text(bx + 4, by + 2, "Loop?", if armed { YELLOW } else { WHITE });
+    let cx = bx + 47;
+    let cy = by + 2;
+    f.rect(cx, cy, 8, 8, if armed { YELLOW } else { LGRAY });
+    if armed {
+        f.line(cx + 1, cy + 1, cx + 6, cy + 6, YELLOW);
+        f.line(cx + 6, cy + 1, cx + 1, cy + 6, YELLOW);
+    }
+    spot(spots, bx, by, bw, bh, Action::ToggleSelectionLoop);
 }
 
 pub(super) fn pat_toolbar_button(

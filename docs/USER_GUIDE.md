@@ -166,7 +166,7 @@ screen or dialog you are looking at instead of dumping a generic key list.
 
 | Key / mouse | Action |
 |---|---|
-| `F5` | Play song from order 0 (or from selected order using Orders screen) |
+| `Space` / `F5` | Play song from order 0 (or from selected order using Orders screen); on Pattern with a block selected and its `Loop?` checkbox ticked, loop-preview only that block |
 | `F6` | Loop the current pattern |
 | `F7` | Play from the cursor's order and row |
 | `F8` | Stop (clears pause) |
@@ -202,8 +202,8 @@ press `Ctrl+F` to re-enable it.
 
 ### Entering notes
 
-- **`Space`** toggles **EDIT** mode (step entry / pattern editing) and **JAZZ**
-  mode (keys audition only). LoomTrak starts in **JAZZ** with **REC** off, so
+- **`Ctrl+Space`** toggles **EDIT** mode (step entry / pattern editing) and **JAZZ**
+  mode (keys audition only). Plain **`Space`** plays like `F5`. LoomTrak starts in **JAZZ** with **REC** off, so
   MIDI and piano keys only audition until you explicitly enable EDIT or REC.
 - **EDIT vs REC — two distinct modes:**
   - **EDIT ON** (amber border, toolbar `EDIT ON`, status `EDIT`): when playback
@@ -215,7 +215,7 @@ press `Ctrl+F` to re-enable it.
     selected channel (regardless of cursor column). When stopped, REC waits for
     playback; if EDIT is also on, stop-step entry still works.
   - If EDIT is on during playback but REC is off, trying to play keys shows
-    “Playback: keys audition only - press REC to record live”. Press Space or
+    “Playback: keys audition only - press REC to record live”. Press Ctrl+Space or
     the toolbar `EDIT` button to leave EDIT; press `Ctrl+R`, `REC`, or the
     Launchkey Record button to arm live recording.
 - Piano rows:
@@ -287,7 +287,7 @@ modes without remembering every shortcut:
 ```
 
 - **`TOOLS`** opens Pattern Tools (`Ctrl+P`).
-- **`EDIT ON/OFF`** toggles step-edit mode (`Space`); amber means EDIT, red means REC.
+- **`EDIT ON/OFF`** toggles step-edit mode (`Ctrl+Space`); amber means EDIT, red means REC.
 - **`STEP -/+`** decreases/increases the edit step.
 - **`WRAP`** toggles advancing into the next order/pattern at the row boundary
   (`Ctrl+W`).
@@ -297,9 +297,19 @@ modes without remembering every shortcut:
   `MAJOR`, `OCTAVE`) opens a drop-up list of all eight chord types above the
   toolbar (click a row, or `Up`/`Down` + `Enter`; `Esc` or clicking outside
   closes). `Ctrl+Shift+H` still cycles quickly.
+- Selecting a block frames it in white (yellow while armed) and shows a
+  **`Loop?`** checkbox at the bottom-right of the frame. Tick it and press
+  **`F5`** to play just that selected region in a loop; only the selected
+  channels are audible (unselected channels stay silent). Clicking or dragging
+  the hexadecimal row numbers on the left selects whole lines across **all
+  channels**; the same `Loop?` + `F5` then loops those selected rows with every
+  channel audible. Click the checkbox again to return `F5` to normal song
+  playback; unchecking while that selection loop is playing stops it
+  immediately. Clearing the selection also resets `Loop?` and stops its loop.
 - **`PLAY SEL`** or **right-click inside the pattern grid** loop-previews only
-  the selected rows and channels (other channels are filtered from the audio;
-  `F8`/STOP ends it). **`SEL`** shows the current selection size (or `SEL --`).
+  the selected rows and channels (block selections filter other channels from
+  the audio; row-number line selections include all channels; `F8`/STOP ends
+  it). **`SEL`** shows the current selection size (or `SEL --`).
 
 ### Pattern Tools (`Ctrl+P`)
 
@@ -433,7 +443,7 @@ Start/Stop real-time messages (firmware 1.2+) are handled too.
 | `Ctrl+1`–`Ctrl+9` / `Ctrl+0` | Set edit step 1–9 / 0 rows |
 | `Ctrl+-` / `Ctrl+=` | Decrease / increase edit step (0–64) |
 | `Ctrl+R` or top-bar `REC` | Arm / disarm live recording while playing (red border) |
-| `Space` or toolbar `EDIT` | Toggle EDIT (amber border, stopped step entry) / JAZZ (audition) |
+| `Ctrl+Space` or toolbar `EDIT` | Toggle EDIT (amber border, stopped step entry) / JAZZ (audition) |
 | `Ctrl+P` or `TOOLS` button | Open Pattern Tools (fill, reverse, fade, echo, log interp) |
 | `Ctrl+W` or `WRAP` button | Toggle pattern wrap into next order/pattern |
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode / cycle chord type |
@@ -441,7 +451,7 @@ Start/Stop real-time messages (firmware 1.2+) are handled too.
 | `Ctrl+Shift+F` | Cycle copy scope: `ALL` → `NOTE+INS` → `NOTE` |
 | Hex `0-9 A-F` | Edit instrument, volume-range digits, effect parameter digits |
 | Effect letters (`0-9 A-H K L P R T X`) | Write effect command in the effect column |
-| `Space` | Toggle EDIT/JAZZ |
+| `Ctrl+Space` | Toggle EDIT/JAZZ |
 
 In the volume column, `0`–`4` followed by a hex digit sets volume `00`–`40`.
 Command letters are also accepted there: `D/U` volume slide, `F/G` fine volume
@@ -490,7 +500,7 @@ mixer buses.
   group lane has a segmented LED meter track; while the song plays it lights
   with the aggregate level of the group's unmuted members and gently brightens
   the lane and header.
-- **When a group header is selected:** `Enter`/`Space` toggles collapse/expand,
+- **When a group header is selected:** `Enter` toggles collapse/expand,
   `R` opens the rename prompt, `Delete`/`Backspace` ungroups (the channels and
   their pattern data stay), and `Esc` clears the selection. `Ctrl+Shift+G`
   toggles the selected group or the group under the cursor from anywhere.
@@ -1358,7 +1368,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 ### A. Make your first edit in 60 seconds
 
 1. Launch LoomTrak (demo loads), press `F5` to hear it, `F8` to stop.
-2. Press `F2` to open Pattern. Ensure status shows **EDIT** (`Space`).
+2. Press `F2` to open Pattern. Ensure status shows **EDIT** (`Ctrl+Space`).
 3. Move to an empty row with arrows, press `Z` to write a C-4 note.
 4. Press `Enter` on that cell to open FX Assist, pick `4 Vibrato`, click
    **Classic**, press `Enter` to insert.

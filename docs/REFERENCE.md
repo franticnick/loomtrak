@@ -112,7 +112,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `F2` / `F3` / `F4` / `Shift+F5` / `F12` | Pattern editor / Instrument editor / Sample editor / GRID step sequencer / Orders & song settings |
 | `Ctrl+J` or the `JAM` tab | Live Jam clip launcher |
 | `Ctrl+K` or the `VIS` tab | Visualizer: per-channel scopes (click = mute), 40-band spectrum analyzer, stereo vectorscope/correlation; click the deck `SCOPE` box to flip it to a mini spectrum |
-| `F5` / `F6` / `F7` / `F8` | Play song / Play pattern / Play from cursor order+row / Stop |
+| `Space` / `F5` / `F6` / `F7` / `F8` | Play song (or loop the selected block when its `Loop?` checkbox is ticked; `Space` mirrors `F5` on Pattern/Arranger/Visualizer) / Play pattern / Play from cursor order+row / Stop |
 | `P` or `Pause`, or top-bar `PAUSE`/`RESUME` | Pause / resume playback in place (position, row, tick, envelopes and sample offsets freeze; audio goes silent until resumed) |
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
 | Click the song title in the top bar | Open the **Song / Songs in Folder** dialog (also for unsaved songs): **OPEN...** (`O`), **NEW SONG** (`N`), **SAVE** (`S`), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`), **PAT WAV** (`T`), plus the sorted folder song list (click a row or press Enter to load; unsaved songs still list the last folder; same auto-play/unsaved rules); **INFO**/`I` opens Song Info |
@@ -133,7 +133,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+P` | Open Pattern Tools (on the Pattern screen) |
 | `Ctrl+W` | Toggle pattern wrap into the next order/pattern (on the Pattern screen) |
 | `Ctrl+G` | Create a channel group from the selected channel block (or cursor channel) on Pattern; on Instrument (or with a sidebar instrument range) create an instrument group |
-| `Ctrl+Shift+G` | Collapse/expand the selected/current channel or instrument group (also click a group header arrow, or `Enter`/`Space` when a group header is selected) |
+| `Ctrl+Shift+G` | Collapse/expand the selected/current channel or instrument group (also click a group header arrow, or `Enter` when a channel group header is selected; `Enter`/`Space` on an Instrument group header) |
 | `Shift+click` instrument row | Extend the sidebar instrument selection range from the current anchor for instrument grouping |
 | `Ctrl+T` | Open the Guided Tutorial (LoomTrak Academy); remembers the last lesson |
 | `Ctrl+Shift+M` or the `MATRIX` tab | Open the Song Arranger / channel-lane matrix |
@@ -372,7 +372,8 @@ applies to subsequently triggered notes and pattern effects.
 
 | Key | Action |
 |---|---|
-| `Space` | Toggle EDIT (step entry; amber border) / JAZZ audition (starts OFF); tool bar `EDIT` button mirrors it |
+| `Space` | Play song like `F5` (including armed selection loop / GRID page preview on GRID) |
+| `Ctrl+Space` | Toggle EDIT (step entry; amber border) / JAZZ audition (starts OFF); tool bar `EDIT` button mirrors it |
 | `Enter` | Open **FX Assist** for the cursor cell (effect picker + parameter editor) |
 | `Ctrl+1`–`Ctrl+9` / `Ctrl+0` | Set edit step 1–9 / 0 rows (0 = stay on row) |
 | `Ctrl+-` / `Ctrl+=` | Decrease / increase edit step (0–64) |
@@ -385,7 +386,9 @@ applies to subsequently triggered notes and pattern effects.
 | Arrow keys | Move row and cell cursor; Left/Right walks every digit |
 | Click a pattern cell (stopped or paused) | Audition that channel's note through the pattern engine with the cell's volume column, effect/parameter, envelopes, auto-vibrato and mixer levels; only that channel is audible, the row is held (no retrigger/advance) and the preview auto-stops after about 1.3s. Missing instrument numbers inherit the channel's last instrument above the row (or the selected sidebar instrument); tone portamento glides from the previous note. Clicking an empty/effect-only cell stops it; switching tabs or starting playback stops it. During active playback a click only selects (never interrupts) |
 | Mouse drag in grid | Select a rectangular block (press, drag across rows/channels, release; drag above/below edges to auto-scroll; `Shift+click` extends) |
+| Click/drag row numbers (`00x` gutter) | Select whole lines across all channels (single click selects one line; vertical drag selects a row range; click/drag above/below auto-scrolls) |
 | `PLAY SEL` / right-click in grid | Loop-preview only the selected rows/channels (other channels filtered; `F8`/STOP ends) |
+| Selection frame `Loop?` checkbox + `F5` | The selection gets a frame with a `Loop?` checkbox (bottom-right); tick it and `F5` loops the selected rows/channels (cell-block selections filter other channels; whole-line row selections play all channels; `F8`/STOP ends). Unchecking while that loop is sounding stops it immediately; clearing the selection resets the checkbox and stops the loop |
 | Click channel header (`CHxx`) | Select the whole channel track (all rows); Shift+click still toggles mute |
 | `Shift+Up/Down`, `Shift+PgUp/PgDn`, `Shift+Home/End` | Extend block selection by rows |
 | `Shift+Left/Right` | Extend block selection by channel |
@@ -442,7 +445,9 @@ last row). Both are undoable with `Ctrl+Z`.
 **Pattern toolbar:** the clickable strip under the rows shows `TOOLS`, edit
 `STEP -/+`, `WRAP`, `REC`, `CP:` copy scope, `CHORD` + chord type, `EDIT`,
 `UNDO`/`REDO`, `PLAY SEL` (loop-preview the selected rows/channels) and the
-current selection size. Clicking the chord-type button (e.g. `MAJOR`,
+current selection size. A selected block is outlined by a frame whose
+bottom-right `Loop?` checkbox arms `F5` to loop-preview that block with only its
+channels audible. Clicking the chord-type button (e.g. `MAJOR`,
 `OCTAVE`) opens a drop-up menu above the toolbar listing all eight types with
 the current type marked `*`; hover highlights a row, clicking selects and closes
 it, `Up`/`Down` + `Enter` navigate, and `Esc`/clicking outside/switching tabs
@@ -1402,7 +1407,7 @@ every byte length and random corruption never panic), XM round-trips (16-bit, 8-
 ping-pong loops, envelopes, sample maps), MOD round-trips/conversions, pattern
 machinery (loops, delays, breaks, jumps, out-of-range `Bxx`), envelope
 sustain/loop, panning/volume effects, ping-pong playback, pattern
-editing/global undo/redo labeled actions/Pattern click audition with FX-envelope processing and stopped/paused gating/Pattern chord-type drop-up menu/WAV MP3 FLAC decode and drag-drop/import-browser decoding with `.loomtrak` embedding, import-browser multi-select/range/Ctrl+A/Space toggling, GROUP IMPORTED sidebar grouping and notice, multi-file drop grouped/separately/cancel prompt, multi-sample batch import, mouse block selection/edge auto-scroll/channel-header track selection/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, external audio drag/drop import into new instruments with self-contained `.loomtrak` round-trip, `text/uri-list` parsing, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist GRID context/Apply Next/FX transforms, non-destructive FX preview override/AUTO/TEST/Space, click-select vs double-click clear, column extend/detach without channel deletion and column-edit state reset, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
+editing/global undo/redo labeled actions/Pattern click audition with FX-envelope processing and stopped/paused gating/Pattern chord-type drop-up menu/WAV MP3 FLAC decode and drag-drop/import-browser decoding with `.loomtrak` embedding, import-browser multi-select/range/Ctrl+A/Space toggling, GROUP IMPORTED sidebar grouping and notice, multi-file drop grouped/separately/cancel prompt, multi-sample batch import, mouse block selection/edge auto-scroll/channel-header track selection/row-number whole-line selection/block selection frame with Loop? checkbox and F5 loop-preview/channel filtering/all-channel row preview/block selection preview/block copy/paste/transpose/interpolation, sample-map click/paint/MAP ALL, instrument/sample new-duplicate-move workflow, external audio drag/drop import into new instruments with self-contained `.loomtrak` round-trip, `text/uri-list` parsing, GRID non-destructive multi-instrument setup from instrument groups and five procedural drum kits (kick left / cymbal right, separate channels), target start-channel attach with data/group/arranger preservation, vertical row/column step/page editing, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist GRID context/Apply Next/FX transforms, non-destructive FX preview override/AUTO/TEST/Space, click-select vs double-click clear, column extend/detach without channel deletion and column-edit state reset, column instrument picker remapping, active-grid preview and `.loomtrak` GRID/GRDS persistence, sidebar instrument +/- add/remove, single-pattern WAV export, MIDI rescan request, transparent lookahead limiter response/ceiling, audio monitor peak/counters/DSP load/limiter settings, alternating channel-lane shading, beat/bar background bands and eight-channel demo coverage, soft full-width pattern play-row tint, centered continuous follow rotation with neighbouring pattern context/row progress, pause/stop row-line snap and static row-number highlight, playback follow, dual
 engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock and scale dropdown, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation, clicked-tab F1 targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching,

@@ -268,9 +268,75 @@ impl App {
         true
     }
 
+    /// True while the engine is playing the selection-block loop preview (not
+    /// full song/pattern transport, GRID page preview, FX Assist or click
+    /// audition loops).
+    fn selection_preview_loop_active(&self) -> bool {
+        let eng = self.lock();
+        eng.playing
+            && matches!(eng.mode, crate::engine::PlayMode::Pattern)
+            && eng.preview_channels.is_some()
+            && eng.loop_rows.is_some()
+            && !eng.preview_grid_only
+            && !eng.fx_preview_active()
+            && !eng.row_preview_active()
+    }
+
+    /// Stop the active selection-block preview loop, if one owns playback.
+    fn stop_selection_preview_loop_if_active(&mut self) -> bool {
+        if !self.selection_preview_loop_active() {
+            return false;
+        }
+        self.execute_action(Action::Stop);
+        true
+    }
+
+    /// Clear the pattern block selection (and its Loop? state/drag state).
+    /// Stops an active selection preview loop tied to that selection.
+    pub fn clear_pattern_block(&mut self) {
+        self.pattern_sel = None;
+        self.pattern_sel_loop = false;
+        self.pattern_drag_active = false;
+        self.pattern_drag_moved = false;
+        self.pattern_row_drag = false;
+        self.stop_selection_preview_loop_if_active();
+    }
+
     pub fn clear_pattern_selection(&mut self) {
-        if self.pattern_sel.take().is_some() {
+        let had_selection = self.pattern_sel.is_some();
+        self.clear_pattern_block();
+        if had_selection {
             self.set_status("Selection cleared");
+        }
+    }
+
+    /// Toggle the Loop? checkbox on the selection frame. When checked, F5
+    /// plays the selected rows/channels in a loop with only selected channels
+    /// audible. Unchecking while that selection loop is playing stops it
+    /// immediately so it cannot keep repeating under an unchecked box.
+    pub fn toggle_pattern_selection_loop(&mut self) {
+        let Some(sel) = self.pattern_sel else {
+            self.pattern_sel_loop = false;
+            self.set_status("Drag-select a pattern block first");
+            return;
+        };
+        self.pattern_sel_loop = !self.pattern_sel_loop;
+        let (r0, r1, c0, c1) = sel.bounds();
+        if self.pattern_sel_loop {
+            self.set_status(format!(
+                "Selection loop ON: F5 plays rows {:02X}-{:02X}, CH{:02}-CH{:02} in loop",
+                r0,
+                r1,
+                c0 + 1,
+                c1 + 1
+            ));
+        } else {
+            let stopped = self.stop_selection_preview_loop_if_active();
+            self.set_status(if stopped {
+                "Selection loop OFF - stopped"
+            } else {
+                "Selection loop OFF: F5 plays the song"
+            });
         }
     }
 

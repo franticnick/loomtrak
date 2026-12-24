@@ -91,11 +91,11 @@ mode.
 
 | Step | What to do |
 |---|---|
-| 1 | Press **`F5`** to play the demo song — the Pattern view follows the playing order, pattern and row (scrolling pauses follow; **`Ctrl+F`** resumes it). |
+| 1 | Press **`Space`** (or **`F5`**) to play the demo song — the Pattern view follows the playing order, pattern and row (scrolling pauses follow; **`Ctrl+F`** resumes it). |
 | 2 | Press **`P`** or the top-bar **`PAUSE`** button to freeze/resume playback in place. |
 | 3 | Press **`Ctrl+T`** to open **LoomTrak Academy**, 10 interactive lessons with **OPEN …** buttons that jump to the editor being discussed. |
 | 4 | Press **`F1`** (or the top-bar **`? F1`** button) for visual contextual help on whatever is on screen; dialogs also have a **`?`** button. The **`MANUAL`** tab holds the full key reference, or open the written [User Guide](docs/USER_GUIDE.md). |
-| 5 | Press **`F2`** for Pattern, **`Space`** for edit mode, and **`Enter`** on a cell to open **FX Assist** — pick effects and tweak values without memorizing hex. |
+| 5 | Press **`F2`** for Pattern, **`Ctrl+Space`** for edit mode, and **`Enter`** on a cell to open **FX Assist** — pick effects and tweak values without memorizing hex. |
 | 6 | Explore **`F12` Orders**, the **`MATRIX`** Song Arranger (`Ctrl+Shift+M`), and **`JAM`** (`Ctrl+J`) — and try the top-bar **THEME** dropdown or **`Ctrl+Shift+T`** for the eight colour palettes. |
 | 7 | Press **`F10`** to save XM, **`F11`** to export WAV (with a progress dialog and Cancel), **`Ctrl+Shift+S`** to save a native `.loomtrak` project, or **`Ctrl+M`** to export a 4-channel ProTracker MOD. |
 
@@ -150,11 +150,15 @@ mode.
   static key reference.
 - **Pattern editor** — 8 channels × 35 rows at a time (plus toolbar) with a horizontal channel
   scrollbar for up to 32 channels, piano-key entry, key-off, hex editing,
-  edit/keyjazz modes (starts in safe JAZZ/audition; EDIT = step entry when stopped,
+  edit/keyjazz modes (starts in safe JAZZ/audition; `Ctrl+Space` toggles EDIT, `Space` plays like `F5`; EDIT = step entry when stopped,
   REC = live record while playing, with distinct toolbar/border indicators), subtle alternating channel-lane backgrounds, beat-row background bands every 4 rows (slightly stronger on every 16-row bar), per-channel VUs, global undo/redo, automatic centered playback follow that scrolls the pattern stream continuously in pixel steps (dimmed neighbouring patterns above/below keep song loops rotating seamlessly; `Ctrl+F` toggles follow, and scrolling the pattern or clicking an order pauses it until `Ctrl+F` re-enables it),
-  block selection with mouse drag (auto-scrolls at grid edges), clicking a channel
-  header for its whole track, or `Shift+Arrows`; clicking **PLAY SEL** or
-  right-clicking the grid loop-previews only the selected rows/channels.
+  block selection with mouse drag (auto-scrolls at grid edges), clicking/dragging
+  the hexadecimal row numbers for whole lines across all channels, clicking a
+  channel header for its whole track, or `Shift+Arrows`; selections are framed
+  with a bottom-right **Loop?** checkbox — tick it and press **F5** to
+  loop-preview those rows/channels, or click **PLAY SEL** / right-click the grid
+  (cell-block selections keep unselected channels silent; row-line selections
+  play all channels).
   When playback is stopped or paused, clicking a cell auditions that channel's
   note with its volume column, effect/parameter, envelopes and auto-vibrato
   (only that channel; the row is held and the preview auto-stops after about
@@ -177,7 +181,7 @@ mode.
 - **Channel groups (`.loomtrak`)** — group contiguous channels into named,
   collapsible Pattern-editor lanes. Select a channel block (or put the cursor on
   a channel) and press `Ctrl+G`; click a group header to select it and click its
-  arrow (or `Ctrl+Shift+G`, or `Enter`/`Space` when selected) to collapse/expand;
+  arrow (or `Ctrl+Shift+G`, or `Enter` when selected) to collapse/expand;
   `R` renames and `Del` ungroups. Collapsed channels are hidden and cannot be
   edited; navigation skips them. Expanded members are marked with the group's
   accent tint, header stripe and bracket rails, and the group lane shows a live
@@ -636,7 +640,7 @@ src/
                    sample.rs, orders.rs, arranger.rs, grid.rs, jam.rs, sidebar.rs, help.rs, dialogs.rs
     mod.rs         Argument parsing, headless screenshots, resizable minifb event loop, icon setup
 tests/
-  ui_tests.rs    114 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords and chord-type drop-up menu, Starter Kit, Sound Lab, sample-map paint/MAP ALL, pattern-block selection preview, pattern cell click audition with FX and stopped/paused gating, instrument/sample workflow actions, drag/drop WAV/MP3/FLAC audio import with embedded .loomtrak persistence, multi-file drop grouped/separately prompt, audio import-browser decoding and multi-select/grouped instrument import, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help including clicked-tab targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page/sound palette popup hover-preview and drag-undo/note-scale picker with OFF, scale snapping and scale dropdowns/FX badges and FX Assist Apply Next/non-destructive FX preview AUTO-TEST-Space/double-click clear/column-edit state reset, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    117 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords and chord-type drop-up menu, Starter Kit, Sound Lab, sample-map paint/MAP ALL, Space play/Ctrl+Space EDIT keybindings, pattern-block selection frame/Loop? checkbox/F5 loop-preview with channel filtering, row-number whole-line selection previewing all channels, selection preview, pattern cell click audition with FX and stopped/paused gating, instrument/sample workflow actions, drag/drop WAV/MP3/FLAC audio import with embedded .loomtrak persistence, multi-file drop grouped/separately prompt, audio import-browser decoding and multi-select/grouped instrument import, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help including clicked-tab targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page/sound palette popup hover-preview and drag-undo/note-scale picker with OFF, scale snapping and scale dropdowns/FX badges and FX Assist Apply Next/non-destructive FX preview AUTO-TEST-Space/double-click clear/column-edit state reset, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT import open/save flow and import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference

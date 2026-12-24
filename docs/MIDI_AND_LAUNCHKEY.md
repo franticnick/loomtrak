@@ -34,7 +34,7 @@ This guide explains every supported message, mode, mapping and LED color.
    `F4 Sample`, or the generated sound while **Sound Lab** is open).
 4. To write notes:
 
-    - **Step entry:** `F2 Pattern`, press `Space` for **EDIT ON** (amber border),
+    - **Step entry:** `F2 Pattern`, press `Ctrl+Space` for **EDIT ON** (amber border),
       put the cursor in the note column and make sure playback is stopped.
     - **Live record:** press `Ctrl+R` / **REC** (red border), start playback
       (`F5`/`F6`/`F7`), then play. Notes are written at the playing row on the
@@ -139,7 +139,7 @@ This guide explains every supported message, mode, mapping and LED color.
 Requirements:
 
 1. Active screen is **`F2 Pattern`**.
-2. **EDIT ON** (amber border, `Space` or toolbar **EDIT**).
+2. **EDIT ON** (amber border, `Ctrl+Space` or toolbar **EDIT**).
 3. Edit cursor is in the **note column** (`cursor_pos == 0`).
 4. Playback is **stopped or paused** (`step_entry_allowed`).
 
@@ -349,7 +349,7 @@ the new value in the status bar. All ranges scale the incoming 0–127 value.
 
 ### Step-record a melody
 
-1. `F2` Pattern → `Space` to turn on **EDIT** (amber border).
+1. `F2` Pattern → `Ctrl+Space` to turn on **EDIT** (amber border).
 2. Put the cursor in the note column on the row where you want to start.
 3. Set the edit step (`Ctrl+1`–`9`, `Ctrl+0` for stay-on-row).
 4. Play MIDI keys: each note is written with the selected instrument and the
@@ -400,7 +400,7 @@ requires the dialog's Enter buttons.
 | Pads don't play piano notes | Session layout pads are mixer/clip controls | Hold **Shift + Drum pad** on the Launchkey to switch to Drum layout, or choose a Custom layout. |
 | Pad LEDs don't change | Custom layout or hardware unplugged; only Session/Drum layouts are colored | Use Session or Drum layout; LEDs refresh automatically on layout change. |
 | Knobs don't change values | CC values not arriving on Launchkey ports, or knob mode not reporting CC 21–28 | Use DAW/Pan pot mode (set automatically at startup); try knobs on both ports; values are absolute 0–127. |
-| Notes preview but do not enter pattern | EDIT off / JAZZ default, cursor not in note column, or playback running with REC off | Press `Space` for EDIT ON while stopped, move cursor to note column, or arm REC during playback. |
+| Notes preview but do not enter pattern | EDIT off / JAZZ default, cursor not in note column, or playback running with REC off | Press `Ctrl+Space` for EDIT ON while stopped, move cursor to note column, or arm REC during playback. |
 | Live record not writing | REC not armed, playback stopped, not on `F2 Pattern`, or paused | Arm REC, start playback on Pattern screen, play while playing (not paused). |
 | Sound Lab doesn't preview MIDI | Contextual help overlay open, or non-Sound-Lab dialog stealing input | Close help (`Esc`/`F1`); keep Sound Lab open while playing. |
 | Recorded note-offs missing | Sustain pedal still held, or release happened on the same row as note-on | Release CC64; note-off is only written on a later row when the cell is empty. |

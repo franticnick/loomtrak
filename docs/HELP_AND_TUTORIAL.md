@@ -127,8 +127,9 @@ It collects:
 
 - Global keys (playback, files, export, undo, tools, Sound Lab, tutorial, MIDI rescan);
 - Mouse behavior for every screen and sidebar;
-- Pattern editing, block selection, copy/paste scopes, Pattern Tools, PLAY SEL
-  selection preview and chord shortcuts;
+- Pattern editing, block selection, row-number whole-line selection, copy/paste
+  scopes, Pattern Tools, selection frame Loop? checkbox + F5 loop preview, PLAY
+  SEL selection preview and chord shortcuts;
 - Piano key mapping and volume-column commands;
 - Effect letters and parameter examples;
 - Window/resize, sidebar, engine/export and file/CLI reminders;

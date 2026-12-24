@@ -203,6 +203,10 @@ pub fn key_to_char(key: Key, shift: bool) -> Option<char> {
 
 impl App {
     pub fn handle_keys(&mut self, keys: &[Key], shift: bool, ctrl: bool) {
+        if self.pattern_sel.is_none() {
+            self.pattern_sel_loop = false;
+            self.pattern_row_drag = false;
+        }
         for &key in keys {
             if self.context_help.is_some() {
                 self.handle_context_help_key(key);
@@ -1093,6 +1097,20 @@ impl App {
             }
             _ => {}
         }
+        if !ctrl
+            && key == Key::Space
+            && matches!(
+                self.screen,
+                Screen::Pattern | Screen::Arranger | Screen::Visualizer
+            )
+        {
+            self.execute_action(Action::PlaySong);
+            return;
+        }
+        if ctrl && key == Key::Space {
+            self.execute_action(Action::ToggleEditMode);
+            return;
+        }
         if !ctrl && matches!(key, Key::P | Key::Pause) {
             self.execute_action(Action::PauseResume);
             return;
@@ -1539,7 +1557,7 @@ impl App {
                 if shift {
                     self.begin_pattern_selection();
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 if self.cursor_row > 0 {
                     self.cursor_row -= 1;
@@ -1556,7 +1574,7 @@ impl App {
                 if shift {
                     self.begin_pattern_selection();
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 self.cursor_row = (self.cursor_row + 1) % rows.max(1);
                 if shift {
@@ -1569,7 +1587,7 @@ impl App {
                 if shift {
                     self.begin_pattern_selection();
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 let step = 16.min(rows);
                 self.cursor_row = self.cursor_row.saturating_sub(step);
@@ -1583,7 +1601,7 @@ impl App {
                 if shift {
                     self.begin_pattern_selection();
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 let step = 16.min(rows);
                 self.cursor_row = (self.cursor_row + step).min(rows.saturating_sub(1));
@@ -1597,7 +1615,7 @@ impl App {
                 if shift {
                     self.begin_pattern_selection();
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 self.cursor_row = 0;
                 if shift {
@@ -1610,7 +1628,7 @@ impl App {
                 if shift {
                     self.begin_pattern_selection();
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 self.cursor_row = rows.saturating_sub(1);
                 if shift {
@@ -1620,7 +1638,7 @@ impl App {
                 return;
             }
             Key::Tab => {
-                self.pattern_sel = None;
+                self.clear_pattern_block();
                 let dir = if shift { -1 } else { 1 };
                 self.cursor_channel =
                     step_visible_channel(&visible_channels, self.cursor_channel, dir);
@@ -1628,7 +1646,7 @@ impl App {
                 return;
             }
             Key::Left => {
-                self.pattern_sel = None;
+                self.clear_pattern_block();
                 if self.cursor_pos > 0 {
                     self.cursor_pos -= 1;
                 } else {
@@ -1641,7 +1659,7 @@ impl App {
                 return;
             }
             Key::Right => {
-                self.pattern_sel = None;
+                self.clear_pattern_block();
                 if self.cursor_pos < 7 {
                     self.cursor_pos += 1;
                 } else {
@@ -1651,10 +1669,6 @@ impl App {
                 }
                 let _ = (channels, &lanes);
                 self.ensure_cursor_visible();
-                return;
-            }
-            Key::Space => {
-                self.execute_action(Action::ToggleEditMode);
                 return;
             }
             Key::LeftBracket | Key::Minus => {
@@ -3082,6 +3096,10 @@ impl App {
     ) {
         let clicked = down && !self.mouse_prev_down;
         let released = !down && self.mouse_prev_down;
+        if self.pattern_sel.is_none() {
+            self.pattern_sel_loop = false;
+            self.pattern_row_drag = false;
+        }
         if clicked && self.dialog.is_none() && self.context_help.is_none() {
             self.instrument_list_focus = x >= SIDEBAR_X
                 && x < SIDEBAR_X + SIDEBAR_W
@@ -3229,6 +3247,25 @@ impl App {
             return;
         }
 
+        // The Loop? checkbox overlays the pattern selection inside the grid;
+        // hit-test it from live geometry so a click never falls through to a
+        // pattern cell (even before the frame's hotspot is refreshed).
+        if clicked && self.screen == Screen::Pattern {
+            let hit_loop_toggle = {
+                let eng = self.lock();
+                self.pattern_selection_frame(&eng.module)
+                    .is_some_and(|frame| {
+                        let (tx, ty, tw, th) = frame.toggle;
+                        rect_contains(tx, ty, tw, th, x, y)
+                    })
+            };
+            if hit_loop_toggle {
+                self.execute_action(Action::ToggleSelectionLoop);
+                self.mouse_prev_down = down;
+                return;
+            }
+        }
+
         if clicked {
             // Hotspots: top bar, deck, tabs, editor buttons.
             if let Some(action) = self.hotspot_at(x, y) {
@@ -3238,10 +3275,12 @@ impl App {
                     Action::InstrumentSelect(idx) if shift => Action::InstrumentExtend(idx),
                     other => other,
                 };
+                let consumes_grid_click = matches!(&action, Action::ToggleSelectionLoop);
                 self.execute_action(action);
                 // After a hotspot click, don't fall through to raw pattern clicks unless
-                // the pointer is inside the pattern grid.
-                if !self.in_pattern_grid(x, y) {
+                // the pointer is inside the pattern grid (the Loop? checkbox overlays
+                // the selection inside the grid, so swallow that click explicitly).
+                if consumes_grid_click || !self.in_pattern_grid(x, y) {
                     self.mouse_prev_down = down;
                     return;
                 }
@@ -4528,6 +4567,7 @@ impl App {
                                 });
                                 self.pattern_drag_active = false;
                                 self.pattern_drag_moved = false;
+                                self.pattern_row_drag = false;
                                 self.set_status(format!(
                                     "Selected track CH{:02} ({} rows) - Ctrl+C copy",
                                     ch + 1,
@@ -4545,6 +4585,40 @@ impl App {
         }
 
         if clicked {
+            // Row-number gutter: click or drag the hexadecimal row labels to
+            // select whole lines across every channel.
+            let in_row_gutter = x >= 0
+                && x < PAT_GUTTER
+                && y >= PAT_ROWS_Y
+                && y < PAT_ROWS_Y + PAT_ROW_H * PAT_VISIBLE_ROWS as i32;
+            if in_row_gutter {
+                if let Some(row) = pattern_grid_row_at(
+                    self.pattern_view_top_row(),
+                    self.pattern_scroll_offset(),
+                    rows,
+                    y,
+                ) {
+                    self.selected_group = None;
+                    let anchor_row = if shift {
+                        self.pattern_sel.map(|s| s.anchor_row).unwrap_or(row)
+                    } else {
+                        row
+                    };
+                    self.cursor_row = row;
+                    self.pattern_sel = Some(PatternSelection {
+                        anchor_row,
+                        anchor_ch: 0,
+                        row,
+                        ch: channels.saturating_sub(1),
+                    });
+                    self.pattern_drag_active = true;
+                    self.pattern_drag_moved = anchor_row != row;
+                    self.pattern_row_drag = true;
+                    self.ensure_cursor_visible();
+                }
+                let _ = pat_idx;
+                return;
+            }
             if let Some((row, ch, col)) = pattern_grid_cell(
                 self.pattern_view_top_row(),
                 self.pattern_scroll_offset(),
@@ -4585,6 +4659,7 @@ impl App {
                 });
                 self.pattern_drag_active = true;
                 self.pattern_drag_moved = extend && (anchor_row != row || anchor_ch != ch);
+                self.pattern_row_drag = false;
                 self.ensure_cursor_visible();
                 // Plain clicks audition the clicked cell through the engine
                 // pipeline (volume column, effects, envelopes/auto-vibrato).
@@ -4596,12 +4671,82 @@ impl App {
             } else if self.pattern_drag_active {
                 self.pattern_drag_active = false;
                 self.pattern_drag_moved = false;
+                self.pattern_row_drag = false;
             }
             let _ = pat_idx;
             return;
         }
 
         if self.pattern_drag_active {
+            if self.pattern_row_drag {
+                if down && (0..MAIN_W).contains(&x) {
+                    let grid_top = PAT_ROWS_Y;
+                    let grid_bottom = PAT_ROWS_Y + PAT_ROW_H * PAT_VISIBLE_ROWS as i32;
+                    let mut row = pattern_grid_row_at(
+                        self.pattern_view_top_row(),
+                        self.pattern_scroll_offset(),
+                        rows,
+                        y,
+                    );
+                    if row.is_none() {
+                        // Dragging above/below the grid auto-scrolls and pins
+                        // the selection to the visible edge row.
+                        if y < grid_top {
+                            if self.scroll_row > 0 {
+                                self.scroll_row -= 1;
+                            }
+                            row = Some(self.scroll_row.min(rows.saturating_sub(1)));
+                        } else if y >= grid_bottom {
+                            let max_scroll = rows.saturating_sub(PAT_VISIBLE_ROWS);
+                            if self.scroll_row < max_scroll {
+                                self.scroll_row += 1;
+                            }
+                            row = Some(
+                                (self.scroll_row + PAT_VISIBLE_ROWS - 1)
+                                    .min(rows.saturating_sub(1)),
+                            );
+                        }
+                    }
+                    if let Some(row) = row {
+                        let mut moved = false;
+                        if let Some(sel) = self.pattern_sel.as_mut() {
+                            if sel.row != row {
+                                sel.row = row;
+                                moved = true;
+                            }
+                            sel.anchor_ch = 0;
+                            sel.ch = channels.saturating_sub(1);
+                        }
+                        if moved {
+                            self.pattern_drag_moved = true;
+                        }
+                        self.cursor_row = row;
+                        self.ensure_cursor_visible();
+                    }
+                }
+                if released {
+                    if let Some(sel) = self.pattern_sel {
+                        let (r0, r1, _, _) = sel.bounds();
+                        if r0 == r1 {
+                            self.set_status(format!(
+                                "Selected row {:02X} (all channels) - Loop? + F5 previews",
+                                r0
+                            ));
+                        } else {
+                            self.set_status(format!(
+                                "Selected rows {:02X}-{:02X} ({} lines, all channels) - Loop? + F5 previews",
+                                r0,
+                                r1,
+                                r1 - r0 + 1
+                            ));
+                        }
+                    }
+                    self.pattern_drag_active = false;
+                    self.pattern_drag_moved = false;
+                    self.pattern_row_drag = false;
+                }
+                return;
+            }
             if down {
                 if let Some((row, ch, _col)) = pattern_grid_cell(
                     self.pattern_view_top_row(),
@@ -4662,10 +4807,11 @@ impl App {
                         ));
                     }
                 } else {
-                    self.pattern_sel = None;
+                    self.clear_pattern_block();
                 }
                 self.pattern_drag_active = false;
                 self.pattern_drag_moved = false;
+                self.pattern_row_drag = false;
             }
         }
     }
@@ -5189,6 +5335,23 @@ fn nearest_env_point(
     best
 }
 
+fn pattern_grid_row_at(
+    view_top: i32,
+    scroll_offset_px: i32,
+    rows: usize,
+    py: i32,
+) -> Option<usize> {
+    if py < PAT_ROWS_Y || py >= PAT_ROWS_Y + PAT_ROW_H * PAT_VISIBLE_ROWS as i32 {
+        return None;
+    }
+    let rel_y = (py - PAT_ROWS_Y) + scroll_offset_px.clamp(0, PAT_ROW_H - 1);
+    let row_i = view_top + (rel_y / PAT_ROW_H) as i32;
+    if row_i < 0 || row_i >= rows as i32 {
+        return None;
+    }
+    Some(row_i as usize)
+}
+
 fn pattern_grid_cell(
     view_top: i32,
     scroll_offset_px: i32,
@@ -5213,12 +5376,7 @@ fn pattern_grid_cell(
         PatternLane::Channel(ch) if ch < channels => ch,
         _ => return None,
     };
-    let rel_y = (py - PAT_ROWS_Y) + scroll_offset_px.clamp(0, PAT_ROW_H - 1);
-    let row_i = view_top + (rel_y / PAT_ROW_H) as i32;
-    if row_i < 0 || row_i >= rows as i32 {
-        return None;
-    }
-    let row = row_i as usize;
+    let row = pattern_grid_row_at(view_top, scroll_offset_px, rows, py)?;
     Some((row, ch, col))
 }
 

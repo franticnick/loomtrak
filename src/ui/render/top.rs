@@ -830,7 +830,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
     f.fill(0, STATUS_Y, SCREEN_W as i32, STATUS_H, 0x000044);
     f.hline(0, STATUS_Y, SCREEN_W as i32, PANEL_LINE);
     let default_hint = match app.screen {
-        Screen::Pattern => "Enter FX  Space Edit  Ctrl+1-9 Step  Ctrl+R Rec  Ins=Line",
+        Screen::Pattern => "Space Play  Ctrl+Space Edit  Ctrl+1-9 Step  Ctrl+R Rec",
         Screen::Instrument => "Piano keys/Space preview. Starter Kit / Sound Lab.",
         Screen::Sample => {
             "Space/PLAY previews. Piano keys audition. Drag wave=select; top lane=loop."

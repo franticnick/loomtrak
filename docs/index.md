@@ -67,8 +67,12 @@ discoverable.
     (`Ctrl+1`–`9`), insert/delete row, mouse-drag block selection (with edge
     auto-scroll and channel-header track selection), whole-track copy/paste with
     copy scopes, Pattern Tools, pattern wrap, chord mode, global undo/redo and
-    **FX Assist** to edit without memorizing hex; select a block and click
-    **PLAY SEL** or right-click to loop-preview just those rows/channels. Group contiguous channels into
+    **FX Assist** to edit without memorizing hex; select a block (it is framed
+    with a bottom-right **Loop?** checkbox), tick **Loop?** and press **F5** to
+    loop-preview just those rows/channels, or click **PLAY SEL** / right-click.
+    Click or drag the hexadecimal row numbers to select whole lines across all
+    channels for the same framed **Loop?** + **F5** preview.
+    Group contiguous channels into
     collapsible lanes with `Ctrl+G` and organize instruments into collapsible
     sidebar groups (both saved in `.loomtrak` projects).
 
@@ -231,7 +235,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | 2 | Press **`P`** to pause/resume in place; **`F8`** stops. |
 | 3 | Press **`Ctrl+T`** for the 10-lesson **LoomTrak Academy** tour. |
 | 4 | Press **`F1`** (or top-bar **`? F1`**) for visual help on the current screen, or **`?`** in any dialog. |
-| 5 | Press **`F2`**, **`Space`** for EDIT, then **`Enter`** on a cell for **FX Assist**. |
+| 5 | Press **`F2`**, **`Ctrl+Space`** for EDIT, then **`Enter`** on a cell for **FX Assist**. |
 | 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the eight colour palettes. |
 | 7 | **`F10`** saves XM, **`F11`** exports WAV, **`Ctrl+Shift+S`** saves `.loomtrak`, **`Ctrl+M`** exports MOD — or click the song title for **Open/New/Save/Save As/Project/Export** actions and the folder picker. |
 

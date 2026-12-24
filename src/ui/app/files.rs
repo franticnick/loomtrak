@@ -601,7 +601,7 @@ impl App {
                 }
                 self.undo.clear();
                 self.redo.clear();
-                self.pattern_sel = None;
+                self.clear_pattern_block();
                 self.pattern_clip = None;
                 self.selected_group = None;
                 self.selected_instrument_group = None;
@@ -845,7 +845,7 @@ impl App {
         }
         self.undo.clear();
         self.redo.clear();
-        self.pattern_sel = None;
+        self.clear_pattern_block();
         self.pattern_clip = None;
         self.selected_group = None;
         self.selected_instrument_group = None;

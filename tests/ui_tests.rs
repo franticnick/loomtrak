@@ -12,7 +12,7 @@ use loomtrak::midi::{MidiEvent, MidiInputEvent, MidiPortKind};
 use loomtrak::model::*;
 use loomtrak::ui::app::*;
 use loomtrak::ui::context_help::{self, ContextHelpState, HelpTarget};
-use loomtrak::ui::fb::{LGREEN, LRED, SCREEN_H, SCREEN_W, YELLOW};
+use loomtrak::ui::fb::{LGREEN, LRED, SCREEN_H, SCREEN_W, WHITE, YELLOW};
 use loomtrak::ui::fx_assist;
 use loomtrak::ui::layout::{
     ARR_CELL_W, ARR_GUTTER, ARR_ROWS_Y, ARR_ROW_H, DECK_ORDER_SCROLL_H, DECK_ORDER_SCROLL_X,
@@ -20,11 +20,11 @@ use loomtrak::ui::layout::{
     LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y, LANE_PICKER_VISIBLE,
     ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE, PATTERN_ROWS_SCROLL_H,
     PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W,
-    PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_SCROLL_Y, PAT_VISIBLE_CHANNELS,
-    PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H, SIDEBAR_INSTRUMENTS_SCROLL_X,
-    SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE, SIDEBAR_MASTER_BAR_W,
-    SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H, SIDEBAR_MIX_VOL_BAR_W,
-    SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
+    PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_ROW_H, PAT_SCROLL_Y,
+    PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
+    SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE,
+    SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H,
+    SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
 };
 use loomtrak::ui::render;
 use loomtrak::ui::theme::{self, Theme};
@@ -110,7 +110,7 @@ fn pattern_note_entry_hex_editing_and_undo() {
     let mut app = make_app(Module::new(4));
     assert_eq!(app.octave, 4);
     assert!(!app.edit_mode, "JAZZ/audition is the safe default");
-    app.handle_keys(&[Key::Space], false, false);
+    app.handle_keys(&[Key::Space], false, true);
     assert!(app.edit_mode);
     // Z = C at the current octave -> C-4 (XM note byte 49).
     app.handle_keys(&[Key::Z], false, false);
@@ -204,14 +204,64 @@ fn note_off_and_octave_and_edit_mode() {
         assert_eq!(c.note, NOTE_OFF);
         assert_eq!(c.instrument, 0);
     }
-    // Toggle edit mode off with Space; note keys must not write.
-    app.handle_keys(&[Key::Space], false, false);
+    // Toggle edit mode off with Ctrl+Space; note keys must not write.
+    app.handle_keys(&[Key::Space], false, true);
     assert!(!app.edit_mode);
     let before = app.lock().module.patterns[0].get(2, 0, 4);
     app.handle_keys(&[Key::Z], false, false);
     let after = app.lock().module.patterns[0].get(2, 0, 4);
     assert_eq!(before, after);
     assert_eq!(app.cursor_row, 2);
+}
+
+#[test]
+fn space_plays_like_f5_and_ctrl_space_toggles_edit_mode() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+    assert!(!app.edit_mode);
+
+    // Plain Space starts playback like F5 without enabling EDIT.
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+    }
+    assert!(!app.edit_mode, "Space must not toggle edit mode");
+    app.execute_action(Action::Stop);
+
+    // Ctrl+Space toggles EDIT on and off.
+    app.handle_keys(&[Key::Space], false, true);
+    assert!(app.edit_mode);
+    app.handle_keys(&[Key::Space], false, true);
+    assert!(!app.edit_mode);
+
+    // Space follows F5's selection-loop path when Loop? is armed.
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 0,
+        anchor_ch: 0,
+        row: 1,
+        ch: 0,
+    });
+    app.pattern_sel_loop = true;
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.preview_channels, Some((0, 1)));
+        assert_eq!(eng.loop_rows, Some((0, 2)));
+    }
+    app.execute_action(Action::Stop);
+
+    // F5 remains an alias for the same transport action.
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+    }
+    app.execute_action(Action::Stop);
 }
 
 #[test]
@@ -7237,18 +7287,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xc579_90e3_0734_ad9c),
+        ("pattern", 0xc554_b3a4_429a_f3d4),
         ("instrument", 0x631c_9cf8_1829_ad94),
         ("sample", 0x0a45_fd79_3481_502b),
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x1451_20d5_bc94_ddac),
-        ("help", 0xba5e_9fbe_6e08_b556),
+        ("help", 0xf54c_054b_2bff_394e),
         ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0x0940_5a04_2aae_270d),
-        ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
-        ("context_help_pattern", 0xcd06_3df9_ccd7_253f),
+        ("dialog_song_info", 0x5143_b3f0_bdf0_7b15),
+        ("dialog_import_notes", 0x51d3_826f_c033_8894),
+        ("context_help_pattern", 0x8e71_e926_8516_44dc),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -9849,6 +9899,308 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
 }
 
 #[test]
+fn pattern_selection_frame_loop_toggle_and_f5_preview() {
+    let mut m = Module::new(4);
+    m.channels = 4;
+    for (i, ins) in m.instruments.iter_mut().take(4).enumerate() {
+        *ins = Instrument {
+            name: format!("I{}", i + 1),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: "dc".into(),
+                data: vec![0.5; 64],
+                volume: 64,
+                panning: 128,
+                loop_start: 0,
+                loop_length: 64,
+                loop_type: LoopType::Forward,
+                bits: 16,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+    }
+    for ch in 0..4 {
+        m.patterns[0].set(
+            4,
+            ch,
+            4,
+            Cell {
+                note: 49,
+                instrument: (ch + 1) as u8,
+                ..Cell::default()
+            },
+        );
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    // Two selected channels (CH02-CH03) over rows 04-06.
+    let sel = PatternSelection {
+        anchor_row: 4,
+        anchor_ch: 1,
+        row: 6,
+        ch: 2,
+    };
+    app.pattern_sel = Some(sel);
+
+    // The selection frame outlines the visible block and exposes a Loop?
+    // checkbox hotspot inside its bottom-right corner.
+    let (frame, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let geo = {
+        let eng = app.lock();
+        app.pattern_selection_frame(&eng.module)
+            .expect("selection frame geometry")
+    };
+    assert_eq!(geo.x, PAT_GUTTER + PAT_CELL_W - 1);
+    assert_eq!(geo.y, PAT_ROWS_Y + 4 * PAT_ROW_H);
+    assert_eq!(geo.w, 2 * PAT_CELL_W);
+    assert_eq!(geo.h, 3 * PAT_ROW_H);
+    let px = |f: &loomtrak::ui::fb::Frame, x: i32, y: i32| -> u32 {
+        f.px[(y as usize) * SCREEN_W + x as usize]
+    };
+    let frame_col = WHITE;
+    assert_eq!(px(&frame, geo.x + 10, geo.y), frame_col);
+    assert_eq!(px(&frame, geo.x + 10, geo.y + geo.h - 1), frame_col);
+    assert_eq!(px(&frame, geo.x, geo.y + 10), frame_col);
+    assert_eq!(px(&frame, geo.x + geo.w - 1, geo.y + 10), frame_col);
+    let toggle = spots
+        .iter()
+        .find(|h| h.action == Action::ToggleSelectionLoop)
+        .map(|h| (h.x, h.y, h.w, h.h))
+        .expect("Loop? checkbox hotspot");
+    assert_eq!(toggle, geo.toggle);
+    app.hotspots = spots;
+
+    // Clicking the checkbox toggles Loop? without disturbing the selection or
+    // starting a cell click audition.
+    let (bx, by, bw, bh) = toggle;
+    let (cx, cy) = (bx + bw / 2, by + bh / 2);
+    app.handle_mouse(cx, cy, true, false, None);
+    app.handle_mouse(cx, cy, false, false, None);
+    assert!(app.pattern_sel_loop);
+    assert_eq!(app.pattern_sel, Some(sel));
+    assert!(!app.lock().playing);
+
+    // Armed frame turns yellow and keeps the Loop? checkbox hotspot.
+    let (frame2, spots2) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert_eq!(px(&frame2, geo.x + 10, geo.y), YELLOW);
+    assert!(spots2
+        .iter()
+        .any(|h| h.action == Action::ToggleSelectionLoop));
+    app.hotspots = spots2;
+
+    // F5 plays only the selected rows in a loop with only selected channels
+    // audible.
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.preview_channels, Some((1, 3)));
+        assert_eq!(eng.loop_rows, Some((4, 7)));
+        assert_eq!(eng.pattern_index, 0);
+        assert_eq!(eng.row, 4);
+        let mut buf = vec![0.0f32; 2048 * 2];
+        eng.render(&mut buf);
+        assert!(
+            eng.vu_l[1] > 0.01 && eng.vu_l[2] > 0.01,
+            "selected channels should be audible: ch1={} ch2={}",
+            eng.vu_l[1],
+            eng.vu_l[2]
+        );
+        assert_eq!(eng.vu_l[0], 0.0, "unselected CH01 must stay silent");
+        assert_eq!(eng.vu_l[3], 0.0, "unselected CH04 must stay silent");
+        let mut long = vec![0.0f32; 150_000 * 2];
+        eng.render(&mut long);
+        assert!(
+            (4..7).contains(&eng.row),
+            "F5 selection preview escaped the row loop: row {}",
+            eng.row
+        );
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Selection preview (loop)"));
+
+    // Unchecking Loop? while the selection loop is sounding stops it
+    // immediately; the box state and audio cannot disagree.
+    assert!(click_spot(&mut app, Action::ToggleSelectionLoop));
+    assert!(!app.pattern_sel_loop);
+    assert_eq!(app.pattern_sel.unwrap().bounds(), (4, 6, 1, 2));
+    {
+        let eng = app.lock();
+        assert!(
+            !eng.playing,
+            "unchecking Loop? must stop the active selection loop"
+        );
+        assert_eq!(eng.preview_channels, None);
+        assert_eq!(eng.loop_rows, None);
+    }
+
+    // Unchecking Loop? restores normal song playback on F5.
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert_eq!(eng.preview_channels, None);
+        assert_eq!(eng.loop_rows, None);
+    }
+    app.execute_action(Action::Stop);
+
+    // Re-arm, then clear the block with Esc: Loop? resets and F5 plays song.
+    assert!(click_spot(&mut app, Action::ToggleSelectionLoop));
+    assert!(app.pattern_sel_loop);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.pattern_sel.is_none());
+    assert!(!app.pattern_sel_loop);
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+    }
+    app.execute_action(Action::Stop);
+}
+
+#[test]
+fn pattern_row_number_selection_previews_all_channels_for_selected_rows() {
+    let mut m = Module::new(4);
+    m.channels = 4;
+    for (i, ins) in m.instruments.iter_mut().take(4).enumerate() {
+        *ins = Instrument {
+            name: format!("I{}", i + 1),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: "dc".into(),
+                data: vec![0.5; 64],
+                volume: 64,
+                panning: 128,
+                loop_start: 0,
+                loop_length: 64,
+                loop_type: LoopType::Forward,
+                bits: 16,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+    }
+    for ch in 0..4 {
+        m.patterns[0].set(
+            4,
+            ch,
+            4,
+            Cell {
+                note: 49,
+                instrument: (ch + 1) as u8,
+                ..Cell::default()
+            },
+        );
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    let gutter_x = 5;
+    let row_y = |r: usize| PAT_ROWS_Y + r as i32 * PAT_ROW_H + 5;
+
+    // A single click on a hexadecimal row number selects that whole line
+    // across every channel and persists after release without cell audition.
+    app.handle_mouse(gutter_x, row_y(2), true, false, None);
+    app.handle_mouse(gutter_x, row_y(2), false, false, None);
+    assert_eq!(app.pattern_sel.unwrap().bounds(), (2, 2, 0, 3));
+    assert_eq!(app.cursor_row, 2);
+    assert!(!app.pattern_drag_active);
+    assert!(!app.pattern_row_drag);
+    assert!(
+        !app.lock().playing,
+        "row header click must not audition a cell"
+    );
+
+    // Dragging down the row-number gutter extends the whole-line selection.
+    app.handle_mouse(gutter_x, row_y(4), true, false, None);
+    app.handle_mouse(gutter_x, row_y(6), true, false, None);
+    app.handle_mouse(gutter_x, row_y(6), false, false, None);
+    assert_eq!(app.pattern_sel.unwrap().bounds(), (4, 6, 0, 3));
+    assert_eq!(app.cursor_row, 6);
+    assert!(!app.pattern_drag_active);
+    assert!(!app.pattern_row_drag);
+    assert!(app.status_message().unwrap_or("").contains("rows 04-06"));
+
+    // The shared selection frame wraps every channel column and exposes the
+    // Loop? checkbox.
+    let geo = {
+        let eng = app.lock();
+        app.pattern_selection_frame(&eng.module)
+            .expect("row selection frame")
+    };
+    assert_eq!(geo.x, PAT_GUTTER - 1);
+    assert_eq!(geo.w, 4 * PAT_CELL_W);
+    assert_eq!(geo.y, PAT_ROWS_Y + 4 * PAT_ROW_H);
+    assert_eq!(geo.h, 3 * PAT_ROW_H);
+    let (frame, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::ToggleSelectionLoop));
+    let px = |f: &loomtrak::ui::fb::Frame, x: i32, y: i32| -> u32 {
+        f.px[(y as usize) * SCREEN_W + x as usize]
+    };
+    assert_eq!(px(&frame, geo.x + 10, geo.y), WHITE);
+    assert_eq!(px(&frame, geo.x + geo.w - 1, geo.y + 10), WHITE);
+    app.hotspots = spots;
+
+    assert!(click_spot(&mut app, Action::ToggleSelectionLoop));
+    assert!(app.pattern_sel_loop);
+    assert_eq!(app.pattern_sel.unwrap().bounds(), (4, 6, 0, 3));
+
+    // F5 loops the selected rows with all channels audible.
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.preview_channels, Some((0, 4)));
+        assert_eq!(eng.loop_rows, Some((4, 7)));
+        assert_eq!(eng.row, 4);
+        let mut buf = vec![0.0f32; 2048 * 2];
+        eng.render(&mut buf);
+        for ch in 0..4 {
+            assert!(
+                eng.vu_l[ch] > 0.01,
+                "selected row-line preview should play CH{}: {}",
+                ch + 1,
+                eng.vu_l[ch]
+            );
+        }
+        let mut long = vec![0.0f32; 150_000 * 2];
+        eng.render(&mut long);
+        assert!(
+            (4..7).contains(&eng.row),
+            "row selection preview escaped the row loop: row {}",
+            eng.row
+        );
+    }
+    // Clearing the line selection with Esc also stops its active loop.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.pattern_sel.is_none());
+    assert!(!app.pattern_sel_loop);
+    {
+        let eng = app.lock();
+        assert!(!eng.playing, "clearing the selection must stop its loop");
+        assert_eq!(eng.preview_channels, None);
+        assert_eq!(eng.loop_rows, None);
+    }
+}
+
+#[test]
 fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
     let mut app = make_app(Module::new(8));
     app.screen = Screen::Instrument;
@@ -9987,8 +10339,8 @@ fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
     app.selected_group = None;
     app.selected_instrument_group = Some(0);
     app.edit_mode = false;
-    app.handle_keys(&[Key::Space], false, false);
-    assert!(app.edit_mode, "Space toggles Pattern edit mode");
+    app.handle_keys(&[Key::Space], false, true);
+    assert!(app.edit_mode, "Ctrl+Space toggles Pattern edit mode");
     assert_eq!(app.lock().module.instrument_groups.len(), 2);
     {
         let mut eng = app.lock();

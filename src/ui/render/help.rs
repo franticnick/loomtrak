@@ -7,7 +7,7 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("GLOBAL KEYS", YELLOW),
         ("F1   Context help for this screen", LGRAY),
         ("F2 Pattern  F3 Instr  F4 Sample", LGRAY),
-        ("F5 Play song  F6 Pattern  F7 Cursor", LGRAY),
+        ("Space/F5 Play  F6 Pattern  F7 Cursor", LGRAY),
         ("F8 Stop  F12 Orders  Ctrl+J Live Jam", LGRAY),
         ("F9 Open F10 Save F11 WAV Ctrl+T Tour", LGRAY),
         ("Ctrl+Shift+T Theme  Ctrl+M MOD export", LGRAY),
@@ -19,7 +19,7 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("", BLACK),
         ("MOUSE", YELLOW),
         ("Title click=song actions + folder.", LGRAY),
-        ("Pattern: click cell; wheel scrolls rows.", LGRAY),
+        ("Pattern: drag block -> Loop?+F5 preview.", LGRAY),
         ("Channel header: click selects, Shift mutes.", LGRAY),
         ("Channels panel: wheel pages; click mutes,", LGRAY),
         ("Shift+click solos.", LGRAY),
@@ -33,7 +33,7 @@ pub(super) fn draw_help(f: &mut Frame) {
     ];
     let right: [(&str, u32); 30] = [
         ("PATTERN EDITOR", YELLOW),
-        ("Space      EDIT / JAZZ (starts OFF)", LGRAY),
+        ("Space Play  Ctrl+Space EDIT/JAZZ", LGRAY),
         ("Arrows  Row/cursor; Shift=select block", LGRAY),
         ("Tab        Next channel", LGRAY),
         ("PgUp/Dn    16 rows; Home/End first/last", LGRAY),

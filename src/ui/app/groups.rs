@@ -65,9 +65,7 @@ impl App {
         match result {
             Ok((before, idx, name, start, count)) => {
                 self.record_module_undo_labeled(before, "group channels");
-                self.pattern_sel = None;
-                self.pattern_drag_active = false;
-                self.pattern_drag_moved = false;
+                self.clear_pattern_block();
                 self.selected_group = Some(idx);
                 self.ensure_cursor_visible();
                 self.set_status(format!(
@@ -94,9 +92,7 @@ impl App {
             return;
         };
         self.selected_group = Some(idx);
-        self.pattern_sel = None;
-        self.pattern_drag_active = false;
-        self.pattern_drag_moved = false;
+        self.clear_pattern_block();
         self.set_status(format!(
             "Group '{}' CH{:02}-CH{:02} ({}) - Enter fold/expand, R rename, Del ungroup",
             name,
@@ -133,9 +129,7 @@ impl App {
             if let Some(sel) = self.pattern_sel {
                 let (_, _, c0, c1) = sel.bounds();
                 if c0 < start + count && c1 >= start {
-                    self.pattern_sel = None;
-                    self.pattern_drag_active = false;
-                    self.pattern_drag_moved = false;
+                    self.clear_pattern_block();
                 }
             }
         }

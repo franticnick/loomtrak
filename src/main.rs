@@ -52,7 +52,7 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     Window: resizable 16:9; persistent sidebar has instruments (+/- add/remove), mixer (M/S/MSTR) and inspector.
     Pattern: channel bar below rows scrolls channels (drag/click/arrows, Shift+Tab prev).
     WAV export runs in the background with a progress dialog and Cancel (Esc).
-    Pattern: Enter opens FX Assist (named effects, sliders, presets), Space=edit mode,
+    Pattern: Enter opens FX Assist (named effects, sliders, presets), Space=play, Ctrl+Space=edit mode,
              Shift+Arrows or mouse drag=select block (drag edges auto-scroll; click CH header=track),
              Ctrl+C/X/V=copy/cut/paste, Ctrl+A=select all, Ctrl+E=interpolate,
              Ctrl+Shift+Up/Down=transpose, piano keys enter notes, arrows move the cursor.

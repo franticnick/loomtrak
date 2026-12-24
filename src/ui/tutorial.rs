@@ -31,23 +31,23 @@ pub static STEPS: &[TutorialStep] = &[
     TutorialStep {
         title: "LISTEN AND MOVE AROUND",
         body: &[
-            "F5 plays the whole song, F6 loops the current pattern, F7 plays from the cursor order and row, and F8 stops. Esc also stops when playback is active.",
+            "Space (or F5) plays the whole song, F6 loops the current pattern, F7 plays from the cursor order and row, and F8 stops. Esc also stops when playback is active. Drag a pattern block, tick the Loop? box on its frame, and F5 or Space loop-previews just those rows and channels (other channels stay silent).",
             "P (or the top-bar PAUSE/RESUME button) freezes playback exactly in place - row, tick, envelopes and sample positions. Press it again to continue; audio is silent while paused.",
             "While playing, the Pattern view follows the playing order, pattern and row automatically; the active row stays centered while the pattern stream rotates continuously in smooth pixel steps (dimmed neighbouring patterns above/below keep loops seamless) through a soft red playhead band. Ctrl+F toggles that follow mode; clicking an order or scrolling the rows pauses it while you browse.",
         ],
         try_it: &[
-            "Press F5 to start the Neon Circuit demo.",
+            "Press Space (or F5) to start the Neon Circuit demo.",
             "Press P to pause, then P again to resume.",
             "Press F8 to stop cleanly.",
         ],
-        keys: &["F5/F6/F7 Play", "F8 Stop", "P Pause"],
+        keys: &["Space/F5 Play", "F8 Stop", "P Pause"],
         target: Some(Screen::Pattern),
         target_label: "PATTERN",
     },
     TutorialStep {
         title: "ENTER NOTES IN PATTERN",
         body: &[
-            "F2 opens the Pattern editor. LoomTrak starts in JAZZ/audition (EDIT OFF, REC OFF): keys only sound. Space turns EDIT ON (amber border) for stopped step entry; while playing, EDIT alone never writes - arm REC (red border) to live-record at the playhead.",
+            "F2 opens the Pattern editor. LoomTrak starts in JAZZ/audition (EDIT OFF, REC OFF): keys only sound. Ctrl+Space turns EDIT ON (amber border) for stopped step entry; while playing, EDIT alone never writes - arm REC (red border) to live-record at the playhead.",
             "Piano keys: Z S X D C V G B H N J M play the lower octave; Q 2 W 3 E R 5 T 6 Y 7 U play the upper octave. 1 or ` writes note off (OFF).",
             "Arrow keys move the cursor; Tab and Shift+Tab change channel; [ and ] change octave. Delete clears the cell or selected block. In instrument/volume/effect columns, hex digits edit values directly.",
             "When stopped or paused, click a cell to audition that channel's note with its volume column, effect, envelopes and auto-vibrato (only that channel; the row is held and auto-stops). Clicks during active playback never interrupt it.",
@@ -55,11 +55,11 @@ pub static STEPS: &[TutorialStep] = &[
             "Arm REC (top-bar button or Ctrl+R) while F5/F6 plays to live-record MIDI or piano-key notes at the playing row, quantized to the row; key release writes OFF. Ctrl+H toggles chord mode (spreads chords across channels; Ctrl+Shift+H cycles type). The toolbar under the rows has clickable TOOLS/STEP/WRAP/REC/CP/CHORD buttons.",
         ],
         try_it: &[
-            "Open Pattern (F2) and press Space: the border turns amber and EDIT ON lights up.",
+            "Open Pattern (F2) and press Ctrl+Space: the border turns amber and EDIT ON lights up.",
             "Press Z to place a C-4 note; press 1 for a note off.",
             "Press Enter on a cell to open FX Assist.",
         ],
-        keys: &["Space Edit", "Ctrl+1-9 Step", "Ctrl+R Rec"],
+        keys: &["Ctrl+Space Edit", "Ctrl+1-9 Step", "Ctrl+R Rec"],
         target: Some(Screen::Pattern),
         target_label: "PATTERN",
     },

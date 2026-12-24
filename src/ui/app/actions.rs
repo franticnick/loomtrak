@@ -18,9 +18,7 @@ impl App {
                 self.screen = s;
                 self.num_edit = None;
                 self.selected_field = None;
-                self.pattern_sel = None;
-                self.pattern_drag_active = false;
-                self.pattern_drag_moved = false;
+                self.clear_pattern_block();
                 self.grid_sel = None;
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
@@ -118,6 +116,16 @@ impl App {
                     self.play_grid_preview();
                     return;
                 }
+                if self.screen == Screen::Pattern
+                    && self.pattern_sel_loop
+                    && self.pattern_sel.is_some()
+                {
+                    self.play_selection_preview();
+                    return;
+                }
+                if self.screen == Screen::Pattern && self.pattern_sel.is_none() {
+                    self.pattern_sel_loop = false;
+                }
                 self.stop_preview_if_active();
                 self.clear_live_record_state();
                 self.follow_playback = true;
@@ -151,6 +159,7 @@ impl App {
                 self.set_status(format!("Playing pattern {:02X}", pat));
             }
             Action::PlaySelection => self.play_selection_preview(),
+            Action::ToggleSelectionLoop => self.toggle_pattern_selection_loop(),
             Action::PlayFromCursor => {
                 self.stop_preview_if_active();
                 self.clear_live_record_state();

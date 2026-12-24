@@ -355,7 +355,7 @@ static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME dropdown; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, GRID, F12 Orders, MATRIX, JAM."),
-    i("Pattern grid", "Rows x channels (8 visible); smooth centered follow through the red playhead band. Amber=EDIT, red=REC. Click a cell for note+FX preview when stopped/paused; drag to select; channel header selects track; PLAY SEL or right-click plays selected rows/channels."),
+    i("Pattern grid", "Rows x channels (8 visible); centered follow band. Amber=EDIT, red=REC. Click cell for note+FX preview stopped/paused; drag cells/row numbers to frame a selection (tick Loop? then F5 loops it); channel header selects track; PLAY SEL/right-click plays block."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
@@ -363,8 +363,8 @@ static PATTERN_ITEMS: &[HelpItem] = &[
     i("Status bar", "Hints/messages on the left; octave, channel, instrument, edit step, EDIT/REC and copy scope on the right."),
 ];
 static PATTERN_KEYS: &[HelpKey] = &[
-    k("F5/F6/F7/F8", "Play song/pattern/cursor/stop"),
-    k("Space / Ctrl+R", "EDIT (stopped) / live REC"),
+    k("Space / F5-F8", "Play / pattern / cursor / stop"),
+    k("Ctrl+Space/R", "EDIT toggle / live REC"),
     k("P / Esc", "Pause-resume / stop"),
     k("Ctrl+F", "Follow ON/OFF (scroll pauses)"),
     k("Arrows / Tab", "Move cell / channel"),
@@ -378,7 +378,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
     HelpDetail {
         body: "The top bar is global: PLAY/PTN/STOP, EDIT/REC indicators, MIDI rescan, PAT WAV, colour THEME and ? F1 are available from every editor. Clicking the song title opens the song/folder actions dialog. F1 opens help for the active tab (or dialog), and closing help returns you to the same pattern position.",
         steps: &[
-            "Press F5 to play the song, F6 the pattern, F7 from the cursor, F8 to stop.",
+            "Press Space or F5 to play the song, F6 the pattern, F7 from the cursor, F8 to stop.",
             "Use P or Pause to pause/resume in place.",
             "Click THEME for the theme dropdown, or press Ctrl+Shift+T to cycle palettes.",
             "Click ? F1 or press F1 for help on the current tab.",
@@ -404,20 +404,22 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "A dialog open over a tab takes F1 priority for its own help; TAB HELP returns to the tab guide.",
     },
     HelpDetail {
-        body: "Rows are time and columns are channels (eight visible at once; scroll horizontally for more). EDIT (amber border) enters notes while stopped; REC (red) live-records notes while playing. When stopped/paused, clicking a cell previews its note with volume column, effects, envelopes and auto-vibrato (only that channel, row held, auto-stops). Drag to select (edges auto-scroll); click a channel header for its track; right-click plays the selected block. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
+        body: "Rows are time and columns are channels (eight visible at once; scroll horizontally for more). Space plays the song like F5; Ctrl+Space toggles EDIT (amber border) for step entry while stopped; REC (red) live-records notes while playing. When stopped/paused, clicking a cell previews its note with volume column, effects, envelopes and auto-vibrato (only that channel, row held, auto-stops). Drag cells to select a block (edges auto-scroll), or click/drag the hexadecimal row numbers to select whole lines across all channels: the selection is framed with a Loop? checkbox at its bottom-right; tick it, then F5 or Space loop-previews only the selected rows (and channels; cell-block selections filter other channels out, row-line selections play all channels). Click a channel header for its track; right-click or PLAY SEL also plays the selection. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
         steps: &[
-            "Move with arrows/Tab; type piano keys or hex digits in the cursor cell.",
+            "Space or F5 plays; Ctrl+Space toggles EDIT; move with arrows/Tab and type piano keys or hex digits in the cursor cell.",
             "Click a cell while stopped/paused to audition its note+FX; during playback clicks only select.",
-            "Hold Shift and drag/arrow to select a block; press Delete to clear it.",
-            "Right-click plays a block; click a channel header to select that track.",
+            "Drag cells or row numbers (whole lines, all channels), or hold Shift+arrows, to select; Delete clears it.",
+            "Tick Loop? on the frame and press F5 to hear selected rows/channels looped (all channels for row lines).",
+            "Right-click plays a selection; click a channel header to select that track.",
             "Press Enter on a cell to open FX Assist (or Shift+Enter for FX Assist next).",
         ],
         tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",
     },
     HelpDetail {
-        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD + chord type, EDIT/JAZZ, UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID.",
+        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD + chord type, EDIT/JAZZ (Ctrl+Space), UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID.",
         steps: &[
             "Click PLAY SEL to audition just the selected rows/channels.",
+            "Tick Loop? on the selection frame, then press F5 to loop-preview that block with other channels filtered out.",
             "Use Ctrl+1-9/0 to change edit step without opening a menu.",
             "Click the chord type (e.g. MAJOR) for a drop-up menu; Ctrl+Shift+H cycles.",
             "Use UNDO/REDO or Ctrl+Z/Ctrl+Y for any pattern edit.",
