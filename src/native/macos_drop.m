@@ -70,7 +70,7 @@ static NSArray<NSString *> *loomtrak_file_paths(NSPasteboard *pboard) {
 
 void loomtrak_install_drop(void *ns_window, void (*cb)(const char *)) {
     g_loomtrak_drop_cb = cb;
-    NSWindow *window = (NSWindow *)ns_window;
+    NSWindow *window = (__bridge NSWindow *)ns_window;
     if (!window) {
         return;
     }

@@ -21,6 +21,9 @@ Highlights and license footer).
   previous note in the channel. Click preview is blocked during active
   song/pattern playback so clicking cells never interrupts playback. Help,
   docs and tests updated; suite: **253 tests (139 library + 114 UI)**.
+- **macOS build fix:** corrected the Objective-C ARC bridge cast in the native
+  drag-and-drop helper (`src/native/macos_drop.m`) so the macOS universal
+  release build compiles cleanly.
 
 ## v0.9.6 — 2026-12-24
 
