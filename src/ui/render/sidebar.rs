@@ -916,7 +916,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             info.push(format!("UI logical canvas {}x{}", SCREEN_W, SCREEN_H));
             info.push("Default window 1920x1080".into());
             &[
-                "F2-F4 editor screens",
+                "F2-f3 editor screens",
                 "F9 open  F10 save XM",
                 "F11 WAV  Ctrl+M MOD",
                 "Window is resizable (16:9)",

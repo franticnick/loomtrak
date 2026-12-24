@@ -9,16 +9,16 @@ use loomtrak::{load_module, load_module_with_notes, save_module};
 
 const HELP: &str = "\
 LoomTrak — a dual-engine retro tracker in Rust (XM + ProTracker MOD)
-Opens XM, MOD, S3M (Scream Tracker 3), IT (Impulse Tracker) and .loomtrak files;
-S3M/IT are converted to the XM engine on load and save as XM.
+Opens XM, MOD, S3M (Scream Tracker 3), IT (Impulse Tracker), C64 SID (PSID) and
+.loomtrak files; S3M/IT/SID are converted to the XM engine on load and save as XM.
 
 USAGE:
-    loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
+    loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
                                                Open the tracker GUI (optionally loading a module/project)
     loomtrak render <FILE> [-o OUT.wav] [--rate HZ] [--duration SECS]
                                           Render a module to a 16-bit stereo WAV
     loomtrak info <FILE>                       Print module / instrument information
-                                               (plus S3M/IT import notes)
+                                               (plus S3M/IT/SID import notes)
     loomtrak export-mod <FILE> [-o OUT.mod]    Export a module as 4-channel ProTracker MOD
     loomtrak demo [OUT.xm]                     Write the built-in demo song as XM
     loomtrak samplepack [DIR]                  Export Starter Kit WAV samples + starter.xm
@@ -40,7 +40,7 @@ GUI OPTIONS:
 
 GUI CONTROLS (press F1 for contextual visual help on the current screen/dialog;
 the MANUAL tab has the full reference; every dialog also has a ? help button):
-    F2 Pattern  F3 Inst  F4 Sample  S-F5 GRID (Shift+F5 / Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  MANUAL  Ctrl+K VIS
+    F2 Pattern  F3 Inst/Layers  F4 GRID (Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  MANUAL  Ctrl+K VIS
     F5 Play song   F6 Play pattern   F7 Play from cursor   F8 Stop   P Pause/Resume
     F9 Open module   F10 Save XM   F11 Export WAV   Ctrl+M Export MOD
     Ctrl+Shift+W export current pattern WAV   Ctrl+Shift+R rescan MIDI inputs (top bar PAT WAV / RESCAN)
@@ -57,14 +57,16 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              Ctrl+C/X/V=copy/cut/paste, Ctrl+A=select all, Ctrl+E=interpolate,
              Ctrl+Shift+Up/Down=transpose, piano keys enter notes, arrows move the cursor.
              PLAY SEL button or right-click in the grid loop-previews the selected rows/channels.
-    F3:      SAMPLE MAP click=cycle, drag=paint, MAP ALL; New Ins/Dup Ins/Dup Smp/To New Ins.
+    F3:      LAYERS list click=preview 2x=edit; New=choose Synth/Drum/FX/SID;
+             SAMPLE MAP click=cycle, drag=paint, MAP ALL;
+             Sound Lab (Ctrl+Shift+D) edits generators/SID patches (mixed layers).
     Global:  I Song Info (name, author/tracker, format, counts, duration).
              Ctrl+T opens the 10-lesson Guided Tutorial (LoomTrak Academy).
     Matrix:  Ctrl+Shift+M opens the Song Arranger. Enter/click picks a lane's source
              pattern, Del=primary, O=OFF, U/To Pat=materialize new pattern,
              Ins=+slot, Ctrl+Del=-slot. Ctrl+Shift+S saves a .loomtrak project;
              saving XM/MOD flattens arranger lanes into standard patterns.
-    GRID:    Shift+F5 (shown as S-F5 on the GRID tab) or Ctrl+Shift+B opens the generic
+    GRID:    F4 (also Ctrl+Shift+B) opens the generic
              step grid. On setup choose the target start
              channel with < > or AUTO (Left/Right, Home) before picking an instrument
              group or built-in drum kit; occupied channels are overwritten. Columns map
@@ -224,7 +226,7 @@ fn cmd_info(args: &[String]) -> loomtrak::error::Result<ExitCode> {
     let (m, notes) = load_module_with_notes(Path::new(path))?;
     print_info(&m);
     if !notes.is_empty() {
-        println!("Import notes (S3M/IT conversion):");
+        println!("Import notes (conversion):");
         for n in &notes {
             println!("  - {n}");
         }

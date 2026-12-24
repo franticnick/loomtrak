@@ -12,8 +12,8 @@ description: LoomTrak is a dual-engine retro tracker for FastTracker II XM and P
 
 Play and edit XM and MOD songs in real time, design instruments and samples,
 arrange with a non-destructive Pattern Matrix, launch clips in Live Jam, and
-export to XM, MOD and WAV. Scream Tracker 3 (S3M) and Impulse Tracker (IT)
-modules open too, converted into the XM engine on load.
+export to XM, MOD and WAV. Scream Tracker 3 (S3M), Impulse Tracker (IT) and
+Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 
 <div class="lt-buttons">
 <a class="md-button md-button--primary" href="BUILDING_AND_CLI/#quick-start">Get started</a>
@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.7</span>
+<span class="lt-pill">v0.9.8</span>
 </div>
 
 </div>
@@ -78,7 +78,7 @@ discoverable.
 
     [:octicons-arrow-right-24: Pattern editor](USER_GUIDE.md#4-pattern-editor-basics-f2)
 
--   :material-grid-large:{ .lg .middle } __GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)__
+-   :material-grid-large:{ .lg .middle } __GRID step sequencer (`F4` / `Ctrl+Shift+B`)__
 
     ---
 
@@ -117,11 +117,16 @@ discoverable.
 
     ---
 
-    Design mono samples offline with Synth, Drum and FX models, preview them
-    raw or from MIDI, and Add/Replace them into instruments. The framed 96-note
+    Create new instruments from Synth, Drum and FX presets/INIT or a live
+    **ChipTune / SID** (MOS 6581/8580) voice with PWM/filter sweeps and
+    Y/Z pattern automation, or reopen and edit existing generated samples and
+    SID patches in place (recipes persist in `.loomtrak`). Preview raw/live or
+    from MIDI, Create/Apply, Save as New or Add Layer. The framed 96-note
     sample map supports click-cycle, drag-paint and **MAP ALL**, with
-    New/Duplicate/Move instrument buttons, click-to-preview and F4 sample
-    preview. Import WAV, MP3 or FLAC samples with Ctrl+I, multi-select files in
+    New/Duplicate/Move instrument buttons, Starter Kit layer picker, click-to-preview and double-click layer editors.
+    F3 instruments hold mixed audio, Synth/Drum/FX and live SID layers; New
+    chooses the layer type and double-clicking a layer opens its editor (audio
+    layers open the Sample child editor). Import WAV, MP3 or FLAC samples with Ctrl+I, multi-select files in
     the import browser (optionally grouping new instruments), or drop audio
     files onto the window (decoded and embedded in `.loomtrak`). The
     28-instrument Starter Kit provides drums, basses, leads, pads and FX — all
@@ -247,7 +252,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 |---|---|
 | [User Guide](USER_GUIDE.md) | Step-by-step workflow from first launch to composing, arranging, jamming, mixing and exporting, with recipes and key tables. |
 | [MIDI & Launchkey Mini MK3](MIDI_AND_LAUNCHKEY.md) | Every MIDI message, preview/step/live-record rule, sustain and chord behavior, Launchkey buttons, pads, LED colors, knobs (including Shift mappings), Sound Lab audition and troubleshooting. |
-| [Reference](REFERENCE.md) | Complete keybindings, contextual help, 38 XM effects, MOD support/export details, WAV/streaming behavior, CLI and testing coverage. |
+| [Reference](REFERENCE.md) | Complete keybindings, contextual help, 40 effects (38 XM + SID automation), MOD support/export details, WAV/streaming behavior, CLI and testing coverage. |
 | [Help & Tutorial](HELP_AND_TUTORIAL.md) | How `F1` / dialog `?` contextual help works, the MANUAL reference screen, and all 10 LoomTrak Academy lessons. |
 | [Building & CLI](BUILDING_AND_CLI.md) | Dependencies, build commands, GUI options, every CLI command, headless screenshots, testing and publishing docs. |
 | [Project & License](PROJECT_AND_LICENSE.md) | MIT license, Terms of Use, third-party notices, dependencies and contributing links. |
@@ -273,7 +278,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Visualizer](assets/screenshots/visualizer.png) | ![Lane Source picker](assets/screenshots/lane-picker.png) |
 | **Visualizer** — per-channel scopes, 40-band spectrum and stereo vectorscope | **Arranger lane picker** — reuse a channel column from another pattern |
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
-| **Song / Songs in Folder** — title click: new, save, save as, project, export + folder songs | **Import Notes** — S3M/IT conversion notes opened from Song Info |
+| **Song / Songs in Folder** — title click: open, import SID, new, save, save as, project, export + folder songs | **Import Notes** — S3M/IT/SID conversion notes opened from Song Info |
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
 | **Channel & instrument groups** — coloured group lanes, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, audio import, Starter Kit or five drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |

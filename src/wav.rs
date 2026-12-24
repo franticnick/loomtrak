@@ -166,6 +166,7 @@ pub fn sample_from_f32(samples: &[f32], name: &str) -> Sample {
         loop_length: 0,
         loop_type: crate::model::LoopType::None,
         bits: 16,
+        generator: None,
     }
 }
 

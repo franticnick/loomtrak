@@ -85,7 +85,7 @@ playback, VU meters and scopes continue in a silent clock-driven mode.
 ## GUI options
 
 ```text
-loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
+loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
 ```
 
 | Option | Description |
@@ -119,9 +119,9 @@ strip, Mixer and Inspector visible on every screen.
 ## CLI commands
 
 ```text
-loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]   Open GUI
+loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]   Open GUI
 loomtrak render <FILE> [-o OUT.wav] [--rate HZ] [--duration SECS]
-loomtrak info <FILE>                                  Print module metadata (+ S3M/IT import notes)
+loomtrak info <FILE>                                  Print module metadata (+ S3M/IT/SID import notes)
 loomtrak export-mod <FILE> [-o OUT.mod]               Export 4-channel MOD
 loomtrak demo [OUT.xm]                                Write built-in demo XM
 loomtrak samplepack [DIR]                             Export Starter Kit WAVs + starter.xm
@@ -218,6 +218,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
   `LoomTrak-*-linux-aarch64.tar.gz`; the GUI defaults to `--scale 1` (960×540)
   on ARM64, pass `--scale 2` for FullHD.
 - **File formats:** XM 1.04 load/save, ProTracker MOD load and 4-channel export,
+  S3M/IT conversion, C64 PSID (SID) import via the built-in 6502 player,
   native `.loomtrak` projects (XM data + arranger matrix), WAV/MP3/FLAC audio
   import and WAV render. Details and limits are in the [Reference](REFERENCE.md).
 
@@ -226,12 +227,12 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 253 tests: 139 library unit + 114 UI integration
+cargo test               # 291 tests: 162 library unit + 129 UI integration
 cargo test --release
 cargo build --release
 ```
 
-The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT import (synthetic
+The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT/SID import (synthetic S3M/IT plus PSID player capture and export of `tests/Monty_on_the_Run.sid`;
 modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
 machinery (loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
 playback, pattern editing/block operations, Pattern cell click audition with full FX/envelope processing and stopped/paused gating, and the Pattern chord-type drop-up menu, playback follow, dual-engine
@@ -239,8 +240,8 @@ toggle, FX Assist mapping and UI flow (including GRID context and
 non-destructive draft preview), instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided
 tutorial, contextual help topics/maps/dialog `?`/navigation, clickable map/legend detail pages, keyboard drill-down/back, clicked-tab F1 targeting and dialog TAB HELP origin switching, visualizer FFT/
-scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT
-import notes dialog, colour theme presets/cycle/top-bar dropdown/palette remap,
+scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT/SID
+import notes dialog and SID import browser, colour theme presets/cycle/top-bar dropdown/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),
 GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist Apply Next/FX transforms, non-destructive FX preview AUTO/TEST/Space, double-click clear, column-edit state reset, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, and default procedural drum kits,
 golden-pixel and deterministic-audio regression smoke checks, interactive
@@ -306,7 +307,7 @@ $BIN --screenshot "$OUT/dialog-open.ppm" --dialog open
 $BIN --screenshot "$OUT/dialog-save.ppm" --dialog save
 # With two or more modules in the folder and one loaded:
 $BIN --screenshot "$OUT/song-list.ppm" --dialog songlist song.xm
-# With a converted S3M/IT module that recorded conversion notes:
+# With a converted S3M/IT/SID module that recorded conversion notes:
 $BIN --screenshot "$OUT/import-notes.ppm" --dialog notes song.s3m
 # Convert to 960x540 palette PNGs:
 for f in "$OUT"/*.ppm; do convert "$f" -colors 256 -strip "PNG8:$OUT/$(basename "${f%.ppm}").png"; done

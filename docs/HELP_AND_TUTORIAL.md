@@ -92,17 +92,17 @@ Visualizer.
 
 **Dialogs:**
 
-- File dialogs: Open module, Save XM, Save `.loomtrak` project, Export WAV,
-  Export MOD, Import audio (WAV/MP3/FLAC); Save/Export dialogs include **Load Song** / `F9` to
+- File dialogs: Open module, Import SID, Save XM, Save `.loomtrak` project,
+  Export WAV, Export MOD, Import audio (WAV/MP3/FLAC); Save/Export dialogs include **Load Song** / `F9` to
   switch to Open mode in the same dialog
 - FX Assist
 - Pattern Tools
-- Sound Lab
+- Sound Lab (Synth/Drum/FX/ChipTune-SID)
 - Exporting WAV progress dialog
 - Lane Source picker
 - GRID instrument picker and GRID generator dialog (use the GRID help topic)
 - Add Instrument chooser (new blank, audio, Starter Kit, drum kits)
-- Song / Songs in Folder dialog (Open/New/Save/Save As/Project/Export + folder list)
+- Song / Songs in Folder dialog (Open/Import SID/New/Save/Save As/Project/Export + folder list)
 - Song Info
 - Audio Monitor & Limiter
 - Confirm, Text Prompt and Message dialogs

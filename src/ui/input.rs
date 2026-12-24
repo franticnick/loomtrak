@@ -228,6 +228,7 @@ impl App {
                 let eng = self.lock();
                 eng.preview_sample_pos(self.selected_instrument, self.selected_sample)
                     .is_some()
+                    || eng.sid_preview_active()
             };
             if !still_active {
                 self.lock().stop_preview();
@@ -1045,11 +1046,7 @@ impl App {
                 return;
             }
             Key::F4 => {
-                self.screen = Screen::Sample;
-                self.grid_note_latch = false;
-                self.grid_palette_popup = None;
-                self.grid_note_picker = None;
-                self.stop_preview_if_active();
+                self.execute_action(Action::Tab(Screen::Grid));
                 return;
             }
             Key::F12 => {
@@ -1104,7 +1101,14 @@ impl App {
                 Screen::Pattern | Screen::Arranger | Screen::Visualizer
             )
         {
-            self.execute_action(Action::PlaySong);
+            // Space toggles play/pause in place: start when stopped, pause
+            // when playing, resume from the same position on the next press.
+            // F5 remains the play-from-start shortcut.
+            if self.lock().playing {
+                self.execute_action(Action::PauseResume);
+            } else {
+                self.execute_action(Action::PlaySong);
+            }
             return;
         }
         if ctrl && key == Key::Space {
@@ -1568,6 +1572,9 @@ impl App {
                     self.update_pattern_selection();
                 }
                 self.ensure_cursor_visible();
+                if !shift {
+                    self.preview_cursor_pattern_cell();
+                }
                 return;
             }
             Key::Down => {
@@ -1581,6 +1588,9 @@ impl App {
                     self.update_pattern_selection();
                 }
                 self.ensure_cursor_visible();
+                if !shift {
+                    self.preview_cursor_pattern_cell();
+                }
                 return;
             }
             Key::PageUp => {
@@ -1595,6 +1605,9 @@ impl App {
                     self.update_pattern_selection();
                 }
                 self.ensure_cursor_visible();
+                if !shift {
+                    self.preview_cursor_pattern_cell();
+                }
                 return;
             }
             Key::PageDown => {
@@ -1609,6 +1622,9 @@ impl App {
                     self.update_pattern_selection();
                 }
                 self.ensure_cursor_visible();
+                if !shift {
+                    self.preview_cursor_pattern_cell();
+                }
                 return;
             }
             Key::Home => {
@@ -1622,6 +1638,9 @@ impl App {
                     self.update_pattern_selection();
                 }
                 self.ensure_cursor_visible();
+                if !shift {
+                    self.preview_cursor_pattern_cell();
+                }
                 return;
             }
             Key::End => {
@@ -1635,6 +1654,9 @@ impl App {
                     self.update_pattern_selection();
                 }
                 self.ensure_cursor_visible();
+                if !shift {
+                    self.preview_cursor_pattern_cell();
+                }
                 return;
             }
             Key::Tab => {
@@ -1807,10 +1829,8 @@ impl App {
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(pat) = eng.module.patterns.get(pat_idx).cloned() {
-            if pat
-                .get(self.cursor_row, self.cursor_channel, eng.module.channels)
-                .is_empty()
-            {
+            let cur = pat.get(self.cursor_row, self.cursor_channel, eng.module.channels);
+            if cur.is_empty() && !cur.has_sid_automation() {
                 return;
             }
             self.push_undo_labeled(pat_idx, &pat, "clear cell");
@@ -1857,6 +1877,7 @@ impl App {
                     break;
                 }
                 if let Some(cell) = p.get_mut(self.cursor_row, ch, channels) {
+                    cell.clear_sid_automation();
                     cell.note = n;
                     cell.instrument = ins;
                 }
@@ -1902,6 +1923,7 @@ impl App {
                     break;
                 }
                 if let Some(cell) = p.get_mut(self.cursor_row, ch, channels) {
+                    cell.clear_sid_automation();
                     cell.note = NOTE_OFF;
                     cell.instrument = 0;
                 }
@@ -1942,6 +1964,7 @@ impl App {
                 if new > MAX_INSTRUMENTS as u8 {
                     new = MAX_INSTRUMENTS as u8;
                 }
+                cell.clear_sid_automation();
                 cell.instrument = new;
             }
         }
@@ -1983,6 +2006,7 @@ impl App {
         if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
             if let Some(cell) = p.get_mut(self.cursor_row, self.cursor_channel, channels) {
                 let low = cell.volume & 0x0F;
+                cell.clear_sid_automation();
                 cell.volume = base | low;
             }
         }
@@ -2006,6 +2030,7 @@ impl App {
         self.push_undo_labeled(pat_idx, &pat, "edit volume");
         if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
             if let Some(cell) = p.get_mut(self.cursor_row, self.cursor_channel, channels) {
+                cell.clear_sid_automation();
                 let old = cell.volume;
                 if old & 0xF0 == 0 {
                     // Empty volume column: hex input starts a set-volume command.
@@ -2053,6 +2078,7 @@ impl App {
         self.push_undo_labeled(pat_idx, &pat, "edit effect");
         if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
             if let Some(cell) = p.get_mut(self.cursor_row, self.cursor_channel, channels) {
+                cell.clear_sid_automation();
                 cell.effect = effect;
                 if effect == 0 && cell.param == 0 {
                     // still empty; fine
@@ -2079,6 +2105,7 @@ impl App {
         self.push_undo_labeled(pat_idx, &pat, "edit effect");
         if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
             if let Some(cell) = p.get_mut(self.cursor_row, self.cursor_channel, channels) {
+                cell.clear_sid_automation();
                 let old = cell.param;
                 cell.param = if pos == 6 {
                     (d << 4) | (old & 0x0F)
@@ -2525,9 +2552,49 @@ impl App {
             Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::GridInstrument(_) => self.handle_grid_picker_key(key),
             Dialog::GridGen(_) => self.handle_grid_gen_key(key, shift),
+            Dialog::StarterLayerPicker(st) => match key {
+                Key::Escape => self.execute_action(Action::StarterLayerCancel),
+                Key::Enter => self.execute_action(Action::StarterLayerAdd(st.selected)),
+                Key::Up => {
+                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
+                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
+                        st.selected = (st.selected + n - 1) % n;
+                    }
+                }
+                Key::Down => {
+                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
+                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
+                        st.selected = (st.selected + 1) % n;
+                    }
+                }
+                Key::Home => {
+                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
+                        st.selected = 0;
+                    }
+                }
+                Key::End => {
+                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
+                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
+                        st.selected = n - 1;
+                    }
+                }
+                _ => {}
+            },
+            Dialog::NewLayerType => match key {
+                Key::Escape => {
+                    self.dialog = None;
+                    self.set_status("New layer cancelled");
+                }
+                Key::Key1 | Key::S => self.execute_action(Action::NewLayerTypeChoose(0)),
+                Key::Key2 | Key::D => self.execute_action(Action::NewLayerTypeChoose(1)),
+                Key::Key3 | Key::F => self.execute_action(Action::NewLayerTypeChoose(2)),
+                Key::Key4 | Key::I => self.execute_action(Action::NewLayerTypeChoose(3)),
+                _ => {}
+            },
             Dialog::AddInstrument => match key {
                 Key::Escape => self.execute_action(Action::InstrumentAddCancel),
-                Key::Enter | Key::N => self.execute_action(Action::InstrumentAddNew),
+                Key::Enter | Key::L => self.execute_action(Action::InstrumentAddSoundLab),
+                Key::N => self.execute_action(Action::InstrumentAddNew),
                 Key::W => self.execute_action(Action::InstrumentAddWav),
                 Key::S => self.execute_action(Action::InstrumentAddStarter),
                 Key::Key1 => self.execute_action(Action::InstrumentAddKit(0)),
@@ -2691,6 +2758,7 @@ impl App {
             }
             Key::I => self.open_song_info(),
             Key::O => self.execute_action(Action::SongListOpenFile),
+            Key::D => self.execute_action(Action::SongListImportSid),
             Key::N => self.execute_action(Action::SongListNew),
             Key::S => self.execute_action(Action::SongListSave),
             Key::A => self.execute_action(Action::SongListSaveAs),
@@ -2757,8 +2825,27 @@ impl App {
         }
     }
 
-    fn handle_sound_lab_key(&mut self, key: Key, shift: bool, _ctrl: bool) {
+    fn handle_sound_lab_key(&mut self, key: Key, shift: bool, ctrl: bool) {
         if self.dialog.is_none() {
+            return;
+        }
+        let audio = matches!(
+            self.dialog.as_ref(),
+            Some(Dialog::SoundLab(st)) if st.target.is_audio()
+        );
+        if audio {
+            match key {
+                Key::Escape => {
+                    self.sound_lab_stop_preview();
+                    self.dialog = None;
+                    self.set_status("Sound Lab closed");
+                }
+                Key::Enter => self.sound_lab_open_sample_editor(),
+                Key::N => self.sound_lab_reset_to_new(),
+                Key::A => self.sound_lab_start_add_sample(),
+                Key::Space => self.sound_lab_preview(),
+                _ => {}
+            }
             return;
         }
         match key {
@@ -2768,24 +2855,28 @@ impl App {
                 self.set_status("Sound Lab closed");
             }
             Key::Up | Key::PageUp => {
-                let cur = match self.dialog.as_ref() {
-                    Some(Dialog::SoundLab(st)) => st.preset_index,
-                    _ => return,
-                };
-                let n = crate::synth::preset_count().max(1);
-                self.sound_lab_select_preset((cur + n - 1) % n);
+                self.sound_lab_select_relative_preset(-1);
             }
             Key::Down | Key::PageDown => {
-                let cur = match self.dialog.as_ref() {
-                    Some(Dialog::SoundLab(st)) => st.preset_index,
+                self.sound_lab_select_relative_preset(1);
+            }
+            Key::Home => {
+                let list = match self.dialog.as_ref() {
+                    Some(Dialog::SoundLab(st)) => crate::synth::presets_for_model(st.model_tab),
                     _ => return,
                 };
-                let n = crate::synth::preset_count().max(1);
-                self.sound_lab_select_preset((cur + 1) % n);
+                if let Some(&idx) = list.first() {
+                    self.sound_lab_select_preset(idx);
+                }
             }
-            Key::Home => self.sound_lab_select_preset(0),
             Key::End => {
-                self.sound_lab_select_preset(crate::synth::preset_count().saturating_sub(1))
+                let list = match self.dialog.as_ref() {
+                    Some(Dialog::SoundLab(st)) => crate::synth::presets_for_model(st.model_tab),
+                    _ => return,
+                };
+                if let Some(&idx) = list.last() {
+                    self.sound_lab_select_preset(idx);
+                }
             }
             Key::Tab => self.sound_lab_cycle_control(if shift { -1 } else { 1 }),
             Key::Left | Key::Minus | Key::LeftBracket => {
@@ -2794,9 +2885,18 @@ impl App {
             Key::Right | Key::Equal | Key::RightBracket => {
                 self.sound_lab_step_active(if shift { 5 } else { 1 });
             }
-            Key::Enter => self.sound_lab_apply(shift),
+            Key::Enter => {
+                if shift {
+                    self.sound_lab_save_as_new();
+                } else if ctrl {
+                    self.sound_lab_add_layer();
+                } else {
+                    self.sound_lab_apply_primary();
+                }
+            }
             Key::Space => self.sound_lab_preview(),
             Key::R => self.sound_lab_reseed(),
+            Key::I => self.sound_lab_init(),
             _ => {}
         }
     }
@@ -3476,6 +3576,26 @@ impl App {
                     offset,
                 ))
             }
+            ScrollTarget::SoundLabPresets => {
+                let Some(Dialog::SoundLab(st)) = self.dialog.as_ref() else {
+                    return None;
+                };
+                if st.target.is_audio() {
+                    return None;
+                }
+                let total = crate::ui::sound_lab::browser_len(st.model_tab);
+                let visible = crate::ui::layout::SOUND_LAB_PRESET_VISIBLE;
+                let offset = st.scroll.min(total.saturating_sub(visible));
+                Some((
+                    crate::ui::layout::SOUND_LAB_SCROLL_X,
+                    crate::ui::layout::SOUND_LAB_SCROLL_Y,
+                    crate::ui::layout::SOUND_LAB_SCROLL_W,
+                    crate::ui::layout::SOUND_LAB_SCROLL_H,
+                    total,
+                    visible,
+                    offset,
+                ))
+            }
             _ => {
                 if self.dialog.is_some() {
                     return None;
@@ -3572,7 +3692,9 @@ impl App {
                             offset,
                         ))
                     }
-                    ScrollTarget::FileList | ScrollTarget::LanePicker => None,
+                    ScrollTarget::FileList
+                    | ScrollTarget::LanePicker
+                    | ScrollTarget::SoundLabPresets => None,
                 }
             }
         }
@@ -3586,6 +3708,7 @@ impl App {
         for target in [
             ScrollTarget::FileList,
             ScrollTarget::LanePicker,
+            ScrollTarget::SoundLabPresets,
             ScrollTarget::PatternRows,
             ScrollTarget::OrdersMain,
             ScrollTarget::SidebarInstruments,
@@ -3653,6 +3776,15 @@ impl App {
                         } else {
                             sel
                         };
+                    }
+                }
+            }
+            ScrollTarget::SoundLabPresets => {
+                let visible = crate::ui::layout::SOUND_LAB_PRESET_VISIBLE;
+                if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+                    if !st.target.is_audio() {
+                        let total = crate::ui::sound_lab::browser_len(st.model_tab);
+                        st.scroll = offset.min(total.saturating_sub(visible));
                     }
                 }
             }
@@ -4313,6 +4445,13 @@ impl App {
             let max_scroll = total.saturating_sub(IMPORT_NOTES_VISIBLE);
             let delta = if sy > 0.0 { -2 } else { 2 };
             st.scroll = (st.scroll as i32 + delta).clamp(0, max_scroll as i32) as usize;
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::SoundLab(_))) {
+            let delta = if sy > 0.0 { -1 } else { 1 };
+            if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+                st.scroll_presets(delta);
+            }
             return;
         }
         if matches!(self.dialog, Some(Dialog::FxAssist(_))) {

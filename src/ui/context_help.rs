@@ -105,7 +105,7 @@ impl HelpTarget {
     pub fn for_dialog(dialog: &Dialog) -> HelpTarget {
         match dialog {
             Dialog::File(st) => match st.mode {
-                FileMode::OpenModule => HelpTarget::FileOpen,
+                FileMode::OpenModule | FileMode::ImportSid => HelpTarget::FileOpen,
                 FileMode::SaveModule => HelpTarget::FileSave,
                 FileMode::SaveProject => HelpTarget::FileSaveProject,
                 FileMode::ExportWav => HelpTarget::FileExportWav,
@@ -124,7 +124,9 @@ impl HelpTarget {
             Dialog::LanePicker(_) => HelpTarget::LanePicker,
             Dialog::SongList(_) => HelpTarget::SongList,
             Dialog::GridInstrument(_) | Dialog::GridGen(_) => HelpTarget::Grid,
-            Dialog::AddInstrument => HelpTarget::Instrument,
+            Dialog::AddInstrument | Dialog::NewLayerType | Dialog::StarterLayerPicker(_) => {
+                HelpTarget::Instrument
+            }
             Dialog::ImportNotes(_) => HelpTarget::ImportNotes,
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
@@ -354,8 +356,8 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
 static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME dropdown; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
-    i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, GRID, F12 Orders, MATRIX, JAM."),
-    i("Pattern grid", "Rows x channels (8 visible); centered follow band. Amber=EDIT, red=REC. Click cell for note+FX preview stopped/paused; drag cells/row numbers to frame a selection (tick Loop? then F5 loops it); channel header selects track; PLAY SEL/right-click plays block."),
+    i("Tabs", "Switch editors: F2 Pattern, F3 Instrument/Layers, F4 GRID, F12 Orders, MATRIX, JAM."),
+    i("Pattern grid", "Rows x channels (8 visible); follow band. Amber=EDIT, red=REC. Click or move cursor Up/Down for note+FX preview stopped/paused; drag cells/row numbers for a selection (Loop?+F5 loops); header selects track; PLAY SEL/right-click plays block."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
@@ -395,7 +397,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "Deck order preview and transport reflect the active pattern; editing still happens in the tabs.",
     },
     HelpDetail {
-        body: "Tabs choose the active editor; the highlighted tab is what F1 explains. Keyboard shortcuts: F2 Pattern, F3 Instrument, F4 Sample, S-F5 GRID (also Ctrl+Shift+B), F12 Orders, Ctrl+Shift+M Arranger/Matrix, Ctrl+J Jam, Ctrl+K Visualizer and F1 help. Switching screens stops any audition preview so a sound cannot loop forever.",
+        body: "Tabs choose the active editor; the highlighted tab is what F1 explains. Keyboard shortcuts: F2 Pattern, F3 Instrument, F4 GRID (also Ctrl+Shift+B), F12 Orders, Ctrl+Shift+M Arranger/Matrix, Ctrl+J Jam, Ctrl+K Visualizer and F1 help. Switching screens stops transient click/sample audition previews while active song or selection-loop playback keeps running.",
         steps: &[
             "Click a tab or use its keyboard shortcut to switch editors.",
             "Press F1 to get help for the tab you just opened.",
@@ -404,10 +406,10 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "A dialog open over a tab takes F1 priority for its own help; TAB HELP returns to the tab guide.",
     },
     HelpDetail {
-        body: "Rows are time and columns are channels (eight visible at once; scroll horizontally for more). Space plays the song like F5; Ctrl+Space toggles EDIT (amber border) for step entry while stopped; REC (red) live-records notes while playing. When stopped/paused, clicking a cell previews its note with volume column, effects, envelopes and auto-vibrato (only that channel, row held, auto-stops). Drag cells to select a block (edges auto-scroll), or click/drag the hexadecimal row numbers to select whole lines across all channels: the selection is framed with a Loop? checkbox at its bottom-right; tick it, then F5 or Space loop-previews only the selected rows (and channels; cell-block selections filter other channels out, row-line selections play all channels). Click a channel header for its track; right-click or PLAY SEL also plays the selection. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
+        body: "Rows are time, columns are channels (8 visible; scroll horizontally). Space toggles play/pause; Ctrl+Space toggles EDIT for step entry; REC live-records while playing. Stopped/paused: click a cell or move Up/Down to preview note+FX (only that channel, row held, auto-stops). Drag cells to select a block (edges auto-scroll), or drag row numbers to select whole lines across channels: the selection is framed with a Loop? checkbox; tick it, then F5 or Space loop-previews selected rows/channels (row lines play all channels). Click a channel header for its track; right-click or PLAY SEL plays the selection. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
         steps: &[
-            "Space or F5 plays; Ctrl+Space toggles EDIT; move with arrows/Tab and type piano keys or hex digits in the cursor cell.",
-            "Click a cell while stopped/paused to audition its note+FX; during playback clicks only select.",
+            "Space toggles play/pause; F5 plays from start; Ctrl+Space toggles EDIT; arrows/Tab move and enter notes/hex.",
+            "Click or move cursor Up/Down while stopped/paused to audition note+FX; playback never interrupts.",
             "Drag cells or row numbers (whole lines, all channels), or hold Shift+arrows, to select; Delete clears it.",
             "Tick Loop? on the frame and press F5 to hear selected rows/channels looped (all channels for row lines).",
             "Right-click plays a selection; click a channel header to select that track.",
@@ -416,7 +418,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",
     },
     HelpDetail {
-        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD + chord type, EDIT/JAZZ (Ctrl+Space), UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID.",
+        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD + chord type, EDIT/JAZZ (Ctrl+Space), UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID. For ChipTune/SID voices, effect Yxx sets pulse width and Zxx sets filter cutoff (FX Assist SID category); they are live/.loomtrak automation and bake to the patch in XM/MOD exports.",
         steps: &[
             "Click PLAY SEL to audition just the selected rows/channels.",
             "Tick Loop? on the selection frame, then press F5 to loop-preview that block with other channels filtered out.",
@@ -479,26 +481,26 @@ static INSTRUMENT_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.35, 0.42, 0.23, "ENVELOPE GRAPH", Tone::Panel),
     b(0.00, 0.59, 0.42, 0.11, "ENV FIELDS + VIB", Tone::Panel),
     b(0.00, 0.71, 0.42, 0.14, "SAMPLE MAP 96", Tone::Panel),
-    b(0.44, 0.23, 0.22, 0.40, "SAMPLES", Tone::Panel),
+    b(0.44, 0.23, 0.22, 0.40, "LAYERS", Tone::Panel),
     b(0.44, 0.64, 0.22, 0.21, "PROPS", Tone::Panel),
     b(0.00, 0.85, 0.715, 0.08, "SAMPLE PREVIEW", Tone::Accent),
     b(0.715, 0.00, 0.285, 0.93, "SIDEBAR", Tone::Sidebar),
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static INSTRUMENT_ITEMS: &[HelpItem] = &[
-    i("Top bar / deck / tabs", "Transport, tabs, deck summary; F1 help; F3 Instrument, F4 Sample."),
-    i("Instrument header", "Instrument number/name + Rename; VOL/PAN pick which envelope is edited; ON/SUS/LOOP toggle flags."),
+    i("Top bar / deck / tabs", "Tabs/deck/F1; F3 Layers; F4 GRID; double-click a layer to edit."),
+    i("Instrument header", "INS xx/80 number, < > prev/next buttons, name + Rename; VOL/PAN edit envelope; ON/SUS/LOOP flags."),
     i("Envelope graph", "Click to add a point (max 12), drag to move, click to select; Delete or right-click deletes. S marks sustain."),
     i("Fields & vibrato", "SUS/LPS/LPE/fadeout numeric fields; VIB waveform, sweep, depth, rate. Click a field to type digits."),
     i("Sample map", "96-note map: click cycles, drag paints selected sample, MAP ALL assigns all. Yellow = selected sample."),
-    i("Sample list & actions", "16 samples: click select + preview; Import/New/Delete/Name; New/Dup Ins, Dup Smp, To New Ins; Sound Lab, Starter Kit."),
-    i("Sample properties", "Selected sample volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
+    i("Layer list & actions", "16 mixed layers (audio/Synth/Drum/FX/SID): click preview, double-click edit, New type chooser, Starter Kit adds a kit layer, Import/Delete/Name."),
+    i("Layer properties", "Selected layer volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
     i("Sidebar", "Instruments (+/-, preview, shift-range, Ctrl+G, rename; drop audio), Mixer/MSTR, Inspector."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[
-    k("F3 / F4", "Instrument / Sample screen"),
+    k("F3 / F4", "Instrument / GRID"),
     k("Piano keys", "Preview selected instrument"),
     k("Click graph", "Add / drag envelope points"),
     k("Del / R-click", "Env point / remove instrument"),
@@ -514,7 +516,7 @@ static INSTRUMENT_DETAILS: &[HelpDetail] = &[
         body: "Instrument shares the top bar, deck, tabs and sidebar with every editor. F1 explains the active tab or dialog; the deck shows the selected instrument/sample and transport, and the Instrument and Sample tabs flip between envelope/map editing and waveform editing.",
         steps: &[
             "Select an instrument in the sidebar or with Ctrl+Up/Ctrl+Down.",
-            "Use the Instrument tab for envelopes/maps and F4 Sample for waveform edits.",
+            "Use F3 Layers for envelopes/maps; double-click an audio layer for waveform edits (F3 returns). F4 opens GRID.",
             "Press F1/Esc to close help and return to the same instrument state.",
         ],
         tip: "Clicking an instrument row previews it; F1 never modifies the instrument.",
@@ -556,13 +558,13 @@ static INSTRUMENT_DETAILS: &[HelpDetail] = &[
         tip: "The map is saved in .loomtrak projects and converted to XM instrument note/sample mappings on export.",
     },
     HelpDetail {
-        body: "The sample list holds up to 16 samples per instrument. Click a row to select and preview it; use Import, New, Delete and Name to manage samples, and New/Dup Ins, Dup Smp and To New Ins for instrument/sample duplication. Sound Lab and Starter Kit open their generators from here.",
+        body: "The LAYERS list holds up to 16 mixed sound layers per instrument (audio samples, Synth/Drum/FX generators and live SID patches). Click a row to select/preview; double-click to open its editor — generator/SID layers open Sound Lab, audio layers open the sample child editor (Back/F3 returns). New opens the layer type chooser (Synth/Drum/FX/SID); Import adds audio layers.",
         steps: &[
             "Click a sample row to select it; Space previews the selected sample.",
-            "Use Import or New to add a sample; Delete removes it (confirmation).",
-            "Duplicate instruments/samples or open Sound Lab/Starter Kit from the action buttons.",
+            "Use Import for audio, New for Synth/Drum/FX/SID, or Starter Kit to pick a kit sound as a layer; Delete removes it (confirmation).",
+            "Duplicate instruments/layers or use Starter Kit to add a chosen kit sound as a new layer.",
         ],
-        tip: "Deleting a sample or replacing Starter Kit instruments asks for confirmation and is undoable.",
+        tip: "Deleting a layer asks for confirmation; adding a Starter Kit layer is undoable.",
     },
     HelpDetail {
         body: "Sample properties show the selected sample's volume, finetune, panning, relative note, loop mode, loop start/length and bit depth (8/16-bit). Click a numeric or cycle field to edit it; values clamp to tracker ranges and affect playback/export.",
@@ -647,7 +649,7 @@ static SAMPLE_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static SAMPLE_ITEMS: &[HelpItem] = &[
-    i("Sample header", "PLAY/STOP [Space] previews; Sound Lab, Starter Kit, Name, < >, Import, New, Delete."),
+    i("Sample header", "BACK [F3] returns to layers; PLAY/STOP [Space] previews; Starter Kit adds a kit layer; Name, < >, Import, New, Delete."),
     i("Waveform & lanes", "Top lane sets loop range by dragging; middle lane shows selection; drag waveform to select. Delete clears."),
     i("Edit operations", "Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/-, LoopSel and LoopOff act on the selection."),
     i("Sample parameters", "Name, Volume, Finetune, Panning, Relative Note, Loop mode and 8/16-bit Bits. Click a field and type digits."),
@@ -663,17 +665,17 @@ static SAMPLE_KEYS: &[HelpKey] = &[
     k("Piano keys", "Preview selected sample"),
     k("Space", "Play / stop sample preview"),
     k("Ctrl+I", "Import audio"),
-    k("F3 / F4", "Instrument / Sample screen"),
+    k("F3 / F4", "Instrument / GRID"),
     k("Ctrl+Z / Y", "Undo / redo any edit"),
 ];
 
 static SAMPLE_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "The sample header names the selected sample and exposes the main actions: PLAY/STOP (Space) preview, Sound Lab, Starter Kit, Rename, previous/next sample, Import, New and Delete. The sample number and waveform below update with the selection.",
+        body: "The sample child editor header exposes BACK [F3], PLAY/STOP (Space) preview, Starter Kit (adds a kit sound as a layer), Rename, previous/next sample, Import, New and Delete. The layer number and waveform below update with the selection.",
         steps: &[
             "Choose a sample in the sample list or with Left/Right.",
             "Press Space or click PLAY/STOP to audition it.",
-            "Import audio or open Sound Lab to create a new sample.",
+            "Import audio, or use F3 New to create a Synth/Drum/FX/SID layer.",
         ],
         tip: "Select an instrument first in the sidebar/instrument tab; sample actions target that instrument.",
     },
@@ -902,7 +904,7 @@ static ARRANGER_DETAILS: &[HelpDetail] = &[
         body: "The top bar, deck, tabs and sidebar are shared by every editor and stay live while Matrix is open. F1 opens help for the tab or dialog you are currently using; the overlay freezes editing until you close it and then returns you to the exact state underneath.",
         steps: &[
             "Use PLAY/PTN/STOP or F5/F6/F8 for transport while arranging.",
-            "Switch editors with the top tabs or F2/F3/F4, S-F5, F12, Ctrl+Shift+M and Ctrl+J.",
+            "Switch editors with the top tabs or F2/F3/F4, F12, Ctrl+Shift+M and Ctrl+J; double-click a layer in F3 to edit it.",
             "Press F1 or Esc to close help without changing the song.",
         ],
         tip: "A dialog's ? button opens help for that dialog; TAB HELP jumps to the underlying tab's guide.",
@@ -1060,14 +1062,14 @@ static GRID_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static GRID_ITEMS: &[HelpItem] = &[
-    i("Top bar / tabs", "Transport and deck stay live; Shift+F5, Ctrl+Shift+B or the GRID tab opens this screen."),
+    i("Top bar / tabs", "Transport and deck stay live; F4, Ctrl+Shift+B or the GRID tab opens this screen."),
     i("GRID controls", "Setup: < >/AUTO + group/kit (non-destructive). Editor: < >/Tab switch GRID; +COL/-LAST, PICK, NOTE (root/scale/OFF picker), ROOT, FX (Assist with draft preview), pages, NEW PAT, PLAY PAT."),
     i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click SOUND PALETTE (hover preview, click picks); click/drag paints colors, double-click clears. Ctrl+E generator (Euclid/random), Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror, Ctrl+D duplicate; copy/paste/transforms carry note+instrument+velocity+FX."),
     i("Sidebar", "Normal instrument list: INSTRUMENTS selects/previews and manages slots/groups, MIXER adjusts levels with mute/solo, INSPECTOR shows GRID state and undo/redo."),
     i("Status bar", "Hints and recent messages (painting, palette, FX, column edits); Inspector shows active GRID, page, cursor and paint/note/scale context."),
 ];
 static GRID_KEYS: &[HelpKey] = &[
-    k("Ctrl+Shift+B", "Open GRID / Shift+F5"),
+    k("Ctrl+Shift+B", "Open GRID (also F4)"),
     k("F5 / F6", "Preview page / full pattern"),
     k("Arrows/Tab", "Move/cross/select (Shift)"),
     k("Space / Enter", "Paint/clear; Shift+Enter FX"),
@@ -1080,9 +1082,9 @@ static GRID_KEYS: &[HelpKey] = &[
 
 static GRID_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "GRID shares the transport, song header and tabs with every editor. Open it with Shift+F5, Ctrl+Shift+B or the S-F5 GRID tab; F1 follows whichever tab is active. The sidebar returns to the normal instrument list while GRID is open; right-click inside the grid opens the floating SOUND PALETTE instead of a context menu.",
+        body: "GRID shares the transport, song header and tabs with every editor. Open it with F4, Ctrl+Shift+B or the F4 GRID tab; F1 follows whichever tab is active. The sidebar returns to the normal instrument list while GRID is open; right-click inside the grid opens the floating SOUND PALETTE instead of a context menu.",
         steps: &[
-            "Press Shift+F5 or click the S-F5 GRID tab.",
+            "Press F4 or click the F4 GRID tab.",
             "Create a GRID from a setup group or one of the five default kits.",
             "Switch between existing GRID instruments with < > or Tab in the editor header.",
         ],
@@ -1226,7 +1228,7 @@ static HELP_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static HELP_ITEMS: &[HelpItem] = &[
-    i("Top bar / tabs", "MANUAL is this full cheat-sheet screen; click tabs or press F2-F4/F12 to return to editors."),
+    i("Top bar / tabs", "MANUAL is this full cheat-sheet screen; click tabs or press F2/F3/F12 to return to editors."),
     i("Left columns", "Global keys, mouse/window tips, Mixer/MSTR, block tips and engine/export notes; scroll down for more sections."),
     i("Right columns", "Pattern editor keys, piano mapping, volume-column commands, effect letters, Live Jam and sample operations."),
     i("Sidebar", "Instruments, Mixer and Inspector remain visible on the manual screen; contextual help overlays above it."),
@@ -1235,7 +1237,7 @@ static HELP_ITEMS: &[HelpItem] = &[
 static HELP_KEYS: &[HelpKey] = &[
     k("F1", "Contextual visual help"),
     k("Ctrl+T", "LoomTrak Academy tour"),
-    k("F2/F3/F4", "Pattern / Instr / Sample"),
+    k("F2/F3", "Pattern / Instrument"),
     k("F12", "Orders & song settings"),
     k("F9/F10/F11", "Open / Save XM / Export WAV"),
     k("Ctrl+Shift+S", "Save .loomtrak project"),
@@ -1246,7 +1248,7 @@ static HELP_KEYS: &[HelpKey] = &[
 
 static HELP_SCREEN_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "MANUAL is the full-screen cheat sheet tab. The top bar/tabs remain available: click another tab or press F2-F4/F12/S-F5/Ctrl+Shift+M/Ctrl+J to leave the manual for an editor. F1 opens contextual visual help for whatever tab or dialog is active.",
+        body: "MANUAL is the full-screen cheat sheet tab. The top bar/tabs remain available: click another tab or press F2/F3/F4/F12/Ctrl+Shift+M/Ctrl+J to leave the manual for an editor. F1 opens contextual visual help for whatever tab or dialog is active.",
         steps: &[
             "Use top tabs or function shortcuts to switch editors.",
             "Press F1 on any tab to open its contextual map and detail pages.",
@@ -1404,7 +1406,7 @@ static FILE_BLOCKS: &[HelpBlock] = &[
 static FILE_ITEMS: &[HelpItem] = &[
     i("Header", "Title tells you the mode (open, save, export, import). `?` or F1 opens this help; F1/Esc closes help only."),
     i("Current directory", "Shows the folder being browsed. Up button or Backspace moves to the parent directory."),
-    i("File list", "Directories show [DIR]; xm/mod/s3m/it/loomtrak or audio files by mode. Click or use arrows/PgUp/PgDn; scrollbar drags."),
+    i("File list", "Directories show [DIR]; xm/mod/s3m/it/sid/loomtrak or audio files by mode. Click or use arrows/PgUp/PgDn; scrollbar drags."),
     i("Filename field", "Save/export modes: press Tab to focus, type the filename; Tab returns to the list; existing files ask to overwrite."),
     i("Hint / error", "Contextual instructions or validation error. Check the target folder and filename extension."),
     i("Footer buttons", "Up goes to parent; Load Song (F9) switches a save/export dialog to Open mode in place; confirm button (Open/Import/Save/Export) or Enter executes; Cancel or Esc closes."),
@@ -1438,7 +1440,7 @@ static FX_BLOCKS: &[HelpBlock] = &[
 ];
 static FX_ITEMS: &[HelpItem] = &[
     i("Header", "Shows target pattern, row and channel; `?` or F1 opens this help without changing the cell."),
-    i("Effect catalog", "All 38 XM effects by category (colored bars). Selected item yellow; Up/Down/PgUp/PgDn/Home/End or click."),
+    i("Effect catalog", "All 40 effects (38 XM + SID Y/Z) by category. Selected item yellow; Up/Down/PgUp/PgDn/Home/End or click."),
     i("Effect info / cell", "Effect code, name, category, description and the exact hex byte that will be written to the cell."),
     i("Controls", "Tab selects a parameter; Left/Right, -/+, sliders, wheel and fraction chips (keys 1-5) set it; RESULT updates live."),
     i("Presets & result", "Quick presets for common effects. RESULT explains the parameter in plain language; TARGET confirms destination."),
@@ -1485,14 +1487,28 @@ static TOOLS_KEYS: &[HelpKey] = &[
 ];
 
 static LAB_BLOCKS: &[HelpBlock] = &[
-    b(0.00, 0.00, 1.00, 0.10, "SOUND LAB HEADER + ?", Tone::Header),
-    b(0.00, 0.12, 0.26, 0.72, "PRESETS", Tone::Panel),
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.10,
+        "SOUND LAB CONTEXT + ?",
+        Tone::Header,
+    ),
+    b(
+        0.00,
+        0.12,
+        0.26,
+        0.72,
+        "GROUPED PRESET BROWSER",
+        Tone::Panel,
+    ),
     b(
         0.28,
         0.12,
         0.72,
         0.22,
-        "WAVEFORM + LOOP/1-SHOT",
+        "MODEL TABS + WAVEFORM/STATUS",
         Tone::Panel,
     ),
     b(
@@ -1500,38 +1516,46 @@ static LAB_BLOCKS: &[HelpBlock] = &[
         0.35,
         0.72,
         0.07,
-        "TARGET + MIDI PREVIEW",
+        "NEW / EDIT TARGET + MIDI PREVIEW",
         Tone::Accent,
     ),
-    b(0.28, 0.43, 0.72, 0.39, "PARAMETER CONTROLS", Tone::Panel),
+    b(
+        0.28,
+        0.43,
+        0.72,
+        0.39,
+        "GROUPED PARAMETER CONTROLS",
+        Tone::Panel,
+    ),
     b(
         0.00,
         0.83,
         1.00,
         0.11,
-        "PREVIEW/ADD/REPLACE/RESEED/CLOSE",
+        "PREVIEW / CREATE / APPLY / SAVE AS NEW",
         Tone::Header,
     ),
 ];
 static LAB_ITEMS: &[HelpItem] = &[
-    i("Header", "Model (SYNTH/DRUM/FX), preset number/name and target instrument/sample; `?` or F1 opens help."),
-    i("Preset list", "15 presets across Synth, Drum and FX. Click or Up/Down/PgUp/PgDn/Home/End; selecting loads its parameter defaults."),
-    i("Waveform preview", "Generated mono sample waveform, frame count and ONE-SHOT/LOOP badge; updates automatically as parameters change."),
-    i("Target + MIDI preview", "Shows Add sample slot/count and Replace target sample; MIDI/Launchkey notes audition while open; note-off stops."),
-    i("Parameters", "Tab picks a control; Left/Right or -/+ adjusts (Shift = 5x); limits depend on model; waveform regenerates live."),
-    i("Footer actions", "Space previews; Enter adds to target instrument; Shift+Enter overwrites selected sample; R reseeds; Esc closes. Errors inline."),
+    i("Header", "Context title shows NEW INSTRUMENT -> Ixx, ADD LAYER, EDIT Ixx / Sxx, EDIT Ixx / SID or AUDIO LAYER; ?/F1 opens help."),
+    i("Preset list", "Type-filtered browser: only the active engine's presets (Synth 14, Drum 14, FX 12, SID 24). Click or Up/Down selects and previews; wheel/scrollbar scrolls; edits lock the engine."),
+    i("Model tabs + preview", "SYNTH/DRUM/FX/SID tabs start an INIT draft for new sounds; INIT [I] resets current engine, RESEED [R] rerolls noise. Preview shows waveform, length, LOOP/ONE-SHOT or SID LIVE."),
+    i("Target + MIDI preview", "Spells out NEW INSTRUMENT, ADD GENERATED LAYER, EDIT Ixx/Sxx, EDIT Ixx/SID (with legato) or read-only AUDIO LAYER; Space/MIDI/Launchkey audition."),
+    i("Parameters", "Grouped controls: Tab picks, Left/Right or -/+ adjusts (Shift = 5x). SID exposes Voice, ADSR, Filter, Modulation (Ring Mod, Sync, Mod Pitch, PWM/LFO) and Chip/Clock; editing keeps imported legato."),
+    i("Footer actions", "Enter=Create Instrument in new mode or Apply in edit mode; Shift+Enter=Save as New; Ctrl+Enter=Add Layer; audio view offers Sample Editor / New Instrument / Add Sample; Esc closes."),
 ];
 static LAB_KEYS: &[HelpKey] = &[
-    k("Up / Down", "Previous / next preset"),
+    k("Up / Down", "Prev / next preset"),
     k("Tab", "Next parameter"),
     k("Left / Right", "Adjust (Shift = 5x)"),
-    k("Space", "Preview raw sample"),
-    k("Enter", "Add sample to instrument"),
-    k("Shift+Enter", "Replace selected sample"),
-    k("R", "Reseed noise source"),
+    k("Space", "Preview sound"),
+    k("Enter", "Create / Apply"),
+    k("Shift+Enter", "Save as new"),
+    k("Ctrl+Enter", "Add as layer"),
+    k("I / R", "INIT / reseed"),
     k("Esc", "Close Sound Lab"),
 ];
-static LAB_SUMMARY: &str = "Design a new sample offline with Synth, Drum or FX models, audition it with raw preview or MIDI, then add or replace it in the target instrument.";
+static LAB_SUMMARY: &str = "Instrument designer: create new Synth/Drum/FX samples or live ChipTune/SID instruments, or reopen and edit existing generated samples/SID patches in place with undoable Create/Apply actions.";
 
 static WAV_BLOCKS: &[HelpBlock] = &[
     b(
@@ -1591,7 +1615,7 @@ static SONG_LIST_BLOCKS: &[HelpBlock] = &[
 static SONG_LIST_ITEMS: &[HelpItem] = &[
     i("Header", "Song actions + folder picker; opened by clicking the top-bar title (or F1 here); ? opens this help."),
     i("Folder + position", "Current or last folder, row range and supported modules/projects; unsaved songs still list the last folder."),
-    i("Song actions", "OPEN... (O) browses any song; NEW SONG (N), SAVE (S), SAVE AS XM (A), SAVE PROJECT (P), EXPORT WAV / MOD / PAT WAV."),
+    i("Song actions", "OPEN... (O) browses any song; IMPORT SID (D) imports a C64 .sid file; NEW SONG (N), SAVE (S), SAVE AS XM (A), SAVE PROJECT (P), EXPORT WAV / MOD / PAT WAV."),
     i("Song list", "Sorted like the file browser; * marks the loaded song. Click a row or Enter opens it; keeps playing if music was playing."),
     i("Footer actions", "INFO (I) opens Song Info for the loaded song; CLOSE (Esc) dismisses; arrows/PgUp/PgDn/Home/End move selection."),
 ];
@@ -1599,13 +1623,13 @@ static SONG_LIST_KEYS: &[HelpKey] = &[
     k("Up / Down", "Move selection"),
     k("PgUp / PgDn", "Page through songs"),
     k("Enter / click", "Open selected song"),
-    k("O / N / S", "Open / New / Save"),
+    k("O / D / N / S", "Open / Import SID / New / Save"),
     k("A / P", "Save As XM / Project"),
     k("W / M / T", "WAV / MOD / Pat WAV"),
     k("I", "Song Info of loaded song"),
     k("Esc", "Close list"),
 ];
-static SONG_LIST_SUMMARY: &str = "Song actions (open, new, save, save as, project, export) plus a folder picker for switching songs. Opening a song asks before discarding unsaved changes and keeps playing if music is playing.";
+static SONG_LIST_SUMMARY: &str = "Song actions (open, import SID, new, save, save as, project, export) plus a folder picker for switching songs. Opening a song asks before discarding unsaved changes and keeps playing if music is playing.";
 
 static IMPORT_NOTES_BLOCKS: &[HelpBlock] = &[
     b(
@@ -1620,7 +1644,7 @@ static IMPORT_NOTES_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.84, 1.00, 0.12, "SCROLL / CLOSE", Tone::Header),
 ];
 static IMPORT_NOTES_ITEMS: &[HelpItem] = &[
-    i("Header", "Why some S3M/IT features were changed or dropped while converting the module to XM."),
+    i("Header", "Why some S3M/IT/SID features were changed or dropped while converting the module to XM."),
     i("Notes list", "Each line is one lossy conversion recorded by the loader (effects, envelopes, panning, channels, samples). Up/Down/PgUp/PgDn/wheel scroll."),
     i("Footer", "Esc, Enter, Space or CLOSE dismisses. Notes also print via loomtrak info FILE."),
 ];
@@ -1630,7 +1654,7 @@ static IMPORT_NOTES_KEYS: &[HelpKey] = &[
     k("Home / End", "First / last page"),
     k("Esc / Enter", "Close notes"),
 ];
-static IMPORT_NOTES_SUMMARY: &str = "Lists the lossy conversions recorded when the current S3M or IT module was imported, so you know what changed before editing or saving as XM.";
+static IMPORT_NOTES_SUMMARY: &str = "Lists the lossy conversions recorded when the current S3M, IT or SID module was imported, so you know what changed before editing or saving as XM.";
 
 static LANE_BLOCKS: &[HelpBlock] = &[
     b(
@@ -1705,7 +1729,7 @@ static INFO_ITEMS: &[HelpItem] = &[
     i("Header", "SONG INFO overview and `?` help; opens with I (clicking the top-bar song title opens song actions and the folder picker)."),
     i("Identity", "Name, Author/Tracker, Format, Source path, file size/state and Folder position. XM/MOD store 20-char name and tracker fields."),
     i("Music stats", "Engine, channels/ticks/BPM, patterns used/orders/restart, instruments/samples/overrides and estimated length."),
-    i("Footer actions", "Prev/Next (top-bar < > buttons, Ctrl+PgUp/PgDn) browse songs in the folder; NOTES shows S3M/IT import notes; Rename Name (N), Edit Author (T), Close (Esc/Enter/Space)."),
+    i("Footer actions", "Prev/Next (top-bar < > buttons, Ctrl+PgUp/PgDn) browse songs in the folder; NOTES shows S3M/IT/SID import notes; Rename Name (N), Edit Author (T), Close (Esc/Enter/Space)."),
 ];
 static INFO_KEYS: &[HelpKey] = &[
     k("N", "Rename module"),
@@ -1849,7 +1873,7 @@ static MESSAGE_KEYS: &[HelpKey] = &[
 // Topic lookup
 // ---------------------------------------------------------------------------
 
-static FILE_OPEN_SUMMARY: &str = "Pick an XM, MOD, S3M, IT or .loomtrak file to load. S3M/IT are converted on load and save as XM. Folders open with Enter or click; unsaved changes are confirmed first.";
+static FILE_OPEN_SUMMARY: &str = "Pick an XM, MOD, S3M, IT, SID or .loomtrak file to load. S3M/IT/SID are converted on load and save as XM. Folders open with Enter or click; unsaved changes are confirmed first.";
 static FILE_SAVE_SUMMARY: &str = "Save the song as standard FastTracker II XM 1.04. Enter a filename; saving over an existing file asks for confirmation.";
 static FILE_PROJECT_SUMMARY: &str = "Save a native .loomtrak project containing the XM data plus the non-destructive Song Arranger matrix.";
 static FILE_WAV_SUMMARY: &str = "Choose the destination filename for a 44.1 kHz 16-bit stereo WAV mixdown. Rendering runs on a background thread with progress.";
@@ -1870,7 +1894,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::Instrument => HelpTopic {
             title: "INSTRUMENT EDITOR",
             tagline: "Shape volume/panning envelopes and sample maps",
-            summary: "Define instrument behaviour: envelope points and flags, vibrato, 96-note sample map and up to 16 samples with the Starter Kit and Sound Lab one click away.",
+            summary: "Define instrument behaviour: envelope points and flags, vibrato, a 96-note sample map and up to 16 mixed audio/Synth/Drum/FX/SID layers; double-click a layer to edit it, New picks a source type, and Starter Kit adds a kit sound as a layer.",
             blocks: INSTRUMENT_BLOCKS,
             items: INSTRUMENT_ITEMS,
             keys: INSTRUMENT_KEYS,
@@ -1941,7 +1965,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         },
         HelpTarget::FileOpen => HelpTopic {
             title: "OPEN MODULE / PROJECT",
-            tagline: "Load XM, MOD, S3M, IT or .loomtrak",
+            tagline: "Load XM, MOD, S3M, IT, SID or .loomtrak",
             summary: FILE_OPEN_SUMMARY,
             blocks: FILE_BLOCKS,
             items: FILE_ITEMS,
@@ -1988,7 +2012,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             keys: FILE_KEYS,
         },
         HelpTarget::FileImport => HelpTopic {
-            title: "IMPORT AUDIO SAMPLE",
+            title: "IMPORT AUDIO LAYER",
             tagline: "Turn an audio file into a tracker sample",
             summary: FILE_IMPORT_SUMMARY,
             blocks: FILE_BLOCKS,
@@ -1998,7 +2022,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::FxAssist => HelpTopic {
             title: "FX ASSIST",
             tagline: "Pick and tune XM effects without hex",
-            summary: "Choose any of the 38 XM effects by name, adjust semantic parameters with sliders, buttons, chips or keys, and preview the exact effect byte before writing it.",
+            summary: "Choose any of 40 effects (38 XM commands plus SID pulse-width and filter-cutoff automation) by name, adjust semantic parameters, and preview the exact effect byte before writing it.",
             blocks: FX_BLOCKS,
             items: FX_ITEMS,
             keys: FX_KEYS,
@@ -2013,7 +2037,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         },
         HelpTarget::SoundLab => HelpTopic {
             title: "SOUND LAB",
-            tagline: "Design a new mono sample offline",
+            tagline: "Design or edit instrument sources non-destructively",
             summary: LAB_SUMMARY,
             blocks: LAB_BLOCKS,
             items: LAB_ITEMS,
@@ -2037,7 +2061,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         },
         HelpTarget::ImportNotes => HelpTopic {
             title: "IMPORT NOTES",
-            tagline: "What changed during S3M/IT import",
+            tagline: "What changed during S3M/IT/SID import",
             summary: IMPORT_NOTES_SUMMARY,
             blocks: IMPORT_NOTES_BLOCKS,
             items: IMPORT_NOTES_ITEMS,

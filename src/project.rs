@@ -3,9 +3,14 @@
 //! A project embeds a standard XM image (all patterns, samples and instruments)
 //! plus non-destructive metadata that XM/MOD cannot store: the Song Arranger
 //! lane matrix, Pattern editor channel groups (trailing `GRPS` chunk),
-//! sidebar instrument groups (trailing `IGRP` chunk) and the GRID step device
-//! (trailing `GRID` chunk). Files remain self-contained: nothing else is needed
-//! to reopen a project.
+//! sidebar instrument groups (trailing `IGRP` chunk), the GRID step device
+//! (trailing `GRID` chunk), legacy instrument-level ChipTune/SID patches
+//! (trailing `SIDI` chunk), per-cell exact SID import automation (trailing
+//! `SIDA`, `SIDM` and `SIDR` chunks for frequency/pulse, modulator and
+//! ADSR/control automation), and Sound Lab generator recipes for generated
+//! samples including layer-format SID voices (trailing `SNDG` chunk). Baked XM
+//! multisamples stay in the embedded XM image for export and fallback playback.
+//! Files remain self-contained.
 
 use std::fs;
 use std::path::Path;
@@ -155,6 +160,123 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             }
         }
     }
+    if module.instruments.iter().any(|ins| ins.sid.is_some()) {
+        out.extend_from_slice(b"SIDI");
+        let count = module
+            .instruments
+            .iter()
+            .filter(|ins| ins.sid.is_some())
+            .count() as u32;
+        push_u32(&mut out, count);
+        for (idx, ins) in module.instruments.iter().enumerate() {
+            if let Some(patch) = &ins.sid {
+                push_u32(&mut out, idx as u32);
+                crate::sid::encode_patch(patch, &mut out);
+            }
+        }
+    }
+    // Binary-stable XM payload cannot carry hidden per-cell SID automation;
+    // append it as a sparse list of (pattern, cell index, freq, pulse) rows.
+    let sid_cells: Vec<(u32, u32, u16, u16)> = module
+        .patterns
+        .iter()
+        .enumerate()
+        .flat_map(|(pi, pat)| {
+            pat.cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.sid_freq != 0 || c.sid_pw != 0)
+                .map(move |(ci, c)| (pi as u32, ci as u32, c.sid_freq, c.sid_pw))
+        })
+        .collect();
+    if !sid_cells.is_empty() {
+        out.extend_from_slice(b"SIDA");
+        push_u32(&mut out, sid_cells.len() as u32);
+        for (pi, ci, freq, pw) in sid_cells {
+            push_u32(&mut out, pi);
+            push_u32(&mut out, ci);
+            out.extend_from_slice(&freq.to_le_bytes());
+            out.extend_from_slice(&pw.to_le_bytes());
+        }
+    }
+    // Hidden exact modulator-oscillator frequencies for imported ring/sync
+    // automation, stored separately so older SIDA entries stay compatible.
+    let sid_mod_cells: Vec<(u32, u32, u16)> = module
+        .patterns
+        .iter()
+        .enumerate()
+        .flat_map(|(pi, pat)| {
+            pat.cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.sid_mod_freq != 0)
+                .map(move |(ci, c)| (pi as u32, ci as u32, c.sid_mod_freq))
+        })
+        .collect();
+    if !sid_mod_cells.is_empty() {
+        out.extend_from_slice(b"SIDM");
+        push_u32(&mut out, sid_mod_cells.len() as u32);
+        for (pi, ci, freq) in sid_mod_cells {
+            push_u32(&mut out, pi);
+            push_u32(&mut out, ci);
+            out.extend_from_slice(&freq.to_le_bytes());
+        }
+    }
+    // Hidden captured ADSR + waveform/control register writes (supports
+    // mid-note envelope/waveform changes and release-tail choking in imported
+    // SID songs).
+    let sid_adsr_cells: Vec<(u32, u32, u8, u8, u8)> = module
+        .patterns
+        .iter()
+        .enumerate()
+        .flat_map(|(pi, pat)| {
+            pat.cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.sid_ad != 0 || c.sid_sr != 0 || c.sid_ctrl != 0)
+                .map(move |(ci, c)| {
+                    (
+                        pi as u32,
+                        ci as u32,
+                        c.sid_ad.saturating_sub(1) as u8,
+                        c.sid_sr.saturating_sub(1) as u8,
+                        c.sid_ctrl.saturating_sub(1) as u8,
+                    )
+                })
+        })
+        .collect();
+    if !sid_adsr_cells.is_empty() {
+        out.extend_from_slice(b"SIDR");
+        push_u32(&mut out, sid_adsr_cells.len() as u32);
+        for (pi, ci, ad, sr, ctrl) in sid_adsr_cells {
+            push_u32(&mut out, pi);
+            push_u32(&mut out, ci);
+            out.push(ad);
+            out.push(sr);
+            out.push(ctrl);
+        }
+    }
+    // Sound Lab recipes let Synth/Drum/FX samples reopen with editable
+    // parameters after saving. Stored by (instrument, sample) index.
+    let recipes: Vec<(u32, u32, &crate::synth::SoundParams)> = module
+        .instruments
+        .iter()
+        .enumerate()
+        .flat_map(|(ii, ins)| {
+            ins.samples.iter().enumerate().filter_map(move |(si, smp)| {
+                smp.generator.as_deref().map(|p| (ii as u32, si as u32, p))
+            })
+        })
+        .collect();
+    if !recipes.is_empty() {
+        out.extend_from_slice(b"SNDG");
+        push_u32(&mut out, recipes.len() as u32);
+        for (ii, si, params) in recipes {
+            push_u32(&mut out, ii);
+            push_u32(&mut out, si);
+            crate::synth::encode_sound_params(params, &mut out);
+        }
+    }
     Ok(out)
 }
 
@@ -254,6 +376,11 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let mut saw_igrp = false;
     let mut saw_grid = false;
     let mut saw_grds = false;
+    let mut saw_sidi = false;
+    let mut saw_sida = false;
+    let mut saw_sidm = false;
+    let mut saw_sidr = false;
+    let mut saw_sndg = false;
     while pos < data.len() {
         if pos + 4 > data.len() {
             return format_err("unexpected trailing bytes in LoomTrak project");
@@ -420,6 +547,119 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             }
             module.grids = grids;
             saw_grds = true;
+        } else if tag == b"SIDI" && !saw_sidi {
+            pos += 4;
+            let count = read_u32(data, &mut pos)? as usize;
+            if count > MAX_INSTRUMENTS {
+                return format_err("LoomTrak project SID patch count exceeds limit");
+            }
+            for _ in 0..count {
+                let idx = read_u32(data, &mut pos)? as usize;
+                if idx >= MAX_INSTRUMENTS {
+                    return format_err("invalid LoomTrak project SID instrument index");
+                }
+                let patch = crate::sid::decode_patch(data, &mut pos)?;
+                if let Some(ins) = module.instruments.get_mut(idx) {
+                    ins.sid = Some(patch);
+                }
+            }
+            saw_sidi = true;
+        } else if tag == b"SIDA" && !saw_sida {
+            pos += 4;
+            let count = read_u32(data, &mut pos)? as usize;
+            if count > 8_000_000 || pos + count.saturating_mul(12) > data.len() {
+                return format_err("invalid LoomTrak project SID cell automation count");
+            }
+            let mut entries = Vec::with_capacity(count);
+            for _ in 0..count {
+                let pi = read_u32(data, &mut pos)? as usize;
+                let ci = read_u32(data, &mut pos)? as usize;
+                let freq = read_u16(data, &mut pos)?;
+                let pw = read_u16(data, &mut pos)?;
+                let valid = module.patterns.get(pi).is_some_and(|p| ci < p.cells.len());
+                if !valid {
+                    return format_err("invalid LoomTrak project SID cell automation index");
+                }
+                entries.push((pi, ci, freq, pw));
+            }
+            for (pi, ci, freq, pw) in entries {
+                if let Some(cell) = module.patterns[pi].cells.get_mut(ci) {
+                    cell.sid_freq = freq;
+                    cell.sid_pw = pw.min(0x0FFF);
+                }
+            }
+            saw_sida = true;
+        } else if tag == b"SIDM" && !saw_sidm {
+            pos += 4;
+            let count = read_u32(data, &mut pos)? as usize;
+            if count > 8_000_000 || pos + count.saturating_mul(10) > data.len() {
+                return format_err("invalid LoomTrak project SID modulator automation count");
+            }
+            let mut entries = Vec::with_capacity(count);
+            for _ in 0..count {
+                let pi = read_u32(data, &mut pos)? as usize;
+                let ci = read_u32(data, &mut pos)? as usize;
+                let freq = read_u16(data, &mut pos)?;
+                let valid = module.patterns.get(pi).is_some_and(|p| ci < p.cells.len());
+                if !valid {
+                    return format_err("invalid LoomTrak project SID modulator automation index");
+                }
+                entries.push((pi, ci, freq));
+            }
+            for (pi, ci, freq) in entries {
+                if let Some(cell) = module.patterns[pi].cells.get_mut(ci) {
+                    cell.sid_mod_freq = freq;
+                }
+            }
+            saw_sidm = true;
+        } else if tag == b"SIDR" && !saw_sidr {
+            pos += 4;
+            let count = read_u32(data, &mut pos)? as usize;
+            if count > 8_000_000 || pos + count.saturating_mul(11) > data.len() {
+                return format_err("invalid LoomTrak project SID register automation count");
+            }
+            let mut entries = Vec::with_capacity(count);
+            for _ in 0..count {
+                let pi = read_u32(data, &mut pos)? as usize;
+                let ci = read_u32(data, &mut pos)? as usize;
+                let ad = data[pos];
+                let sr = data[pos + 1];
+                let ctrl = data[pos + 2];
+                pos += 3;
+                let valid = module.patterns.get(pi).is_some_and(|p| ci < p.cells.len());
+                if !valid {
+                    return format_err("invalid LoomTrak project SID register automation index");
+                }
+                entries.push((pi, ci, ad, sr, ctrl));
+            }
+            for (pi, ci, ad, sr, ctrl) in entries {
+                if let Some(cell) = module.patterns[pi].cells.get_mut(ci) {
+                    cell.sid_ad = ad as u16 + 1;
+                    cell.sid_sr = sr as u16 + 1;
+                    cell.sid_ctrl = ctrl as u16 + 1;
+                }
+            }
+            saw_sidr = true;
+        } else if tag == b"SNDG" && !saw_sndg {
+            pos += 4;
+            let count = read_u32(data, &mut pos)? as usize;
+            if count > MAX_INSTRUMENTS * MAX_SAMPLES_PER_INSTRUMENT {
+                return format_err("LoomTrak project sample recipe count exceeds limit");
+            }
+            for _ in 0..count {
+                let ii = read_u32(data, &mut pos)? as usize;
+                let si = read_u32(data, &mut pos)? as usize;
+                let params = crate::synth::decode_sound_params(data, &mut pos)?;
+                let Some(smp) = module
+                    .instruments
+                    .get_mut(ii)
+                    .and_then(|ins| ins.samples.get_mut(si))
+                else {
+                    return format_err("invalid LoomTrak project sample recipe index");
+                };
+                smp.generator = Some(Box::new(params));
+            }
+            saw_sndg = true;
         } else {
             return format_err("unexpected trailing data in LoomTrak project");
         }
@@ -659,6 +899,46 @@ mod tests {
         assert!(loaded.channel_groups.is_empty());
         assert!(loaded.instrument_groups.is_empty());
         assert!(loaded.grids.is_empty());
+    }
+
+    #[test]
+    fn project_roundtrip_preserves_sound_lab_recipes() {
+        let mut m = Module::new(2);
+        m.name = "Recipes".into();
+        m.orders = vec![0];
+        m.patterns.push(Pattern::new(16, 2));
+        let synth_params = crate::synth::preset_params(1); // Saw Bass
+        let synth_sample = crate::synth::generate_sound(&synth_params, "Saw Bass");
+        m.instruments[0].name = "Saw Bass".into();
+        m.instruments[0].sample_map = [0; 96];
+        m.instruments[0].samples.push(synth_sample);
+        let mut drum_params = crate::synth::preset_params(6); // Kick
+        drum_params.seed = 99;
+        let drum_sample = crate::synth::generate_sound(&drum_params, "Kick");
+        m.instruments[1].name = "Kick".into();
+        m.instruments[1].sample_map = [0; 96];
+        m.instruments[1].samples.push(drum_sample);
+
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"SNDG"));
+        let loaded = parse_project(&bytes).unwrap();
+        let r0 = loaded.instruments[0].samples[0]
+            .generator
+            .as_deref()
+            .expect("synth recipe preserved");
+        assert_eq!(*r0, synth_params);
+        let r1 = loaded.instruments[1].samples[0]
+            .generator
+            .as_deref()
+            .expect("drum recipe preserved");
+        assert_eq!(*r1, drum_params);
+        assert_eq!(r1.seed, 99);
+        // Plain audio samples stay recipe-less.
+        let mut plain = m.clone();
+        plain.instruments[0].samples[0].generator = None;
+        let bytes = encode_project(&plain).unwrap();
+        let loaded = parse_project(&bytes).unwrap();
+        assert!(loaded.instruments[0].samples[0].generator.is_none());
     }
 
     #[test]

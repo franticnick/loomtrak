@@ -2,7 +2,6 @@
 
 use crate::engine::{Engine, PlayMode, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME, SCOPE_LEN};
 use crate::model::*;
-use crate::synth;
 
 use super::app::*;
 use super::context_help;
@@ -392,6 +391,7 @@ pub fn source_format_label(module: &Module) -> &'static str {
         "mod" => "ProTracker 31-sample MOD (loaded as LoomTrak module)",
         "s3m" => "Scream Tracker 3 S3M (converted; saves as XM)",
         "it" => "Impulse Tracker IT (converted; saves as XM)",
+        "sid" => "Commodore 64 SID/PSID (imported; saves as XM)",
         _ if module.path.is_some() && module.tracker == "S3M import" => {
             "Scream Tracker 3 S3M (converted; saves as XM)"
         }

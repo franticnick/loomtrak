@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::model::*;
+use crate::sid::{self, SidVoice};
 
 pub const SCOPE_LEN: usize = 512;
 /// Length of the per-channel and stereo visualizer ring buffers (power of two
@@ -385,6 +386,20 @@ struct Channel {
     row_note: u8,
     row_instrument: u8,
     row_vol_col: u8,
+    /// Increments on every note-on so the live SID voice retriggers.
+    sid_retrig: u32,
+    /// Pattern SID automation overrides (Yxx pulse width %, Zxx cutoff).
+    sid_pwm: Option<u8>,
+    sid_cutoff: Option<u16>,
+    /// Exact per-row SID automation imported from PSID frames.
+    sid_freq: Option<u16>,
+    sid_pulse: Option<u16>,
+    sid_mod_freq: Option<u16>,
+    /// Exact captured ADSR register bytes (None = use the patch).
+    sid_ad: Option<u8>,
+    sid_sr: Option<u8>,
+    /// Exact captured CONTROL bits (gate excluded; None = use the patch).
+    sid_ctrl: Option<u8>,
 }
 
 impl Channel {
@@ -452,6 +467,15 @@ impl Channel {
             row_note: 0,
             row_instrument: 0,
             row_vol_col: 0,
+            sid_retrig: 0,
+            sid_pwm: None,
+            sid_cutoff: None,
+            sid_freq: None,
+            sid_pulse: None,
+            sid_mod_freq: None,
+            sid_ad: None,
+            sid_sr: None,
+            sid_ctrl: None,
         }
     }
 }
@@ -485,6 +509,28 @@ struct RawPreview {
     step: f64,
     volume: f32,
     pan: f32,
+}
+
+/// Return the live SID patch attached to a sample layer (Sample.generator
+/// with model SID), if this layer is a ChipTune/SID source.
+fn sample_sid_patch(sample: &Sample) -> Option<SidPatch> {
+    sample
+        .generator
+        .as_deref()
+        .filter(|p| p.model == crate::synth::SoundModel::Sid)
+        .map(|p| p.sid)
+}
+
+struct ChannelSid {
+    voice: SidVoice,
+    retrig: u32,
+}
+
+struct SidPreview {
+    voice: SidVoice,
+    volume: f32,
+    pan: f32,
+    frames_left: Option<f64>,
 }
 
 /// Non-destructive draft cell used by FX Assist preview: the target pattern
@@ -624,6 +670,10 @@ pub struct Engine {
     preview: Option<PreviewState>,
     /// Direct preview of an in-memory sample (Sound Lab before committing).
     raw_preview: Option<RawPreview>,
+    /// Live SID voice instances for channels playing a ChipTune/SID patch.
+    sid_voices: Vec<Option<ChannelSid>>,
+    /// Live Sound Lab / keyboard audition of a SID patch.
+    sid_preview: Option<SidPreview>,
     /// FX Assist draft-cell override (non-destructive preview loop).
     fx_preview: Option<FxPreview>,
     /// Click-audition of one pattern cell; holds the row and auto-stops.
@@ -702,6 +752,10 @@ impl Engine {
             total_ticks: 0,
             preview: None,
             raw_preview: None,
+            sid_voices: std::iter::repeat_with(|| None)
+                .take(INTERNAL_CHANNELS)
+                .collect(),
+            sid_preview: None,
             fx_preview: None,
             row_preview: None,
             vu_l: [0.0; MAX_CHANNELS],
@@ -726,6 +780,10 @@ impl Engine {
     pub fn set_mix_rate(&mut self, rate: u32) {
         self.mix_rate = rate.max(8000);
         self.limiter.configure(self.mix_rate);
+        for v in self.sid_voices.iter_mut() {
+            *v = None;
+        }
+        self.sid_preview = None;
         for i in 0..self.module.channels {
             self.update_channel(i);
         }
@@ -929,6 +987,10 @@ impl Engine {
         self.loop_rows = None;
         self.fx_preview = None;
         self.row_preview = None;
+        for v in self.sid_voices.iter_mut() {
+            *v = None;
+        }
+        self.sid_preview = None;
         self.vu_l = [0.0; MAX_CHANNELS];
         self.vu_r = [0.0; MAX_CHANNELS];
         self.scope = [0.0; SCOPE_LEN];
@@ -1094,14 +1156,16 @@ impl Engine {
                     fallback_instrument.clamp(1, MAX_INSTRUMENTS as u8)
                 };
             }
-            let playable = self
-                .module
-                .instrument(cell.instrument)
-                .and_then(|ins| {
-                    let idx = ins.sample_for_note(cell.note)?;
-                    ins.samples.get(idx).map(|smp| !smp.data.is_empty())
-                })
-                .unwrap_or(false);
+            let playable = self.module.instrument(cell.instrument).is_some_and(|ins| {
+                // Live CHIPTUNE/SID instruments and SID layers use the SID
+                // engine; ordinary layers need PCM data.
+                if ins.sid.is_some() {
+                    return true;
+                }
+                ins.sample_for_note(cell.note)
+                    .and_then(|idx| ins.samples.get(idx))
+                    .is_some_and(|smp| !smp.data.is_empty() || sample_sid_patch(smp).is_some())
+            });
             if !playable {
                 return None;
             }
@@ -1220,6 +1284,10 @@ impl Engine {
         self.loop_rows = None;
         self.preview = None;
         self.raw_preview = None;
+        self.sid_preview = None;
+        for v in self.sid_voices.iter_mut() {
+            *v = None;
+        }
         self.fx_preview = None;
         self.row_preview = None;
         for ch in self.channels.iter_mut() {
@@ -1237,6 +1305,7 @@ impl Engine {
     pub fn stop_preview(&mut self) {
         self.preview = None;
         self.raw_preview = None;
+        self.sid_preview = None;
         if self.row_preview.is_some() {
             self.stop();
         } else if !self.playing {
@@ -1295,6 +1364,7 @@ impl Engine {
     /// modifying the module instrument/sample list.
     pub fn preview_raw_sample(&mut self, sample: Sample, note: u8) {
         self.preview = None;
+        self.sid_preview = None;
         if sample.data.is_empty() || note == 0 || note >= NOTE_OFF {
             self.raw_preview = None;
             return;
@@ -1319,6 +1389,37 @@ impl Engine {
 
     pub fn stop_raw_preview(&mut self) {
         self.raw_preview = None;
+        self.sid_preview = None;
+        if !self.playing {
+            self.limiter.reset();
+        }
+    }
+
+    /// Preview a live SID patch (Sound Lab / instrument audition). A
+    /// `seconds` timeout is used for one-shot click previews; `None` holds the
+    /// note until stopped or replaced.
+    pub fn preview_sid_patch(&mut self, patch: SidPatch, note: u8, seconds: Option<f64>) -> bool {
+        self.preview = None;
+        self.raw_preview = None;
+        if note == 0 || note >= NOTE_OFF {
+            self.sid_preview = None;
+            return false;
+        }
+        self.sid_preview = Some(SidPreview {
+            voice: SidVoice::new(patch, note, self.mix_rate),
+            volume: 0.62,
+            pan: 128.0,
+            frames_left: seconds.map(|s| s.max(0.05) * self.mix_rate as f64),
+        });
+        true
+    }
+
+    pub fn sid_preview_active(&self) -> bool {
+        self.sid_preview.is_some()
+    }
+
+    pub fn stop_sid_preview(&mut self) {
+        self.sid_preview = None;
         if !self.playing {
             self.limiter.reset();
         }
@@ -1470,6 +1571,9 @@ impl Engine {
             c.final_vol = 0.0;
             c.final_period = 0;
         }
+        if let Some(v) = self.sid_voices.get_mut(ch) {
+            *v = None;
+        }
     }
 
     // ---- Instrument helpers ------------------------------------------------
@@ -1529,6 +1633,16 @@ impl Engine {
             ch.out_vol = 0;
             return;
         };
+        if ins.sid.is_some()
+            || ins
+                .samples
+                .get(ch.sample_idx)
+                .and_then(sample_sid_patch)
+                .is_some()
+        {
+            // SID release is generated by the emulated envelope generator.
+            return;
+        }
         if !ins.vol_env.enabled() {
             ch.real_vol = 0;
             ch.out_vol = 0;
@@ -1546,14 +1660,70 @@ impl Engine {
                 return;
             }
         }
-        ch.note = note;
         let idx = ch.instrument.saturating_sub(1) as usize;
         let Some(ins) = self.module.instruments.get(idx) else {
+            ch.note = note;
+            ch.sid_retrig = ch.sid_retrig.wrapping_add(1);
+            ch.key_off = false;
             ch.active = false;
             return;
         };
         let map_idx = (note.min(96) as usize).saturating_sub(1);
-        let smp_idx = ins.sample_map[map_idx] as usize;
+        let mapped_smp_idx = ins.sample_map[map_idx] as usize;
+        let layer_sid_patch = if ins.sid.is_some() {
+            None
+        } else {
+            ins.samples.get(mapped_smp_idx).and_then(sample_sid_patch)
+        };
+        if let Some(patch) = ins.sid.or(layer_sid_patch) {
+            let target_sample = if ins.sid.is_some() { 0 } else { mapped_smp_idx };
+            let finetune = if effect == FX_EXTENDED && (param & 0xF0) == 0x50 {
+                (((param & 0x0F) as i32 * 16) - 128) as i8
+            } else {
+                0
+            };
+            let actual = note as i32;
+            if actual < 1 || actual > 121 {
+                ch.note = note;
+                ch.active = false;
+                return;
+            }
+            let period = note_period(self.module.linear(), actual, finetune);
+            if patch.legato
+                && ch.active
+                && !ch.key_off
+                && ch.note != 0
+                && ch.sample_idx == target_sample
+            {
+                // Imported SID voice: a new pitch while the gate is held
+                // changes frequency without restarting ADSR/phase.
+                ch.note = note;
+                ch.finetune = finetune;
+                ch.real_period = period;
+                ch.out_period = period;
+                ch.final_period = period;
+                ch.active = true;
+                return;
+            }
+            ch.note = note;
+            ch.sid_retrig = ch.sid_retrig.wrapping_add(1);
+            ch.key_off = false;
+            ch.sample_idx = target_sample;
+            ch.relative_note = 0;
+            ch.old_vol = 64;
+            ch.old_pan = 128;
+            ch.finetune = finetune;
+            ch.real_period = period;
+            ch.out_period = period;
+            ch.final_period = period;
+            ch.pos = 0.0;
+            ch.active = true;
+            return;
+        }
+        ch.note = note;
+        ch.sid_retrig = ch.sid_retrig.wrapping_add(1);
+        ch.key_off = false;
+        let smp_idx = mapped_smp_idx;
         let Some(sample) = ins.samples.get(smp_idx) else {
             ch.active = false;
             return;
@@ -2230,6 +2400,20 @@ impl Engine {
             }
             FX_MULTI_RETRIG => self.multi_note_retrig(ch, param, new_vol_col, true),
             FX_EXTRA_FINE_PORTA => self.extra_fine_porta(ch, param),
+            FX_SID_PW => {
+                ch.sid_pwm = if param == 0xFF {
+                    None
+                } else {
+                    Some(param.min(100))
+                };
+            }
+            FX_SID_CUTOFF => {
+                ch.sid_cutoff = if param == 0xFF {
+                    None
+                } else {
+                    Some((param as u16) * 8)
+                };
+            }
             _ => {}
         }
         self.handle_more_effects_tick_zero(ch, effect, param);
@@ -2370,7 +2554,31 @@ impl Engine {
         ch.row_vol_col = cell.volume;
         ch.effect = cell.effect;
         ch.param = cell.param;
+        // Hidden register bytes are exact for every imported row; the control
+        // byte's presence flag means frequency/pulse/mod-frequency zero is a
+        // real captured zero (e.g. a silent/initial oscillator register), not
+        // "use the tracker note".
+        let sid_row = cell.sid_ctrl != 0;
+        ch.sid_freq = (sid_row || cell.sid_freq != 0).then_some(cell.sid_freq);
+        ch.sid_pulse = (sid_row || cell.sid_pw != 0).then_some(cell.sid_pw);
+        ch.sid_mod_freq = (sid_row || cell.sid_mod_freq != 0).then_some(cell.sid_mod_freq);
+        ch.sid_ad = if cell.sid_ad != 0 {
+            Some((cell.sid_ad - 1) as u8)
+        } else {
+            None
+        };
+        ch.sid_sr = if cell.sid_sr != 0 {
+            Some((cell.sid_sr - 1) as u8)
+        } else {
+            None
+        };
+        ch.sid_ctrl = if cell.sid_ctrl != 0 {
+            Some((cell.sid_ctrl - 1) as u8)
+        } else {
+            None
+        };
 
+        let previous_instrument = ch.instrument;
         let mut inst = cell.instrument;
         if inst > 0 {
             if inst as usize <= MAX_INSTRUMENTS {
@@ -2379,6 +2587,7 @@ impl Engine {
                 inst = 0;
             }
         }
+        let instrument_changed = inst > 0 && inst != previous_instrument;
 
         // Note delay (ED1..EDF): nothing else happens on tick 0.
         if cell.effect == FX_EXTENDED && (cell.param >> 4) == 0x0D && (cell.param & 0x0F) > 0 {
@@ -2431,6 +2640,10 @@ impl Engine {
         if cell.note == NOTE_OFF {
             self.key_off(&mut ch);
         } else {
+            if instrument_changed {
+                // A legato SID voice must be rebuilt when its patch changes.
+                ch.key_off = true;
+            }
             self.trigger_note(&mut ch, cell.note, cell.effect, cell.param);
         }
         if inst > 0 {
@@ -2652,6 +2865,7 @@ impl Engine {
             self.stop();
         }
         self.raw_preview = None;
+        self.sid_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.preview = None;
             return;
@@ -2660,6 +2874,23 @@ impl Engine {
             self.preview = None;
             return;
         };
+        let mapped_sid = if ins.sid.is_none() {
+            ins.sample_for_note(note)
+                .and_then(|idx| ins.samples.get(idx))
+                .and_then(sample_sid_patch)
+        } else {
+            None
+        };
+        if let Some(patch) = ins.sid.or(mapped_sid) {
+            self.preview = None;
+            self.sid_preview = Some(SidPreview {
+                voice: SidVoice::new(patch, note, self.mix_rate),
+                volume: 0.62,
+                pan: 128.0,
+                frames_left: None,
+            });
+            return;
+        }
         let Some(smp_idx) = ins.sample_for_note(note) else {
             self.preview = None;
             return;
@@ -2673,8 +2904,23 @@ impl Engine {
             self.stop();
         }
         self.raw_preview = None;
+        self.sid_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.preview = None;
+            return;
+        }
+        let patch = self.module.instrument(instrument).and_then(|ins| {
+            ins.sid
+                .or_else(|| ins.samples.get(sample_idx).and_then(sample_sid_patch))
+        });
+        if let Some(patch) = patch {
+            self.preview = None;
+            self.sid_preview = Some(SidPreview {
+                voice: SidVoice::new(patch, note, self.mix_rate),
+                volume: 0.62,
+                pan: 128.0,
+                frames_left: None,
+            });
             return;
         }
         self.arm_preview(instrument, sample_idx, note);
@@ -2754,19 +3000,132 @@ impl Engine {
             } else {
                 !self.mute[i] && (!any_solo || self.solo[i])
             };
+            let mut ch = self.channels[i];
+            let ins_idx = ch.instrument.saturating_sub(1) as usize;
+            let ins_opt = self.module.instruments.get(ins_idx);
+            let sid_patch = ins_opt.and_then(|ins| {
+                if let Some(patch) = ins.sid {
+                    Some(patch)
+                } else {
+                    ins.samples.get(ch.sample_idx).and_then(sample_sid_patch)
+                }
+            });
+            let hidden_sid = ch.sid_freq.is_some()
+                || ch.sid_pulse.is_some()
+                || ch.sid_mod_freq.is_some()
+                || ch.sid_ad.is_some()
+                || ch.sid_sr.is_some()
+                || ch.sid_ctrl.is_some();
+            if sid_patch.is_some() || hidden_sid {
+                let live = audible && ch.active && ch.final_vol > 0.0;
+                // Keep SID oscillators free-running even while the channel is
+                // silent, releasing or muted. Imported songs can also have
+                // hidden per-row register automation before a channel receives
+                // its first note (and ring/sync phase depends on that pre-run).
+                let sr = self.mix_rate;
+                let retrig = ch.sid_retrig;
+                if self.sid_voices[i].is_none() {
+                    if !live {
+                        if !hidden_sid {
+                            continue;
+                        }
+                        let fallback = self
+                            .module
+                            .instruments
+                            .iter()
+                            .find_map(|ins| {
+                                ins.sid
+                                    .or_else(|| ins.samples.iter().find_map(sample_sid_patch))
+                            })
+                            .unwrap_or_default();
+                        self.sid_voices[i] = Some(ChannelSid {
+                            voice: SidVoice::new_silent(fallback, ch.note.max(1), sr),
+                            retrig,
+                        });
+                    } else {
+                        let patch = sid_patch.unwrap_or_else(|| {
+                            self.module
+                                .instruments
+                                .iter()
+                                .find_map(|ins| {
+                                    ins.sid
+                                        .or_else(|| ins.samples.iter().find_map(sample_sid_patch))
+                                })
+                                .unwrap_or_default()
+                        });
+                        self.sid_voices[i] = Some(ChannelSid {
+                            voice: SidVoice::new(patch, ch.note, sr),
+                            retrig,
+                        });
+                    }
+                } else if let Some(patch) = sid_patch {
+                    if let Some(state) = self.sid_voices[i].as_mut() {
+                        if state.retrig != retrig {
+                            state.voice.retrigger(patch, ch.note, sr);
+                            state.retrig = retrig;
+                        }
+                    }
+                }
+                if let Some(state) = self.sid_voices[i].as_mut() {
+                    if ch.key_off && state.voice.gate_on() {
+                        state.voice.note_off();
+                    }
+                    state.voice.set_pwm_override(ch.sid_pwm);
+                    state.voice.set_pulse_reg_override(ch.sid_pulse);
+                    state.voice.set_cutoff_override(ch.sid_cutoff);
+                    if let Some(freq_reg) = ch.sid_freq {
+                        state.voice.set_frequency_reg(freq_reg);
+                    } else {
+                        let hz = sid::period_to_hz(ch.final_period, self.module.linear());
+                        state.voice.set_frequency_hz(hz);
+                    }
+                    state.voice.set_mod_frequency_override(ch.sid_mod_freq);
+                    state.voice.set_control_override(ch.sid_ctrl);
+                    state.voice.set_adsr_override(ch.sid_ad, ch.sid_sr);
+                    let sample = state.voice.next_sample();
+                    let finished = state.voice.finished();
+                    if !live || finished {
+                        if finished && ch.active {
+                            ch.active = false;
+                            ch.final_vol = 0.0;
+                        }
+                        // Keep the SidVoice alive so the next gate-on can
+                        // reuse its oscillator phase/filter state.
+                        self.channels[i] = ch;
+                        continue;
+                    }
+                    let pan = ch.final_pan.clamp(0, 255) as f32 / 255.0;
+                    let ang = pan * FRAC_PI_2;
+                    let gain = ch.final_vol * self.channel_volume[i].min(MAX_CHANNEL_VOLUME) as f32
+                        / 100.0;
+                    let l = sample * gain * ang.cos();
+                    let r = sample * gain * ang.sin();
+                    out_l += l;
+                    out_r += r;
+                    self.vis.set_channel(i, sample * gain);
+                    let peak = (sample * gain).abs() * FRAC_1_SQRT_2;
+                    if peak > self.peak_l[i] {
+                        self.peak_l[i] = peak;
+                    }
+                    if peak > self.peak_r[i] {
+                        self.peak_r[i] = peak;
+                    }
+                }
+                self.channels[i] = ch;
+                continue;
+            }
             if !audible {
                 continue;
             }
-            let mut ch = self.channels[i];
             if !ch.active || ch.final_vol <= 0.0 {
                 continue;
             }
-            let ins_idx = ch.instrument.saturating_sub(1) as usize;
-            let Some(ins) = self.module.instruments.get(ins_idx) else {
+            let Some(ins) = ins_opt else {
                 ch.active = false;
                 self.channels[i] = ch;
                 continue;
             };
+            self.sid_voices[i] = None;
             let Some(smp) = ins.samples.get(ch.sample_idx) else {
                 ch.active = false;
                 self.channels[i] = ch;
@@ -2823,8 +3182,27 @@ impl Engine {
         }
         self.mix_preview(&mut out_l, &mut out_r);
         self.mix_raw_preview(&mut out_l, &mut out_r);
+        self.mix_sid_preview(&mut out_l, &mut out_r);
         let master = self.master_gain();
         (out_l * master, out_r * master)
+    }
+
+    fn mix_sid_preview(&mut self, out_l: &mut f32, out_r: &mut f32) {
+        let Some(mut preview) = self.sid_preview.take() else {
+            return;
+        };
+        let sample = preview.voice.next_sample();
+        let pan = (preview.pan / 255.0).clamp(0.0, 1.0);
+        let ang = pan * FRAC_PI_2;
+        *out_l += sample * preview.volume * ang.cos();
+        *out_r += sample * preview.volume * ang.sin();
+        if let Some(frames) = preview.frames_left.as_mut() {
+            *frames -= 1.0;
+            if *frames <= 0.0 {
+                return;
+            }
+        }
+        self.sid_preview = Some(preview);
     }
 
     fn mix_raw_preview(&mut self, out_l: &mut f32, out_r: &mut f32) {
@@ -2973,7 +3351,11 @@ impl Engine {
         if frames == 0 {
             return;
         }
-        if !self.playing && self.preview.is_none() && self.raw_preview.is_none() {
+        if !self.playing
+            && self.preview.is_none()
+            && self.raw_preview.is_none()
+            && self.sid_preview.is_none()
+        {
             self.limiter.reset();
             for s in out.iter_mut().take(frames * 2) {
                 *s = 0.0;
@@ -2984,7 +3366,7 @@ impl Engine {
         if self.playing && self.paused {
             // Frozen transport: output silence (preview notes may still sound),
             // preserve every timing/sample/envelope state, and let meters decay.
-            if self.preview.is_none() && self.raw_preview.is_none() {
+            if self.preview.is_none() && self.raw_preview.is_none() && self.sid_preview.is_none() {
                 self.limiter.reset();
                 for f in 0..frames {
                     out[f * 2] = 0.0;
@@ -2999,6 +3381,7 @@ impl Engine {
                 let mut r = 0.0f32;
                 self.mix_preview(&mut l, &mut r);
                 self.mix_raw_preview(&mut l, &mut r);
+                self.mix_sid_preview(&mut l, &mut r);
                 let master = self.master_gain();
                 let (l, r) = self.process_output(l * master, r * master, &mut block_peak);
                 out[f * 2] = l;
@@ -3047,6 +3430,7 @@ impl Engine {
             let mut r = 0.0f32;
             self.mix_preview(&mut l, &mut r);
             self.mix_raw_preview(&mut l, &mut r);
+            self.mix_sid_preview(&mut l, &mut r);
             let master = self.master_gain();
             let (l, r) = self.process_output(l * master, r * master, &mut block_peak);
             out[f * 2] = l;
@@ -3302,7 +3686,8 @@ mod tests {
                 instrument: 1,
                 volume: 0x30, // physical volume 32 (half)
                 effect: FX_SET_PANNING,
-                param: 0xFF, // hard right
+                param: 0xFF, // hard right,
+                ..Cell::default()
             },
         );
         m.patterns[0].set(
@@ -3371,6 +3756,272 @@ mod tests {
         assert!(
             (full / half - 2.0).abs() < 0.05,
             "volume column should scale row preview: full={full} half={half}"
+        );
+    }
+
+    #[test]
+    fn row_preview_plays_sampleless_sid_instruments() {
+        let mut m = row_preview_module();
+        m.instruments[0] = Instrument {
+            name: "SID".into(),
+            sid: Some(crate::model::SidPatch::default()),
+            samples: Vec::new(),
+            sample_map: [0; 96],
+            ..Instrument::default()
+        };
+        m.patterns[0].set(
+            0,
+            0,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                sid_freq: 0x4141,
+                ..Cell::default()
+            },
+        );
+        let mut e = Engine::new(m, 44100);
+        let played = e
+            .play_row_preview(0, 0, 0, 1)
+            .expect("sampleless SID instrument should be previewable");
+        assert_eq!(played.instrument, 1);
+        assert!(e.row_preview_active());
+        let mut buf = vec![0.0f32; 2 * 8192];
+        e.render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(
+            peak > 0.001,
+            "SID row preview should produce audio: peak={peak}"
+        );
+    }
+
+    #[test]
+    fn row_preview_applies_hidden_sid_modulator_frequency() {
+        let mut m = row_preview_module();
+        m.instruments[0] = Instrument {
+            name: "SID Ring".into(),
+            sid: Some(crate::model::SidPatch {
+                waveform: 0, // triangle (ring modulation)
+                attack: 0,
+                decay: 0,
+                sustain: 15,
+                release: 8,
+                ring_mod: true,
+                mod_pitch: 0,
+                ..crate::model::SidPatch::default()
+            }),
+            samples: Vec::new(),
+            sample_map: [0; 96],
+            ..Instrument::default()
+        };
+        let render = |mod_freq: u16| -> Vec<f32> {
+            let mut m2 = m.clone();
+            m2.patterns[0].set(
+                0,
+                0,
+                2,
+                Cell {
+                    note: 49,
+                    instrument: 1,
+                    sid_freq: 0x4141,
+                    sid_mod_freq: mod_freq,
+                    ..Cell::default()
+                },
+            );
+            let mut e = Engine::new(m2, 44100);
+            e.play_row_preview(0, 0, 0, 1).expect("SID preview");
+            let mut buf = vec![0.0f32; 2 * 8192];
+            e.render(&mut buf);
+            buf
+        };
+        let a = render(0x2000);
+        let b = render(0x5000);
+        let diff: f32 = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
+        assert!(
+            diff > 0.01,
+            "hidden modulator frequency should alter ring-mod timbre: {diff}"
+        );
+        assert!(a.iter().fold(0.0f32, |p, &v| p.max(v.abs())) > 0.001);
+    }
+
+    #[test]
+    fn sid_oscillator_keeps_running_during_rests() {
+        let render = |rest_freq: u16| -> Vec<f32> {
+            let mut m = Module::new(2);
+            m.channels = 2;
+            m.speed = 1;
+            m.bpm = 125;
+            m.patterns[0] = Pattern::new(8, 2);
+            m.instruments[0] = Instrument {
+                name: "SID".into(),
+                sid: Some(crate::model::SidPatch {
+                    waveform: 3, // pulse
+                    pulse_width: 40,
+                    attack: 0,
+                    decay: 0,
+                    sustain: 15,
+                    release: 0,
+                    ..crate::model::SidPatch::default()
+                }),
+                samples: Vec::new(),
+                sample_map: [0; 96],
+                ..Instrument::default()
+            };
+            m.patterns[0].set(
+                0,
+                0,
+                2,
+                Cell {
+                    note: 49,
+                    instrument: 1,
+                    sid_freq: 0x4141,
+                    sid_pw: 0x800,
+                    ..Cell::default()
+                },
+            );
+            m.patterns[0].set(
+                1,
+                0,
+                2,
+                Cell {
+                    note: NOTE_OFF,
+                    sid_freq: 0x4141,
+                    sid_pw: 0x800,
+                    ..Cell::default()
+                },
+            );
+            // Hidden automation on empty rest rows still clocks the free-running
+            // SID oscillator at this exact frequency.
+            for row in 2..5 {
+                m.patterns[0].set(
+                    row,
+                    0,
+                    2,
+                    Cell {
+                        sid_freq: rest_freq,
+                        sid_pw: 0x800,
+                        ..Cell::default()
+                    },
+                );
+            }
+            m.patterns[0].set(
+                5,
+                0,
+                2,
+                Cell {
+                    note: 49,
+                    instrument: 1,
+                    sid_freq: 0x4141,
+                    sid_pw: 0x800,
+                    ..Cell::default()
+                },
+            );
+            let mut e = Engine::new(m, 44100);
+            e.solo[0] = true;
+            e.set_limiter_enabled(false);
+            e.play_pattern(0, 0);
+            let row_frames = 882usize;
+            let mut out = vec![0.0f32; 2 * row_frames * 6];
+            e.render(&mut out);
+            let start = 5 * row_frames;
+            (0..row_frames)
+                .map(|i| out[(start + i) * 2] + out[(start + i) * 2 + 1])
+                .collect()
+        };
+        let slow_rest = render(0x1000);
+        let fast_rest = render(0x7000);
+        let peak: f32 = slow_rest.iter().fold(0.0f32, |p, &v| p.max(v.abs()));
+        assert!(peak > 0.001, "second note should sound");
+        let diff: f32 = slow_rest
+            .iter()
+            .zip(&fast_rest)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f32>()
+            / slow_rest.len() as f32;
+        assert!(
+            diff > 0.002,
+            "rest-row SID automation should advance oscillator phase: diff={diff}"
+        );
+    }
+
+    #[test]
+    fn sid_pre_voice_hidden_automation_sets_ring_mod_phase() {
+        let render = |pre_mod_freq: u16| -> Vec<f32> {
+            let mut m = Module::new(2);
+            m.channels = 2;
+            m.speed = 1;
+            m.bpm = 125;
+            m.patterns[0] = Pattern::new(4, 2);
+            m.instruments[0] = Instrument {
+                name: "Ring".into(),
+                sid: Some(crate::model::SidPatch {
+                    waveform: 0, // triangle, ring modulation
+                    attack: 0,
+                    decay: 0,
+                    sustain: 15,
+                    release: 0,
+                    ring_mod: true,
+                    mod_pitch: 0,
+                    ..crate::model::SidPatch::default()
+                }),
+                samples: Vec::new(),
+                sample_map: [0; 96],
+                ..Instrument::default()
+            };
+            // Rows 0..2: no note/instrument, only captured hidden register
+            // automation + ring/triangle control bits (gate excluded).
+            for row in 0..3 {
+                m.patterns[0].set(
+                    row,
+                    0,
+                    2,
+                    Cell {
+                        sid_freq: 0,
+                        sid_pw: 0x800,
+                        sid_ad: 0x01,
+                        sid_sr: 0xF1,
+                        sid_ctrl: 0x15, // (TRI | RING) + 1
+                        sid_mod_freq: pre_mod_freq,
+                        ..Cell::default()
+                    },
+                );
+            }
+            m.patterns[0].set(
+                3,
+                0,
+                2,
+                Cell {
+                    note: 49,
+                    instrument: 1,
+                    sid_freq: 0x4141,
+                    sid_pw: 0x800,
+                    sid_ad: 0x01,
+                    sid_sr: 0xF1,
+                    sid_ctrl: 0x15,
+                    sid_mod_freq: 0x2000,
+                    ..Cell::default()
+                },
+            );
+            let mut e = Engine::new(m, 8000);
+            e.solo[0] = true;
+            e.set_limiter_enabled(false);
+            e.play_pattern(0, 0);
+            let row_frames = 160usize;
+            let mut out = vec![0.0f32; 2 * row_frames * 4];
+            e.render(&mut out);
+            let start = 3 * row_frames;
+            (0..row_frames)
+                .map(|i| out[(start + i) * 2] + out[(start + i) * 2 + 1])
+                .collect()
+        };
+        let a = render(0x1000);
+        let b = render(0x7000);
+        let peak: f32 = a.iter().fold(0.0f32, |p, &v| p.max(v.abs()));
+        assert!(peak > 0.001, "first note should sound: {peak}");
+        let diff: f32 = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
+        assert!(
+            diff > 0.002,
+            "pre-note hidden ring-mod frequency should advance source phase: diff={diff}"
         );
     }
 
@@ -4010,6 +4661,7 @@ mod tests {
                 volume: 0x50,
                 effect: FX_SET_PANNING,
                 param: 0x00,
+                ..Cell::default()
             },
         );
         // Row 1: volume slide down 0x10 (down 0? 0x10 = up 1). Use 0x02 down.

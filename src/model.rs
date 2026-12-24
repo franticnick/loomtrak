@@ -53,6 +53,12 @@ pub const FX_PANNING_SLIDE: u8 = 0x19;
 pub const FX_MULTI_RETRIG: u8 = 0x1B;
 pub const FX_TREMOR: u8 = 0x1D;
 pub const FX_EXTRA_FINE_PORTA: u8 = 0x21;
+/// LoomTrak `.loomtrak`-only SID automation: set the live SID voice pulse
+/// width to `param` percent (0xFF clears the override). Not an XM effect.
+pub const FX_SID_PW: u8 = 0x22;
+/// LoomTrak `.loomtrak`-only SID automation: set filter cutoff to `param * 8`
+/// (0..=2032; 0xFF clears the override). Not an XM effect.
+pub const FX_SID_CUTOFF: u8 = 0x23;
 
 /// The effect letter FT2 shows for an XM effect number.
 pub fn effect_to_char(effect: u8) -> char {
@@ -82,6 +88,8 @@ pub fn effect_to_char(effect: u8) -> char {
         0x1F => 'V',
         0x20 => 'W',
         0x21 => 'X',
+        0x22 => 'Y',
+        0x23 => 'Z',
         _ => '?',
     }
 }
@@ -108,6 +116,8 @@ pub fn effect_from_char(c: char) -> Option<u8> {
         'R' => Some(0x1B),
         'T' => Some(0x1D),
         'X' => Some(0x21),
+        'Y' => Some(0x22),
+        'Z' => Some(0x23),
         _ => None,
     }
 }
@@ -241,15 +251,57 @@ pub struct Cell {
     pub effect: u8,
     /// Effect parameter byte.
     pub param: u8,
+    /// Hidden SID-import automation: exact 16-bit SID oscillator frequency
+    /// register for this row/voice (0 = follow the tracker note).
+    pub sid_freq: u16,
+    /// Hidden SID-import automation: exact 12-bit SID pulse-width register
+    /// for this row/voice (0 = follow the instrument patch / Yxx effects).
+    pub sid_pw: u16,
+    /// Hidden SID-import automation: exact 16-bit modulator oscillator
+    /// frequency register for ring-modulated/synced voices (0 = derive from
+    /// the instrument patch's Mod Pitch).
+    pub sid_mod_freq: u16,
+    /// Hidden SID-import automation: captured attack/decay register byte + 1
+    /// (0 = use the instrument patch). Preserves mid-note ADSR writes and the
+    /// player's release-tail cutoff after gate-off.
+    pub sid_ad: u16,
+    /// Hidden SID-import automation: captured sustain/release register byte + 1
+    /// (0 = use the instrument patch).
+    pub sid_sr: u16,
+    /// Hidden SID-import automation: captured CONTROL register bits with the
+    /// gate bit cleared, + 1 (waveform/sync/ring/test; 0 = use the patch).
+    pub sid_ctrl: u16,
 }
 
 impl Cell {
+    /// Visible tracker cell content (hidden SID-import automation does not
+    /// make a cell count as non-empty in the editor/XM export).
     pub fn is_empty(&self) -> bool {
         self.note == 0
             && self.instrument == 0
             && self.volume == 0
             && self.effect == 0
             && self.param == 0
+    }
+
+    pub fn has_sid_automation(&self) -> bool {
+        self.sid_freq != 0
+            || self.sid_pw != 0
+            || self.sid_mod_freq != 0
+            || self.sid_ad != 0
+            || self.sid_sr != 0
+            || self.sid_ctrl != 0
+    }
+
+    /// Remove hidden SID-import automation (called when a cell is edited by
+    /// hand so the visible edit takes full effect).
+    pub fn clear_sid_automation(&mut self) {
+        self.sid_freq = 0;
+        self.sid_pw = 0;
+        self.sid_mod_freq = 0;
+        self.sid_ad = 0;
+        self.sid_sr = 0;
+        self.sid_ctrl = 0;
     }
 
     pub fn clear(&mut self) {
@@ -384,6 +436,10 @@ pub struct Sample {
     pub loop_type: LoopType,
     /// Preferred storage bit depth when saving XM (8 or 16).
     pub bits: u8,
+    /// Sound Lab generator recipe for Synth/Drum/FX samples (`.loomtrak`
+    /// only). XM/MOD exports bake plain PCM and lose this metadata; old
+    /// projects and imported/audio samples leave it `None`.
+    pub generator: Option<Box<crate::synth::SoundParams>>,
 }
 
 impl Default for Sample {
@@ -399,6 +455,7 @@ impl Default for Sample {
             loop_length: 0,
             loop_type: LoopType::None,
             bits: 16,
+            generator: None,
         }
     }
 }
@@ -520,6 +577,78 @@ impl Default for Vibrato {
     }
 }
 
+/// Voice-level ChipTune/SID patch (`.loomtrak` only). An instrument with this
+/// set plays through the live MOS 6581/8580 voice engine; `samples` carries
+/// baked multisamples for XM/MOD export and fallback playback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SidPatch {
+    /// 0 = MOS 6581, 1 = MOS 8580.
+    pub model: u8,
+    /// 0 = PAL (985248 Hz), 1 = NTSC (1022727 Hz).
+    pub clock: u8,
+    /// 0..=7: TRI, SAW, SAW+TRI, PULSE, PULSE+TRI, PULSE+SAW, ALL, NOISE.
+    pub waveform: u8,
+    /// Pulse width percentage (1..=99).
+    pub pulse_width: u8,
+    /// ADSR nibbles (0..=15).
+    pub attack: u8,
+    pub decay: u8,
+    pub sustain: u8,
+    pub release: u8,
+    /// 11-bit filter cutoff register value.
+    pub cutoff: u16,
+    /// Filter resonance nibble (0..=15).
+    pub resonance: u8,
+    /// 0=off, 1=low-pass, 2=band-pass, 3=high-pass, 4=notch.
+    pub filter_mode: u8,
+    /// Per-note filter cutoff sweep in percent of full range (-100..=100).
+    pub filter_env_amount: i16,
+    /// Filter envelope decay in SID frames (0..=255; 50/60 Hz).
+    pub filter_env_decay: u8,
+    /// Pulse-width LFO speed (0..=255; 0 = off).
+    pub pwm_rate: u8,
+    /// Pulse-width LFO depth in percent (0..=100).
+    pub pwm_depth: u8,
+    /// When true (SID file import), pitch changes on an already-gated voice
+    /// update the frequency legato-style without restarting ADSR/oscillator
+    /// phase, matching how a SID player changes frequency on a held gate.
+    pub legato: bool,
+    /// Enable SID ring modulation (triangle waveform only).
+    pub ring_mod: bool,
+    /// Enable hard oscillator sync from the internal modulator oscillator.
+    pub sync: bool,
+    /// Modulator oscillator pitch relative to the played note, in semitones
+    /// (-48..=48). Hardware ring/sync use the modulator accumulator, so tuning
+    /// is the only modulator parameter that affects the target voice.
+    pub mod_pitch: i8,
+}
+
+impl Default for SidPatch {
+    fn default() -> Self {
+        SidPatch {
+            model: 0,
+            clock: 0,
+            waveform: 3,
+            pulse_width: 50,
+            attack: 0,
+            decay: 8,
+            sustain: 12,
+            release: 8,
+            cutoff: 1024,
+            resonance: 0,
+            filter_mode: 0,
+            filter_env_amount: 0,
+            filter_env_decay: 0,
+            pwm_rate: 0,
+            pwm_depth: 0,
+            legato: false,
+            ring_mod: false,
+            sync: false,
+            mod_pitch: 12,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Instrument {
     pub name: String,
@@ -531,6 +660,8 @@ pub struct Instrument {
     pub vibrato: Vibrato,
     /// Volume fadeout after key-off (0..=4095 in XM, 0..=32768 internal).
     pub fadeout: u16,
+    /// Live ChipTune/SID patch (`.loomtrak` only; None for sample instruments).
+    pub sid: Option<SidPatch>,
 }
 
 impl Default for Instrument {
@@ -543,6 +674,7 @@ impl Default for Instrument {
             pan_env: Envelope::default(),
             vibrato: Vibrato::default(),
             fadeout: 0,
+            sid: None,
         }
     }
 }
@@ -561,6 +693,7 @@ impl Instrument {
     /// new instruments or drum kits.
     pub fn is_unused_slot(&self) -> bool {
         self.samples.is_empty()
+            && self.sid.is_none()
             && self.name.is_empty()
             && self.sample_map.iter().all(|&v| v == 0)
             && self.vol_env.points.is_empty()
@@ -1666,10 +1799,11 @@ mod tests {
         }
         for e in [
             0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x14, 0x15, 0x19, 0x1B, 0x1D, 0x21,
+            0x22, 0x23,
         ] {
             assert_eq!(effect_from_char(effect_to_char(e)), Some(e));
         }
-        assert_eq!(effect_from_char('Z'), None);
+        assert_eq!(effect_from_char('&'), None);
     }
 
     #[test]

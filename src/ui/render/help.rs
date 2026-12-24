@@ -6,7 +6,7 @@ pub(super) fn draw_help(f: &mut Frame) {
     let left: [(&str, u32); 26] = [
         ("GLOBAL KEYS", YELLOW),
         ("F1   Context help for this screen", LGRAY),
-        ("F2 Pattern  F3 Instr  F4 Sample", LGRAY),
+        ("F2 Pattern  F3 Instr/Layers", LGRAY),
         ("Space/F5 Play  F6 Pattern  F7 Cursor", LGRAY),
         ("F8 Stop  F12 Orders  Ctrl+J Live Jam", LGRAY),
         ("F9 Open F10 Save F11 WAV Ctrl+T Tour", LGRAY),
@@ -61,7 +61,7 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("S/W=vibrato speed/depth  P=pan", LGRAY),
         ("L/R=pan slide  T=tone portamento", LGRAY),
         ("EFFECT LETTERS (e.g. 047, 448, F06)", YELLOW),
-        ("0-9 A-H K L P R T X", LGRAY),
+        ("0-9 A-D F H K L P R T X  Y/Z=SID", LGRAY),
     ];
     let mut y = 148;
     for (s, c) in left {
@@ -92,7 +92,7 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("Ctrl+E interpolates between edges.", LGRAY),
         ("Transpose clamps notes to range.", LGRAY),
         ("Undo/redo covers block operations.", LGRAY),
-        ("Enter opens FX Assist on any cell.", LGRAY),
+        ("Enter opens FX Assist; Y/Z=SID PW/cutoff.", LGRAY),
         ("", BLACK),
     ];
     let right_more: [(&str, u32); 16] = [

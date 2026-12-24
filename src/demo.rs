@@ -283,6 +283,7 @@ fn put(
             volume: vol,
             effect: fx,
             param,
+            ..Cell::default()
         },
     );
 }

@@ -15,7 +15,7 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         136,
         148,
         &format!(
-            "INS {:02X}/80  SMP {}/{}",
+            "INS {:02X} L{}/{}",
             ins_num,
             if n_samples == 0 {
                 0
@@ -25,8 +25,10 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
             n_samples
         ),
         LBLUE,
-        32,
+        18,
     );
+    f.button(286, 145, 80, 14, "BACK [F3]", LGRAY, 0x000066, false);
+    spot(spots, 286, 145, 80, 14, Action::Tab(Screen::Instrument));
     let previewing = eng
         .preview_sample_pos(ins_num, app.selected_sample)
         .is_some();
@@ -46,18 +48,6 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     );
     spot(spots, 374, 145, 100, 14, Action::ToggleSamplePreview);
     let starter_x = MAIN_W - 8 - 112;
-    let sound_lab_x = starter_x - 6 - 76;
-    f.button(
-        sound_lab_x,
-        145,
-        76,
-        14,
-        "Sound Lab",
-        LGRAY,
-        0x000066,
-        false,
-    );
-    spot(spots, sound_lab_x, 145, 76, 14, Action::OpenSoundLab);
     f.button(
         starter_x,
         145,
@@ -68,7 +58,14 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         0x000066,
         false,
     );
-    spot(spots, starter_x, 145, 112, 14, Action::LoadStarterKit);
+    spot(
+        spots,
+        starter_x,
+        145,
+        112,
+        14,
+        Action::OpenStarterLayerPicker,
+    );
     let name = smp
         .map(|s| s.name.as_str())
         .filter(|n| !n.is_empty())
@@ -528,7 +525,7 @@ pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
             f.text(
                 ix,
                 iy,
-                "No sample selected. Use F3 (Instrument) or F4 (Sample) to create or import one.",
+                "No sample selected. Use F3 Layers (Import or New) to create a layer.",
                 DGRAY,
             );
         }

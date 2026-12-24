@@ -984,6 +984,15 @@ impl App {
             }
             let before = eng.module.clone();
             let mut changed = false;
+            if eng
+                .module
+                .instruments
+                .get(ins_idx)
+                .is_some_and(|ins| ins.sid.is_some())
+            {
+                super::layers::convert_legacy_sid_to_layer_locked(&mut eng.module, ins_idx);
+                changed = true;
+            }
             {
                 let ins = &mut eng.module.instruments[ins_idx];
                 for (_path, stem, sample) in loaded {
@@ -1101,6 +1110,14 @@ impl App {
                 .unwrap_or(false);
             if can_add {
                 before = Some(eng.module.clone());
+                if eng
+                    .module
+                    .instruments
+                    .get(ins_idx)
+                    .is_some_and(|ins| ins.sid.is_some())
+                {
+                    super::layers::convert_legacy_sid_to_layer_locked(&mut eng.module, ins_idx);
+                }
                 if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
                     if let Some(idx) = ins.add_sample(new_sample) {
                         idx_out = idx;
@@ -1249,6 +1266,7 @@ impl App {
             loop_length: 0,
             loop_type: LoopType::None,
             bits: 16,
+            generator: None,
         };
         let mut added = None;
         let mut before = None;
@@ -1303,16 +1321,29 @@ impl App {
         {
             let __engine_arc = Arc::clone(&self.engine);
             let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-            let exists = eng
+            let legacy_sid = eng
                 .module
                 .instruments
                 .get(ins_idx)
-                .map(|ins| smp_idx < ins.samples.len())
-                .unwrap_or(false);
+                .is_some_and(|ins| ins.sid.is_some())
+                && smp_idx == 0;
+            let exists = legacy_sid
+                || eng
+                    .module
+                    .instruments
+                    .get(ins_idx)
+                    .map(|ins| smp_idx < ins.samples.len())
+                    .unwrap_or(false);
             if exists {
                 before = Some(eng.module.clone());
                 if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
-                    ins.remove_sample(smp_idx);
+                    if legacy_sid {
+                        ins.sid = None;
+                        ins.samples.clear();
+                        ins.sample_map = [0; 96];
+                    } else {
+                        ins.remove_sample(smp_idx);
+                    }
                     eng.module.modified = true;
                     changed = true;
                 }

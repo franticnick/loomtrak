@@ -244,6 +244,7 @@ impl App {
                 volume,
                 effect,
                 param,
+                ..Cell::default()
             },
         ))
     }

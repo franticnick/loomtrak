@@ -392,6 +392,7 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
                     loop_length: 0,
                     loop_type: LoopType::None,
                     bits: if meta.sixteen { 16 } else { 8 },
+                    generator: None,
                 };
                 if !meta.stereo && !meta.compressed {
                     let data = decode_sample_data(bytes, meta.sixteen);
@@ -845,6 +846,7 @@ mod tests {
                 loop_length: 500,
                 loop_type: LoopType::Forward,
                 bits: 16,
+                generator: None,
             }],
             vol_env: Envelope {
                 points: vec![(0, 64), (10, 32), (30, 48)],
@@ -861,6 +863,7 @@ mod tests {
                 rate: 8,
             },
             fadeout: 512,
+            sid: None,
         };
         for i in 0..96 {
             ins.sample_map[i] = 0;
@@ -872,6 +875,7 @@ mod tests {
             volume: 0x30,
             effect: FX_VOLUME_SLIDE,
             param: 0x02,
+            ..Cell::default()
         };
         m.patterns[0].set(0, 0, 4, cell);
         m.patterns[0].set(
@@ -893,6 +897,7 @@ mod tests {
                 volume: 0,
                 effect: FX_ARPEGGIO,
                 param: 0x37,
+                ..Cell::default()
             },
         );
         m
@@ -955,6 +960,7 @@ mod tests {
             loop_length: 300,
             loop_type: LoopType::PingPong,
             bits: 8,
+            generator: None,
         };
         ins.samples.push(s8.clone());
         s8.name = "second".into();

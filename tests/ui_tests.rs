@@ -24,7 +24,8 @@ use loomtrak::ui::layout::{
     PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
     SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE,
     SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H,
-    SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y,
+    SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y, SOUND_LAB_SCROLL_H,
+    SOUND_LAB_SCROLL_W, SOUND_LAB_SCROLL_X, SOUND_LAB_SCROLL_Y,
 };
 use loomtrak::ui::render;
 use loomtrak::ui::theme::{self, Theme};
@@ -220,14 +221,29 @@ fn space_plays_like_f5_and_ctrl_space_toggles_edit_mode() {
     app.screen = Screen::Pattern;
     assert!(!app.edit_mode);
 
-    // Plain Space starts playback like F5 without enabling EDIT.
+    // Plain Space starts playback without enabling EDIT; while playing it
+    // pauses in place and the next press resumes from the same position.
     app.handle_keys(&[Key::Space], false, false);
     {
         let eng = app.lock();
-        assert!(eng.playing);
+        assert!(eng.playing && !eng.paused);
         assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
     }
     assert!(!app.edit_mode, "Space must not toggle edit mode");
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused, "second Space pauses playback");
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(
+            eng.playing && !eng.paused,
+            "third Space resumes from the same position"
+        );
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+    }
     app.execute_action(Action::Stop);
 
     // Ctrl+Space toggles EDIT on and off.
@@ -251,6 +267,19 @@ fn space_plays_like_f5_and_ctrl_space_toggles_edit_mode() {
         assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
         assert_eq!(eng.preview_channels, Some((0, 1)));
         assert_eq!(eng.loop_rows, Some((0, 2)));
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused, "Space pauses the selection loop");
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(
+            eng.playing && !eng.paused,
+            "next Space resumes the selection loop"
+        );
     }
     app.execute_action(Action::Stop);
 
@@ -278,7 +307,11 @@ fn transport_hotspots_and_tabs() {
             .map(|h| h.x)
             .expect("tab hotspot")
     };
-    assert!(tab_x(Screen::Sample) < tab_x(Screen::Grid));
+    // F4 SAMPLE is now a child view inside F3 Instrument (no top-level tab).
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::Tab(Screen::Sample)));
+    assert!(tab_x(Screen::Instrument) < tab_x(Screen::Grid));
     assert!(tab_x(Screen::Grid) < tab_x(Screen::Orders));
     // Click the instrument tab via rendered hotspots.
     assert!(click_spot(&mut app, Action::Tab(Screen::Instrument)));
@@ -322,11 +355,39 @@ fn instrument_selector_and_keyboard_helpers() {
     // Top-deck instrument next hotspot.
     assert!(click_spot(&mut app, Action::InstrNext));
     assert_eq!(app.selected_instrument, 2);
-    // F3 switches to instrument screen, F2 back to pattern.
+    // F3 switches to instrument screen; header has < > prev/next buttons.
     app.handle_keys(&[Key::F3], false, false);
     assert_eq!(app.screen, Screen::Instrument);
+    let (_, header_spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let prev = header_spots
+        .iter()
+        .find(|h| h.action == Action::InstrPrev && h.y >= 145)
+        .expect("F3 header previous instrument button");
+    let next = header_spots
+        .iter()
+        .find(|h| h.action == Action::InstrNext && h.y >= 145)
+        .expect("F3 header next instrument button");
+    assert!(prev.x < next.x, "arrows sit next to the instrument name");
+    let (px, py) = (prev.x + prev.w / 2, prev.y + prev.h / 2);
+    let (nx, ny) = (next.x + next.w / 2, next.y + next.h / 2);
+    app.hotspots = header_spots;
+    let before_ins = app.selected_instrument;
+    app.handle_mouse(nx, ny, true, false, None);
+    app.handle_mouse(nx, ny, false, false, None);
+    assert_ne!(app.selected_instrument, before_ins);
+    let after_next = app.selected_instrument;
+    app.handle_mouse(px, py, true, false, None);
+    app.handle_mouse(px, py, false, false, None);
+    assert_eq!(app.selected_instrument, before_ins);
+    assert_ne!(after_next, before_ins);
     app.handle_keys(&[Key::F4], false, false);
-    assert_eq!(app.screen, Screen::Sample);
+    assert_eq!(app.screen, Screen::Grid);
+    assert!(!app.lock().playing);
+    app.handle_keys(&[Key::F3], false, false);
+    assert_eq!(app.screen, Screen::Instrument);
     // F12 orders; F1 opens contextual help without leaving the screen.
     app.handle_keys(&[Key::F12], false, false);
     assert_eq!(app.screen, Screen::Orders);
@@ -341,10 +402,13 @@ fn instrument_selector_and_keyboard_helpers() {
     assert_eq!(app.screen, Screen::Orders);
     app.handle_keys(&[Key::F2], false, false);
     assert_eq!(app.screen, Screen::Pattern);
-    // Shift+F5 opens GRID without starting playback; plain F5 still plays.
+    // Shift+F5 remains a GRID alias without starting playback; plain F5 plays.
     app.handle_keys(&[Key::F5], true, false);
     assert_eq!(app.screen, Screen::Grid);
     assert!(!app.lock().playing);
+    app.handle_keys(&[Key::F2], false, false);
+    app.handle_keys(&[Key::F4], false, false);
+    assert_eq!(app.screen, Screen::Grid);
     app.handle_keys(&[Key::F2], false, false);
     app.handle_keys(&[Key::F5], false, false);
     assert!(app.lock().playing);
@@ -733,8 +797,8 @@ fn instrument_editor_envelope_mouse_and_sample_map() {
         0b110
     );
 
-    // Add a second sample, then click sample-map cells to cycle mappings.
-    app.execute_action(Action::SampleNew);
+    // Add a second layer (duplicate), then click sample-map cells to cycle mappings.
+    app.execute_action(Action::SampleDuplicate);
     assert_eq!(app.lock().module.instruments[0].samples.len(), 2);
     assert_eq!(app.selected_sample, 1);
     let mcell_x = loomtrak::ui::layout::INS_MAP_X + loomtrak::ui::layout::INS_MAP_CW + 4; // col 1
@@ -887,6 +951,7 @@ fn pattern_selection_clipboard_transpose_and_interpolate() {
                 volume: 0,
                 effect: FX_SET_SPEED,
                 param: 6,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -899,6 +964,7 @@ fn pattern_selection_clipboard_transpose_and_interpolate() {
                 volume: 0,
                 effect: 0,
                 param: 0,
+                ..Cell::default()
             },
         );
     }
@@ -991,6 +1057,7 @@ fn pattern_selection_clipboard_transpose_and_interpolate() {
                 volume: 0x50,
                 effect: FX_VOLUME_SLIDE,
                 param: 8,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -1003,6 +1070,7 @@ fn pattern_selection_clipboard_transpose_and_interpolate() {
                 volume: 0x10,
                 effect: FX_VOLUME_SLIDE,
                 param: 0,
+                ..Cell::default()
             },
         );
     }
@@ -2340,6 +2408,7 @@ fn gui_mod_export_dialog_and_roundtrip() {
         loop_length: 0,
         loop_type: LoopType::None,
         bits: 16,
+        generator: None,
     });
     ins.sample_map = [0; 96];
     m.instruments[0] = ins;
@@ -2353,6 +2422,7 @@ fn gui_mod_export_dialog_and_roundtrip() {
             volume: 0x30,
             effect: 0,
             param: 0,
+            ..Cell::default()
         },
     );
     m.patterns[0].set(
@@ -2365,6 +2435,7 @@ fn gui_mod_export_dialog_and_roundtrip() {
             volume: 0,
             effect: FX_VOLUME_SLIDE,
             param: 0x02,
+            ..Cell::default()
         },
     );
     let mut app = make_app(m);
@@ -2985,6 +3056,7 @@ fn track_copy_paste_and_copy_scopes() {
                 volume: 0x30,
                 effect: FX_SET_SPEED,
                 param: 6,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -2997,6 +3069,7 @@ fn track_copy_paste_and_copy_scopes() {
                 volume: 0x20,
                 effect: FX_VIBRATO,
                 param: 0x34,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -3036,6 +3109,7 @@ fn track_copy_paste_and_copy_scopes() {
                 volume: 0x40,
                 effect: FX_TREMOLO,
                 param: 0x12,
+                ..Cell::default()
             },
         );
     }
@@ -3091,6 +3165,7 @@ fn track_copy_paste_and_copy_scopes() {
                 volume: 0x25,
                 effect: FX_VIBRATO,
                 param: 0x33,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -3103,6 +3178,7 @@ fn track_copy_paste_and_copy_scopes() {
                 volume: 0x41,
                 effect: 0,
                 param: 0,
+                ..Cell::default()
             },
         );
     }
@@ -3137,6 +3213,7 @@ fn track_copy_paste_and_copy_scopes() {
                 volume: 0x22,
                 effect: FX_TONE_PORTA,
                 param: 0x15,
+                ..Cell::default()
             },
         );
     }
@@ -3328,6 +3405,7 @@ fn pattern_tools_fill_reverse_fade_echo_and_log_interp() {
                 volume: 0x50,
                 effect: 0,
                 param: 0,
+                ..Cell::default()
             },
         );
     }
@@ -4082,31 +4160,76 @@ fn launchkey_pad_leds_reflect_mixer_clips_and_drum_state() {
 }
 
 #[test]
-fn starter_kit_loads_from_ui_and_confirms_when_instruments_exist() {
-    // Fresh blank module: clicking the button loads immediately.
+fn starter_kit_button_adds_layers_from_picker() {
+    // F3 Starter Kit opens a sound picker and adds the chosen kit sound as a
+    // layer in the current instrument (not 28 new instruments).
     let mut app = make_app(Module::new(4));
     app.screen = Screen::Instrument;
-    assert!(click_spot(&mut app, Action::LoadStarterKit));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::OpenStarterLayerPicker));
+    assert!(!spots.iter().any(|h| h.action == Action::LoadStarterKit));
+    assert!(!spots.iter().any(|h| h.action == Action::OpenSoundLab));
+    assert!(click_spot(&mut app, Action::OpenStarterLayerPicker));
+    match &app.dialog {
+        Some(Dialog::StarterLayerPicker(st)) => assert_eq!(st.selected, 0),
+        other => panic!("expected Starter layer picker, got {other:?}"),
+    }
+    assert!(click_spot(&mut app, Action::StarterLayerAdd(0))); // Kick Tight
     assert!(app.dialog.is_none());
     {
         let eng = app.lock();
-        assert_eq!(eng.module.instruments[0].name, "Kick Tight");
-        assert!(eng.module.instruments[0].has_samples());
-        assert_eq!(eng.module.instruments[27].name, "Impact");
-        assert!(eng.module.instruments[27].has_samples());
-        assert!(eng.module.instruments[28].is_empty());
+        let ins = &eng.module.instruments[0];
+        assert_eq!(ins.name, "Kick Tight");
+        assert_eq!(ins.samples.len(), 1);
+        assert_eq!(ins.samples[0].name, "Kick Tight");
+        assert!(ins.sample_map.iter().all(|&v| v == 0));
+        assert!(ins.samples[0].generator.is_none());
+        assert!(eng.module.instruments[1].is_empty());
+        assert!(eng.module.instruments[27].is_empty());
         assert!(eng.module.modified);
         assert!(eng.module.patterns[0].cells.iter().all(|c| c.is_empty()));
     }
     assert_eq!(app.selected_instrument, 1);
     assert_eq!(app.selected_sample, 0);
-    assert!(app.status_message().unwrap_or("").contains("Starter Kit"));
+    assert!(app.status_message().unwrap_or("").contains("Kick Tight"));
 
-    // Non-empty module: requires confirmation and keeps pattern data.
+    // Adding a second Kit sound appends another layer to the same instrument.
+    assert!(click_spot(&mut app, Action::OpenStarterLayerPicker));
+    app.handle_keys(&[Key::Down], false, false); // select 02 Kick Deep
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert_eq!(ins.samples.len(), 2);
+        assert_eq!(ins.samples[1].name, "Kick Deep");
+        assert_eq!(ins.sample_map[0], 0, "existing map kept for layer 1");
+        assert!(eng.module.instruments[1].is_empty());
+    }
+    assert_eq!(app.selected_sample, 1);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("SAMPLE MAP or MAP ALL"));
+
+    // Sample child header also opens the layer picker on a fresh instrument.
+    let mut app2 = make_app(Module::new(4));
+    app2.screen = Screen::Sample;
+    assert!(click_spot(&mut app2, Action::OpenStarterLayerPicker));
+    assert!(click_spot(&mut app2, Action::StarterLayerAdd(2))); // Snare
+    assert_eq!(app2.lock().module.instruments[0].samples[0].name, "Snare");
+}
+
+#[test]
+fn starter_kit_bank_load_keeps_full_28_instrument_confirmation() {
     let mut app = make_app(build_demo_song());
-    app.screen = Screen::Instrument;
+    app.screen = Screen::Pattern;
     let before_pattern = app.lock().module.patterns[0].clone();
-    assert!(click_spot(&mut app, Action::LoadStarterKit));
+    app.request_load_starter_kit();
     match &app.dialog {
         Some(Dialog::Confirm { action, .. }) => {
             assert!(matches!(action, ConfirmAction::LoadStarterKit));
@@ -4121,25 +4244,8 @@ fn starter_kit_loads_from_ui_and_confirms_when_instruments_exist() {
         assert_eq!(eng.module.instruments[27].name, "Impact");
         assert_eq!(eng.module.patterns[0], before_pattern);
         assert_eq!(eng.module.name, "Neon Circuit");
-        assert!(
-            eng.module.instrument_groups.is_empty(),
-            "demo groups inside replaced slots are dropped"
-        );
+        assert!(eng.module.instrument_groups.is_empty());
     }
-
-    // The Sample editor also exposes the button on a fresh module.
-    let mut app = make_app(Module::new(4));
-    app.screen = Screen::Sample;
-    assert!(click_spot(&mut app, Action::LoadStarterKit));
-    assert_eq!(app.lock().module.instruments[0].name, "Kick Tight");
-
-    // Cancelling the confirmation leaves instruments untouched.
-    let mut app = make_app(build_demo_song());
-    app.execute_action(Action::LoadStarterKit);
-    assert!(matches!(app.dialog, Some(Dialog::Confirm { .. })));
-    app.handle_keys(&[Key::Escape], false, false);
-    assert!(!app.lock().module.instruments[0].name.is_empty());
-    assert_ne!(app.lock().module.instruments[0].name, "Kick Tight");
 }
 
 #[test]
@@ -4221,14 +4327,26 @@ fn starter_kit_cli_samplepack_exports_wavs_and_module() {
 }
 
 #[test]
-fn sound_lab_presets_controls_preview_and_apply() {
+fn sound_lab_creates_new_instrument_edits_recipe_and_adds_layer() {
     let mut app = make_app(Module::new(4));
     app.screen = Screen::Instrument;
 
-    // Header button opens Sound Lab; default preset is Sub Sine (looped, 5 controls).
-    assert!(click_spot(&mut app, Action::OpenSoundLab));
+    // Sound Lab header button is gone; Ctrl+Shift+D/action still opens NEW
+    // INSTRUMENT mode (default preset Sub Sine).
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(!spots.iter().any(|h| h.action == Action::OpenSoundLab));
+    app.execute_action(Action::OpenSoundLab);
     match &app.dialog {
         Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::New {
+                    instrument: Some(0)
+                }
+            );
             assert_eq!(st.preset_index, 0);
             assert_eq!(st.preset_name(), "Sub Sine");
             assert_eq!(st.controls().len(), 5);
@@ -4236,14 +4354,10 @@ fn sound_lab_presets_controls_preview_and_apply() {
         other => panic!("expected Sound Lab, got {other:?}"),
     }
 
-    // Down selects the next preset; Tab moves to Loop and Left disables it,
-    // expanding the control list to one-shot parameters.
+    // Down selects next preset; Tab+Left disables Loop expanding controls.
     app.handle_keys(&[Key::Down], false, false);
     match &app.dialog {
-        Some(Dialog::SoundLab(st)) => {
-            assert_eq!(st.preset_index, 1);
-            assert_eq!(st.preset_name(), "Saw Bass");
-        }
+        Some(Dialog::SoundLab(st)) => assert_eq!(st.preset_name(), "Saw Bass"),
         _ => panic!("Sound Lab closed unexpectedly"),
     }
     app.handle_keys(&[Key::Tab], false, false);
@@ -4255,88 +4369,146 @@ fn sound_lab_presets_controls_preview_and_apply() {
         }
         _ => panic!("Sound Lab closed unexpectedly"),
     }
-    // Back to looped so the added sample is a valid looped waveform.
     app.handle_keys(&[Key::Right], false, false);
-    match &app.dialog {
-        Some(Dialog::SoundLab(st)) => assert!(st.params.looped),
-        _ => panic!("Sound Lab closed unexpectedly"),
-    }
-
-    // Space previews the generated sound through the engine (raw preview).
     app.handle_keys(&[Key::Space], false, false);
     {
         let mut buf = vec![0.0f32; 2 * 1024];
         app.lock().render(&mut buf);
         assert!(
             buf.iter().any(|v| v.abs() > 1e-4),
-            "Sound Lab preview should produce audio"
+            "Sound Lab preview audible"
         );
     }
 
-    // Enter adds the generated sample to the selected instrument.
+    // Enter creates a brand-new instrument in the free slot with a recipe.
     app.handle_keys(&[Key::Enter], false, false);
     assert!(app.dialog.is_none());
-    {
+    let first_data = {
         let eng = app.lock();
         let ins = &eng.module.instruments[0];
         assert_eq!(ins.name, "Saw Bass");
         assert_eq!(ins.samples.len(), 1);
         assert_eq!(ins.samples[0].name, "Saw Bass");
         assert!(ins.samples[0].has_valid_loop());
+        let recipe = ins.samples[0]
+            .generator
+            .as_deref()
+            .expect("generator recipe stored");
+        assert_eq!(recipe.model, loomtrak::synth::SoundModel::Synth);
+        assert_eq!(recipe.waveform, 2); // Saw Bass
         assert!(eng.module.modified);
-    }
-    assert_eq!(app.selected_sample, 0);
+        assert_eq!(app.selected_instrument, 1);
+        assert_eq!(app.selected_sample, 0);
+        ins.samples[0].data.clone()
+    };
     assert!(app
         .status_message()
         .unwrap_or("")
-        .contains("mapped to all notes"));
+        .contains("Created 'Saw Bass' in I01"));
 
-    // Reopen, pick Kick, reseed and replace the selected sample via Shift+Enter.
+    // Reopening on the generated sample edits its recipe in place.
     app.execute_action(Action::OpenSoundLab);
-    app.execute_action(Action::SoundLabSelectPreset(6));
-    let seed_before = match &app.dialog {
-        Some(Dialog::SoundLab(st)) => st.params.seed,
-        _ => panic!("Sound Lab expected"),
-    };
-    app.handle_keys(&[Key::R], false, false);
     match &app.dialog {
         Some(Dialog::SoundLab(st)) => {
-            assert_eq!(st.preset_name(), "Kick");
-            assert_ne!(st.params.seed, seed_before);
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::EditSample {
+                    instrument: 0,
+                    sample: 0
+                }
+            );
+            assert_eq!(st.preset_name(), "Saw Bass");
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Synth);
+            assert!(st.params.looped);
+            assert_eq!(st.controls().len(), 5);
         }
-        _ => panic!("Sound Lab expected"),
+        other => panic!("expected edit Sound Lab, got {other:?}"),
     }
-    app.handle_keys(&[Key::Enter], true, false); // Shift+Enter replaces
-    assert!(app.dialog.is_none());
-    {
-        let eng = app.lock();
-        let ins = &eng.module.instruments[0];
-        assert_eq!(ins.samples.len(), 1, "replace must not append");
-        assert_eq!(ins.samples[0].name, "Kick");
-        assert_eq!(ins.samples[0].loop_type, LoopType::None);
-    }
-
-    // Replace on an empty instrument reports an inline error and stays open.
-    app.select_instrument(2);
-    app.execute_action(Action::OpenSoundLab);
-    app.execute_action(Action::SoundLabSelectPreset(11)); // Riser (FX)
-    app.handle_keys(&[Key::Enter], true, false);
-    match &app.dialog {
-        Some(Dialog::SoundLab(st)) => assert!(st.message.contains("no sample")),
-        other => panic!("expected inline Sound Lab error, got {other:?}"),
-    }
-    // Add works on the empty instrument; Escape closes and stops preview.
+    // Edit waveform via action; Apply regenerates PCM but preserves sample name.
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::Waveform.index(),
+        1,
+    ));
     app.handle_keys(&[Key::Enter], false, false);
     assert!(app.dialog.is_none());
     {
         let eng = app.lock();
-        let ins = &eng.module.instruments[1];
-        assert_eq!(ins.samples.len(), 1);
-        assert_eq!(ins.samples[0].name, "Riser");
+        let smp = &eng.module.instruments[0].samples[0];
+        assert_eq!(smp.name, "Saw Bass");
+        assert_ne!(smp.data, first_data, "recipe edit should regenerate PCM");
+        assert_eq!(
+            smp.generator.as_deref().unwrap().waveform,
+            3,
+            "recipe updated"
+        );
     }
-    // Escape closes the dialog and stops a looped raw preview.
+    // Undo restores the previous PCM + recipe in one step.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        let smp = &eng.module.instruments[0].samples[0];
+        assert_eq!(smp.data, first_data);
+        assert_eq!(smp.generator.as_deref().unwrap().waveform, 2);
+    }
+    app.do_redo();
+
+    // Ctrl+Enter adds the edited sound as a second layer in the same instrument.
     app.execute_action(Action::OpenSoundLab);
-    app.execute_action(Action::SoundLabSelectPreset(1)); // Saw Bass (looped)
+    assert!(click_spot(&mut app, Action::SoundLabAddLayer));
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert_eq!(ins.samples.len(), 2);
+        assert_eq!(ins.samples[1].name, "Saw Bass");
+        assert!(ins.samples[1].generator.is_some());
+        assert_eq!(app.selected_instrument, 1);
+        assert_eq!(app.selected_sample, 1);
+    }
+
+    // SAVE AS NEW creates another instrument from the draft without changing I01.
+    app.select_sample(0);
+    app.execute_action(Action::OpenSoundLab);
+    assert!(click_spot(&mut app, Action::SoundLabSaveAsNew));
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.instruments[0].samples.len(), 2);
+        assert_eq!(eng.module.instruments[1].name, "Saw Bass");
+        assert_eq!(eng.module.instruments[1].samples.len(), 1);
+        assert_eq!(app.selected_instrument, 2);
+        assert_eq!(app.selected_sample, 0);
+    }
+
+    // INIT + model tab supports creating a Drum instrument from scratch.
+    app.select_instrument(3); // slot I03 is still empty
+    app.execute_action(Action::OpenSoundLab);
+    app.execute_action(Action::SoundLabSelectModel(
+        loomtrak::synth::SoundModel::Drum.as_u8() as usize,
+    ));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Drum);
+            assert_eq!(st.preset_name(), "Init Drum");
+            assert_eq!(st.controls().len(), 10);
+        }
+        other => panic!("expected Drum INIT draft, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[2];
+        assert_eq!(ins.name, "Init Drum");
+        assert_eq!(ins.samples.len(), 1);
+        assert_eq!(
+            ins.samples[0].generator.as_deref().unwrap().model,
+            loomtrak::synth::SoundModel::Drum
+        );
+    }
+
+    // Escape closes and stops a raw preview.
+    app.execute_action(Action::OpenSoundLab);
+    app.execute_action(Action::SoundLabSelectPreset(1));
     app.handle_keys(&[Key::Space], false, false);
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
@@ -4346,12 +4518,933 @@ fn sound_lab_presets_controls_preview_and_apply() {
         buf.iter().all(|v| v.abs() < 1e-5),
         "closing Sound Lab must stop raw preview"
     );
+}
 
-    // Sample editor also has the Sound Lab button.
+#[test]
+fn sound_lab_edits_existing_sid_patch_and_saves_as_new() {
     let mut app = make_app(Module::new(4));
-    app.screen = Screen::Sample;
-    assert!(click_spot(&mut app, Action::OpenSoundLab));
-    assert!(matches!(app.dialog, Some(Dialog::SoundLab(_))));
+    app.screen = Screen::Instrument;
+    app.execute_action(Action::OpenSoundLab);
+    app.execute_action(Action::SoundLabSelectPreset(15)); // SID Bass
+    app.handle_keys(&[Key::Enter], false, false); // creates I01 SID
+    let initial = {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert!(ins.sid.is_some());
+        assert_eq!(ins.name, "SID Bass");
+        ins.sid.unwrap()
+    };
+
+    // Reopening a SID instrument loads its patch instead of the last preset.
+    app.execute_action(Action::OpenSoundLab);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::EditSid { instrument: 0 }
+            );
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Sid);
+            assert_eq!(st.preset_name(), "SID Bass");
+            assert_eq!(st.params.sid, initial);
+            assert_eq!(st.controls().len(), 17);
+        }
+        other => panic!("expected SID edit mode, got {other:?}"),
+    }
+    // Model switch is refused while editing an existing SID instrument.
+    app.execute_action(Action::SoundLabSelectModel(
+        loomtrak::synth::SoundModel::Synth.as_u8() as usize,
+    ));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Sid);
+            assert!(st.message.contains("NEW INSTRUMENT"));
+        }
+        _ => panic!("Sound Lab closed unexpectedly"),
+    }
+    // Change pulse width, enable ring/sync and nudge Mod Pitch; Apply updates
+    // the patch in place and preserves the name.
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::SidPulseWidth.index(),
+        2,
+    ));
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::SidRingMod.index(),
+        1,
+    ));
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::SidSync.index(),
+        1,
+    ));
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::SidModPitch.index(),
+        1,
+    ));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert_eq!(ins.name, "SID Bass");
+        let updated = ins.sid.unwrap();
+        assert_ne!(updated, initial);
+        assert_eq!(updated.pulse_width, initial.pulse_width.saturating_add(10));
+        assert!(updated.ring_mod && updated.sync);
+        assert_eq!(updated.mod_pitch, initial.mod_pitch + 1);
+    }
+    // Save as new from the edited SID creates I02 and leaves I01 intact.
+    app.execute_action(Action::OpenSoundLab);
+    assert!(click_spot(&mut app, Action::SoundLabSaveAsNew));
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        assert!(eng.module.instruments[0].sid.is_some());
+        assert!(eng.module.instruments[1].sid.is_some());
+        assert_eq!(app.selected_instrument, 2);
+    }
+}
+
+#[test]
+fn sound_lab_edits_imported_sid_patch_preserving_legato_and_automation() {
+    let data = std::fs::read("tests/Monty_on_the_Run.sid").unwrap();
+    let (module, _) = loomtrak::sidfile::import_sid(&data, None).unwrap();
+    let hidden_before = module.patterns[0].get(1, 1, module.channels);
+    assert_ne!(
+        hidden_before.sid_freq, 0,
+        "imported hidden automation fixture"
+    );
+    assert!(
+        module.instruments[0].sid.is_none(),
+        "imported SID must be a normal layer instrument"
+    );
+    let original = module.instruments[0].samples[0]
+        .generator
+        .as_deref()
+        .filter(|p| p.model == loomtrak::synth::SoundModel::Sid)
+        .map(|p| p.sid)
+        .expect("imported SID layer recipe");
+    assert!(original.legato, "imported SID patches are legato");
+    let mut app = make_app(module);
+    app.screen = Screen::Instrument;
+    app.select_instrument(1);
+
+    app.execute_action(Action::OpenSoundLab);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::EditSample {
+                    instrument: 0,
+                    sample: 0
+                }
+            );
+            assert_eq!(st.params.sid, original);
+            assert!(st.params.sid.legato);
+        }
+        other => panic!("expected imported SID layer edit mode, got {other:?}"),
+    }
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::SidPulseWidth.index(),
+        1,
+    ));
+    app.handle_keys(&[Key::Enter], false, false);
+    let eng = app.lock();
+    let ins = &eng.module.instruments[0];
+    assert!(ins.sid.is_none());
+    let updated = ins.samples[0]
+        .generator
+        .as_deref()
+        .filter(|p| p.model == loomtrak::synth::SoundModel::Sid)
+        .map(|p| p.sid)
+        .expect("patch remains a SID layer");
+    assert_ne!(updated.pulse_width, original.pulse_width);
+    assert!(updated.legato, "editing keeps imported legato mode");
+    assert_eq!(ins.name, "SID V1 01");
+    let hidden_after = eng.module.patterns[0].get(1, 1, eng.module.channels);
+    assert_eq!(hidden_after.sid_freq, hidden_before.sid_freq);
+    assert_eq!(hidden_after.sid_pw, hidden_before.sid_pw);
+}
+
+#[test]
+fn instrument_layers_mix_synth_drum_fx_sid_and_audio_editors() {
+    use loomtrak::synth::SoundModel;
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Instrument;
+    app.select_instrument(1);
+
+    // New opens the layer-type chooser with Synth/Drum/FX/SID choices.
+    app.execute_action(Action::SampleNew);
+    assert!(matches!(app.dialog, Some(Dialog::NewLayerType)));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for idx in 0..4 {
+        assert!(spots
+            .iter()
+            .any(|h| h.action == Action::NewLayerTypeChoose(idx)));
+    }
+
+    // Choosing SID opens the SID layer editor (INIT SID); Enter adds a SID
+    // layer directly inside the instrument (no standalone SID requirement).
+    app.execute_action(Action::NewLayerTypeChoose(3));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), SoundModel::Sid);
+            assert_eq!(st.preset_name(), "Init SID");
+            assert_eq!(st.controls().len(), 17);
+        }
+        other => panic!("expected SID layer editor, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert!(ins.sid.is_none(), "new SID is stored as a regular layer");
+        assert_eq!(ins.samples.len(), 1);
+        assert_eq!(
+            ins.samples[0].generator.as_deref().unwrap().model,
+            SoundModel::Sid
+        );
+        assert!(ins.sample_map.iter().all(|&v| v == 0));
+    }
+    assert!(app.status_message().unwrap_or("").contains("SID layer"));
+
+    // Double-clicking the SID layer reopens its SID patch editor.
+    assert!(click_spot(&mut app, Action::SampleSelect(0)));
+    assert!(click_spot(&mut app, Action::SampleSelect(0)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::EditSample {
+                    instrument: 0,
+                    sample: 0
+                }
+            );
+            assert_eq!(st.model(), SoundModel::Sid);
+            assert!(st.locked_model().is_some());
+        }
+        other => panic!("expected SID layer editor on double-click, got {other:?}"),
+    }
+    let before_pw = {
+        app.lock().module.instruments[0].samples[0]
+            .generator
+            .as_deref()
+            .unwrap()
+            .sid
+            .pulse_width
+    };
+    app.execute_action(Action::SoundLabStep(
+        loomtrak::synth::SoundParam::SidPulseWidth.index(),
+        1,
+    ));
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let patch = eng.module.instruments[0].samples[0]
+            .generator
+            .as_deref()
+            .unwrap()
+            .sid;
+        assert_ne!(patch.pulse_width, before_pw);
+        assert!(eng.module.instruments[0].sid.is_none());
+    }
+
+    // A second layer of a different type can live in the same instrument.
+    app.execute_action(Action::SampleNew);
+    app.execute_action(Action::NewLayerTypeChoose(0)); // Synth
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), SoundModel::Synth);
+            assert_eq!(st.preset_name(), "Init Synth");
+        }
+        other => panic!("expected Synth layer editor, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert_eq!(ins.samples.len(), 2);
+        assert_eq!(
+            ins.samples[0].generator.as_deref().unwrap().model,
+            SoundModel::Sid
+        );
+        assert_eq!(
+            ins.samples[1].generator.as_deref().unwrap().model,
+            SoundModel::Synth
+        );
+    }
+
+    // Double-click the Synth layer: opens the Synth generator editor.
+    assert!(click_spot(&mut app, Action::SampleSelect(1)));
+    assert!(click_spot(&mut app, Action::SampleSelect(1)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), SoundModel::Synth);
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::EditSample {
+                    instrument: 0,
+                    sample: 1
+                }
+            );
+        }
+        other => panic!("expected Synth editor, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+
+    // Audio layer double-click opens the Sample child editor; Back returns F3.
+    let mut audio_app = make_app(Module::new(4));
+    {
+        let mut eng = audio_app.lock();
+        eng.module.instruments[0].samples.push(Sample {
+            name: "Audio".into(),
+            data: vec![0.1; 64],
+            ..Sample::default()
+        });
+        eng.module.instruments[0].sample_map = [0; 96];
+    }
+    audio_app.screen = Screen::Instrument;
+    audio_app.select_instrument(1);
+    assert!(click_spot(&mut audio_app, Action::SampleSelect(0)));
+    assert!(click_spot(&mut audio_app, Action::SampleSelect(0)));
+    assert_eq!(audio_app.screen, Screen::Sample);
+    assert!(audio_app.dialog.is_none());
+    assert!(click_spot(&mut audio_app, Action::Tab(Screen::Instrument)));
+    assert_eq!(audio_app.screen, Screen::Instrument);
+}
+
+#[test]
+fn sid_layer_plays_live_in_mixed_instrument_and_legacy_sid_converts() {
+    use loomtrak::synth::SoundModel;
+    use loomtrak::synth::SoundParams;
+    let mut m = Module::new(1);
+    m.orders = vec![0];
+    m.patterns.push(Pattern::new(4, 1));
+    // Layer 0: ordinary audio sample mapped to C-0..B-3; layer 1: SID layer
+    // with no PCM data (must play through the live SID engine).
+    let mut ins = Instrument::default();
+    ins.name = "Mixed".into();
+    ins.sample_map = [0; 96];
+    for n in 48..96 {
+        ins.sample_map[n] = 1;
+    }
+    ins.samples.push(Sample {
+        name: "Audio".into(),
+        data: vec![0.2; 64],
+        loop_type: LoopType::Forward,
+        loop_length: 64,
+        ..Sample::default()
+    });
+    let params = SoundParams::defaults(SoundModel::Sid);
+    let sid_sample = loomtrak::synth::generate_sound(&params, "SID Layer");
+    ins.samples.push(Sample {
+        name: "SID Layer".into(),
+        data: Vec::new(),
+        generator: sid_sample.generator,
+        ..Sample::default()
+    });
+    m.instruments[0] = ins;
+    m.patterns[0].set(
+        0,
+        0,
+        1,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut eng = Engine::new(m, 44100);
+    let played = eng
+        .play_row_preview(0, 0, 0, 1)
+        .expect("SID layer with no PCM should still be playable");
+    assert_eq!(played.instrument, 1);
+    let mut buf = vec![0.0f32; 2 * 4096];
+    eng.render(&mut buf);
+    let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+    assert!(
+        peak > 0.001,
+        "live SID layer should produce audio: peak={peak}"
+    );
+
+    // A SID layer can coexist with an ordinary sample layer.
+    assert_eq!(
+        eng.module.instruments[0].samples[1]
+            .generator
+            .as_deref()
+            .map(|p| p.model),
+        Some(SoundModel::Sid)
+    );
+
+    // Legacy instrument-level SID patch is shown as one virtual layer and
+    // adding a Synth layer converts it into a normal SID layer.
+    let mut legacy = Module::new(4);
+    let mut ins = Instrument::default();
+    loomtrak::sid::install_patch_live(&mut ins, SidPatch::default(), "Legacy SID");
+    legacy.instruments[0] = ins;
+    let mut app = make_app(legacy);
+    app.screen = Screen::Instrument;
+    app.select_instrument(1);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SampleSelect(0)));
+    assert!(click_spot(&mut app, Action::SampleSelect(0)));
+    assert!(click_spot(&mut app, Action::SampleSelect(0)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::EditSid { instrument: 0 }
+            );
+            assert_eq!(st.model(), SoundModel::Sid);
+        }
+        other => panic!("expected EditSid on legacy SID layer, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    app.execute_action(Action::SampleNew);
+    app.execute_action(Action::NewLayerTypeChoose(0)); // Synth
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert!(ins.sid.is_none(), "legacy SID converted to a layer");
+        assert_eq!(ins.samples.len(), 2);
+        assert_eq!(
+            ins.samples[0].generator.as_deref().unwrap().model,
+            SoundModel::Sid
+        );
+        assert_eq!(
+            ins.samples[1].generator.as_deref().unwrap().model,
+            SoundModel::Synth
+        );
+    }
+}
+
+#[test]
+fn sound_lab_audio_sample_is_readonly_with_new_and_add_sample_paths() {
+    let mut app = make_app(Module::new(4));
+    {
+        let mut eng = app.lock();
+        eng.module.instruments[0].samples.push(Sample {
+            name: "Imported".into(),
+            data: vec![0.25; 128],
+            volume: 64,
+            finetune: 0,
+            panning: 128,
+            rel_note: 0,
+            loop_start: 0,
+            loop_length: 0,
+            loop_type: LoopType::None,
+            bits: 16,
+            generator: None,
+        });
+        eng.module.instruments[0].sample_map = [0; 96];
+    }
+    app.screen = Screen::Instrument;
+    app.execute_action(Action::OpenSoundLab);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::Audio {
+                    instrument: 0,
+                    sample: 0
+                }
+            );
+            assert!(st.target.is_audio());
+            assert_eq!(st.controls().len(), 0);
+            assert_eq!(st.preview_sample().data.len(), 128);
+        }
+        other => panic!("expected audio sample view, got {other:?}"),
+    }
+    // Footer offers Sample editor, New instrument and Add generated sample.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabOpenSampleEditor));
+    assert!(spots.iter().any(|h| h.action == Action::SoundLabResetToNew));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabStartAddSample));
+
+    // A starts a draft that appends a generated layer to the same instrument.
+    app.handle_keys(&[Key::A], false, false);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::NewSample { instrument: 0 }
+            );
+        }
+        other => panic!("expected add-sample draft, got {other:?}"),
+    }
+    app.execute_action(Action::SoundLabSelectPreset(0)); // Sub Sine
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.instruments[0].samples.len(), 2);
+        assert!(eng.module.instruments[0].samples[1].generator.is_some());
+    }
+    // From audio view, N opens a new-instrument draft in a free slot.
+    app.select_sample(0); // select the imported audio layer again
+    app.execute_action(Action::OpenSoundLab);
+    app.handle_keys(&[Key::N], false, false);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert!(matches!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::New {
+                    instrument: Some(_)
+                }
+            ));
+        }
+        other => panic!("expected new instrument draft, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn sound_lab_preset_list_scrolls_and_matches_panel_height() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Instrument;
+    app.execute_action(Action::OpenSoundLab);
+
+    // Default Synth bank: only Synth presets are listed, and all 14 fit in
+    // the 20-row viewport (no scrolling yet).
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.preset_index, 0);
+            assert_eq!(st.scroll, 0);
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Synth);
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(0)));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(28)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(6)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(15)));
+
+    // Switching to the SID tab swaps in only SID presets (24 rows, 20 visible).
+    assert!(click_spot(
+        &mut app,
+        Action::SoundLabSelectModel(loomtrak::synth::SoundModel::Sid.as_u8() as usize)
+    ));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Sid);
+            assert_eq!(st.preset_name(), "Init SID");
+            assert_eq!(st.scroll, 0);
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(15)));
+    // Last visible SID preset at the bottom of the first viewport (row 19).
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(59)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(60)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(0)));
+
+    // Mouse wheel scrolls the SID list viewport without changing selection.
+    app.handle_mouse(200, 200, false, false, Some((0.0, -1.0)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.scroll, 1);
+            assert_eq!(st.preset_name(), "Init SID");
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(15)));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(16)));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(60)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(61)));
+
+    // Wheel up scrolls back; clicking the scrollbar track jumps to the end.
+    app.handle_mouse(200, 200, false, false, Some((0.0, 1.0)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => assert_eq!(st.scroll, 0),
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    let sx = SOUND_LAB_SCROLL_X + SOUND_LAB_SCROLL_W / 2;
+    let sy = SOUND_LAB_SCROLL_Y + SOUND_LAB_SCROLL_H - 4;
+    app.handle_mouse(sx, sy, true, false, None);
+    app.handle_mouse(sx, sy, false, false, None);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => assert_eq!(st.scroll, 4),
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(63)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(15)));
+
+    // Clicking the last SID preset selects it; selecting the first preset
+    // brings its row back into view.
+    assert!(click_spot(&mut app, Action::SoundLabSelectPreset(63)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.preset_index, 63);
+            assert_eq!(st.preset_name(), "SID Chip Drum");
+            assert_eq!(st.scroll, 4);
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    app.execute_action(Action::SoundLabSelectPreset(15));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.preset_index, 15);
+            assert_eq!(st.preset_name(), "SID Bass");
+            assert_eq!(st.scroll, 0);
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+
+    // Closing on the last SID preset reopens on the SID tab scrolled to it.
+    app.execute_action(Action::SoundLabSelectPreset(63));
+    app.handle_keys(&[Key::Escape], false, false);
+    app.execute_action(Action::OpenSoundLab);
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Sid);
+            assert_eq!(st.preset_index, 63);
+            assert_eq!(st.scroll, 4);
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+
+    // The list frame's bottom border aligns with the right panel's bottom
+    // border (both 380 px tall from y+24).
+    let (frame, _) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let pixel = |x: i32, y: i32| frame.px[(y * SCREEN_W as i32 + x) as usize];
+    assert_eq!(pixel(110, 443), pixel(500, 443));
+    assert_ne!(pixel(110, 443), pixel(500, 444));
+}
+
+#[test]
+fn sound_lab_click_preset_filters_by_type_and_previews() {
+    use loomtrak::synth::SoundModel;
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Instrument;
+    app.execute_action(Action::OpenSoundLab);
+
+    // Synth tab lists only Synth presets.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(21)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(15)));
+
+    // Pick SID: the browser swaps to SID-only presets.
+    assert!(click_spot(
+        &mut app,
+        Action::SoundLabSelectModel(SoundModel::Sid.as_u8() as usize)
+    ));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(15)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(63)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(21)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::SoundLabSelectPreset(6)));
+
+    // Clicking a SID preset selects AND immediately previews it.
+    assert!(click_spot(&mut app, Action::SoundLabSelectPreset(15)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), SoundModel::Sid);
+            assert_eq!(st.preset_index, 15);
+            assert_eq!(st.preset_name(), "SID Bass");
+            assert!(st.custom_name().is_none());
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    {
+        let mut eng = app.lock();
+        assert!(eng.sid_preview_active(), "SID preset click should preview");
+        let mut buf = vec![0.0f32; 2 * 2048];
+        eng.render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(peak > 0.002, "SID preset click preview silent: {peak}");
+    }
+
+    // Clicking another SID preset switches selection and preview.
+    assert!(click_spot(&mut app, Action::SoundLabSelectPreset(59)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.preset_index, 59);
+            assert_eq!(st.preset_name(), "SID Ring Lead");
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    {
+        let mut eng = app.lock();
+        assert!(eng.sid_preview_active());
+        let mut buf = vec![0.0f32; 2 * 2048];
+        eng.render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(peak > 0.002, "second SID preset preview silent: {peak}");
+    }
+
+    // A Synth preset click also selects and previews (raw sample preview).
+    assert!(click_spot(
+        &mut app,
+        Action::SoundLabSelectModel(SoundModel::Synth.as_u8() as usize)
+    ));
+    assert!(click_spot(&mut app, Action::SoundLabSelectPreset(21)));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), SoundModel::Synth);
+            assert_eq!(st.preset_index, 21);
+            assert_eq!(st.preset_name(), "Warm Pad");
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+    {
+        let mut eng = app.lock();
+        let mut buf = vec![0.0f32; 2 * 2048];
+        eng.render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(peak > 0.002, "Synth preset click preview silent: {peak}");
+    }
+
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    let mut buf = vec![0.0f32; 2 * 256];
+    app.lock().render(&mut buf);
+    assert!(buf.iter().all(|v| v.abs() < 1e-5));
+}
+
+#[test]
+fn chiptune_sid_sound_lab_live_playback_project_and_exports() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Instrument;
+
+    // Open Sound Lab (Ctrl+Shift+D/action; header button removed), pick a
+    // ChipTune/SID preset and verify the model.
+    app.execute_action(Action::OpenSoundLab);
+    app.execute_action(Action::SoundLabSelectPreset(15)); // SID Bass
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Sid);
+            assert_eq!(st.preset_name(), "SID Bass");
+            assert_eq!(st.controls().len(), 17);
+            assert!(!st.preview_sample().data.is_empty());
+        }
+        other => panic!("expected Sound Lab, got {other:?}"),
+    }
+
+    // Space auditions the live SID voice (not just a baked raw sample).
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.sid_preview_active());
+    }
+    {
+        let mut buf = vec![0.0f32; 2 * 2048];
+        app.lock().render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(
+            peak > 0.005,
+            "SID Sound Lab preview should be audible: {peak}"
+        );
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(!app.lock().sid_preview_active());
+
+    // Install the SID patch into instrument 01: live patch + 16 baked samples.
+    app.execute_action(Action::OpenSoundLab);
+    app.execute_action(Action::SoundLabSelectPreset(15));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    let expected_patch = loomtrak::synth::preset_params(15).sid;
+    let mut module = {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[0];
+        assert_eq!(ins.sid, Some(expected_patch));
+        assert_eq!(ins.samples.len(), 16);
+        assert_eq!(ins.sample_map[0], 0);
+        assert_eq!(ins.sample_map[95], 15);
+        assert!(ins.samples.iter().all(|s| !s.data.is_empty()));
+        assert!(ins.samples.iter().all(|s| s.loop_type == LoopType::None));
+        eng.module.clone()
+    };
+    module.patterns[0].set(
+        0,
+        0,
+        module.channels,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    assert!(app.status_message().unwrap_or("").contains("CHIPTUNE/SID"));
+
+    // Live keyjazz preview on the SID instrument uses the SID engine.
+    {
+        let mut eng = app.lock();
+        eng.preview_note_on(1, 49);
+        let mut buf = vec![0.0f32; 2 * 2048];
+        eng.render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(
+            peak > 0.005,
+            "SID instrument key preview should sound: {peak}"
+        );
+        eng.stop_preview();
+        assert!(!eng.sid_preview_active());
+    }
+
+    // Saving to .loomtrak keeps the live patch + baked samples.
+    let dir = temp_dir("sid_project");
+    let proj_path = dir.join("sid.loomtrak");
+    loomtrak::project::write_project(&proj_path, &module).unwrap();
+    let loaded = loomtrak::load_module(&proj_path).unwrap();
+    assert_eq!(loaded.instruments[0].sid, Some(expected_patch));
+    assert_eq!(loaded.instruments[0].samples.len(), 16);
+    assert!(loaded.instruments[0]
+        .samples
+        .iter()
+        .all(|s| !s.data.is_empty()));
+
+    // XM export carries the baked 16-zone multisamples (no SID chunk needed).
+    let xm_path = dir.join("sid.xm");
+    loomtrak::save_module(&xm_path, &module).unwrap();
+    let xm_loaded = loomtrak::load_module(&xm_path).unwrap();
+    assert!(xm_loaded.instruments[0].sid.is_none());
+    assert_eq!(xm_loaded.instruments[0].samples.len(), 16);
+    assert!(xm_loaded.instruments[0]
+        .samples
+        .iter()
+        .all(|s| !s.data.is_empty()));
+
+    // MOD export bakes a single C-4 sample and reports the approximation.
+    let (mod_bytes, report) = loomtrak::modfile::write_mod(&module).unwrap();
+    assert!(report
+        .warnings
+        .iter()
+        .any(|w| w.contains("SID instruments were baked")));
+    let mod_loaded = loomtrak::modfile::parse_mod(&mod_bytes).unwrap();
+    assert_eq!(mod_loaded.instruments[0].samples.len(), 1);
+    assert!(!mod_loaded.instruments[0].samples[0].data.is_empty());
+
+    // Live playback through a pattern applies the patch and SID automation
+    // effects (Yxx pulse width / Zxx cutoff) and produces audio.
+    let mut play_mod = loaded;
+    play_mod.patterns[0].set(
+        0,
+        0,
+        play_mod.channels,
+        Cell {
+            note: 49,
+            instrument: 1,
+            effect: FX_SID_PW,
+            param: 25,
+            ..Cell::default()
+        },
+    );
+    play_mod.patterns[0].set(
+        2,
+        0,
+        play_mod.channels,
+        Cell {
+            effect: FX_SID_CUTOFF,
+            param: 200,
+            ..Cell::default()
+        },
+    );
+    play_mod.patterns[0].set(
+        4,
+        0,
+        play_mod.channels,
+        Cell {
+            note: NOTE_OFF,
+            ..Cell::default()
+        },
+    );
+    let mut eng = Engine::new(play_mod, 44100);
+    eng.play_pattern(0, 0);
+    let mut buf = vec![0.0f32; 2 * 4096];
+    eng.render(&mut buf);
+    let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+    assert!(
+        peak > 0.005,
+        "SID pattern playback should be audible: {peak}"
+    );
+    // Render past the release tail; the channel should finish and go silent.
+    let mut tail = vec![0.0f32; 2 * 44100 * 2];
+    eng.render(&mut tail);
+    assert!(
+        !eng.channel_is_active(0),
+        "SID voice should release and stop"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -4599,7 +5692,6 @@ fn context_help_tracks_clicked_tabs_and_drills_into_details() {
     let tabs = [
         Screen::Pattern,
         Screen::Instrument,
-        Screen::Sample,
         Screen::Grid,
         Screen::Orders,
         Screen::Arranger,
@@ -5023,8 +6115,19 @@ fn instrument_sample_list_click_previews_sample() {
     assert!(app.lock().preview_sample_pos(1, 1).is_some());
     assert!(app.lock().preview_sample_pos(1, 0).is_none());
 
-    // Clicking the already-playing sample restarts it instead of stopping.
+    // A second quick click on the same layer opens its editor (audio sample →
+    // sample editor child). Returning to F3 continues layer browsing.
     assert!(click_spot(&mut app, Action::SampleSelect(1)));
+    assert_eq!(app.screen, Screen::Sample);
+    assert_eq!(app.selected_sample, 1);
+    assert!(app.dialog.is_none());
+    assert!(click_spot(&mut app, Action::Tab(Screen::Instrument)));
+    assert_eq!(app.screen, Screen::Instrument);
+    // A single selection action after returning restarts preview cleanly.
+    app.execute_action(Action::SampleSelect(0));
+    assert!(app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_some());
+    app.execute_action(Action::SampleSelect(1));
     assert!(app.sample_preview_active);
     assert!(app.lock().preview_sample_pos(1, 1).is_some());
 
@@ -5532,6 +6635,7 @@ fn pattern_mouse_drag_selects_block_for_copy() {
                 volume: 0x30,
                 effect: FX_SET_SPEED,
                 param: 6,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -5544,6 +6648,7 @@ fn pattern_mouse_drag_selects_block_for_copy() {
                 volume: 0,
                 effect: 0,
                 param: 0,
+                ..Cell::default()
             },
         );
         pat.set(
@@ -5556,6 +6661,7 @@ fn pattern_mouse_drag_selects_block_for_copy() {
                 volume: 0,
                 effect: 0,
                 param: 0,
+                ..Cell::default()
             },
         );
     }
@@ -5658,6 +6764,7 @@ fn pattern_click_previews_cell_with_fx_only_when_stopped_or_paused() {
             volume: 0x30,
             effect: FX_SET_PANNING,
             param: 0xFF,
+            ..Cell::default()
         },
     );
     m.patterns[0].set(
@@ -5704,8 +6811,29 @@ fn pattern_click_previews_cell_with_fx_only_when_stopped_or_paused() {
     assert!(!app.pattern_preview_active);
 
     // Stopped: clicking a cell auditions its note with volume/effect applied.
+    // A single-cell click is an audition, not a block selection: no Loop?
+    // frame or toggle appears while held or after release.
     app.lock().stop();
-    click(&mut app, 0, 0);
+    app.handle_mouse(x_at(0), y_at(0), true, false, None);
+    assert!(app.pattern_preview_active);
+    {
+        let eng = app.lock();
+        assert!(
+            app.pattern_selection_frame(&eng.module).is_none(),
+            "single-cell click must not show the selection frame"
+        );
+    }
+    {
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        assert!(!spots
+            .iter()
+            .any(|h| h.action == Action::ToggleSelectionLoop));
+    }
+    app.handle_mouse(x_at(0), y_at(0), false, false, None);
+    assert!(app.pattern_sel.is_none());
     assert!(app.pattern_preview_active);
     {
         let eng = app.lock();
@@ -5763,11 +6891,192 @@ fn pattern_click_previews_cell_with_fx_only_when_stopped_or_paused() {
 }
 
 #[test]
+fn pattern_arrow_cursor_movement_previews_cells() {
+    let mut m = Module::new(2);
+    m.orders = vec![0];
+    m.patterns[0] = Pattern::new(4, 2);
+    let mut ins = Instrument::default();
+    ins.name = "Sine".into();
+    ins.samples.push(Sample {
+        name: "Wave".into(),
+        data: (0..64).map(|i| (i as f32 * 0.2).sin() * 0.5).collect(),
+        loop_type: LoopType::Forward,
+        loop_length: 64,
+        ..Sample::default()
+    });
+    ins.sample_map = [0; 96];
+    m.instruments[0] = ins;
+    m.patterns[0].set(
+        0,
+        0,
+        2,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    m.patterns[0].set(
+        1,
+        0,
+        2,
+        Cell {
+            note: 61,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    m.patterns[0].set(
+        2,
+        0,
+        2,
+        Cell {
+            note: 73,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.cursor_row = 0;
+    app.cursor_channel = 0;
+
+    // Down/Up move the cursor and audition the destination cell.
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.cursor_row, 1);
+    assert!(app.pattern_preview_active);
+    {
+        let eng = app.lock();
+        assert!(eng.row_preview_active());
+        assert_eq!(eng.row, 1);
+        assert_eq!(eng.channel_note(0), 61);
+    }
+    assert!(app.status_message().unwrap_or("").contains("Preview C-5"));
+    app.handle_keys(&[Key::Up], false, false);
+    assert_eq!(app.cursor_row, 0);
+    {
+        let eng = app.lock();
+        assert!(eng.row_preview_active());
+        assert_eq!(eng.row, 0);
+        assert_eq!(eng.channel_note(0), 49);
+    }
+    assert!(app.status_message().unwrap_or("").contains("Preview C-4"));
+
+    // Moving onto an empty cell stops the previous preview.
+    app.cursor_row = 3;
+    app.handle_keys(&[Key::Up], false, false);
+    assert_eq!(app.cursor_row, 2);
+    assert!(app.pattern_preview_active);
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.cursor_row, 3);
+    assert!(!app.pattern_preview_active);
+    assert!(!app.lock().row_preview_active());
+
+    // Shift+Down extends selection and must not trigger audition.
+    app.cursor_row = 0;
+    app.handle_keys(&[Key::Down], true, false);
+    assert_eq!(app.cursor_row, 1);
+    assert!(!app.lock().row_preview_active());
+
+    // Active playback: cursor moves but preview never interrupts playback.
+    app.cursor_row = 0;
+    app.lock().play_pattern(0, 0);
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.cursor_row, 1);
+    {
+        let eng = app.lock();
+        assert!(eng.transport_playing());
+        assert!(!eng.row_preview_active());
+    }
+    app.execute_action(Action::Stop);
+}
+
+#[test]
+fn tab_switch_keeps_song_and_selection_loop_playing() {
+    // Full song playback continues across a VIS tab click without restarting.
+    let mut app = make_app(build_demo_song());
+    app.execute_action(Action::PlaySong);
+    let mut buf = vec![0.0f32; 2 * 1024];
+    for _ in 0..30 {
+        app.lock().render(&mut buf);
+    }
+    let before = {
+        let eng = app.lock();
+        (
+            eng.playing,
+            eng.mode,
+            eng.song_pos,
+            eng.row,
+            eng.elapsed_seconds,
+            eng.total_ticks,
+        )
+    };
+    assert!(click_spot(&mut app, Action::Tab(Screen::Visualizer)));
+    assert_eq!(app.screen, Screen::Visualizer);
+    let after = {
+        let eng = app.lock();
+        (
+            eng.playing,
+            eng.mode,
+            eng.song_pos,
+            eng.row,
+            eng.elapsed_seconds,
+            eng.total_ticks,
+        )
+    };
+    assert_eq!(after, before, "choosing VIS must not restart the song");
+    for _ in 0..10 {
+        app.lock().render(&mut buf);
+    }
+    let later = {
+        let eng = app.lock();
+        (eng.playing, eng.total_ticks, eng.elapsed_seconds)
+    };
+    assert!(later.0);
+    assert!(later.1 > before.5);
+    assert!(later.2 > before.4);
+    app.execute_action(Action::Stop);
+
+    // A selection-block preview loop also keeps playing across tab switches.
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 0,
+        anchor_ch: 0,
+        row: 2,
+        ch: 2,
+    });
+    app.pattern_sel_loop = true;
+    app.handle_keys(&[Key::F5], false, false);
+    let sel_before = app.pattern_sel;
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.preview_channels, Some((0, 3)));
+        assert_eq!(eng.loop_rows, Some((0, 3)));
+        eng.render(&mut buf);
+    }
+    assert!(click_spot(&mut app, Action::Tab(Screen::Visualizer)));
+    {
+        let mut eng = app.lock();
+        assert!(eng.playing, "VIS tab must not stop the selection loop");
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.preview_channels, Some((0, 3)));
+        assert_eq!(eng.loop_rows, Some((0, 3)));
+        eng.render(&mut buf);
+    }
+    assert_eq!(app.pattern_sel, sel_before);
+    assert!(app.pattern_sel_loop);
+    app.execute_action(Action::Stop);
+}
+
+#[test]
 fn sample_map_paint_map_all_and_auto_mapping() {
     let mut app = make_app(build_demo_song());
     app.screen = Screen::Instrument;
     app.select_instrument(1);
-    app.execute_action(Action::SampleNew);
+    app.execute_action(Action::SampleDuplicate);
     assert_eq!(app.lock().module.instruments[0].samples.len(), 2);
     assert_eq!(app.selected_sample, 1);
     app.undo.clear();
@@ -5846,27 +7155,45 @@ fn sample_map_paint_map_all_and_auto_mapping() {
         .contains("Undo: sample map"));
     assert_eq!(app.lock().module.instruments[0].sample_map[2], 0);
 
-    // Adding a first sample auto-maps all notes; adding a second sample keeps
-    // the map intact and tells the user how to assign notes.
+    // New opens the layer-type chooser. Choosing Synth opens the layer editor
+    // (INIT Synth); Enter adds the first layer and maps all notes to it.
     let mut fresh = make_app(Module::new(4));
     fresh.screen = Screen::Instrument;
     fresh.execute_action(Action::NewInstrument);
     fresh.execute_action(Action::SampleNew);
+    assert!(matches!(fresh.dialog, Some(Dialog::NewLayerType)));
+    fresh.execute_action(Action::NewLayerTypeChoose(0)); // Synth
+    match &fresh.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(st.model(), loomtrak::synth::SoundModel::Synth);
+            assert_eq!(st.preset_name(), "Init Synth");
+        }
+        other => panic!("expected Synth layer editor, got {other:?}"),
+    }
+    fresh.handle_keys(&[Key::Enter], false, false);
     {
         let eng = fresh.lock();
         let ins = &eng.module.instruments[0];
         assert_eq!(ins.samples.len(), 1);
         assert!(ins.sample_map.iter().all(|&v| v == 0));
+        assert_eq!(
+            ins.samples[0].generator.as_deref().unwrap().model,
+            loomtrak::synth::SoundModel::Synth
+        );
     }
     assert!(fresh
         .status_message()
         .unwrap_or("")
         .contains("mapped to all notes"));
+    // Adding a second layer (Drum) keeps the map intact and reminds to map.
     fresh.execute_action(Action::SampleNew);
+    fresh.execute_action(Action::NewLayerTypeChoose(1)); // Drum
+    fresh.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(fresh.lock().module.instruments[0].samples.len(), 2);
     assert!(fresh
         .status_message()
         .unwrap_or("")
-        .contains("SAMPLE MAP or MAP ALL"));
+        .contains("LAYER MAP or MAP ALL"));
     assert!(fresh.lock().module.instruments[0]
         .sample_map
         .iter()
@@ -5934,17 +7261,16 @@ fn instrument_and_sample_workflow_actions_with_undo_labels() {
 
     // Duplicate Sample appends a copy and keeps it selected.
     app.select_instrument(1);
-    app.execute_action(Action::SampleNew);
+    app.execute_action(Action::SampleDuplicate);
     assert_eq!(app.lock().module.instruments[0].samples.len(), 2);
     app.undo.clear();
     app.redo.clear();
     app.execute_action(Action::SampleDuplicate);
     assert_eq!(app.lock().module.instruments[0].samples.len(), 3);
     assert_eq!(app.selected_sample, 2);
-    assert_eq!(
-        app.lock().module.instruments[0].samples[2].name,
-        "New Sample Copy"
-    );
+    assert!(app.lock().module.instruments[0].samples[2]
+        .name
+        .ends_with("Copy"));
     assert!(app
         .status_message()
         .unwrap_or("")
@@ -5966,7 +7292,7 @@ fn instrument_and_sample_workflow_actions_with_undo_labels() {
         let eng = app.lock();
         assert_eq!(eng.module.instruments[0].samples.len(), 1);
         assert_eq!(eng.module.instruments[move_target].samples.len(), 1);
-        assert_eq!(eng.module.instruments[move_target].name, "New Sample");
+        assert_eq!(eng.module.instruments[move_target].name, "Kick Copy");
         assert!(eng.module.instruments[move_target]
             .sample_map
             .iter()
@@ -6847,6 +8173,7 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
     assert!(spots.iter().any(|h| h.action == Action::SongListClose));
     for action in [
         Action::SongListOpenFile,
+        Action::SongListImportSid,
         Action::SongListNew,
         Action::SongListSave,
         Action::SongListSaveAs,
@@ -7287,18 +8614,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xc554_b3a4_429a_f3d4),
-        ("instrument", 0x631c_9cf8_1829_ad94),
-        ("sample", 0x0a45_fd79_3481_502b),
-        ("orders", 0xf738_4493_1b4c_8d31),
-        ("arranger", 0xe4dd_6699_2271_6db0),
-        ("jam", 0x1451_20d5_bc94_ddac),
-        ("help", 0xf54c_054b_2bff_394e),
-        ("tutorial", 0x372c_fbf5_4f13_5ace),
-        ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0x5143_b3f0_bdf0_7b15),
+        ("pattern", 0x4157_bcab_24f1_87dd),
+        ("instrument", 0x6543_19f3_4840_a09e),
+        ("sample", 0xb9ae_de0c_91e0_fddf),
+        ("orders", 0xb24a_df76_8f41_b6c0),
+        ("arranger", 0xd3b1_014b_bab0_383d),
+        ("jam", 0x15e0_6788_833a_aff9),
+        ("help", 0x89b4_cfa3_d042_5735),
+        ("tutorial", 0x56b3_9d4f_ff8b_ae33),
+        ("visualizer", 0x112b_db70_cce4_c88d),
+        ("dialog_song_info", 0x597b_6159_0943_a6ee),
         ("dialog_import_notes", 0x51d3_826f_c033_8894),
-        ("context_help_pattern", 0x8e71_e926_8516_44dc),
+        ("context_help_pattern", 0x5ee6_0164_f86b_3fda),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -10590,6 +11917,7 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
     };
     app.hotspots = spots;
     for action in [
+        Action::InstrumentAddSoundLab,
         Action::InstrumentAddNew,
         Action::InstrumentAddWav,
         Action::InstrumentAddStarter,
@@ -10599,6 +11927,27 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
     ] {
         assert!(app.hotspots.iter().any(|h| h.action == action));
     }
+    // The highlighted Sound Lab option always opens a fresh new-instrument
+    // draft in the first free slot, even when a filled sample is selected.
+    app.handle_keys(&[Key::Escape], false, false);
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::OpenAddInstrument));
+    assert!(click_spot(&mut app, Action::InstrumentAddSoundLab));
+    match &app.dialog {
+        Some(Dialog::SoundLab(st)) => {
+            assert_eq!(
+                st.target,
+                loomtrak::ui::sound_lab::SoundLabTarget::New {
+                    instrument: Some(9)
+                }
+            );
+            assert!(st.preset_name() == "Sub Sine" || st.custom_name().is_some());
+        }
+        other => panic!("expected NEW Sound Lab draft, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Escape], false, false);
+    app.select_instrument(1);
+    assert!(click_spot(&mut app, Action::OpenAddInstrument));
     assert!(click_spot(&mut app, Action::InstrumentAddNew));
     assert!(app.dialog.is_none());
     assert_eq!(app.selected_instrument, 10);
@@ -11063,4 +12412,155 @@ fn grid_rhythm_transform_shortcuts_duplicate_and_undo() {
     app.do_undo();
     assert!(hits(&app, 1).is_empty());
     assert!(!hits(&app, 0).is_empty());
+}
+
+#[test]
+fn sid_file_import_from_song_title_dialog_and_module_exports() {
+    let src = PathBuf::from("tests/Monty_on_the_Run.sid");
+    assert!(src.is_file(), "test SID fixture missing");
+    let dir = temp_dir("sid_import_ui");
+    let sid_path = dir.join("monty.sid");
+    std::fs::copy(&src, &sid_path).unwrap();
+
+    // Loading a .sid file converts the PSID player output into a tracker song.
+    let mut app = make_app(Module::new(4));
+    app.load_module_from(&sid_path);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.name, "Monty on the Run");
+        assert_eq!(m.tracker, "Rob Hubbard");
+        assert_eq!(m.channels, 3);
+        assert_eq!(m.speed, 1);
+        assert_eq!(m.bpm, 125);
+        assert!(m.patterns.len() > 10);
+        assert_eq!(m.orders.len(), m.patterns.len());
+        let is_sid_layer = |ins: &Instrument| {
+            ins.sid.is_none()
+                && ins.samples.iter().any(|s| {
+                    s.generator
+                        .as_deref()
+                        .is_some_and(|p| p.model == loomtrak::synth::SoundModel::Sid)
+                })
+        };
+        let used = m.instruments.iter().filter(|i| is_sid_layer(i)).count();
+        assert!(used >= 2, "imported SID layer instruments: {used}");
+        assert!(
+            m.instruments.iter().filter(|i| i.sid.is_some()).count() == 0,
+            "SID import must not create legacy instrument-level patches"
+        );
+        assert!(m
+            .patterns
+            .iter()
+            .any(|p| p.cells.iter().any(|c| c.note > 0 && c.note < NOTE_OFF)));
+        assert!(m
+            .patterns
+            .iter()
+            .any(|p| p.cells.iter().any(|c| c.effect == FX_SID_PW)));
+        assert!(!eng.playing);
+    }
+    assert!(!app.import_notes.is_empty());
+    assert!(app.status_message().unwrap_or("").contains("converted"));
+
+    // The imported module plays through the live SID voices.
+    {
+        let mut eng = app.lock();
+        eng.play_song(0, 0);
+        let mut buf = vec![0.0f32; 2 * 4096];
+        eng.render(&mut buf);
+        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+        assert!(peak > 0.01, "imported SID should produce audio: {peak}");
+        eng.stop();
+    }
+
+    // The song/title dialog lists the .sid file and offers IMPORT SID [D].
+    assert!(click_spot(&mut app, Action::SongList));
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => {
+            let idx = st
+                .entries
+                .iter()
+                .position(|p| p.file_name().and_then(|n| n.to_str()) == Some("monty.sid"))
+                .expect("monty.sid in song list");
+            assert_eq!(st.current, Some(idx));
+        }
+        other => panic!("expected song list, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::SongListImportSid));
+    assert!(click_spot(&mut app, Action::SongListImportSid));
+    let file_idx = match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.mode, FileMode::ImportSid);
+            st.entries
+                .iter()
+                .position(|e| e.name == "monty.sid")
+                .expect("monty.sid in SID import browser")
+        }
+        other => panic!("expected SID file dialog, got {other:?}"),
+    };
+    app.file_click_entry_modified(file_idx, false, false);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.lock().module.name, "Monty on the Run");
+    assert!(app.status_message().unwrap_or("").contains("converted"));
+
+    // D also opens the SID-only file browser from the song dialog.
+    app.execute_action(Action::SongList);
+    app.handle_keys(&[Key::D], false, false);
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::File(st)) if st.mode == FileMode::ImportSid
+    ));
+    app.handle_keys(&[Key::Escape], false, false);
+
+    // Generic Open also accepts .sid files via content sniffing.
+    assert!(App::file_matches_mode(FileMode::OpenModule, "tune.sid"));
+    assert!(App::file_matches_mode(FileMode::ImportSid, "tune.sid"));
+    assert!(!App::file_matches_mode(FileMode::ImportSid, "tune.xm"));
+
+    // .loomtrak keeps imported SID voices as layer recipes (SNDG) with live
+    // playback, and XM export bakes the multisamples on demand.
+    let module = app.lock().module.clone();
+    let is_sid_layer = |ins: &Instrument| {
+        ins.sid.is_none()
+            && ins.samples.iter().any(|s| {
+                s.generator
+                    .as_deref()
+                    .is_some_and(|p| p.model == loomtrak::synth::SoundModel::Sid)
+            })
+    };
+    let proj_path = dir.join("monty.loomtrak");
+    loomtrak::project::write_project(&proj_path, &module).unwrap();
+    let proj = loomtrak::load_module(&proj_path).unwrap();
+    assert_eq!(proj.channels, 3);
+    assert!(proj.instruments.iter().any(|i| is_sid_layer(i)));
+    assert!(proj.instruments.iter().all(|i| i.sid.is_none()));
+    assert!(proj.instruments[0].samples[0]
+        .generator
+        .as_deref()
+        .is_some_and(|p| p.model == loomtrak::synth::SoundModel::Sid && p.sid.legato));
+    assert!(proj
+        .patterns
+        .iter()
+        .any(|p| p.cells.iter().any(|c| c.note > 0 && c.note < NOTE_OFF)));
+    // Hidden per-cell exact SID frequency/pulse automation survives a
+    // .loomtrak round-trip.
+    assert_eq!(proj.patterns[0].get(0, 1, 3).sid_freq, 0x4141);
+    assert_eq!(proj.patterns[0].get(0, 1, 3).sid_pw, 0xBA0);
+    assert_eq!(proj.patterns[0].get(1, 1, 3).sid_freq, 0x4181);
+
+    let mut exp = module.clone();
+    for (i, ins) in exp.instruments.iter_mut().enumerate() {
+        if i > 0 && is_sid_layer(ins) {
+            *ins = Instrument::default();
+        }
+    }
+    let xm_path = dir.join("monty.xm");
+    loomtrak::save_module(&xm_path, &exp).unwrap();
+    let xm = loomtrak::load_module(&xm_path).unwrap();
+    assert_eq!(xm.instruments[0].samples.len(), 16);
+    assert!(xm.instruments[0].samples.iter().all(|s| !s.data.is_empty()));
 }

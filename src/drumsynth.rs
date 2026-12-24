@@ -777,6 +777,7 @@ pub fn make_sample(voice: DrumVoice, knobs: &VoiceKnobs, grit: u8) -> Sample {
         loop_length: 0,
         loop_type: LoopType::None,
         bits: 16,
+        generator: None,
     }
 }
 

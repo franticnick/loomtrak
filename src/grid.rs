@@ -959,6 +959,7 @@ fn apply_grid_data(cell: &mut Cell, ins: u8, root: u8, data: GridStepData) -> bo
             volume,
             effect: fx,
             param,
+            ..Cell::default()
         };
         if *cell == new {
             false

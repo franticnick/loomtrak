@@ -883,7 +883,7 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         Action::Redo,
     );
     x += 40;
-    let has_sel = app.pattern_sel.is_some();
+    let has_sel = app.pattern_sel.is_some_and(|sel| !sel.is_single_cell());
     pat_toolbar_button(
         f,
         spots,

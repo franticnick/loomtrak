@@ -273,6 +273,7 @@ pub fn parse_mod(data: &[u8]) -> Result<Module> {
                         } else {
                             xm_param
                         },
+                        ..Cell::default()
                     };
                     pat.set(row, ch, channels, cell);
                 }
@@ -315,6 +316,7 @@ pub fn parse_mod(data: &[u8]) -> Result<Module> {
             loop_length: 0,
             loop_type: LoopType::None,
             bits: 8,
+            generator: None,
         };
         let frames = sample.data.len();
         let ls = header.loop_start_words * 2;
@@ -386,6 +388,20 @@ fn mod_period_for_note(note: i32, rel_note: i8, transposed: &mut bool) -> u16 {
 /// effects that MOD cannot express are dropped. All such changes are returned
 /// in `ModExportReport::warnings`.
 pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
+    if module.instruments.iter().any(crate::sid::has_sid_source) {
+        let mut baked = module.clone();
+        for ins in &mut baked.instruments {
+            if crate::sid::has_sid_source(ins) {
+                crate::sid::bake_mod_sid_layers(ins);
+            }
+        }
+        let (bytes, mut report) = write_mod(&baked)?;
+        report.warnings.insert(
+            0,
+            "SID instruments were baked to single C-4 samples for MOD export (approximate).".into(),
+        );
+        return Ok((bytes, report));
+    }
     let mut report = ModExportReport::default();
     let mut seen_warn: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut warn = |report: &mut ModExportReport, msg: &str| {
@@ -1050,6 +1066,7 @@ mod tests {
             loop_length: 280,
             loop_type: LoopType::Forward,
             bits: 16,
+            generator: None,
         });
         ins.sample_map = [0; 96];
         m.instruments[0] = ins;
@@ -1064,6 +1081,7 @@ mod tests {
                 volume: 0x30,
                 effect: FX_VOLUME_SLIDE,
                 param: 0x02,
+                ..Cell::default()
             },
         );
         // Row 1: set-volume via volume column -> Cxx effect.
@@ -1077,6 +1095,7 @@ mod tests {
                 volume: 0x30,
                 effect: 0,
                 param: 0,
+                ..Cell::default()
             },
         );
         // Row 2: instrument-only cell.
@@ -1111,6 +1130,7 @@ mod tests {
                 volume: 0,
                 effect: FX_SET_SPEED,
                 param: 4,
+                ..Cell::default()
             },
         );
 

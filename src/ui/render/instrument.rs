@@ -10,21 +10,25 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
     // Left panel.
     f.fill(2, 145, 318, 241, PANEL_BG);
     f.rect(2, 145, 318, 241, PANEL_LINE);
-    f.text(8, 150, &format!("INSTRUMENT {:02X}/80", ins_num), YELLOW);
-    f.button(250, 148, 64, 12, "Rename", LGRAY, 0x000066, false);
-    spot(spots, 250, 148, 64, 12, Action::RenameInstrument);
+    f.text(8, 150, &format!("INS {:02X}/80", ins_num), YELLOW);
+    f.button(84, 148, 16, 12, "<", LGRAY, 0x000066, false);
+    spot(spots, 84, 148, 16, 12, Action::InstrPrev);
     let iname = if ins.name.is_empty() {
         "(unnamed)"
     } else {
         &ins.name
     };
     f.text_lim(
-        146,
+        102,
         150,
         iname,
         if ins.name.is_empty() { DGRAY } else { WHITE },
-        12,
+        15,
     );
+    f.button(230, 148, 16, 12, ">", LGRAY, 0x000066, false);
+    spot(spots, 230, 148, 16, 12, Action::InstrNext);
+    f.button(250, 148, 64, 12, "Rename", LGRAY, 0x000066, false);
+    spot(spots, 250, 148, 64, 12, Action::RenameInstrument);
 
     // Envelope selector / flags.
     let (env_flags, env_pts_len) = {
@@ -323,25 +327,10 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
     let rpw = MAIN_W - 322 - 4;
     f.fill(322, 145, rpw, 241, PANEL_BG);
     f.rect(322, 145, rpw, 241, PANEL_LINE);
-    f.text(
-        328,
-        150,
-        &format!("SAMPLES ({}/16)", ins.samples.len()),
-        LBLUE,
-    );
+    let legacy_sid = ins.sid.is_some();
+    let layer_count = if legacy_sid { 1 } else { ins.samples.len() };
+    f.text(328, 150, &format!("LAYERS ({}/16)", layer_count), LBLUE);
     let starter_x = MAIN_W - 8 - 112;
-    let sound_lab_x = starter_x - 6 - 76;
-    f.button(
-        sound_lab_x,
-        146,
-        76,
-        14,
-        "Sound Lab",
-        LGRAY,
-        0x000066,
-        false,
-    );
-    spot(spots, sound_lab_x, 146, 76, 14, Action::OpenSoundLab);
     f.button(
         starter_x,
         146,
@@ -352,12 +341,34 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
         0x000066,
         false,
     );
-    spot(spots, starter_x, 146, 112, 14, Action::LoadStarterKit);
+    spot(
+        spots,
+        starter_x,
+        146,
+        112,
+        14,
+        Action::OpenStarterLayerPicker,
+    );
 
-    if ins.samples.is_empty() {
-        f.text(328, 168, "No samples in this instrument yet.", DGRAY);
-        f.text(328, 180, "Use Import to load an audio file,", DGRAY);
-        f.text(328, 192, "or New to add a blank sample.", DGRAY);
+    if legacy_sid {
+        let x = INS_LIST_X;
+        let y = INS_LIST_Y;
+        let cell_w = INS_LIST_COL_W - 6;
+        f.fill(x, y, cell_w, 12, CURSOR_BG);
+        f.rect(x, y, cell_w, 12, YELLOW);
+        f.text(x + 3, y + 2, "00", YELLOW);
+        let nm = if ins.name.is_empty() {
+            "SID Patch"
+        } else {
+            ins.name.as_str()
+        };
+        f.text_lim(x + 24, y + 2, nm, YELLOW, 11);
+        f.text_lim(x + 118, y + 2, "SID", LGREEN, 6);
+        spot(spots, x, y, 148, 12, Action::SampleSelect(0));
+    } else if ins.samples.is_empty() {
+        f.text(328, 168, "No layers in this instrument yet.", DGRAY);
+        f.text(328, 180, "Import audio, or press New to", DGRAY);
+        f.text(328, 192, "choose Synth, Drum, FX or SID.", DGRAY);
     } else {
         for i in 0..ins.samples.len().min(MAX_SAMPLES_PER_INSTRUMENT) {
             let col = i / INS_LIST_ROWS;
@@ -381,14 +392,37 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
             } else {
                 s.name.as_str()
             };
+            let type_tag = s
+                .generator
+                .as_deref()
+                .map(|g| match g.model {
+                    crate::synth::SoundModel::Synth => "SY",
+                    crate::synth::SoundModel::Drum => "DR",
+                    crate::synth::SoundModel::Fx => "FX",
+                    crate::synth::SoundModel::Sid => "SD",
+                })
+                .unwrap_or("AU");
+            let name_col = if selected {
+                YELLOW
+            } else if s
+                .generator
+                .as_deref()
+                .is_some_and(|g| g.model == crate::synth::SoundModel::Sid)
+            {
+                LGREEN
+            } else if s.generator.is_some() {
+                LCYAN
+            } else {
+                WHITE
+            };
             f.text(
                 x + 3,
                 y + 2,
                 &format!("{:02X}", i),
                 if selected { YELLOW } else { LBLUE },
             );
-            f.text_lim(x + 24, y + 2, nm, if selected { YELLOW } else { WHITE }, 11);
-            f.text_lim(x + 118, y + 2, &format!("{}", s.data.len()), LGRAY, 6);
+            f.text_lim(x + 24, y + 2, nm, name_col, 11);
+            f.text_lim(x + 118, y + 2, type_tag, LGRAY, 2);
             spot(spots, x, y, 148, 12, Action::SampleSelect(i));
         }
     }
@@ -773,7 +807,7 @@ pub(super) fn draw_instrument_bottom(
             f.text_center(
                 wx + ww / 2,
                 wy + wh / 2 + 6,
-                "Use the sample list above, or F4 to import audio",
+                "Use the LAYERS list above, or Import audio",
                 0x446688,
             );
         }

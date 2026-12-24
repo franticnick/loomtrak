@@ -34,6 +34,7 @@ cargo build --release
 ./target/release/loomtrak song.mod        # open a ProTracker MOD
 ./target/release/loomtrak song.s3m        # open a Scream Tracker 3 module (converted)
 ./target/release/loomtrak song.it         # open an Impulse Tracker module (converted)
+./target/release/loomtrak song.sid        # import a C64 SID/PSID file (converted)
 ./target/release/loomtrak song.loomtrak   # open a native project
 ```
 
@@ -73,8 +74,8 @@ pause/resume, and **`F8`** to stop.
     `P-`/`P+` assign the previous/next pattern to the selected order).
   - *Channels panel*: 10 VU/note meters per page; click a row to mute,
     Shift+click to solo, wheel to page.
-- **Tabs:** `F2 PATTERN`, `F3 INST`, `F4 SAMPLE`, `S-F5 GRID` (`Shift+F5` or
-  `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam),
+- **Tabs:** `F2 PATTERN`, `F3 INST` (instrument + mixed LAYERS + sample child
+  editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam),
   `MANUAL` (full key reference) and `VIS` (Visualizer, `Ctrl+K`). The guided
   tour is available from `Ctrl+T` and listed on the MANUAL screen.
 - **Main editor (left, 686 px logical):** the active screen.
@@ -166,7 +167,7 @@ screen or dialog you are looking at instead of dumping a generic key list.
 
 | Key / mouse | Action |
 |---|---|
-| `Space` / `F5` | Play song from order 0 (or from selected order using Orders screen); on Pattern with a block selected and its `Loop?` checkbox ticked, loop-preview only that block |
+| `Space` / `F5` | `Space` toggles play/pause in place (starts when stopped, pauses/resumes when playing); `F5` plays from the beginning. On Pattern with a block selected and `Loop?` ticked, either starts/pauses that block preview |
 | `F6` | Loop the current pattern |
 | `F7` | Play from the cursor's order and row |
 | `F8` | Stop (clears pause) |
@@ -450,8 +451,15 @@ Start/Stop real-time messages (firmware 1.2+) are handled too.
 | `Ctrl+Shift+C` / `Ctrl+Shift+X` / `Ctrl+Shift+V` | Copy / cut / paste the whole current track |
 | `Ctrl+Shift+F` | Cycle copy scope: `ALL` → `NOTE+INS` → `NOTE` |
 | Hex `0-9 A-F` | Edit instrument, volume-range digits, effect parameter digits |
-| Effect letters (`0-9 A-H K L P R T X`) | Write effect command in the effect column |
+| Effect letters (`0-9 A-H K L P R T X` + SID `Y`/`Z`) | Write effect command in the effect column |
 | `Ctrl+Space` | Toggle EDIT/JAZZ |
+
+**SID automation effects:** when a channel plays a ChipTune/SID instrument,
+`Yxx` sets the SID pulse width to `xx` percent and `Zxx` sets filter cutoff to
+`xx × 8` (`FF` restores the patch value). These are LoomTrak-only effects
+available by typing `Y`/`Z` in the effect column or via FX Assist's SID
+category; `.loomtrak` keeps them, XM/MOD export bakes the instrument patch
+(XM/MOD cannot carry the row automation), and WAV export renders them live.
 
 In the volume column, `0`–`4` followed by a hex digit sets volume `00`–`40`.
 Command letters are also accepted there: `D/U` volume slide, `F/G` fine volume
@@ -548,7 +556,7 @@ mixer buses.
 - **`Ctrl+Shift+Up/Down`** transposes selected notes ±1 semitone;
   **`Ctrl+Shift+PgUp/PgDn`** transposes ±12. With no selection, the whole
   pattern is transposed; notes are clamped to the valid range.
-- **Global undo/redo** — **`Ctrl+Z`** / **`Ctrl+Y`** (or **`Ctrl+Shift+Z`** to redo) and the **UNDO**/**REDO** buttons in the sidebar Inspector (also on the Pattern toolbar) undo/redo every edit: pattern cells, blocks, tools, live recording, envelopes, sample map, numeric fields, sample operations (normalize/reverse/crop/fade/loop), sample add/delete/duplicate/import/move, instrument new/duplicate, Sound Lab Add/Replace, Starter Kit, orders, arranger lanes/To Pat, song settings, renames and engine toggle. One mouse drag, sample-map paint drag or numeric-field typing session is a single undo step, and the status shows what changed (e.g. `Undo: reverse sample`, `Redo: map all notes`).
+- **Global undo/redo** — **`Ctrl+Z`** / **`Ctrl+Y`** (or **`Ctrl+Shift+Z`** to redo) and the **UNDO**/**REDO** buttons in the sidebar Inspector (also on the Pattern toolbar) undo/redo every edit: pattern cells, blocks, tools, live recording, envelopes, sample map, numeric fields, sample operations (normalize/reverse/crop/fade/loop), sample add/delete/duplicate/import/move, instrument new/duplicate, Sound Lab Create/Apply/Add, Starter Kit, orders, arranger lanes/To Pat, song settings, renames and engine toggle. One mouse drag, sample-map paint drag or numeric-field typing session is a single undo step, and the status shows what changed (e.g. `Undo: reverse sample`, `Redo: map all notes`).
 
 ---
 
@@ -560,7 +568,7 @@ screen).
 
 | Control | Action |
 |---|---|
-| Effect list | 38 XM effects (base commands + `E1`–`EE` and `X1`/`X2` subcommands) grouped by colour: pitch, volume, pan, timing, sample/FX |
+| Effect list | 40 effects: 38 XM commands (base + `E1`–`EE` and `X1`/`X2`) plus SID `Yxx` pulse width / `Zxx` filter cutoff, grouped by colour |
 | `Up`/`Down`, `PgUp`/`PgDn`, `Home`/`End` | Choose effect |
 | `Tab` / `Shift+Tab` | Switch between the two parameter controls |
 | `Left`/`Right` (or `-`/`=`) | Step active control |
@@ -591,7 +599,7 @@ snapshot.
 
 ---
 
-## 6. Instruments (`F3`) and samples (`F4`)
+## 6. Instruments, layers and sample editor (`F3`)
 
 ### Instrument editor
 
@@ -606,7 +614,7 @@ snapshot.
   (`Z S X D C V G B H N J M` / `Q 2 W 3 E R 5 T 6 Y 7 U`, octave with `[`/`]`)
   to audition the selected instrument. Volume/panning envelopes and
   auto-vibrato apply to the preview; fade-out runs after key-off during
-  playback. In `F4` the keys preview the selected sample directly.
+  playback. In the Sample child editor the keys preview the selected sample directly.
 - **Live sample preview (bottom panel):** `F3`'s **SAMPLE PREVIEW** shows the
   selected sample with a shaded loop region, subtle grid, two-tone waveform,
   frame/time/loop readout and a **moving playhead** while it sounds. Click
@@ -640,18 +648,32 @@ snapshot.
   96 notes to the selected sample in one step. Adding a first sample to an empty
   instrument maps all notes automatically; adding a second/later sample keeps
   the existing map and reminds you to assign notes (F3 piano/MIDI keys follow
-  this map; F4 previews the selected sample directly).
-- **Sample list:** up to 16 samples per instrument; **click a sample cell** to
-  select it and start/restart its C-4 preview (clicking another switches the
-  audition; **PLAY [Space]** still toggles); `Import`, `New`,
-  `Delete`, `Name`. The bottom workflow row adds **`New Ins`** (selects the
-  first empty instrument slot ready for a sample), **`Dup Ins`** (duplicates the
-  current instrument to a free slot), **`Dup Smp`** (duplicates the selected
-  sample) and **`To New Ins`** (moves the selected sample into a new instrument,
-  mapped to all notes). Fields edit volume, finetune, panning, relative note,
-  loop start/length, loop type and 8/16-bit storage.
-- **Starter Kit:** click **`Starter Kit`** in the Instrument (or Sample) screen
-  header to load 28 procedurally synthesized instruments into slots 01–28:
+  this map; the Sample child editor previews the selected sample directly).
+- **Layer list (`LAYERS (n/16)`):** an instrument can mix up to 16 layers of
+  different types — audio samples (WAV/MP3/FLAC) plus generated **Synth**,
+  **Drum**, **FX** and live **SID** layers. Click a layer cell to select and
+  preview it; **double-click** a layer to open its editor:
+  - Synth/Drum/FX/SID layers reopen the Sound Lab parameter/preview dialog
+    (with the layer's engine locked; Space/MIDI auditions the layer).
+  - Audio layers open the **Sample child editor** with waveform selection,
+    loop lane, normalize/reverse/crop/silence/fades/amp, loop/bits fields and
+    live preview; **BACK [F3]** (or the F3 tab/key) returns to `LAYERS`.
+  **New** opens the **New Layer** dialog to choose **Synth, Drum, FX or SID**,
+  then shows the matching parameter/preview editor; accepting adds the layer
+  to the current instrument (converting a legacy SID patch into a SID layer if
+  needed). **Import** adds audio layers. `Delete` removes the selected layer
+  and `Name` renames it. The bottom workflow row adds **`New Ins`** (selects
+  the first empty instrument slot), **`Dup Ins`** (duplicates the current
+  instrument to a free slot), **`Dup Smp`** (duplicates the selected layer) and
+  **`To New Ins`** (moves the selected layer into a new instrument, mapped to
+  all notes). Fields edit volume, finetune, panning, relative note, loop
+  start/length, loop type and 8/16-bit storage.
+- **Starter Kit:** click **`Starter Kit`** in the F3 LAYERS panel (or Sample
+  child header) to open a picker of the 28 built-in procedural sounds and add
+  the chosen sound as an **audio layer** to the current instrument (repeat to
+  layer more; 16-layer limit). The Add Instrument dialog keeps a separate
+  **Starter Kit – 28 instruments** option to populate slots 01–28. The 28
+  sounds are:
   - *Drums (01–12):* Kick Tight, Kick Deep, Snare, Clap, Rimshot, Closed Hat,
     Open Hat, Ride, Crash, Tom Low, Tom Mid, Tom High
   - *Bass (13–16):* Sub Bass, Saw Bass, Square Bass, Acid Bass
@@ -659,32 +681,60 @@ snapshot.
   - *Pads/keys (21–25):* Warm Pad, String Pad, Organ, Bell, Pluck
   - *FX (26–28):* Riser, Downlifter, Impact
 
-  On a fresh module it loads immediately; if any instrument already has samples
-  or a name, a confirmation asks before replacing slots 01–28 (patterns, orders
-  and instruments beyond 28 are kept). Instrument groups fully inside slots
-  01–28 are dropped and a group spanning past slot 28 is trimmed to the kept
-  slots. All sounds are generated in code — no
+  For the Add Instrument bank load on a fresh module it loads immediately; if
+  any instrument already has samples or a name, a confirmation asks before
+  replacing slots 01–28 (patterns, orders and instruments beyond 28 are kept).
+  Instrument groups fully inside slots 01–28 are dropped and a group spanning
+  past slot 28 is trimmed to the kept slots. All sounds are generated in code — no
   external audio assets. From a terminal, `loomtrak samplepack DIR` exports the
   same kit as mono WAV files plus a loadable `starter.xm`.
-- **Sound Lab (`Ctrl+Shift+D` or the `Sound Lab` header button):** an offline
-  sample designer with 15 presets across three models:
-  - *Synth:* Sub Sine, Saw Bass, Pulse Lead, Chip Square, Synth Pluck, Soft Bell
-  - *Drum:* Kick, Snare, Clap, Hat, Tom
-  - *FX:* Riser, Downlifter, Noise Sweep, Laser
+- **Sound Lab (`Ctrl+Shift+D`, New layer, or double-click a generated/SID layer):** the
+  context-aware **layer/instrument designer** with 64 presets across four engines
+  (14 Synth, 14 Drum, 12 FX, 24 SID); the browser shows only the active tab's type.
+  It is also the editor opened by **New → Synth/Drum/FX/SID** and by
+  double-clicking a generated or SID layer in F3 `LAYERS`.
+  It is no longer an ambiguous Add/Replace sample dialog:
+  - **New instrument:** select an empty slot (or use **Add Instrument → New
+    Instrument in Sound Lab**, sidebar `+` → `L`). Choose **SYNTH / DRUM / FX /
+    SID** tabs (each starts an `INIT` draft) or pick a preset, audition, then
+    `Enter` / **CREATE INSTRUMENT Ixx** writes a new instrument into the free
+    slot and selects it.
+  - **Edit existing:** if the selected instrument is a live SID patch or the
+    selected sample has a Sound Lab recipe, opening Sound Lab loads its exact
+    parameters. Tweak and `Enter` / **APPLY TO Ixx/Sxx** updates it in place;
+    `Shift+Enter` / **SAVE AS NEW** writes a free-slot copy; `Ctrl+Enter` /
+    **ADD LAYER** appends the edited generated sound as another sample layer.
+    The engine tab is locked while editing an existing source (use
+    **NEW INSTRUMENT** to switch engines).
+  - **Audio layers:** imported WAV/MP3/FLAC and Starter Kit layers have no
+    generator recipe, so they open read-only with **SAMPLE EDITOR [Enter]**,
+    **NEW INSTRUMENT [N]** and **ADD SAMPLE TO Ixx [A]** actions.
 
-  Use `Up`/`Down` (or click) to choose a preset, `Tab` to switch controls,
-  `Left`/`Right` (or the `-`/`+` buttons; hold `Shift` for 5× steps) to edit,
-  `Space` (or any MIDI keyboard / Launchkey note) to preview the generated
-  sound through the engine, `R` to reseed noise, `Enter` to add the sample to
-  the selected instrument, and `Shift+Enter` to replace the selected sample.
-  MIDI note-off stops the preview (falling back to an earlier held note if
-  any); `Esc` closes and stops preview.
-  The dialog shows a live waveform preview, frames/loop mode, target instrument
-  and inline errors (e.g. instrument full at 16 samples, or replacing an empty
-  slot). The target line spells out both actions before you commit — e.g.
-  `Add: S03 I01 "Kick" (2/16)   Repl: S02 "Pulse Lead"` — and the footer buttons
-  read `ADD TO I01 [Enter]` and `REPLACE S02 [Shift+Enter]` so appending to the
-  instrument is never confused with overwriting a sample.
+  Presets by engine:
+  - *Synth (14):* Sub Sine, Saw Bass, Pulse Lead, Chip Square, Synth Pluck, Soft
+    Bell, Warm Pad, Hollow Pad, Acid Bass, Organ, Brass Synth, Pluck Square,
+    Glass Pluck, Deep Triangle
+  - *Drum (14):* Kick, Snare, Clap, Hat, Tom, Kick Deep, Rimshot, Closed Hat,
+    Open Hat, Ride, Crash, Tom High, Clave, Cowbell
+  - *FX (12):* Riser, Downlifter, Noise Sweep, Laser, Whoosh, Reverse Swell,
+    Siren, Alarm, Sub Drop, Radio Static, Zap, Air Burst
+  - *ChipTune / SID (24):* SID Bass, SID Lead, SID Pad, SID Arp, SID Snare, SID
+    Chip Hit, SID Sub Bass, SID Acid Bass, SID Pluck, SID Brass, SID Strings,
+    SID Organ, SID Flute, SID Bell, SID Chime, SID Pulse Bass, SID Growl, SID
+    Sweep Pad, SID Stab, SID Ring Lead, SID Sync Lead, SID Hi-Hat, SID Noise
+    Perc, SID Chip Drum
+
+  The left browser shows only presets matching the selected `SYNTH`, `DRUM`,
+  `FX` or `SID` tab in a 20-row viewport matching the right panel height,
+  scrollable with the wheel or scrollbar. Clicking a preset (or moving with
+  `Up`/`Down`) selects it and previews it immediately; `Home`/`End` jump within
+  the active bank. `Tab` / `Shift+Tab` selects parameters, `Left`/`Right` (or
+  `-`/`+`, hold `Shift` for 5×) adjusts them, `Space` or MIDI/Launchkey
+  previews, `R` reseeds noise, `I` resets to INIT, and `Esc` closes and stops
+  preview. The right inspector groups controls under section headings and
+  shows a live waveform preview, frame count/loop badge, explicit target
+  context (`NEW INSTRUMENT → Ixx`, `EDIT Ixx / Sxx`, `EDIT Ixx / SID`, or
+  `AUDIO SAMPLE`) and inline errors.
 
   Parameters per model:
   - *Synth:* Waveform (Sine/Triangle/Saw/Square/Pulse), Loop ON (short looped
@@ -694,14 +744,30 @@ snapshot.
   - *Drum:* Pitch Start/End (Hz), Pitch Decay, Length, Body Decay, Noise Mix,
     Noise Decay, Noise Tone, Click, Seed.
   - *FX:* Duration, Start Hz, End Hz, Tone Mix, Noise Filter, Seed.
+  - *ChipTune / SID:* authentic voice-level MOS 6581/8580 emulation (clean-room
+    MIT `sidera` core): Waveform (TRI/SAW/SAW+TRI/PULSE/PULSE+TRI/PULSE+SAW/ALL/
+    NOISE), Pulse Width, ADSR nibbles, Filter Cutoff/Resonance/Mode, Filter Env
+    Amount/Decay, Ring Mod (triangle waveform), Sync, Mod Pitch (±48
+    semitones for the internal modulator oscillator), PWM Rate/Depth LFO and
+    Chip/Clock (6581/8580 PAL/NTSC). Space/MIDI previews the live SID voice.
+    Imported SID patches keep their `legato` pitch behaviour and ring/sync
+    flags when edited and still play their hidden per-cell exact SID
+    automation (including captured modulator frequencies from `SIDM`, plus
+    ADSR and waveform/control changes from `SIDR`). Imported SID voices open as
+    ordinary SID layers (editable in Sound Lab, stored as `SNDG` recipes); new
+    instruments created through Sound Lab's legacy SID new-instrument path
+    install a live patch (`SIDI` chunk) plus 16 baked 44.65 kHz multisamples for
+    XM/MOD export/fallback; `.loomtrak` also keeps exact automation
+    (`SIDA`/`SIDM`/`SIDR`); XM export uses baked multisamples and MOD export
+    bakes one approximate C-4 sample.
 
-  Generated samples are ordinary mono XM samples; Add appends as the next
-  sample slot (auto-mapping all notes when it becomes sample `00` of an empty
-  instrument), while Replace overwrites the selected sample index. When Add
-  creates a later sample (`01`+), the status reminds you to map notes via
-  **SAMPLE MAP** or **MAP ALL**. Sample operations and Sound Lab Add/Replace are
-  undoable with the global undo/redo history.
-- The bottom **SAMPLE PREVIEW** panel is a live audition view: **PLAY [Space]** or clicking the waveform starts/stops the selected sample, the loop region is shaded, and a moving playhead shows the position with a frame/percent readout. The **SAMPLE STATS** strip on F4 lists frames/duration, peak/RMS/DC, zero crossings, loop and selection details.
+  Synth/Drum/FX/SID layers are ordinary samples under the hood (live SID
+  layers play through the SID engine at runtime), plus a `.loomtrak`-only
+  generator recipe (`SNDG` chunk) so they reopen editable in mixed instruments.
+  When adding a later sample layer to an instrument, the status reminds you to
+  map notes via **SAMPLE MAP** or **MAP ALL**. Create, Apply, Save As New, Add
+  Layer/Add Sample and edits are undoable with the global undo/redo history.
+- The bottom **SAMPLE PREVIEW** panel is a live audition view: **PLAY [Space]** or clicking the waveform starts/stops the selected sample, the loop region is shaded, and a moving playhead shows the position with a frame/percent readout. The **SAMPLE STATS** strip in the Sample child editor lists frames/duration, peak/RMS/DC, zero crossings, loop and selection details; **BACK [F3]** returns to the `LAYERS` list.
 
 ### Instrument groups (INSTRUMENTS sidebar)
 
@@ -797,7 +863,7 @@ you can see them on first launch.
 
 ---
 
-## 6b. GRID step sequencer (`Shift+F5` / `Ctrl+Shift+B`)
+## 6b. GRID step sequencer (`F4` / `Ctrl+Shift+B`)
 
 ![GRID setup: target channels, instrument groups and default drum kits](../assets/screenshots/grid-setup.png)
 
@@ -824,7 +890,7 @@ non-destructive draft audio preview.
 
 ### Creating a GRID instrument
 
-- Open **GRID** from the tab, **`Shift+F5`** (`S-F5` on the tab), or **`Ctrl+Shift+B`**.
+- Open **GRID** from the tab, **`F4`** (`F4 GRID` tab), or **`Ctrl+Shift+B`**.
 - **Choose target channels:** above the lists, **GRID CHANNELS** `< CHxx >`
   selects the start channel (`Left`/`Right` on setup; **AUTO** or `Home`
   resets). `AUTO` appends after the last channel; otherwise the chosen
@@ -953,7 +1019,7 @@ non-destructive draft audio preview.
   projects.
 - **FX Assist in GRID:** click **FX** or press `Shift+Enter` to open the FX
   Assist modal for the selected GRID cell (pattern row = page × 16 + step,
-  channel = column). All 38 effects, parameter controls, presets, Apply /
+  channel = column). All 40 effects (including SID Y/Z), parameter controls, presets, Apply /
   Apply Next / Clear / Cancel work as in Pattern view; Apply Next advances to
   the next GRID step/page and keeps the modal open.
 - **FX audition preview:** while FX Assist is open, effect/parameter changes
@@ -1259,13 +1325,14 @@ LoomTrak includes eight built-in palette presets:
   length. Buttons **< PREV** / **NEXT >** browse other songs in the same
   folder; **Rename Name** and **Edit Author** (`N`/`T` shortcuts while open).
   Clicking the carved yellow song title in the top bar opens the **SONG /
-  SONGS IN FOLDER** dialog with Open/New/Save/Save As/Project/Export actions
-  and the folder list (its **INFO** button or `I` opens Song Info). XM
+  SONGS IN FOLDER** dialog with Open/Import SID/New/Save/Save As/Project/Export
+  actions and the folder list (its **INFO** button or `I` opens Song Info). XM
   stores a 20-char module name and 20-char **tracker/author** string;
   LoomTrak's `.loomtrak` projects keep both. MOD has only a 20-char title.
-  For imported S3M/IT songs the Format row reads *Scream Tracker 3 S3M* or
-  *Impulse Tracker IT* and, when the conversion dropped or approximated
-  anything, a **NOTES (n)** button opens the **IMPORT NOTES** dialog with the
+  For imported S3M/IT/SID songs the Format row reads *Scream Tracker 3 S3M*,
+  *Impulse Tracker IT* or *Commodore 64 SID/PSID* and, when the conversion
+  dropped or approximated anything, a **NOTES (n)** button opens the **IMPORT
+  NOTES** dialog with the
   full list (scroll with arrows/PgUp/PgDn/wheel; Esc closes). `loomtrak info
   FILE` prints the same summary in the terminal.
 
@@ -1273,7 +1340,7 @@ LoomTrak includes eight built-in palette presets:
 
 ## 10. Files, projects, export and WAV progress
 
-- **`F9` Open:** file browser lists `.xm`, `.mod`, `.s3m`, `.it` and
+- **`F9` Open:** file browser lists `.xm`, `.mod`, `.s3m`, `.it`, `.sid` and
   `.loomtrak`. Enter or click opens; Backspace goes to parent; Tab switches
   list/filename in save dialogs. In any Save XM / Save Project / Export file
   dialog, **Load Song** (or `F9`) switches that same dialog to Open mode so you
@@ -1285,7 +1352,8 @@ LoomTrak includes eight built-in palette presets:
 
   It works for
   unsaved songs too and provides **OPEN...** (`O`, browse any supported
-  module/project), **NEW SONG** (`N`, confirms discarding unsaved edits),
+  module/project), **IMPORT SID...** (`D`, browse and convert a C64 `.sid`
+  file), **NEW SONG** (`N`, confirms discarding unsaved edits),
   **SAVE** (`S`, quick-saves to the current path/format or opens Save XM),
   **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`, `.loomtrak`), **EXPORT WAV**
   (`W`), **EXPORT MOD** (`M`) and **PAT WAV** (`T`), alongside the folder list:
@@ -1294,7 +1362,8 @@ LoomTrak includes eight built-in palette presets:
   loaded song; `I` or **INFO** opens Song Info. You can also use `Ctrl+PgUp` /
   `Ctrl+PgDn`, the `<` / `>` buttons just before **PLAY** in the top bar, or
   **< PREV** / **NEXT >** in Song Info to step through every supported
-  module/project in the same folder (`.xm`, `.mod`, `.s3m`, `.it`, `.loomtrak`).
+  module/project in the same folder (`.xm`, `.mod`, `.s3m`, `.it`, `.sid`,
+  `.loomtrak`).
   Navigation wraps around; Song Info shows
   `song 4 of 12` and the status bar shows the position after loading. Unsaved
   changes are confirmed first. If a song is playing when you step or pick, the
@@ -1311,12 +1380,39 @@ LoomTrak includes eight built-in palette presets:
   Adlib FM instruments, IT new-note actions, filters and pitch envelopes are
   not supported. See [S3M and IT import](REFERENCE.md#s3m-and-it-import) for
   the full conversion table and what is approximated.
+- **Importing C64 SID files:** use **IMPORT SID...** (`D`) in the song-title
+  dialog (or open a `.sid` file with `F9`/`OPEN...`/the CLI). LoomTrak runs
+  the PSID 6502 player in a small built-in emulator, captures the three SID
+  voice registers at the native 50 Hz PAL / 60 Hz NTSC frame rate, and turns
+  them into a 3-channel tracker song with live **CHIPTUNE/SID** layer
+  instruments (ordinary F3 layers with editable Sound Lab recipes, so they can
+  be revisited, mixed or copied like any other layer) and `Yxx` pulse-width /
+  `Zxx` filter-cutoff automation. Exact captured SID frequency, pulse-width,
+  ADSR and waveform/control registers are also stored as hidden per-cell
+  automation (saved in `.loomtrak` as `SIDA`/`SIDR`), so fractional arpeggios,
+  PWM, mid-note timbre changes and drum release cutoffs keep their original
+  sound instead of being rounded to notes/percentages.
+  The capture follows the tune until its loop is detected (full songs, not
+  just the first repeating phrase); very long tunes use taller patterns so
+  they fit the tracker's pattern limit, and the first/main subtune selected by
+  the PSID header is imported. Generated SID patch instruments are grouped in
+  the sidebar under the SID song title. Ring modulation and oscillator sync
+  control bits are captured along with the source oscillator's hidden per-row
+  frequency every row (`SIDM` chunk, including pre-note automation), played
+  per voice through an internal muted modulator oscillator so ring/sync timbre
+  and phase stay stable across patterns. Conversion notes report the subtune
+  count and approximation limits (shared-filter routing and per-voice
+  filter/modulator modelling). `.loomtrak` keeps the imported SID layer recipes (`SNDG`) and
+  automation; XM export bakes 16 multisamples per single-SID instrument and
+  strips the SID-only effects; MOD export bakes one C-4 sample. RSID files
+  that require copyrighted C64 KERNAL/BASIC ROMs are rejected with a clear
+  error. See [SID import](REFERENCE.md#sid-psid-import).
 - **`F10` Save XM:** standard XM 1.04. If arranger overrides are active they
   are flattened into full patterns and orders (status bar notes this).
 - **`Ctrl+Shift+S` Save Project:** native `.loomtrak` file storing XM data plus
   the non-destructive arranger matrix. `Ctrl+S` quick-saves in the format of the
   current path (`.loomtrak` stays native; XM stays XM). Songs opened from
-  `.mod`, `.s3m` or `.it` are never overwritten in place: `Ctrl+S` opens
+  `.mod`, `.s3m`, `.it` or `.sid` are never overwritten in place: `Ctrl+S` opens
   *Save XM* with `<name>.xm` in the same folder.
 - **`Ctrl+M` Export MOD:** 4-channel 31-sample 8-bit MOD with conversion
   warnings. Arranger lanes are flattened first. MOD limits apply (64 rows,
@@ -1347,10 +1443,10 @@ LoomTrak includes eight built-in palette presets:
 ## 11. Command line quick reference
 
 ```text
-loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]
+loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
                                                       Open GUI (with module/project)
 loomtrak render <FILE> [-o OUT.wav] [--rate HZ] [--duration SECS]
-loomtrak info <FILE>                                  Print module metadata (+ S3M/IT import notes)
+loomtrak info <FILE>                                  Print module metadata (+ S3M/IT/SID import notes)
 loomtrak export-mod <FILE> [-o OUT.mod]               Export 4-channel MOD
 loomtrak demo [OUT.xm]                                Write built-in demo song
 loomtrak help | --help                                Show CLI help
@@ -1431,7 +1527,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | Key | Action |
 |---|---|
 | `F1` | Contextual visual help for current screen/dialog (`Esc`/`F1` closes; `?` button in dialogs) |
-| `F2`/`F3`/`F4` | Pattern / Instrument / Sample |
+| `F2`/`F3`/`F4` | Pattern / Instrument (Layers) / GRID |
 | `F5`/`F6`/`F7`/`F8` | Play song / Play pattern / Play from cursor / Stop |
 | `P` / `Pause` | Pause/resume playback |
 | `F9`/`F10`/`F11` | Open / Save XM / Export WAV |
@@ -1441,7 +1537,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+K` | Visualizer (channel scopes, spectrum, vectorscope) |
 | `Ctrl+Shift+T` | Cycle colour theme preset (top-bar THEME button opens a dropdown to pick one) |
 | `Ctrl+Shift+M` | Song Arranger / Matrix |
-| `Shift+F5` / `Ctrl+Shift+B` | GRID step sequencer |
+| `F4` / `Ctrl+Shift+B` | GRID step sequencer |
 | `Ctrl+Shift+S` | Save native `.loomtrak` project |
 | `Ctrl+M` | Export ProTracker MOD |
 | `Ctrl+I` | Import audio sample (WAV/MP3/FLAC) |

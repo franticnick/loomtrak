@@ -66,6 +66,7 @@ in `Cargo.toml`:
 | [`midir`](https://crates.io/crates/midir) | 0.11.2 | MIT | Cross-platform MIDI input (ALSA sequencer, CoreMIDI, WinMM) |
 | [`minifb`](https://crates.io/crates/minifb) | 0.29.1 | MIT OR Apache-2.0 | Framebuffer window, input and X11 icon handling |
 | [`raw-window-handle`](https://crates.io/crates/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | Native window handle for external drag-and-drop |
+| [`sidera`](https://crates.io/crates/sidera) | 1.1.1 | MIT | Clean-room, cycle-accurate MOS 6581/8580 SID emulator for ChipTune/SID voices |
 | [`sori-mp3-dec`](https://crates.io/crates/sori-mp3-dec) | 0.1.2 | MIT OR Apache-2.0 | Pure-Rust MP3 (MPEG Layer III) decoding for audio sample import |
 | [`winapi`](https://crates.io/crates/winapi) | 0.3.9 | MIT/Apache-2.0 | Windows file-drop hooks (`WM_DROPFILES`) |
 | [`x11-dl`](https://crates.io/crates/x11-dl) | 2.21.0 | MIT | X11 XDND drag-and-drop overlay on Linux |

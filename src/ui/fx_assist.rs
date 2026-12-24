@@ -492,6 +492,26 @@ static FX_DEFS: &[FxDef] = &[
         default_param: 0x21,
         controls: &[ctl("Amount", FxField::LoMax(15), 1)],
     },
+    FxDef {
+        code: "Y",
+        effect: FX_SID_PW,
+        fixed_hi: None,
+        name: "SID Pulse Width",
+        category: "SID",
+        desc: "Set the live SID voice pulse width (0-100%). 0xFF restores the patch base width. .loomtrak only; XM/MOD exports use the baked patch.",
+        default_param: 0x19,
+        controls: &[ctl("Width % (FF=base)", FxField::Direct { max: 255 }, 5)],
+    },
+    FxDef {
+        code: "Z",
+        effect: FX_SID_CUTOFF,
+        fixed_hi: None,
+        name: "SID Filter Cutoff",
+        category: "SID",
+        desc: "Set the live SID voice filter cutoff to param x8 (0-254 -> 0..2032). 0xFF restores the patch base cutoff. .loomtrak only.",
+        default_param: 0x60,
+        controls: &[ctl("Cutoff /8 (FF=base)", FxField::Direct { max: 255 }, 8)],
+    },
 ];
 
 pub fn defs() -> &'static [FxDef] {
@@ -531,6 +551,7 @@ pub fn category_color(category: &str) -> u32 {
         "PAN" => LBLUE,
         "TIMING" => YELLOW,
         "SAMPLE" => LMAGENTA,
+        "SID" => LGREEN,
         _ => LGRAY,
     }
 }
@@ -560,6 +581,20 @@ pub fn format_control_value(def: &FxDef, ctrl: &FxControl, value: u8) -> String 
         ("D", FxField::Bcd { .. }) => format!("Row {value}"),
         ("B", FxField::Direct { .. }) => format!("Order {:02X}", value),
         ("E8", FxField::LoMax(_)) => format!("{value:X}  (pan {})", value * 17),
+        ("Y", FxField::Direct { .. }) => {
+            if value == 0xFF {
+                "BASE".to_string()
+            } else {
+                format!("{}%", value.min(100))
+            }
+        }
+        ("Z", FxField::Direct { .. }) => {
+            if value == 0xFF {
+                "BASE".to_string()
+            } else {
+                format!("FC {}", value as u16 * 8)
+            }
+        }
         (_, FxField::Hi | FxField::Lo) => format!("{value:X} hex ({value})"),
         (_, FxField::LoMax(_)) => format!("{value:X} hex ({value})"),
         (_, FxField::Direct { .. }) => format!("{value:02X} hex ({value})"),
@@ -585,6 +620,20 @@ pub fn effect_summary(def: &FxDef, param: u8) -> String {
             ("B", _) => format!("order {:02X}", v),
             ("8", _) => format!("pan {v}"),
             ("E8", _) => format!("pan {}", v * 17),
+            ("Y", _) => {
+                if v == 0xFF {
+                    "base width".to_string()
+                } else {
+                    format!("width {}%", v.min(100))
+                }
+            }
+            ("Z", _) => {
+                if v == 0xFF {
+                    "base cutoff".to_string()
+                } else {
+                    format!("cutoff {}", v as u16 * 8)
+                }
+            }
             _ => format!("{} {v:X}", ctrl.label.to_ascii_lowercase()),
         };
         parts.push(shown);
@@ -645,6 +694,20 @@ pub fn presets_for(index: usize) -> &'static [(u8, &'static str)] {
         ],
         Some("T") => &[(0x11, "1/1"), (0x22, "2/2"), (0x33, "3/3"), (0x44, "4/4")],
         Some("9") => &[(0x04, "1K"), (0x0F, "4K"), (0x1E, "8K")],
+        Some("Y") => &[
+            (0x0A, "10%"),
+            (0x19, "25%"),
+            (0x32, "50%"),
+            (0x4B, "75%"),
+            (0xFF, "BASE"),
+        ],
+        Some("Z") => &[
+            (0x20, "FC 256"),
+            (0x60, "FC 768"),
+            (0xA0, "FC 1280"),
+            (0xE0, "FC 1792"),
+            (0xFF, "BASE"),
+        ],
         _ => &[],
     }
 }
@@ -863,7 +926,7 @@ mod tests {
 
     #[test]
     fn definitions_are_consistent() {
-        assert_eq!(defs().len(), 38);
+        assert_eq!(defs().len(), 40);
         let mut seen = std::collections::HashSet::new();
         for (i, d) in defs().iter().enumerate() {
             assert!(seen.insert(d.code), "duplicate code {}", d.code);

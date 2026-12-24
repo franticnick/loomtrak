@@ -24,14 +24,14 @@ pub static STEPS: &[TutorialStep] = &[
             "Press I for Song Info; click the song title for song actions and the folder picker.",
             "Press F1 later for visual help on any screen, or open MANUAL for the full key map.",
         ],
-        keys: &["Ctrl+T Tutorial", "F1 Help", "F2-F4 Editors"],
+        keys: &["Ctrl+T Tutorial", "F1 Help", "F2/F3 Editors"],
         target: Some(Screen::Pattern),
         target_label: "PATTERN",
     },
     TutorialStep {
         title: "LISTEN AND MOVE AROUND",
         body: &[
-            "Space (or F5) plays the whole song, F6 loops the current pattern, F7 plays from the cursor order and row, and F8 stops. Esc also stops when playback is active. Drag a pattern block, tick the Loop? box on its frame, and F5 or Space loop-previews just those rows and channels (other channels stay silent).",
+            "Space toggles play/pause: it starts the whole song when stopped, pauses in place when playing, and resumes from the same position on the next press (or loops the selected block when Loop? is armed). F5 plays from the beginning, F6 loops the current pattern, F7 plays from the cursor order/row, and F8 stops; Esc also stops active playback. Drag a pattern block, tick Loop? on its frame, and F5 or Space loop-previews just those rows/channels (other channels stay silent).",
             "P (or the top-bar PAUSE/RESUME button) freezes playback exactly in place - row, tick, envelopes and sample positions. Press it again to continue; audio is silent while paused.",
             "While playing, the Pattern view follows the playing order, pattern and row automatically; the active row stays centered while the pattern stream rotates continuously in smooth pixel steps (dimmed neighbouring patterns above/below keep loops seamless) through a soft red playhead band. Ctrl+F toggles that follow mode; clicking an order or scrolling the rows pauses it while you browse.",
         ],
@@ -40,7 +40,7 @@ pub static STEPS: &[TutorialStep] = &[
             "Press P to pause, then P again to resume.",
             "Press F8 to stop cleanly.",
         ],
-        keys: &["Space/F5 Play", "F8 Stop", "P Pause"],
+        keys: &["Space Play/Pause", "F5 Play", "F8 Stop"],
         target: Some(Screen::Pattern),
         target_label: "PATTERN",
     },
@@ -50,7 +50,7 @@ pub static STEPS: &[TutorialStep] = &[
             "F2 opens the Pattern editor. LoomTrak starts in JAZZ/audition (EDIT OFF, REC OFF): keys only sound. Ctrl+Space turns EDIT ON (amber border) for stopped step entry; while playing, EDIT alone never writes - arm REC (red border) to live-record at the playhead.",
             "Piano keys: Z S X D C V G B H N J M play the lower octave; Q 2 W 3 E R 5 T 6 Y 7 U play the upper octave. 1 or ` writes note off (OFF).",
             "Arrow keys move the cursor; Tab and Shift+Tab change channel; [ and ] change octave. Delete clears the cell or selected block. In instrument/volume/effect columns, hex digits edit values directly.",
-            "When stopped or paused, click a cell to audition that channel's note with its volume column, effect, envelopes and auto-vibrato (only that channel; the row is held and auto-stops). Clicks during active playback never interrupt it.",
+            "When stopped or paused, click a cell or move the cursor onto it with Up/Down (also PgUp/PgDn/Home/End) to audition that channel's note with its volume column, effect, envelopes and auto-vibrato (only that channel; the row is held and auto-stops). Moving to an empty cell stops the preview; previews during active playback never interrupt it.",
             "Ctrl+1-9/0 sets the edit step (how many rows note entry advances; 0 stays on the row), Ctrl+-/= adjusts it up to 64. Insert adds a blank row in the channel and Shift+Delete removes one. Ctrl+W continues step entry into the next order/pattern.",
             "Arm REC (top-bar button or Ctrl+R) while F5/F6 plays to live-record MIDI or piano-key notes at the playing row, quantized to the row; key release writes OFF. Ctrl+H toggles chord mode (spreads chords across channels; Ctrl+Shift+H cycles type). The toolbar under the rows has clickable TOOLS/STEP/WRAP/REC/CP/CHORD buttons.",
         ],
@@ -100,16 +100,16 @@ pub static STEPS: &[TutorialStep] = &[
     TutorialStep {
         title: "INSTRUMENTS AND SAMPLES",
         body: &[
-            "F3 edits instruments: up to 16 samples each, mouse-editable volume/panning envelopes (click to add, drag to move), ON/SUS/LOOP flags, fadeout, auto-vibrato and a 96-note sample map. Click the map to cycle a cell, drag to paint the selected sample, or press MAP ALL; New Ins/Dup Ins/Dup Smp/To New Ins handle multi-sample workflow.",
-            "F4 edits samples: drag the waveform to select, drag the top lane to create a loop, and use Norm, Reverse, Crop, Silence, FadeIn/FadeOut, Amp +/-, LoopSel and LoopOff. The bottom strip shows RMS/peak/loop stats and a live playhead while previewing. F3's SAMPLE PREVIEW has a shaded loop region, moving playhead and PLAY/Space button.",
-            "Click Starter Kit in the Instrument or Sample header to load 28 code-generated sounds (drums, bass, leads, pads/keys, FX); it asks before replacing existing instruments. Sound Lab (Ctrl+Shift+D) opens a sample designer with Synth/Drum/FX presets, live waveform preview, Space audition and Add/Replace. Ctrl+I imports a WAV. Every instrument, sample, envelope and sample-map edit is undoable (Ctrl+Z / Redo).",
+            "F3 edits instruments with up to 16 mixed LAYERS each: audio samples, Synth/Drum/FX generated layers and live SID layers. Click a layer to preview, double-click to open its editor: generator/SID layers open Sound Lab for parameters/preview, audio layers open the Sample child editor (Back or F3 returns). New opens the layer type chooser (Synth/Drum/FX/SID); Import adds audio layers; Starter Kit opens a kit picker and adds the chosen built-in sound as an audio layer. F3 also edits envelopes, vibrato, fadeout and a 96-note sample map.",
+            "The Sample child editor (double-click an audio layer) edits PCM: drag the waveform to select, drag the top lane to create a loop, and use Norm, Reverse, Crop, Silence, FadeIn/FadeOut, Amp +/-, LoopSel and LoopOff. The bottom strip shows RMS/peak/loop stats and a live playhead while previewing; BACK/F3 returns to the LAYERS list.",
+            "Click Starter Kit in the Instrument or Sample header to pick one of 28 built-in sounds (drums, bass, leads, pads/keys, FX) and append it as an audio layer in the current instrument. Sound Lab (Ctrl+Shift+D, double-click a generated/SID layer, or New) opens the layer/instrument designer: pick the SYNTH, DRUM, FX or SID tab to browse only that type's presets (click or Up/Down selects and auditions immediately) or INIT, then create a new instrument or edit the selected generated/SID layer non-destructively; Enter creates/applies, Shift+Enter saves as a new instrument, Ctrl+Enter adds a layer. Ctrl+I imports a WAV. Every instrument, layer, sample, envelope and sample-map edit is undoable (Ctrl+Z / Redo).",
         ],
         try_it: &[
             "Press F3 and click the envelope graph to add a point.",
             "Drag that point to shape the envelope.",
-            "Press F4 and drag across the waveform to select a region.",
+            "Double-click an audio layer and drag across the waveform to select a region.",
         ],
-        keys: &["F3 Instrument", "F4 Sample", "Ctrl+I WAV"],
+        keys: &["F3 Layers", "Double-click Layer", "Ctrl+I WAV"],
         target: Some(Screen::Instrument),
         target_label: "INSTRUMENT",
     },
@@ -150,7 +150,7 @@ pub static STEPS: &[TutorialStep] = &[
         body: &[
             "F9 opens files, F10 saves standard XM. Ctrl+Shift+S saves a native .loomtrak project, which keeps the Song Arranger matrix non-destructively. Ctrl+S quick-saves in the format of the current path. F11 exports the song to WAV, Ctrl+Shift+W exports just the current pattern, and RESCAN (Ctrl+Shift+R) reconnects MIDI devices plugged in after launch.",
             "Saving XM and exporting MOD flatten active arranger lanes into normal patterns. Ctrl+M exports ProTracker MOD; F11 exports 16-bit stereo WAV on a background thread with a progress bar and a safe Cancel button (Esc).",
-            "Press I for Song Info: name, author/tracker, format, source path, size, engine, counts and duration. Rename Name and Edit Author live there. Click the song title for song actions (Open, New, Save, Save As, Project, Export) plus the folder list. XM stores the 20-char author/tracker field; .loomtrak projects keep it too.",
+            "Press I for Song Info: name, author/tracker, format, source path, size, engine, counts and duration. Rename Name and Edit Author live there. Click the song title for song actions (Open, Import SID, New, Save, Save As, Project, Export) plus the folder list. XM stores the 20-char author/tracker field; .loomtrak projects keep it too.",
         ],
         try_it: &[
             "Press I and use Edit Author to add your name.",
@@ -166,7 +166,7 @@ pub static STEPS: &[TutorialStep] = &[
         body: &[
             "The top-bar badge shows XM-LIN (FastTracker II linear periods) or PT-AMI (ProTracker/Amiga periods). Click it, or use Orders > Engine, to switch. XM files load XM-LIN; MOD files load PT-AMI.",
             "Only the pitch/period math changes: slides, vibrato and tone portamento respond differently because the period table changes. Timing, effects, envelopes, mixer and Jam are identical. Switch while stopped for clean A/B listening.",
-            "You have finished the tour! Press F1 for visual context help on any screen or dialog, open the MANUAL tab for the full key reference, or read docs/USER_GUIDE.md for recipes and deeper explanations. Load your own XM/MOD/S3M/IT with F9, or keep experimenting with Neon Circuit.",
+            "You have finished the tour! Press F1 for visual context help on any screen or dialog, open the MANUAL tab for the full key reference, or read docs/USER_GUIDE.md for recipes and deeper explanations. Load your own XM/MOD/S3M/IT/SID with F9 (or click the song title and choose IMPORT SID), or keep experimenting with Neon Circuit.",
         ],
         try_it: &[
             "Click the XM-LIN / PT-AMI badge to compare both engines.",

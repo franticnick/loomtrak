@@ -30,8 +30,9 @@ This guide explains every supported message, mode, mapping and LED color.
     The same list appears in the status bar, followed by **`Launchkey ready`**
     when a Launchkey port is detected and configured.
 
-3. Play the keys. They audition the selected instrument (or selected sample on
-   `F4 Sample`, or the generated sound while **Sound Lab** is open).
+3. Play the keys. They audition the selected instrument (or the selected sample
+   in the Sample child editor / audio layer editor, or the layer sound while
+   **Sound Lab** is open).
 4. To write notes:
 
     - **Step entry:** `F2 Pattern`, press `Ctrl+Space` for **EDIT ON** (amber border),
@@ -102,9 +103,9 @@ This guide explains every supported message, mode, mapping and LED color.
 - **Selected instrument by default.** Note-on starts a preview of the selected
   instrument's mapped sample with the current octave/transpose and the
   instrument's volume/panning envelopes and auto-vibrato.
-- **Sample screen (`F4`).** With the Sample editor active, MIDI notes preview
-  the **currently selected sample directly**, ignoring the instrument sample
-  map.
+- **Sample child editor (`F3` → double-click audio layer or `F4`).** MIDI notes
+  preview the **currently selected sample directly**, ignoring the instrument
+  sample map.
 - **Jam screen (`Ctrl+J`).** Preview notes are snapped to the active root and
   scale when **SCALE LOCK** is on; the Jam panel's NOTE readout updates. Notes
   are only previews (they do not write patterns in Jam).
@@ -384,8 +385,8 @@ blue/orange/red for JAZZ/EDIT/REC idle state.
 
 Open **Sound Lab** (`Ctrl+Shift+D` or the Instrument/Sample header button).
 Play MIDI/Launchkey keys to hear the generated sample raw; release to stop, or
-press another key while holding the first. Adding/replacing the sample still
-requires the dialog's Enter buttons.
+press another key while holding the first. Committing edits still uses the
+dialog's explicit Enter/Create/Apply buttons (or Shift+Enter Save as New).
 
 ---
 

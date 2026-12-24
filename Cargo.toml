@@ -1,6 +1,6 @@
 [package]
 name = "loomtrak"
-version = "0.9.7"
+version = "0.9.8"
 edition = "2021"
 rust-version = "1.85"
 authors = ["LoomTrak contributors"]
@@ -29,6 +29,7 @@ libc = "0.2"
 midir = "0.11.2"
 minifb = "0.29.1"
 sori-mp3-dec = "0.1.2"
+sidera = "1.1.1"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 raw-window-handle = "0.6"

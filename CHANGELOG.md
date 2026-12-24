@@ -4,6 +4,63 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.8 — 2026-12-24
+
+- **Pattern selection preview & transport keys:** multi-cell selections in the
+  Pattern editor now show a white/yellow frame with a bottom-right **Loop?**
+  checkbox; ticking it (or pressing **F5**/**Space**) loop-previews only the
+  selected rows and channels, and unchecking it or clearing the selection stops
+  the loop immediately. Selecting whole rows (row-number gutter) previews all
+  channels for those rows. Switching tabs/editors keeps the selection, loop and
+  playback intact instead of restarting the song. **Space** now toggles
+  play/pause in place (starting when stopped, pausing/resuming when playing),
+  **F5** always starts from the beginning, and **Ctrl+Space** toggles EDIT.
+  Arrow-key cursor movement also auditions the cell under the cursor when
+  stopped or paused, using the real engine pipeline.
+- **F3 layer hub and Sound Lab redesign:** F3 instruments now hold up to 16
+  mixed **LAYERS** (audio samples plus generated Synth, Drum, FX and live
+  SID layers) with click-to-preview, double-click type-specific editors, header
+  `<` / `>` instrument buttons, and mixed audio/generated/SID playback. The
+  Sample editor is now a child view of F3 (`BACK [F3]`) and `F4` opens **GRID**
+  (`Shift+F5` / `Ctrl+Shift+B` remain aliases). **New** opens a Synth / Drum /
+  FX / SID type chooser, **Starter Kit** opens a picker that adds the chosen
+  kit sound as an audio layer, and the redundant Sound Lab header button was
+  removed. Sound Lab is now context-aware (new instrument, add layer, edit
+  layer recipe, edit SID patch, read-only audio view) with explicit New /
+  Apply / Save As New / Add Layer actions, recipe persistence in `.loomtrak`
+  (`SNDG`) and undo support.
+- **ChipTune / SID instrument model:** Sound Lab includes an authentic
+  voice-level MOS 6581/8580 ChipTune/SID engine built on the permissive
+  MIT-licensed `sidera` core: selectable waveforms and combined waveforms,
+  pulse width/PWM LFO, ADSR, filter cutoff/resonance/modes, filter envelope,
+  ring modulation, oscillator sync, mod pitch and 6581/8580 PAL/NTSC clocks,
+  with live preview, layer recipes, project save/load, and baked XM/MOD export
+  fallback. Pattern-level `Yxx` (pulse width) and `Zxx` (filter cutoff)
+  automation is available in `.loomtrak` and baked into XM/MOD exports.
+- **Expanded Sound Lab presets:** the four engines now provide 64 presets
+  (14 Synth, 14 Drum, 12 FX, 24 SID) with a type-filtered browser that shows
+  only the active engine's presets, local numbering, scrolling, and click or
+  Up/Down select-and-preview.
+- **C64 SID/PSID import:** `.sid` files can be imported from the song-title
+  dialog (**IMPORT SID [D]**), file browser or CLI. A built-in 6502 player
+  captures all three SID voices at the native PAL/NTSC frame rate until the
+  real song loop (full tunes, dynamically taller patterns), converts them to
+  editable layer-format SID instruments grouped under the song title, and keeps
+  exact captured per-row frequency, pulse width, ADSR and control
+  (waveform/sync/ring/test) automation plus ring/sync source-oscillator
+  frequencies in `.loomtrak` (`SIDA`/`SIDM`/`SIDR`). Imported voices play with
+  correct oscillator/modulator phase from song start, keep running through
+  rests, mute the internal modulator from audio, never retrigger on mid-note
+  waveform changes, and reproduce release-tail choking and zero registers;
+  mid-note pitch/frequency updates stay legato. This fixes full-song and
+  per-pattern playback for *Monty on the Run* and *Commando*. XM exports bake
+  multisamples and MOD exports bake an approximate C-4 sample.
+- **Docs, help and tests:** contextual F1 help, tutorial, README, User Guide
+  and Reference updated for F3 layers, F4 GRID, Sound Lab/SID workflows,
+  preset filtering and SID import. Added PSID fixtures and regression tests
+  (including exact Commando/Monty import and SID register automation). Suite:
+  **291 tests (162 library + 129 UI)**.
+
 ## v0.9.7 — 2026-12-24
 
 - **Pattern click audition with FX:** clicking a cell in the Pattern grid while

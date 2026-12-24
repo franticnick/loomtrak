@@ -33,6 +33,7 @@ mod fx_assist_ops;
 mod grid_ops;
 mod groups;
 mod instrument_groups;
+mod layers;
 mod pattern_tools_ops;
 mod playback;
 mod samples;
@@ -328,11 +329,19 @@ pub enum Action {
     AudioLowerMaster,
     AudioClose,
     SoundLabSelectPreset(usize),
+    SoundLabSelectModel(usize),
+    SoundLabInit,
     SoundLabStep(usize, i32),
     SoundLabPreview,
     SoundLabReseed,
     SoundLabAdd,
+    SoundLabApply,
     SoundLabReplace,
+    SoundLabSaveAsNew,
+    SoundLabAddLayer,
+    SoundLabResetToNew,
+    SoundLabStartAddSample,
+    SoundLabOpenSampleEditor,
     SoundLabCancel,
     PatternToolSelect(usize),
     PatternToolStep(usize, i32),
@@ -401,6 +410,7 @@ pub enum Action {
     NewInstrument,
     OpenAddInstrument,
     InstrumentAddNew,
+    InstrumentAddSoundLab,
     InstrumentAddWav,
     InstrumentAddStarter,
     InstrumentAddKit(usize),
@@ -408,6 +418,13 @@ pub enum Action {
     RemoveInstrument,
     DuplicateInstrument,
     MoveSampleNewInstrument,
+    /// Choose a source type for the New Layer dialog (0 Synth, 1 Drum, 2 FX, 3 SID).
+    NewLayerTypeChoose(usize),
+    /// Open the Starter Kit sound picker to add a kit sound as a layer.
+    OpenStarterLayerPicker,
+    /// Add Starter Kit sound index `idx` as a layer to the current instrument.
+    StarterLayerAdd(usize),
+    StarterLayerCancel,
     SampleLoopCycle,
     SampleBitsCycle,
     SampleNormalize,
@@ -479,6 +496,8 @@ pub enum Action {
     SongListNew,
     /// Quick-save the current module/path from the song/title dialog.
     SongListSave,
+    /// Browse for a C64 SID file to import from the song/title dialog.
+    SongListImportSid,
     /// Open Save As (XM) from the song/title dialog.
     SongListSaveAs,
     /// Open Save Project (.loomtrak) from the song/title dialog.
@@ -524,6 +543,7 @@ impl Hotspot {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FileMode {
     OpenModule,
+    ImportSid,
     SaveModule,
     SaveProject,
     ExportWav,
@@ -639,13 +659,22 @@ pub enum Dialog {
     GridGen(GridGenState),
     /// Add-instrument chooser opened from the sidebar INSTRUMENTS **+** button.
     AddInstrument,
+    /// F3 New Layer type chooser (Synth / Drum / FX / SID).
+    NewLayerType,
+    /// F3 Starter Kit sound picker: adds one built-in kit sound as a layer.
+    StarterLayerPicker(StarterLayerState),
     /// Read-only song metadata overview with rename actions.
     SongInfo,
-    /// S3M/IT conversion notes recorded while importing the loaded module.
+    /// S3M/IT/SID conversion notes recorded while importing the loaded module.
     ImportNotes(ImportNotesState),
     /// Live audio diagnostics (DSP load, peak, limiter/clip counters) and
     /// anti-clipping protection settings.
     AudioMonitor,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StarterLayerState {
+    pub selected: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -968,6 +997,12 @@ impl PatternSelection {
             self.anchor_ch.max(self.ch),
         )
     }
+
+    /// A block spans more than one cell (used to show the Loop? frame and
+    /// enable block loop preview; a single clicked cell is just an audition).
+    pub fn is_single_cell(&self) -> bool {
+        self.anchor_row == self.row && self.anchor_ch == self.ch
+    }
 }
 
 /// Rectangular block selection in the GRID editor, in page-local coordinates:
@@ -1124,6 +1159,7 @@ pub enum ScrollTarget {
     SidebarInstruments,
     DeckOrders,
     LanePicker,
+    SoundLabPresets,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1382,8 +1418,10 @@ pub struct App {
     /// Last sidebar instrument-row click (slot index, timestamp) for
     /// double-click renaming directly from the INSTRUMENTS list.
     pub(super) last_instrument_click: Option<(usize, Instant)>,
+    /// Last F3 layer-row click for double-click-to-edit detection.
+    pub(super) last_layer_click: Option<(usize, Instant)>,
 
-    /// Lossy conversion notes recorded while importing the loaded S3M/IT
+    /// Lossy conversion notes recorded while importing the loaded S3M/IT/SID
     /// module (readable from Song Info -> NOTES).
     pub import_notes: Vec<String>,
 }
@@ -1538,6 +1576,7 @@ impl App {
             last_order_click: None,
             last_instrument_group_click: None,
             last_instrument_click: None,
+            last_layer_click: None,
             import_notes: Vec::new(),
         };
         app.clamp_all();
@@ -1892,6 +1931,11 @@ impl App {
         if r0 >= rows {
             return None;
         }
+        // A single clicked cell is a note audition, not a block selection:
+        // only multi-cell selections show the outline and Loop? checkbox.
+        if r0 == r1 && c0 == c1 {
+            return None;
+        }
         r1 = r1.min(rows - 1);
         let lanes = module.pattern_lanes();
         let mut slot_min: Option<usize> = None;
@@ -2061,6 +2105,7 @@ pub fn is_module_filename(name: &str) -> bool {
         || lower.ends_with(".mod")
         || lower.ends_with(".s3m")
         || lower.ends_with(".it")
+        || lower.ends_with(".sid")
         || lower.ends_with(".loomtrak")
 }
 

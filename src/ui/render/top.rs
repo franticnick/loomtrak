@@ -682,11 +682,10 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
 pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     f.fill(0, TABS_Y, MAIN_W, TABS_H, 0x000010);
     f.hline(0, TABS_Y + TABS_H - 1, MAIN_W, PANEL_LINE_DIM);
-    let tabs: [(Screen, &str); 9] = [
+    let tabs: [(Screen, &str); 8] = [
         (Screen::Pattern, "F2 PATTERN"),
         (Screen::Instrument, "F3 INST"),
-        (Screen::Sample, "F4 SAMPLE"),
-        (Screen::Grid, "S-F5 GRID"),
+        (Screen::Grid, "F4 GRID"),
         (Screen::Orders, "F12 ORDERS"),
         (Screen::Arranger, "MATRIX"),
         (Screen::Jam, "JAM"),
@@ -698,7 +697,8 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         let w = label.chars().count() as i32 * 8 + 2;
         let y = TABS_Y + 1;
         let h = TABS_H - 2;
-        let active = app.screen == scr;
+        let active =
+            app.screen == scr || (scr == Screen::Instrument && app.screen == Screen::Sample);
         f.fill(x, y, w, h, if active { CURSOR_BG } else { 0x000028 });
         let hi = if active { WHITE } else { LBLUE };
         let lo = if active { LBLUE } else { BLUE };
@@ -831,9 +831,9 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
     f.hline(0, STATUS_Y, SCREEN_W as i32, PANEL_LINE);
     let default_hint = match app.screen {
         Screen::Pattern => "Space Play  Ctrl+Space Edit  Ctrl+1-9 Step  Ctrl+R Rec",
-        Screen::Instrument => "Piano keys/Space preview. Starter Kit / Sound Lab.",
+        Screen::Instrument => "Click layer=preview  2x click=edit  New=choose type  F4=GRID",
         Screen::Sample => {
-            "Space/PLAY previews. Piano keys audition. Drag wave=select; top lane=loop."
+            "Space/PLAY previews. Drag wave=select; top lane=loop. F3/Back returns to layers."
         }
         Screen::Orders => "Up/Dn order  L/R pattern  Ins/Del add/rm  dbl-click play",
         Screen::Arranger => "Enter pick  Del prim  O off  Ins +slot  U new pat  Ctrl+Del -slot",
@@ -841,7 +841,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
         Screen::Grid => {
             "Click=step  Play=grid  F6=full pattern  I=pick  Ins=+col  Del=-last  Pg=page"
         }
-        Screen::Help => "F2-F4 editors  F12 Orders  F9 Open  F10 Save  F11 Export",
+        Screen::Help => "F2/F3 editors  F12 Orders  F9 Open  F10 Save  F11 Export",
         Screen::Tutorial => "Left/Right lessons  Enter next  Esc exit  Ctrl+T tour",
         Screen::Visualizer => "Click scope=mute  Deck SCOPE=spectrum  Ctrl+K VIS",
     };

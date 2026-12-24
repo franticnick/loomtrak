@@ -538,9 +538,22 @@ pub const LANE_PICKER_ROW_H: i32 = 16;
 /// Folder song picker (opened from the top-bar song title).
 pub const SONG_LIST_VISIBLE: usize = 12;
 pub const SONG_LIST_ROW_H: i32 = 18;
-/// Import notes dialog (S3M/IT conversion notes).
+/// Import notes dialog (S3M/IT/SID conversion notes).
 pub const IMPORT_NOTES_WRAP: usize = 74;
 pub const IMPORT_NOTES_VISIBLE: usize = 22;
+
+// Sound Lab modal (760x460 centered): left preset list matches the right
+// panel's height exactly (20 rows x 19 px = 380 px).
+pub const SOUND_LAB_PRESET_VISIBLE: usize = 20;
+pub const SOUND_LAB_PRESET_ROW_H: i32 = 19;
+pub const SOUND_LAB_PRESET_X: i32 = 110;
+pub const SOUND_LAB_PRESET_Y: i32 = 64;
+pub const SOUND_LAB_PRESET_W: i32 = 190;
+pub const SOUND_LAB_PRESET_H: i32 = 380;
+pub const SOUND_LAB_SCROLL_X: i32 = 289;
+pub const SOUND_LAB_SCROLL_Y: i32 = 65;
+pub const SOUND_LAB_SCROLL_W: i32 = 7;
+pub const SOUND_LAB_SCROLL_H: i32 = 378;
 
 /// Clamp a list viewport offset so `selected` stays visible.
 pub fn visible_scroll_offset(

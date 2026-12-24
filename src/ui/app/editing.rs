@@ -8,6 +8,28 @@ impl App {
     pub fn start_sample_preview(&mut self) {
         let ins = self.current_instrument_number();
         let sample_idx = self.selected_sample;
+        let sid_patch = {
+            let eng = self.lock();
+            eng.module.instrument(ins).and_then(|i| i.sid)
+        };
+        if let Some(patch) = sid_patch {
+            let started = {
+                let mut eng = self.lock();
+                eng.stop_preview();
+                eng.preview_sid_patch(patch, 49, Some(1.5))
+            };
+            if started {
+                self.sample_preview_active = true;
+                self.preview_active = false;
+                self.preview_note = None;
+                self.midi_preview_owned = false;
+                self.midi_active_note = None;
+                self.midi_keys_down.clear();
+                self.midi_sustained.clear();
+                self.set_status("CHIPTUNE/SID preview playing - PLAY/Space stops");
+            }
+            return;
+        }
         let has_sample = {
             let eng = self.lock();
             eng.module
@@ -79,6 +101,14 @@ impl App {
     /// first non-empty sample). Used by clicking a sidebar instrument or sample.
     pub fn preview_current_instrument(&mut self) {
         let ins = self.current_instrument_number();
+        let has_sid = {
+            let eng = self.lock();
+            eng.module.instrument(ins).is_some_and(|i| i.sid.is_some())
+        };
+        if has_sid {
+            self.start_sample_preview();
+            return;
+        }
         let sample_idx = {
             let eng = self.lock();
             eng.module.instrument(ins).and_then(|ins_data| {
@@ -117,7 +147,7 @@ impl App {
         let sample_idx = self.selected_sample;
         let active = {
             let eng = self.lock();
-            eng.preview_sample_pos(ins, sample_idx).is_some()
+            eng.preview_sample_pos(ins, sample_idx).is_some() || eng.sid_preview_active()
         };
         if active {
             self.lock().stop_preview();
@@ -201,6 +231,16 @@ impl App {
         } else if was_row_preview {
             self.stop_pattern_preview();
         }
+    }
+
+    /// Preview the pattern cell under the cursor through the same one-shot
+    /// pipeline as a mouse click (used while moving the cursor with arrows).
+    pub fn preview_cursor_pattern_cell(&mut self) {
+        let pat_idx = {
+            let eng = self.lock();
+            self.current_pattern_index(&eng.module)
+        };
+        self.preview_pattern_cell(pat_idx, self.cursor_row, self.cursor_channel);
     }
 
     pub fn begin_pattern_selection(&mut self) {
@@ -320,6 +360,11 @@ impl App {
             self.set_status("Drag-select a pattern block first");
             return;
         };
+        if sel.is_single_cell() {
+            self.pattern_sel_loop = false;
+            self.set_status("Drag-select a block of 2+ cells to loop-preview");
+            return;
+        }
         self.pattern_sel_loop = !self.pattern_sel_loop;
         let (r0, r1, c0, c1) = sel.bounds();
         if self.pattern_sel_loop {
@@ -690,6 +735,7 @@ impl App {
             if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
                 for (r, c, note) in &updates {
                     if let Some(cell) = p.get_mut(*r, *c, channels) {
+                        cell.clear_sid_automation();
                         cell.note = *note;
                         changed += 1;
                     }
@@ -804,11 +850,13 @@ impl App {
         if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
             for (r, ch, volume) in &vol_updates {
                 if let Some(cell) = p.get_mut(*r, *ch, channels) {
+                    cell.clear_sid_automation();
                     cell.volume = *volume;
                 }
             }
             for (r, ch, effect, param) in &fx_updates {
                 if let Some(cell) = p.get_mut(*r, *ch, channels) {
+                    cell.clear_sid_automation();
                     cell.effect = *effect;
                     cell.param = *param;
                 }
@@ -1203,6 +1251,7 @@ impl App {
             if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
                 for &(ch, n) in &writes {
                     if let Some(cell) = p.get_mut(row, ch, channels) {
+                        cell.clear_sid_automation();
                         cell.note = n;
                         cell.instrument = ins;
                     }
@@ -1307,6 +1356,7 @@ impl App {
         if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
             for ch in targets {
                 if let Some(c) = p.get_mut(row, ch, channels) {
+                    c.clear_sid_automation();
                     c.note = NOTE_OFF;
                     c.instrument = 0;
                 }

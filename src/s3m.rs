@@ -557,6 +557,7 @@ pub(crate) fn build_pattern(
                 volume: src.volume,
                 effect: fx.effect,
                 param: fx.param,
+                ..Cell::default()
             };
             if let Some((e, p)) = src.vol_effect {
                 if !cell.has_effect() {

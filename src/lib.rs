@@ -15,6 +15,8 @@ pub mod model;
 pub mod modfile;
 pub mod project;
 pub mod s3m;
+pub mod sid;
+pub mod sidfile;
 pub mod starter;
 pub mod synth;
 pub mod ui;
@@ -27,19 +29,19 @@ use std::path::Path;
 use error::{Ft2Error, Result};
 use model::Module;
 
-/// Load an XM, MOD, S3M, IT or native LoomTrak project module, sniffing the
-/// file content rather than trusting only the extension.
+/// Load an XM, MOD, S3M, IT, C64 SID (PSID) or native LoomTrak project
+/// module, sniffing the file content rather than trusting only the extension.
 pub fn load_module(path: &Path) -> Result<Module> {
     load_module_with_notes(path).map(|(m, _)| m)
 }
 
 /// Like [`load_module`], but also returns notes about lossy conversions made
-/// while importing S3M/IT modules (empty for XM, MOD and projects).
+/// while importing S3M/IT/SID modules (empty for XM, MOD and projects).
 pub fn load_module_with_notes(path: &Path) -> Result<(Module, Vec<String>)> {
     let data = std::fs::read(path)?;
     let (mut m, notes) = parse_module_bytes(&data).map_err(|e| match e {
         Ft2Error::Format(msg) if msg == NOT_A_MODULE => Ft2Error::Format(format!(
-            "{}: not an XM, MOD, S3M or IT module",
+            "{}: not an XM, MOD, S3M, IT, SID or LoomTrak module",
             path.display()
         )),
         other => other,
@@ -49,12 +51,15 @@ pub fn load_module_with_notes(path: &Path) -> Result<(Module, Vec<String>)> {
     Ok((m, notes))
 }
 
-const NOT_A_MODULE: &str = "not an XM, MOD, S3M or IT module";
+const NOT_A_MODULE: &str = "not an XM, MOD, S3M, IT, SID or LoomTrak module";
 
 /// Parse module bytes of any supported format (content sniffing).
 pub fn parse_module_bytes(data: &[u8]) -> Result<(Module, Vec<String>)> {
     if project::is_project_data(data) {
         return Ok((project::parse_project(data)?, Vec::new()));
+    }
+    if data.starts_with(b"PSID") || data.starts_with(b"RSID") {
+        return sidfile::import_sid(data, None);
     }
     if data.len() >= 17 && &data[0..17] == b"Extended Module: " {
         return Ok((xm::parse_xm(data)?, Vec::new()));
@@ -83,8 +88,22 @@ pub fn path_is_native_save_format(path: &Path) -> bool {
 /// flattened into full patterns/orders first (use `project::write_project` to
 /// keep the non-destructive arranger layer).
 pub fn save_module(path: &Path, module: &Module) -> Result<()> {
-    let flat = module
+    let mut flat = module
         .flatten_arrangement()
         .map_err(Ft2Error::Unsupported)?;
+    // XM has no SID filter/PWM commands; both legacy SID instruments and
+    // layer-format SID recipes export as baked multisamples while `.loomtrak`
+    // keeps the live patch/automation.
+    for ins in &mut flat.instruments {
+        crate::sid::ensure_baked_sid_layers(ins);
+    }
+    for pat in &mut flat.patterns {
+        for cell in &mut pat.cells {
+            if cell.effect == model::FX_SID_PW || cell.effect == model::FX_SID_CUTOFF {
+                cell.effect = 0;
+                cell.param = 0;
+            }
+        }
+    }
     xm::save_xm(path, &flat)
 }

@@ -64,6 +64,7 @@ fn one_shot(name: &str, mut data: Vec<f32>, volume: u8, panning: u8) -> Instrume
         loop_length: 0,
         loop_type: LoopType::None,
         bits: 16,
+        generator: None,
     };
     instrument(name, sample)
 }
@@ -94,6 +95,7 @@ fn looped(
         loop_length: frames as u32,
         loop_type: LoopType::Forward,
         bits: 16,
+        generator: None,
     };
     instrument(name, sample)
 }

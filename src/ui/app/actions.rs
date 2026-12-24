@@ -10,6 +10,16 @@ impl App {
         if !matches!(&action, Action::InstrumentSelect(_)) {
             self.last_instrument_click = None;
         }
+        if !matches!(
+            &action,
+            Action::SampleSelect(_)
+                | Action::SamplePrev
+                | Action::SampleNext
+                | Action::SampleNew
+                | Action::NewLayerTypeChoose(_)
+        ) {
+            self.last_layer_click = None;
+        }
         match action {
             Action::Tab(s) => {
                 if s != self.screen {
@@ -18,7 +28,12 @@ impl App {
                 self.screen = s;
                 self.num_edit = None;
                 self.selected_field = None;
-                self.clear_pattern_block();
+                // Keep the pattern block/selection preview loop alive across
+                // screen switches (only transient drag/preview state is
+                // cleared) so changing tabs never restarts or stops playback.
+                self.pattern_drag_active = false;
+                self.pattern_drag_moved = false;
+                self.pattern_row_drag = false;
                 self.grid_sel = None;
                 self.grid_drag_active = false;
                 self.grid_drag_moved = false;
@@ -118,7 +133,7 @@ impl App {
                 }
                 if self.screen == Screen::Pattern
                     && self.pattern_sel_loop
-                    && self.pattern_sel.is_some()
+                    && self.pattern_sel.is_some_and(|sel| !sel.is_single_cell())
                 {
                     self.play_selection_preview();
                     return;
@@ -204,11 +219,18 @@ impl App {
                 self.set_status("Audio monitor closed");
             }
             Action::SoundLabSelectPreset(idx) => self.sound_lab_select_preset(idx),
+            Action::SoundLabSelectModel(idx) => self.sound_lab_select_model(idx),
+            Action::SoundLabInit => self.sound_lab_init(),
             Action::SoundLabStep(param, delta) => self.sound_lab_step(param, delta),
             Action::SoundLabPreview => self.sound_lab_preview(),
             Action::SoundLabReseed => self.sound_lab_reseed(),
-            Action::SoundLabAdd => self.sound_lab_apply(false),
-            Action::SoundLabReplace => self.sound_lab_apply(true),
+            Action::SoundLabAdd | Action::SoundLabApply => self.sound_lab_apply_primary(),
+            Action::SoundLabReplace => self.sound_lab_save_as_new(),
+            Action::SoundLabSaveAsNew => self.sound_lab_save_as_new(),
+            Action::SoundLabAddLayer => self.sound_lab_add_layer(),
+            Action::SoundLabResetToNew => self.sound_lab_reset_to_new(),
+            Action::SoundLabStartAddSample => self.sound_lab_start_add_sample(),
+            Action::SoundLabOpenSampleEditor => self.sound_lab_open_sample_editor(),
             Action::SoundLabCancel => {
                 self.sound_lab_stop_preview();
                 self.dialog = None;
@@ -414,6 +436,10 @@ impl App {
                 self.dialog = None;
                 self.open_file_browser(FileMode::OpenModule);
             }
+            Action::SongListImportSid => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::ImportSid);
+            }
             Action::SongListNew => self.request_new_module(),
             Action::SongListSave => {
                 self.dialog = None;
@@ -529,15 +555,19 @@ impl App {
                     self.record_module_undo_labeled(before, "vibrato type");
                 }
             }
-            Action::SampleSelect(i) => {
-                self.select_sample(i);
-                self.start_sample_preview();
-            }
+            Action::SampleSelect(i) => self.click_layer_row(i),
             Action::SampleImport => {
                 self.screen = Screen::Instrument;
                 self.open_file_browser(FileMode::ImportSample);
             }
-            Action::SampleNew => self.new_blank_sample(),
+            Action::SampleNew => self.open_new_layer_dialog(),
+            Action::NewLayerTypeChoose(idx) => self.choose_new_layer_type(idx),
+            Action::OpenStarterLayerPicker => self.open_starter_layer_picker(),
+            Action::StarterLayerAdd(idx) => self.add_starter_layer(idx),
+            Action::StarterLayerCancel => {
+                self.dialog = None;
+                self.set_status("Starter Kit layer picker closed");
+            }
             Action::SampleDuplicate => self.duplicate_sample(),
             Action::SampleMapAll => self.sample_map_assign_all(),
             Action::NewInstrument => self.new_instrument(),
@@ -545,6 +575,10 @@ impl App {
             Action::InstrumentAddNew => {
                 self.dialog = None;
                 self.new_instrument();
+            }
+            Action::InstrumentAddSoundLab => {
+                self.dialog = None;
+                self.open_sound_lab_new_instrument();
             }
             Action::InstrumentAddWav => {
                 self.dialog = None;

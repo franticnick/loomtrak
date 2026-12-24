@@ -105,10 +105,11 @@ impl App {
         self.dialog = Some(Dialog::File(state));
     }
 
-    pub(super) fn file_matches_mode(mode: FileMode, name: &str) -> bool {
+    pub fn file_matches_mode(mode: FileMode, name: &str) -> bool {
         let lower = name.to_ascii_lowercase();
         match mode {
             FileMode::OpenModule => is_module_filename(name),
+            FileMode::ImportSid => lower.ends_with(".sid"),
             FileMode::SaveModule => lower.ends_with(".xm"),
             FileMode::SaveProject => lower.ends_with(".loomtrak"),
             FileMode::ExportWav | FileMode::ExportPatternWav => lower.ends_with(".wav"),
@@ -272,7 +273,7 @@ impl App {
                     self.perform_save(path, mode);
                 }
             }
-            FileMode::OpenModule => {
+            FileMode::OpenModule | FileMode::ImportSid => {
                 if let Some(entry) = state.entries.get(state.selected).cloned() {
                     if entry.is_dir {
                         self.file_enter_dir(entry.path);
@@ -391,7 +392,7 @@ impl App {
         };
         state.selected = idx;
         match state.mode {
-            FileMode::OpenModule => {
+            FileMode::OpenModule | FileMode::ImportSid => {
                 if entry.is_dir {
                     self.file_enter_dir(entry.path);
                 } else {
@@ -787,7 +788,7 @@ impl App {
             .as_ref()
             .filter(|p| !crate::path_is_native_save_format(p))
         {
-            // Imported MOD/S3M/IT: never write XM data under the original
+            // Imported MOD/S3M/IT/SID: never write XM data under the original
             // file name and extension. Offer "Save XM" with <stem>.xm instead.
             self.open_file_browser(FileMode::SaveModule);
             let stem = path
@@ -906,10 +907,10 @@ impl App {
         self.dialog = Some(Dialog::SongInfo);
     }
 
-    /// Open the S3M/IT conversion-notes dialog (Song Info -> NOTES).
+    /// Open the S3M/IT/SID conversion-notes dialog (Song Info -> NOTES).
     pub fn open_import_notes(&mut self) {
         if self.import_notes.is_empty() {
-            self.set_status("No S3M/IT import notes for this module");
+            self.set_status("No S3M/IT/SID import notes for this module");
             return;
         }
         self.dialog = Some(Dialog::ImportNotes(ImportNotesState {
