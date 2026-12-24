@@ -138,15 +138,16 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         spot(spots, TOP_NEXT_X, 2, TOP_NAV_W, 12, Action::SongNext);
     }
 
-    let song_active = eng.playing && eng.mode == PlayMode::Song && !eng.paused;
-    let pat_active = eng.playing && eng.mode == PlayMode::Pattern && !eng.paused;
+    let transport_playing = eng.transport_playing();
+    let song_active = transport_playing && eng.mode == PlayMode::Song && !eng.paused;
+    let pat_active = transport_playing && eng.mode == PlayMode::Pattern && !eng.paused;
     f.button(392, 2, 60, 12, "PLAY", LGRAY, 0x000066, song_active);
     spot(spots, 392, 2, 60, 12, Action::PlaySong);
     f.button(456, 2, 48, 12, "PTN", LGRAY, 0x000066, pat_active);
     spot(spots, 456, 2, 48, 12, Action::PlayPattern);
     f.button(508, 2, 58, 12, "STOP", LGRAY, 0x000066, false);
     spot(spots, 508, 2, 58, 12, Action::Stop);
-    let paused = eng.playing && eng.paused;
+    let paused = transport_playing && eng.paused;
     f.button(
         570,
         2,
@@ -164,7 +165,9 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     f.rect(632, 2, 44, 12, if rec_on { LRED } else { PANEL_LINE_DIM });
     f.text(642, 4, "REC", if rec_on { LRED } else { LGRAY });
     spot(spots, 632, 2, 44, 12, Action::ToggleRecord);
-    let (state, col) = if eng.playing {
+    let (state, col) = if eng.row_preview_active() {
+        ("PREVIEW", LCYAN)
+    } else if eng.transport_playing() {
         if eng.paused {
             ("PAUSED", YELLOW)
         } else {

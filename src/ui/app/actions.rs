@@ -12,12 +12,8 @@ impl App {
         }
         match action {
             Action::Tab(s) => {
-                if s != self.screen && (self.sample_preview_active || self.preview_active) {
-                    self.lock().stop_preview();
-                    self.sample_preview_active = false;
-                    self.preview_active = false;
-                    self.preview_note = None;
-                    self.midi_preview_owned = false;
+                if s != self.screen {
+                    self.stop_preview_if_active();
                 }
                 self.screen = s;
                 self.num_edit = None;
@@ -221,6 +217,7 @@ impl App {
                 self.clear_live_record_state();
                 self.preview_active = false;
                 self.sample_preview_active = false;
+                self.pattern_preview_active = false;
                 self.preview_note = None;
                 self.midi_preview_owned = false;
                 self.set_status("Stopped");
@@ -264,7 +261,7 @@ impl App {
                 });
                 let running = {
                     let eng = self.lock();
-                    eng.playing && !eng.paused
+                    eng.transport_playing() && !eng.paused
                 };
                 if double && running {
                     self.jump_to_order(order);
@@ -273,7 +270,7 @@ impl App {
                 if running {
                     self.last_order_click = Some((order, now));
                 }
-                if self.lock().playing && self.follow_playback {
+                if self.lock().transport_playing() && self.follow_playback {
                     self.follow_playback = false;
                     self.set_status(FOLLOW_PAUSED_HINT);
                 }

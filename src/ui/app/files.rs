@@ -555,7 +555,7 @@ impl App {
         let next = (pos as i32 + delta).rem_euclid(n) as usize;
         let autoplay = {
             let eng = self.lock();
-            eng.playing && !eng.paused
+            eng.transport_playing() && !eng.paused
         };
         self.confirm_or_open_module_opts(files[next].clone(), autoplay);
     }
@@ -575,7 +575,7 @@ impl App {
                     // Folder browsing keeps the music going: if the previous
                     // song was actively playing, start the new one in the same
                     // playback mode. Paused/stopped songs stay silent.
-                    let play_mode = if autoplay && eng.playing && !eng.paused {
+                    let play_mode = if autoplay && eng.transport_playing() && !eng.paused {
                         Some(eng.mode)
                     } else {
                         None
@@ -990,7 +990,7 @@ impl App {
         }
         let autoplay = {
             let eng = self.lock();
-            eng.playing && !eng.paused
+            eng.transport_playing() && !eng.paused
         };
         self.confirm_or_open_module_opts(path, autoplay);
     }

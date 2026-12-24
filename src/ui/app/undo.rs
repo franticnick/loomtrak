@@ -65,6 +65,9 @@ impl App {
     pub(super) fn restore_module_snapshot(&mut self, snap: ModuleSnapshot) -> UndoKind {
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+        if eng.row_preview_active() {
+            eng.stop();
+        }
         // Keep the current file path (saving is not an undoable edit), and mark
         // the restored content as unsaved.
         let path = eng.module.path.clone();
@@ -72,11 +75,11 @@ impl App {
         let mut restored = *snap.module;
         restored.path = path;
         restored.modified = true;
-        let transport_ok = !eng.playing
+        let transport_ok = !eng.transport_playing()
             || (eng.song_pos < restored.orders.len()
                 && eng.pattern_index < restored.patterns.len());
         eng.module = restored;
-        if eng.playing && !transport_ok {
+        if eng.transport_playing() && !transport_ok {
             eng.stop();
         }
         drop(eng);

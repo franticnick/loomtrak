@@ -50,6 +50,7 @@ pub static STEPS: &[TutorialStep] = &[
             "F2 opens the Pattern editor. LoomTrak starts in JAZZ/audition (EDIT OFF, REC OFF): keys only sound. Space turns EDIT ON (amber border) for stopped step entry; while playing, EDIT alone never writes - arm REC (red border) to live-record at the playhead.",
             "Piano keys: Z S X D C V G B H N J M play the lower octave; Q 2 W 3 E R 5 T 6 Y 7 U play the upper octave. 1 or ` writes note off (OFF).",
             "Arrow keys move the cursor; Tab and Shift+Tab change channel; [ and ] change octave. Delete clears the cell or selected block. In instrument/volume/effect columns, hex digits edit values directly.",
+            "When stopped or paused, click a cell to audition that channel's note with its volume column, effect, envelopes and auto-vibrato (only that channel; the row is held and auto-stops). Clicks during active playback never interrupt it.",
             "Ctrl+1-9/0 sets the edit step (how many rows note entry advances; 0 stays on the row), Ctrl+-/= adjusts it up to 64. Insert adds a blank row in the channel and Shift+Delete removes one. Ctrl+W continues step entry into the next order/pattern.",
             "Arm REC (top-bar button or Ctrl+R) while F5/F6 plays to live-record MIDI or piano-key notes at the playing row, quantized to the row; key release writes OFF. Ctrl+H toggles chord mode (spreads chords across channels; Ctrl+Shift+H cycles type). The toolbar under the rows has clickable TOOLS/STEP/WRAP/REC/CP/CHORD buttons.",
         ],

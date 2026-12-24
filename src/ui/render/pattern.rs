@@ -384,7 +384,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         return;
     };
     let rows = pat.rows;
-    let playing_here = eng.playing && eng.pattern_index == pat_idx;
+    let playing_here = eng.transport_playing() && eng.pattern_index == pat_idx;
     let sel_bounds = app.pattern_sel.map(|s| s.bounds());
 
     // Centered smooth follow: the active row stays centered while the pattern
@@ -531,7 +531,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             DGRAY
         };
         let paused_line = playing_here && eng.paused && !adjacent && row == eng.row;
-        let stopped_selected = !eng.playing && !adjacent && row == app.cursor_row;
+        let stopped_selected = !eng.transport_playing() && !adjacent && row == app.cursor_row;
         let row_col = if paused_line || stopped_selected {
             YELLOW
         } else if row_glow > 0.0 {

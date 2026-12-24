@@ -5573,6 +5573,146 @@ fn pattern_mouse_drag_selects_block_for_copy() {
 }
 
 #[test]
+fn pattern_click_previews_cell_with_fx_only_when_stopped_or_paused() {
+    let mut m = Module::new(2);
+    m.channels = 2;
+    m.speed = 6;
+    m.bpm = 250;
+    m.orders = vec![0];
+    m.patterns[0] = Pattern::new(4, 2);
+    for (i, ins) in m.instruments.iter_mut().take(2).enumerate() {
+        *ins = Instrument {
+            name: format!("I{}", i + 1),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: "dc".into(),
+                data: vec![0.5; 64],
+                volume: 64,
+                panning: 128,
+                loop_start: 0,
+                loop_length: 64,
+                loop_type: LoopType::Forward,
+                bits: 16,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+    }
+    m.patterns[0].set(
+        0,
+        0,
+        2,
+        Cell {
+            note: 49,
+            instrument: 1,
+            volume: 0x30,
+            effect: FX_SET_PANNING,
+            param: 0xFF,
+        },
+    );
+    m.patterns[0].set(
+        0,
+        1,
+        2,
+        Cell {
+            note: 49,
+            instrument: 2,
+            ..Cell::default()
+        },
+    );
+    m.patterns[0].set(
+        1,
+        0,
+        2,
+        Cell {
+            note: 61,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.scroll_row = 0;
+    app.scroll_channel = 0;
+    let x_at = |ch: usize| PAT_GUTTER + ch as i32 * PAT_CELL_W + 10;
+    let y_at = |row: usize| PAT_ROWS_Y + row as i32 * loomtrak::ui::layout::PAT_ROW_H + 4;
+    let click = |app: &mut App, ch: usize, row: usize| {
+        app.handle_mouse(x_at(ch), y_at(row), true, false, None);
+        app.handle_mouse(x_at(ch), y_at(row), false, false, None);
+    };
+
+    // Active song/pattern playback must never be interrupted by click preview.
+    app.lock().play_pattern(0, 0);
+    click(&mut app, 0, 0);
+    {
+        let eng = app.lock();
+        assert!(eng.transport_playing());
+        assert!(!eng.row_preview_active());
+        assert_eq!(eng.row, 0);
+        assert_eq!(eng.channel_note(0), 49);
+    }
+    assert!(!app.pattern_preview_active);
+
+    // Stopped: clicking a cell auditions its note with volume/effect applied.
+    app.lock().stop();
+    click(&mut app, 0, 0);
+    assert!(app.pattern_preview_active);
+    {
+        let eng = app.lock();
+        assert!(eng.row_preview_active());
+        assert_eq!(eng.preview_channels, Some((0, 1)));
+        assert_eq!(eng.row, 0);
+    }
+    let mut buf = vec![0.0f32; 2 * 512];
+    app.lock().render(&mut buf);
+    let left: f32 = buf.iter().step_by(2).map(|v| v.abs()).sum();
+    let right: f32 = buf.iter().skip(1).step_by(2).map(|v| v.abs()).sum();
+    assert!(
+        right > left * 8.0,
+        "click preview should carry the cell's panning FX: L={left} R={right}"
+    );
+    assert_eq!(app.lock().vu_l[1], 0.0, "other channels stay silent");
+    assert!(app.status_message().unwrap_or("").contains("Preview C-4"));
+    assert!(app.status_message().unwrap_or("").contains("FX 8FF"));
+
+    // Clicking an empty cell stops the preview.
+    click(&mut app, 0, 2);
+    assert!(!app.pattern_preview_active);
+    assert!(!app.lock().row_preview_active());
+
+    // Paused transport is allowed: clicking a note replaces the pause with
+    // the short audition, while clicking an empty cell leaves it paused.
+    app.lock().play_pattern(0, 0);
+    assert_eq!(app.lock().toggle_pause(), Some(true));
+    click(&mut app, 0, 2);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused);
+        assert!(!eng.row_preview_active());
+    }
+    click(&mut app, 0, 0);
+    assert!(app.pattern_preview_active);
+    {
+        let eng = app.lock();
+        assert!(eng.row_preview_active());
+        assert!(eng.playing && !eng.paused);
+    }
+
+    // The UI flag clears when the engine's preview timer (or another action)
+    // stops the audition.
+    app.lock().stop();
+    app.update_pattern_preview();
+    assert!(!app.pattern_preview_active);
+
+    // Switching tabs also stops a running click preview.
+    click(&mut app, 0, 0);
+    assert!(app.pattern_preview_active);
+    app.execute_action(Action::Tab(Screen::Instrument));
+    assert!(!app.pattern_preview_active);
+    assert!(!app.lock().row_preview_active());
+}
+
+#[test]
 fn sample_map_paint_map_all_and_auto_mapping() {
     let mut app = make_app(build_demo_song());
     app.screen = Screen::Instrument;
@@ -7103,12 +7243,12 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xf738_4493_1b4c_8d31),
         ("arranger", 0xe4dd_6699_2271_6db0),
         ("jam", 0x1451_20d5_bc94_ddac),
-        ("help", 0xd910_528e_7afa_9326),
+        ("help", 0xba5e_9fbe_6e08_b556),
         ("tutorial", 0x372c_fbf5_4f13_5ace),
         ("visualizer", 0x9ce0_d660_abec_fcc4),
-        ("dialog_song_info", 0x5f4c_de8c_a8c8_9e61),
+        ("dialog_song_info", 0x0940_5a04_2aae_270d),
         ("dialog_import_notes", 0xc6ed_d208_4b3b_513c),
-        ("context_help_pattern", 0x2607_303f_88b1_79cf),
+        ("context_help_pattern", 0xcd06_3df9_ccd7_253f),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();

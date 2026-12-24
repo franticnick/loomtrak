@@ -1,8 +1,8 @@
 ; Inno Setup installer definition for LoomTrak (Windows x64).
 ; Compile with:
-;   ISCC.exe /DMyAppVersion=0.9.6 /DRepoRoot=C:\path\to\loomtrak packaging\windows\loomtrak.iss
+;   ISCC.exe /DMyAppVersion=0.9.7 /DRepoRoot=C:\path\to\loomtrak packaging\windows\loomtrak.iss
 #ifndef MyAppVersion
-  #define MyAppVersion "0.9.6"
+  #define MyAppVersion "0.9.7"
 #endif
 #ifndef RepoRoot
   #define RepoRoot GetEnv("GITHUB_WORKSPACE")

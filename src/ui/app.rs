@@ -1298,6 +1298,8 @@ pub struct App {
     pub midi_rescan_requested: bool,
     pub preview_active: bool,
     pub sample_preview_active: bool,
+    /// Pattern-cell click audition currently sounding through the engine.
+    pub pattern_preview_active: bool,
     pub preview_note: Option<u8>,
     /// True when the active engine preview was started by a MIDI note-on, so
     /// release always clears it even if another UI flag changed meanwhile.
@@ -1484,6 +1486,7 @@ impl App {
             midi_rescan_requested: false,
             preview_active: false,
             sample_preview_active: false,
+            pattern_preview_active: false,
             preview_note: None,
             midi_preview_owned: false,
             midi_keys_down: Vec::new(),
@@ -1585,6 +1588,7 @@ impl App {
         self.lock().stop_preview();
         self.preview_active = false;
         self.sample_preview_active = false;
+        self.pattern_preview_active = false;
         self.preview_note = None;
         self.midi_preview_owned = false;
         self.midi_active_note = None;

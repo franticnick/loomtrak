@@ -37,6 +37,9 @@ pub const LIMITER_CEILING_PRESETS: [f32; 4] =
 const LIMITER_LOOKAHEAD_SECS: f32 = 0.002;
 /// Time constant for the limiter to recover after a transient (seconds).
 const LIMITER_RELEASE_SECS: f32 = 0.08;
+/// Lifetime of a pattern-cell click preview before it releases the transport
+/// (seconds). Matches FX Assist's short auto-preview.
+pub const ROW_PREVIEW_SECONDS: f64 = 1.3;
 
 /// Transparent stereo-linked lookahead peak limiter.
 ///
@@ -495,6 +498,17 @@ struct FxPreview {
     cell: Cell,
 }
 
+/// Pattern-editor click audition: plays one clicked row's channel cell with
+/// its volume column, effect/param and instrument envelopes/auto-vibrato.
+/// The row is held (its timing/ticks continue, but the note is not
+/// retriggered and the pattern does not advance) until the short preview
+/// timer expires. Only the clicked channel is audible.
+#[derive(Clone, Copy, Debug)]
+struct RowPreview {
+    ch: usize,
+    frames_left: f64,
+}
+
 /// Ring buffers feeding the oscilloscopes, spectrum analyzer and vectorscope.
 ///
 /// All buffers share one write cursor (`pos`): channel taps are written by
@@ -612,6 +626,8 @@ pub struct Engine {
     raw_preview: Option<RawPreview>,
     /// FX Assist draft-cell override (non-destructive preview loop).
     fx_preview: Option<FxPreview>,
+    /// Click-audition of one pattern cell; holds the row and auto-stops.
+    row_preview: Option<RowPreview>,
     // Metering / UI data
     pub vu_l: [f32; MAX_CHANNELS],
     pub vu_r: [f32; MAX_CHANNELS],
@@ -687,6 +703,7 @@ impl Engine {
             preview: None,
             raw_preview: None,
             fx_preview: None,
+            row_preview: None,
             vu_l: [0.0; MAX_CHANNELS],
             vu_r: [0.0; MAX_CHANNELS],
             peak_l: [0.0; MAX_CHANNELS],
@@ -911,6 +928,7 @@ impl Engine {
         self.preview_channels = None;
         self.loop_rows = None;
         self.fx_preview = None;
+        self.row_preview = None;
         self.vu_l = [0.0; MAX_CHANNELS];
         self.vu_r = [0.0; MAX_CHANNELS];
         self.scope = [0.0; SCOPE_LEN];
@@ -1012,6 +1030,114 @@ impl Engine {
         }
     }
 
+    /// True while a pattern-cell click audition owns the transport.
+    pub fn row_preview_active(&self) -> bool {
+        self.playing && self.row_preview.is_some()
+    }
+
+    /// True while real song/pattern/Jam transport is advancing (false when
+    /// stopped or while a transient pattern-cell click preview is sounding).
+    pub fn transport_playing(&self) -> bool {
+        self.playing && self.row_preview.is_none()
+    }
+
+    /// Audition one pattern cell in place through the normal channel pipeline:
+    /// note, effective instrument, volume column, effect/param, envelopes and
+    /// auto-vibrato all apply. The clicked row is held (ticks keep running so
+    /// effects evolve, but the note is not retriggered and the pattern does
+    /// not advance) for [`ROW_PREVIEW_SECONDS`], and only `ch` is audible.
+    /// Missing instrument numbers inherit the channel's last instrument above
+    /// the row, falling back to `fallback_instrument`. Tone portamento cells
+    /// glide from the previous note in the channel (or from the clicked note
+    /// when none exists) so they are still audible in isolation. Returns the
+    /// effective cell that was played, or `None` when there is no playable
+    /// note/sample.
+    pub fn play_row_preview(
+        &mut self,
+        pattern: usize,
+        row: usize,
+        ch: usize,
+        fallback_instrument: u8,
+    ) -> Option<Cell> {
+        let channels = self.module.channels.max(1);
+        let ch = ch.min(channels - 1).min(INTERNAL_CHANNELS - 1);
+        let (cell, seed_note) = {
+            let pat = self.module.patterns.get(pattern)?;
+            if row >= pat.rows || ch >= channels {
+                return None;
+            }
+            let mut cell = pat.get(row, ch, channels);
+            if cell.note == 0 || cell.note >= NOTE_OFF {
+                return None;
+            }
+            let mut prior_instrument = 0u8;
+            let mut prev_note = None;
+            for r in (0..row).rev() {
+                let prev = pat.get(r, ch, channels);
+                if prior_instrument == 0
+                    && prev.instrument > 0
+                    && prev.instrument as usize <= MAX_INSTRUMENTS
+                {
+                    prior_instrument = prev.instrument;
+                }
+                if prev_note.is_none() && prev.note > 0 && prev.note < NOTE_OFF {
+                    prev_note = Some(prev.note);
+                }
+                if prior_instrument != 0 && prev_note.is_some() {
+                    break;
+                }
+            }
+            if cell.instrument == 0 || cell.instrument as usize > MAX_INSTRUMENTS {
+                cell.instrument = if prior_instrument != 0 {
+                    prior_instrument
+                } else {
+                    fallback_instrument.clamp(1, MAX_INSTRUMENTS as u8)
+                };
+            }
+            let playable = self
+                .module
+                .instrument(cell.instrument)
+                .and_then(|ins| {
+                    let idx = ins.sample_for_note(cell.note)?;
+                    ins.samples.get(idx).map(|smp| !smp.data.is_empty())
+                })
+                .unwrap_or(false);
+            if !playable {
+                return None;
+            }
+            let tone_porta = cell.effect == FX_TONE_PORTA
+                || cell.effect == FX_TONE_PORTA_VOL_SLIDE
+                || (cell.volume & 0xF0) == 0xF0;
+            let seed_note = tone_porta.then(|| prev_note.unwrap_or(cell.note));
+            (cell, seed_note)
+        };
+        self.reset_song_state();
+        self.mode = PlayMode::Pattern;
+        self.pattern_index = pattern;
+        self.row = row;
+        self.playing = true;
+        self.tick = 0;
+        self.preview_channels = Some((ch, ch + 1));
+        self.preview = None;
+        self.raw_preview = None;
+        self.row_preview = Some(RowPreview {
+            ch,
+            frames_left: ROW_PREVIEW_SECONDS * self.mix_rate.max(8000) as f64,
+        });
+        if let Some(seed) = seed_note {
+            let mut st = Channel::silent();
+            st.instrument = cell.instrument;
+            self.trigger_note(&mut st, seed, 0, 0);
+            Self::reset_volumes(&mut st);
+            self.trigger_instrument(&mut st);
+            self.channels[ch] = st;
+            self.update_channel(ch);
+        }
+        self.run_tick_zero(true);
+        self.frames_left = self.tick_duration_frames();
+        Some(cell)
+    }
+
     /// Start playing the song from an order index and row.
     pub fn play_song(&mut self, order: usize, row: usize) {
         self.reset_song_state();
@@ -1074,7 +1200,7 @@ impl Engine {
     /// the replayer (row/tick/frame timing, envelopes, sample positions and
     /// effect memories) and outputs silence until resumed.
     pub fn toggle_pause(&mut self) -> Option<bool> {
-        if !self.playing {
+        if !self.playing || self.row_preview.is_some() {
             return None;
         }
         self.paused = !self.paused;
@@ -1095,6 +1221,7 @@ impl Engine {
         self.preview = None;
         self.raw_preview = None;
         self.fx_preview = None;
+        self.row_preview = None;
         for ch in self.channels.iter_mut() {
             ch.active = false;
             ch.final_vol = 0.0;
@@ -1104,11 +1231,15 @@ impl Engine {
         self.vu_r = [0.0; MAX_CHANNELS];
     }
 
-    /// Stop or pause? This clone stops cleanly; kept as a separate name for UI.
+    /// Stop preview voices (and a pattern-cell click audition). Real song or
+    /// pattern transport is untouched; if a click audition owns the transport
+    /// it is stopped cleanly.
     pub fn stop_preview(&mut self) {
         self.preview = None;
         self.raw_preview = None;
-        if !self.playing {
+        if self.row_preview.is_some() {
+            self.stop();
+        } else if !self.playing {
             self.limiter.reset();
         }
     }
@@ -2316,6 +2447,9 @@ impl Engine {
     /// (pattern delay repeat), only non-zero-style effects run.
     fn run_tick_zero(&mut self, read_new_notes: bool) {
         let ch_count = self.module.channels.min(INTERNAL_CHANNELS);
+        // A row preview isolates its clicked channel: notes/effects/global
+        // commands on other channels must not colour the audition.
+        let only_ch = self.row_preview.map(|rp| rp.ch);
         if read_new_notes {
             let pattern_idx = self.pattern_index;
             let row = self.row;
@@ -2338,16 +2472,25 @@ impl Engine {
                 }
             }
             for c in 0..ch_count {
+                if only_ch.is_some_and(|only| only != c) {
+                    continue;
+                }
                 self.process_row_channel(c, cells[c]);
             }
         } else {
             for c in 0..ch_count {
+                if only_ch.is_some_and(|only| only != c) {
+                    continue;
+                }
                 let mut ch = self.channels[c];
                 self.handle_effects_tick_nonzero_ch(&mut ch, 0);
                 self.channels[c] = ch;
             }
         }
         for c in 0..ch_count {
+            if only_ch.is_some_and(|only| only != c) {
+                continue;
+            }
             self.update_channel(c);
         }
         self.total_ticks = self.total_ticks.wrapping_add(1);
@@ -2462,6 +2605,27 @@ impl Engine {
             return;
         }
         self.tick += 1;
+        if let Some(rp) = self.row_preview {
+            // Hold the clicked row: wrap the tick timeline without reading new
+            // notes, so the note sustains and its effect state keeps evolving.
+            let ch_count = self.module.channels.min(INTERNAL_CHANNELS);
+            if self.tick >= self.speed.max(1) {
+                self.tick = 0;
+                if rp.ch < ch_count {
+                    self.update_channel(rp.ch);
+                }
+                self.total_ticks = self.total_ticks.wrapping_add(1);
+            } else {
+                let tick = self.tick;
+                if rp.ch < ch_count {
+                    let mut ch = self.channels[rp.ch];
+                    self.handle_effects_tick_nonzero_ch(&mut ch, tick);
+                    self.channels[rp.ch] = ch;
+                    self.update_channel(rp.ch);
+                }
+            }
+            return;
+        }
         if self.tick >= self.speed.max(1) {
             self.tick = 0;
             let read_new_notes = self.advance_row();
@@ -2484,6 +2648,9 @@ impl Engine {
     // ---- Preview (keyjazz) -------------------------------------------------
 
     pub fn preview_note_on(&mut self, instrument: u8, note: u8) {
+        if self.row_preview.is_some() {
+            self.stop();
+        }
         self.raw_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.preview = None;
@@ -2502,6 +2669,9 @@ impl Engine {
 
     /// Preview one specific sample of an instrument (used by the sample editor).
     pub fn preview_sample_on(&mut self, instrument: u8, sample_idx: usize, note: u8) {
+        if self.row_preview.is_some() {
+            self.stop();
+        }
         self.raw_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.preview = None;
@@ -2843,6 +3013,17 @@ impl Engine {
         self.peak_r = [0.0; MAX_CHANNELS];
         let mut block_peak = 0.0f32;
         for f in 0..frames {
+            if self.playing && self.row_preview.is_some() {
+                let expired = if let Some(rp) = self.row_preview.as_mut() {
+                    rp.frames_left -= 1.0;
+                    rp.frames_left <= 0.0
+                } else {
+                    false
+                };
+                if expired {
+                    self.stop();
+                }
+            }
             if self.playing {
                 if self.frames_left <= 0.0 {
                     self.advance_tick();
@@ -3079,6 +3260,248 @@ mod tests {
         let rel: Vec<i32> = (0..7).map(|_| eval_envelope(&env, &mut st, true)).collect();
         // After key-off it moves through the loop.
         assert!(rel.iter().any(|&v| v > 32));
+    }
+
+    fn row_preview_module() -> Module {
+        let mut m = Module::new(2);
+        m.channels = 2;
+        m.speed = 6;
+        m.bpm = 250;
+        m.orders = vec![0];
+        m.patterns[0] = Pattern::new(4, 2);
+        for (i, ins) in m.instruments.iter_mut().take(2).enumerate() {
+            *ins = Instrument {
+                name: format!("I{}", i + 1),
+                sample_map: [0; 96],
+                samples: vec![Sample {
+                    name: "dc".into(),
+                    data: vec![0.5; 64],
+                    volume: 64,
+                    panning: 128,
+                    loop_start: 0,
+                    loop_length: 64,
+                    loop_type: LoopType::Forward,
+                    bits: 16,
+                    ..Sample::default()
+                }],
+                ..Instrument::default()
+            };
+        }
+        m
+    }
+
+    #[test]
+    fn row_preview_applies_volume_column_and_effect_to_one_channel() {
+        let mut m = row_preview_module();
+        m.patterns[0].set(
+            0,
+            0,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                volume: 0x30, // physical volume 32 (half)
+                effect: FX_SET_PANNING,
+                param: 0xFF, // hard right
+            },
+        );
+        m.patterns[0].set(
+            0,
+            1,
+            2,
+            Cell {
+                note: 49,
+                instrument: 2,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            2,
+            Cell {
+                note: 61,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        let mut e = Engine::new(m.clone(), 44100);
+        let played = e.play_row_preview(0, 0, 0, 1).expect("playable cell");
+        assert_eq!(played.instrument, 1);
+        assert!(e.row_preview_active());
+        assert!(!e.transport_playing());
+        assert_eq!(e.preview_channels, Some((0, 1)));
+        let mut buf = vec![0.0f32; 2 * 1024];
+        e.render(&mut buf);
+        let left: f32 = buf.iter().step_by(2).map(|v| v.abs()).sum();
+        let right: f32 = buf.iter().skip(1).step_by(2).map(|v| v.abs()).sum();
+        assert!(
+            right > left * 8.0,
+            "effect panning should push audition hard right: L={left} R={right}"
+        );
+        assert_eq!(e.vu_l[1], 0.0, "other channels stay silent");
+        assert!(
+            e.vu_r[0] > 0.001,
+            "clicked channel should produce audio: vu={}",
+            e.vu_r[0]
+        );
+
+        // Volume column 0x30 (32) must be half the level of 0x50 (64).
+        let peak_for_volume = |volume: u8| -> f32 {
+            let mut m2 = m.clone();
+            m2.patterns[0].set(
+                0,
+                0,
+                2,
+                Cell {
+                    note: 49,
+                    instrument: 1,
+                    volume,
+                    ..Cell::default()
+                },
+            );
+            let mut e2 = Engine::new(m2, 44100);
+            e2.play_row_preview(0, 0, 0, 1).unwrap();
+            let mut b = vec![0.0f32; 2 * 512];
+            e2.render(&mut b);
+            b.iter().fold(0.0f32, |a, &v| a.max(v.abs()))
+        };
+        let full = peak_for_volume(0x50);
+        let half = peak_for_volume(0x30);
+        assert!(
+            (full / half - 2.0).abs() < 0.05,
+            "volume column should scale row preview: full={full} half={half}"
+        );
+    }
+
+    #[test]
+    fn row_preview_holds_row_runs_fx_ticks_and_auto_stops() {
+        let mut m = row_preview_module();
+        m.patterns[0].set(
+            0,
+            0,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                effect: FX_VOLUME_SLIDE,
+                param: 0x04, // slide down 4 per tick
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            2,
+            Cell {
+                note: 61,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        let mut e = Engine::new(m, 44100);
+        assert!(e.play_row_preview(0, 0, 0, 1).is_some());
+        let start_vol = e.channel_final_volume(0);
+        // Render ~0.1 s: one row at 250 BPM is 2646 frames, so several ticks
+        // run and the row is held without advancing to row 1.
+        let mut buf = vec![0.0f32; 2 * 4410];
+        e.render(&mut buf);
+        assert_eq!(e.row, 0, "row preview must not advance the pattern");
+        assert_eq!(e.channel_note(0), 49, "row 1 note must not retrigger");
+        assert!(e.row_preview_active());
+        assert!(
+            e.channel_final_volume(0) < start_vol * 0.85,
+            "volume slide ticks should evolve during held preview: start={start_vol} now={}",
+            e.channel_final_volume(0)
+        );
+        // Render past ROW_PREVIEW_SECONDS: the preview releases itself.
+        let more = ((ROW_PREVIEW_SECONDS + 0.1) * 44100.0) as usize;
+        let mut tail = vec![0.0f32; 2 * more];
+        e.render(&mut tail);
+        assert!(!e.row_preview_active());
+        assert!(!e.playing, "row preview should stop the transport");
+        assert_eq!(e.row, 0);
+    }
+
+    #[test]
+    fn row_preview_tone_portamento_glides_from_previous_note() {
+        let mut m = row_preview_module();
+        m.patterns[0].set(
+            0,
+            0,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            2,
+            Cell {
+                note: 61,
+                instrument: 1,
+                effect: FX_TONE_PORTA,
+                param: 0x20,
+                ..Cell::default()
+            },
+        );
+        let mut e = Engine::new(m, 44100);
+        let cell = e
+            .play_row_preview(0, 1, 0, 1)
+            .expect("tone porta row previews");
+        assert_eq!(cell.note, 61);
+        assert!(
+            e.channels[0].active,
+            "tone porta must have a sounding voice"
+        );
+        let mut buf = vec![0.0f32; 2 * 1024];
+        e.render(&mut buf);
+        assert!(
+            buf.iter().any(|v| v.abs() > 0.01),
+            "tone porta preview should be audible"
+        );
+        // It starts near the previous note's pitch and glides toward the target.
+        let start_period = e.channels[0].final_period;
+        let target = note_period(e.module.linear(), 61, e.channels[0].finetune);
+        assert!(
+            start_period > target,
+            "portamento should glide upward from the previous note: start={start_period} target={target}"
+        );
+    }
+
+    #[test]
+    fn row_preview_inherits_instrument_and_rejects_empty_cells() {
+        let mut m = row_preview_module();
+        m.patterns[0].set(
+            0,
+            0,
+            2,
+            Cell {
+                instrument: 2,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            2,
+            Cell {
+                note: 49,
+                instrument: 0,
+                ..Cell::default()
+            },
+        );
+        let mut e = Engine::new(m, 44100);
+        let cell = e.play_row_preview(0, 1, 0, 1).unwrap();
+        assert_eq!(cell.instrument, 2, "previous channel instrument applies");
+        let mut m2 = row_preview_module();
+        m2.patterns[0].set(0, 0, 2, Cell::default());
+        let mut e2 = Engine::new(m2, 44100);
+        assert!(e2.play_row_preview(0, 0, 0, 1).is_none());
+        assert!(!e2.playing);
     }
 
     #[test]

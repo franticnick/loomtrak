@@ -132,6 +132,77 @@ impl App {
         self.start_sample_preview();
     }
 
+    /// Per-frame housekeeping for click audition: when the engine's short
+    /// preview timer has stopped the preview (or another action replaced the
+    /// engine state), clear the UI flag and refresh the status line.
+    pub fn update_pattern_preview(&mut self) {
+        if self.pattern_preview_active && !self.lock().row_preview_active() {
+            self.pattern_preview_active = false;
+            if self
+                .status_message()
+                .is_some_and(|s| s.starts_with("Preview "))
+            {
+                self.status = None;
+            }
+        }
+    }
+
+    /// Stop a pattern-cell click audition if one is running.
+    pub fn stop_pattern_preview(&mut self) {
+        let active = { self.lock().row_preview_active() };
+        if active {
+            self.lock().stop();
+        }
+        self.pattern_preview_active = false;
+    }
+
+    /// Click-audition one pattern cell through the normal channel pipeline so
+    /// its volume column, effect/param, instrument envelopes and auto-vibrato
+    /// all apply. Only available while transport is stopped or paused (or
+    /// while replacing another click preview); active playback is never
+    /// interrupted. The preview holds the row and stops itself after
+    /// [`crate::engine::ROW_PREVIEW_SECONDS`].
+    pub fn preview_pattern_cell(&mut self, pat_idx: usize, row: usize, ch: usize) {
+        let (was_row_preview, can_preview) = {
+            let eng = self.lock();
+            let row_preview = eng.row_preview_active();
+            (row_preview, !eng.playing || eng.paused || row_preview)
+        };
+        if !can_preview {
+            return;
+        }
+        let fallback = self.current_instrument_number();
+        let started = {
+            let mut eng = self.lock();
+            eng.play_row_preview(pat_idx, row, ch, fallback)
+        };
+        if let Some(cell) = started {
+            self.pattern_preview_active = true;
+            self.preview_active = false;
+            self.sample_preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
+            self.midi_keys_down.clear();
+            self.midi_sustained.clear();
+            let fx = if cell.has_effect() {
+                let label = cell.effect_label();
+                format!(" + FX {}{}{}", label[0], label[1], label[2])
+            } else {
+                String::new()
+            };
+            self.set_status(format!(
+                "Preview {} CH{:02} I{:02X}{} - stops automatically",
+                note_to_string(cell.note),
+                ch + 1,
+                cell.instrument,
+                fx
+            ));
+        } else if was_row_preview {
+            self.stop_pattern_preview();
+        }
+    }
+
     pub fn begin_pattern_selection(&mut self) {
         if self.pattern_sel.is_none() {
             self.pattern_sel = Some(PatternSelection {
@@ -817,7 +888,7 @@ impl App {
     /// True while playback is actively advancing (not stopped or paused).
     pub fn playback_running(&self) -> bool {
         let eng = self.lock();
-        eng.playing && !eng.paused
+        eng.transport_playing() && !eng.paused
     }
 
     /// Step entry is only allowed when playback is not running; during
@@ -1003,13 +1074,13 @@ impl App {
         }
         let __engine_arc = Arc::clone(&self.engine);
         let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-        eng.playing && !eng.paused
+        eng.transport_playing() && !eng.paused
     }
 
     pub(super) fn playing_position(&self) -> Option<(usize, usize)> {
         let __engine_arc = Arc::clone(&self.engine);
         let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-        if eng.playing && !eng.paused {
+        if eng.transport_playing() && !eng.paused {
             Some((eng.pattern_index, eng.row))
         } else {
             None

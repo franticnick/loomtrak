@@ -241,12 +241,21 @@ impl App {
     }
 
     pub(super) fn stop_preview_if_active(&mut self) {
-        if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
+        let row_preview = { self.lock().row_preview_active() };
+        if row_preview || self.pattern_preview_active {
+            let mut eng = self.lock();
+            if eng.row_preview_active() {
+                eng.stop();
+            } else {
+                eng.stop_preview();
+            }
+        } else if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
             self.lock().stop_preview();
-            self.preview_active = false;
-            self.sample_preview_active = false;
-            self.preview_note = None;
         }
+        self.pattern_preview_active = false;
+        self.preview_active = false;
+        self.sample_preview_active = false;
+        self.preview_note = None;
         self.midi_preview_owned = false;
         self.midi_active_note = None;
     }
@@ -346,7 +355,7 @@ impl App {
             MidiEvent::RealTime { status } => match status {
                 0xFA => {
                     // MIDI Start (e.g. Launchkey Play in standalone firmware 1.2).
-                    if !self.lock().playing {
+                    if !self.lock().transport_playing() {
                         self.execute_action(Action::PlayFromCursor);
                     }
                 }
@@ -490,7 +499,7 @@ impl App {
     fn launchkey_play_pressed(&mut self) {
         let (playing, paused) = {
             let eng = self.lock();
-            (eng.playing, eng.paused)
+            (eng.transport_playing(), eng.paused)
         };
         if playing {
             if paused {
@@ -508,7 +517,7 @@ impl App {
     fn launchkey_record_pressed(&mut self) {
         if !self.live_record {
             self.toggle_live_record();
-            if !self.lock().playing {
+            if !self.lock().transport_playing() {
                 self.execute_action(Action::PlayPattern);
                 self.set_status("Launchkey Record: live recording (pattern loop)");
             }
@@ -4292,7 +4301,7 @@ impl App {
         if x >= 432 && x < 536 && y >= DECK_Y && y < DECK_Y + DECK_H {
             let len = self.lock().module.orders.len();
             if len > 0 {
-                if self.lock().playing && self.follow_playback {
+                if self.lock().transport_playing() && self.follow_playback {
                     self.follow_playback = false;
                     self.set_status(FOLLOW_PAUSED_HINT);
                 }
@@ -4381,7 +4390,7 @@ impl App {
                     }
                     return;
                 }
-                if self.lock().playing && self.follow_playback {
+                if self.lock().transport_playing() && self.follow_playback {
                     self.follow_playback = false;
                     self.set_status(FOLLOW_PAUSED_HINT);
                 }
@@ -4394,7 +4403,7 @@ impl App {
             Screen::Orders => {
                 let len = self.lock().module.orders.len();
                 if len > 0 {
-                    if self.lock().playing && self.follow_playback {
+                    if self.lock().transport_playing() && self.follow_playback {
                         self.follow_playback = false;
                         self.set_status(FOLLOW_PAUSED_HINT);
                     }
@@ -4577,6 +4586,13 @@ impl App {
                 self.pattern_drag_active = true;
                 self.pattern_drag_moved = extend && (anchor_row != row || anchor_ch != ch);
                 self.ensure_cursor_visible();
+                // Plain clicks audition the clicked cell through the engine
+                // pipeline (volume column, effects, envelopes/auto-vibrato).
+                // Only when transport is stopped/paused; preview_pattern_cell
+                // never interrupts active playback.
+                if !shift {
+                    self.preview_pattern_cell(pat_idx, row, ch);
+                }
             } else if self.pattern_drag_active {
                 self.pattern_drag_active = false;
                 self.pattern_drag_moved = false;

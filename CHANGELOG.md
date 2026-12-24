@@ -4,6 +4,24 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.7 — 2026-12-24
+
+- **Pattern click audition with FX:** clicking a cell in the Pattern grid while
+  playback is stopped or paused now auditions that channel's note through the
+  real pattern engine, so the volume column, effect/parameter (arpeggio,
+  vibrato, slides, panning, retrigger, delayed notes, sample offset, ...),
+  instrument volume/panning envelopes, auto-vibrato and mixer levels all apply.
+  The clicked row is held so its effect/tick state keeps evolving without
+  retriggering the note or advancing the pattern; only the clicked channel is
+  audible. The preview stops itself after about 1.3 seconds; clicking another
+  note switches to it, clicking an empty/effect-only cell stops it, and
+  switching tabs or starting playback ends it. Missing instrument numbers
+  inherit the channel's last instrument above the clicked row (falling back to
+  the selected sidebar instrument), and tone portamento glides from the
+  previous note in the channel. Click preview is blocked during active
+  song/pattern playback so clicking cells never interrupts playback. Help,
+  docs and tests updated; suite: **253 tests (139 library + 114 UI)**.
+
 ## v0.9.6 — 2026-12-24
 
 - **Drag & drop audio instruments (WAV, MP3, FLAC):** drop one or more

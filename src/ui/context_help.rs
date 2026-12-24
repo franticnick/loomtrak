@@ -355,7 +355,7 @@ static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME dropdown; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
     i("Tabs", "Switch editors: F2 Pattern, F3 Instrument, F4 Sample, GRID, F12 Orders, MATRIX, JAM."),
-    i("Pattern grid", "Rows x channels (8 visible); centered smooth follow scroll rotates the pattern stream through a soft red playhead band. Amber=EDIT, red=REC. Drag to select (edge auto-scroll); click a channel header for its track; PLAY SEL or right-click plays the selected rows/channels."),
+    i("Pattern grid", "Rows x channels (8 visible); smooth centered follow through the red playhead band. Amber=EDIT, red=REC. Click a cell for note+FX preview when stopped/paused; drag to select; channel header selects track; PLAY SEL or right-click plays selected rows/channels."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
@@ -404,11 +404,12 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "A dialog open over a tab takes F1 priority for its own help; TAB HELP returns to the tab guide.",
     },
     HelpDetail {
-        body: "Rows are time and columns are channels (eight visible at once; scroll horizontally for more). EDIT (amber border) enters notes while stopped; REC (red) live-records notes while playing. Drag to select a block (edges auto-scroll), click a channel header to select its whole track, and right-click to play the selected block. The playback row follows with centered smooth scrolling and dimmed neighbouring pattern context.",
+        body: "Rows are time and columns are channels (eight visible at once; scroll horizontally for more). EDIT (amber border) enters notes while stopped; REC (red) live-records notes while playing. When stopped/paused, clicking a cell previews its note with volume column, effects, envelopes and auto-vibrato (only that channel, row held, auto-stops). Drag to select (edges auto-scroll); click a channel header for its track; right-click plays the selected block. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
         steps: &[
             "Move with arrows/Tab; type piano keys or hex digits in the cursor cell.",
+            "Click a cell while stopped/paused to audition its note+FX; during playback clicks only select.",
             "Hold Shift and drag/arrow to select a block; press Delete to clear it.",
-            "Click a channel header to select that track; right-click plays a selected block.",
+            "Right-click plays a block; click a channel header to select that track.",
             "Press Enter on a cell to open FX Assist (or Shift+Enter for FX Assist next).",
         ],
         tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",

@@ -229,6 +229,22 @@ press `Ctrl+F` to re-enable it.
   and advances by the current **edit step** (see below; default 1 row). While
   playing, use REC to record at the playhead instead.
 
+### Click audition with FX (stopped or paused)
+
+When playback is **stopped or paused**, left-click any pattern cell to hear
+that channel's note through the normal playback engine. The cell's volume
+column, effect/parameter (arpeggio, vibrato, slides, panning, retrigger,
+delayed notes, sample offset, ...), instrument volume/panning envelopes,
+auto-vibrato and mixer levels all apply. The clicked row is held so its
+effects keep evolving without retriggering the note or advancing the pattern,
+and only the clicked channel is audible. The preview stops itself after about
+1.3 seconds; clicking another note switches to it, clicking an empty or
+effect-only cell stops it, and switching tabs or starting playback ends it.
+Missing instrument numbers inherit the channel's last instrument above the row
+(or the selected sidebar instrument); tone portamento glides from the previous
+note in the channel. Clicking a cell while the song/pattern is actively playing
+only moves the cursor/selection — it never interrupts playback.
+
 ### Edit step (Renoise-style note spacing)
 
 - **`Ctrl+1`–`Ctrl+9`** set the edit step directly to 1–9 rows; **`Ctrl+0`**

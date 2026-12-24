@@ -39,7 +39,7 @@ impl App {
         let info = {
             let __engine_arc = Arc::clone(&self.engine);
             let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-            if !eng.playing {
+            if !eng.transport_playing() {
                 None
             } else {
                 let pat_idx = eng.pattern_index;
@@ -264,7 +264,7 @@ impl App {
             ScrollTarget::DeckOrders => DECK_ORDER_VISIBLE,
             _ => return,
         };
-        if self.lock().playing && self.follow_playback {
+        if self.lock().transport_playing() && self.follow_playback {
             self.follow_playback = false;
             self.set_status(FOLLOW_PAUSED_HINT);
         }
@@ -358,7 +358,7 @@ impl App {
         if rows == 0 {
             return;
         }
-        if self.lock().playing && self.follow_playback {
+        if self.lock().transport_playing() && self.follow_playback {
             self.follow_playback = false;
             self.set_status(FOLLOW_PAUSED_HINT);
         }
@@ -632,6 +632,10 @@ impl App {
     }
 
     pub fn toggle_pause(&mut self) {
+        if self.lock().row_preview_active() {
+            self.set_status("Previewing note - F8 stops");
+            return;
+        }
         let result = {
             let __engine_arc = Arc::clone(&self.engine);
             let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());

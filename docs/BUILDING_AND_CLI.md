@@ -226,7 +226,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 248 tests: 135 library unit + 113 UI integration
+cargo test               # 253 tests: 139 library unit + 114 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -234,7 +234,7 @@ cargo build --release
 The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT import (synthetic
 modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
 machinery (loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
-playback, pattern editing/block operations and the Pattern chord-type drop-up menu, playback follow, dual-engine
+playback, pattern editing/block operations, Pattern cell click audition with full FX/envelope processing and stopped/paused gating, and the Pattern chord-type drop-up menu, playback follow, dual-engine
 toggle, FX Assist mapping and UI flow (including GRID context and
 non-destructive draft preview), instrument/sample editing, Live Jam,
 Arranger lanes and `.loomtrak` projects, pause/resume, Song Info, guided

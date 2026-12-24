@@ -27,7 +27,7 @@ modules open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.6</span>
+<span class="lt-pill">v0.9.7</span>
 </div>
 
 </div>
@@ -255,7 +255,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | | |
 |---|---|
 | ![Pattern editor](assets/screenshots/pattern.png) | ![Song Arranger](assets/screenshots/arranger.png) |
-| **Pattern editor** — centered continuous playback follow with dimmed neighbouring patterns, beat/bar row bands, edit step, toolbar and VU meters | **Song Arranger** — per-channel pattern lane matrix |
+| **Pattern editor** — centered continuous playback follow with dimmed neighbouring patterns, click-to-audition note+FX when stopped/paused, beat/bar row bands, edit step, toolbar and VU meters | **Song Arranger** — per-channel pattern lane matrix |
 | ![Instrument editor](assets/screenshots/instrument.png) | ![Sample editor](assets/screenshots/sample.png) |
 | **Instrument editor** — envelopes (click-drag, right-click delete), vibrato and framed sample map | **Sample editor** — waveform, loop lane and selection |
 | ![FX Assist](assets/screenshots/fx-assist.png) | ![Live Jam](assets/screenshots/jam.png) |

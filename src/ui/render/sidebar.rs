@@ -581,7 +581,9 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     let ih = SIDEBAR_INSPECTOR_H;
     f.panel(ox, iy, ow, ih, "INSPECTOR", YELLOW);
     let ix = SIDEBAR_X + 8;
-    let state_line = if eng.playing {
+    let state_line = if eng.row_preview_active() {
+        "PREVIEW"
+    } else if eng.transport_playing() {
         if eng.paused {
             match eng.mode {
                 PlayMode::Song => "PAUSED SONG",

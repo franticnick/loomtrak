@@ -7,6 +7,7 @@ impl App {
     /// cursor. Existing effects load into their matching entry; empty cells use
     /// the last effect chosen in the session (default: Set Volume).
     pub fn open_fx_assist(&mut self) {
+        self.stop_pattern_preview();
         self.fx_assist_stop_preview();
         let (pat_idx, rows, channels, cell) = {
             let eng = self.lock();
@@ -56,6 +57,7 @@ impl App {
 
     /// Open FX Assist for the selected GRID cell (active column, step row).
     pub fn open_grid_fx_assist(&mut self) {
+        self.stop_pattern_preview();
         self.fx_assist_stop_preview();
         let info = {
             let eng = self.lock();
