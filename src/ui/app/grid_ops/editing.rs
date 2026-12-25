@@ -879,7 +879,18 @@ impl App {
             self.grid_paint_drag = false;
             self.grid_paint_last = None;
             self.grid_paint_before = None;
-            self.set_status(format!("GRID page {}/{}", next + 1, pages));
+            // Retarget a live GRID page preview to the page now on screen;
+            // otherwise paging while previewing keeps looping the old page
+            // and Space only pauses/resumes that stale loop.
+            let preview_active = {
+                let eng = self.lock();
+                eng.playing && eng.preview_grid_only
+            };
+            if preview_active {
+                self.play_grid_preview();
+            } else {
+                self.set_status(format!("GRID page {}/{}", next + 1, pages));
+            }
         }
     }
 }

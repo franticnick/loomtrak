@@ -336,7 +336,9 @@ impl Audio {
         }
         match self.reopen() {
             Ok(info) => {
+                self.retries = 0;
                 self.retry_at = None;
+                self.last_error = None;
                 Ok(info.label())
             }
             Err(e) => Err(e.to_string()),
@@ -366,7 +368,13 @@ impl Audio {
             }
             other => other,
         };
-        let (stream, health, info) = opened?;
+        let (stream, health, info) = match opened {
+            Ok(opened) => opened,
+            Err(e) => {
+                self.last_error = Some(e.to_string());
+                return Err(e);
+            }
+        };
         self.stream = Some(stream);
         self.health = health;
         self.info = Some(info.clone());

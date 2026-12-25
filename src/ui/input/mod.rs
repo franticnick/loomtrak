@@ -449,13 +449,9 @@ impl App {
                 }
                 // Device-select and navigation layouts send high channel-1
                 // notes; consume them so they do not trigger piano notes.
-                if self.launchkey_pad_mode == 9
+                self.launchkey_pad_mode == 9
                     && channel == 0
                     && ((64..=71).contains(&note) || (80..=87).contains(&note))
-                {
-                    return true;
-                }
-                false
             }
             MidiEvent::NoteOff { channel, note } => {
                 (self.launchkey_pad_mode == 2 && channel == 0 && Self::is_session_pad_note(note))

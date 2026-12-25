@@ -171,6 +171,14 @@ impl Engine {
             ch.acid_slide = slide && ch.active && !ch.key_off && ch.sample_idx == mapped_smp_idx;
             ch.acid_accent = accent;
             ch.acid_retrig = ch.acid_retrig.wrapping_add(1);
+            // Clear previous step's Zxx/Yxx override when this note carries no
+            // lock of its own, so cleared locks return control to the live knobs.
+            if effect != FX_SID_CUTOFF {
+                ch.acid_cutoff = None;
+            }
+            if effect != FX_SID_PW {
+                ch.acid_res = None;
+            }
             ch.key_off = false;
             ch.sample_idx = mapped_smp_idx;
             ch.relative_note = 0;

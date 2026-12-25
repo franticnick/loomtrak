@@ -1709,6 +1709,8 @@ impl Engine {
             c.active = false;
             c.final_vol = 0.0;
             c.final_period = 0;
+            c.acid_cutoff = None;
+            c.acid_res = None;
         }
         if let Some(v) = self.sid_voices.get_mut(ch) {
             *v = None;

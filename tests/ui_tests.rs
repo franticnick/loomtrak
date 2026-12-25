@@ -9383,10 +9383,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0xebeac3843e8b756d),
         ("arranger", 0x6633f9bdee72e3b7),
         ("jam", 0x60117489a0db3baf),
-        ("help", 0x6ea0ac8900530256),
+        ("help", 0x1302ab91c2a8a276),
         ("tutorial", 0x0380e2e3c307d46b),
         ("visualizer", 0xa215ec0a22bb2948),
-        ("dialog_song_info", 0x93c743f551c81126),
+        ("dialog_song_info", 0x423fd989efbd8946),
         ("dialog_import_notes", 0x86ff31d92efc8aaf),
         ("context_help_pattern", 0x23cc3f58df2b8604),
     ];
@@ -10678,6 +10678,109 @@ fn space_on_grid_plays_and_pauses_page_preview_without_painting() {
     }
     app.handle_keys(&[Key::Enter], false, false);
     assert_eq!(app.lock().module.patterns[0].cells, before);
+}
+
+#[test]
+fn paging_grid_while_previewing_retargets_the_loop_to_the_new_page() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+
+    // Space previews the visible page (page 1, rows 0..16).
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((0, 16)));
+        assert_eq!(eng.row, 0);
+    }
+
+    // Paging to page 2 while the preview runs moves the loop with the view.
+    assert!(click_spot(&mut app, Action::GridPageNext));
+    assert_eq!(app.grid_page, 1);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((16, 32)));
+        assert_eq!(eng.row, 16);
+    }
+
+    // Jump to page 4 (rows 48..64): Space now pauses/resumes page 4, not page 1.
+    assert!(click_spot(&mut app, Action::GridPageNext));
+    assert!(click_spot(&mut app, Action::GridPageNext));
+    assert_eq!(app.grid_page, 3);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.loop_rows, Some((48, 64)));
+        assert_eq!(eng.row, 48);
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().paused);
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((48, 64)));
+    }
+
+    // Paging while paused retargets and plays the newly shown page.
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().paused);
+    assert!(click_spot(&mut app, Action::GridPagePrev));
+    assert_eq!(app.grid_page, 2);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((32, 48)));
+        assert_eq!(eng.row, 32);
+    }
+
+    // With no preview active, paging only changes the visible page.
+    app.execute_action(Action::Stop);
+    assert!(click_spot(&mut app, Action::GridPagePrev));
+    assert_eq!(app.grid_page, 1);
+    {
+        let eng = app.lock();
+        assert!(!eng.playing);
+        assert_eq!(eng.loop_rows, None);
+    }
+}
+
+#[test]
+fn paging_loom3_acid_grid_while_previewing_retargets_the_loop() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateLoom3Acid));
+    let acid_view = {
+        let eng = app.lock();
+        app.grid_acid_view_active(&eng.module)
+    };
+    assert!(acid_view, "Loom3 GRID opens in the horizontal ACID view");
+
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(app.lock().loop_rows, Some((0, 16)));
+
+    // The acid view's < 3/4 > page buttons retarget the running preview.
+    assert!(click_spot(&mut app, Action::GridPageNext));
+    assert!(click_spot(&mut app, Action::GridPageNext));
+    assert_eq!(app.grid_page, 2);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((32, 48)));
+        assert_eq!(eng.row, 32);
+    }
+
+    // Space pauses/resumes the page-3 loop rather than looping page 1.
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().paused);
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((32, 48)));
+    }
+    app.execute_action(Action::Stop);
 }
 
 #[test]

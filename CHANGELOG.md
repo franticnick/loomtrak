@@ -6,6 +6,23 @@ Highlights and license footer).
 
 ## Unreleased
 
+## v1.0.2 (2026-12-25)
+
+Follow-up release fixing the v1.0.1 CI/release build and playback issues.
+
+- **Headless audio retry:** a failed audio open now records `last_error` in the
+  retry path, so silent-clock mode reports why output is unavailable and the
+  release test suite passes on machines without a sound card (GitHub Linux
+  runners).
+- **Loom3 acid overrides:** clearing a pattern `Yxx`/`Zxx` cutoff or resonance
+  lock on a later unlocked note now returns control to the live knobs, and
+  stopping a channel resets leftover locks.
+- **GRID page previews:** paging the GRID (including the `LOOM3 ACID` view)
+  while a page preview is playing now retargets the loop and playhead to the
+  newly shown page instead of looping the old page.
+- **Clippy 1.101 compatibility:** simplified the Launchkey device-select
+  note guard so CI passes with `-D warnings`.
+
 ## v1.0.1 (2026-12-25)
 
 Retro Master FX Rack, Loom3 acid bass engine, Sound Lab rotary knobs,

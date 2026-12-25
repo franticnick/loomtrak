@@ -1772,3 +1772,54 @@ fn loom3_preview_produces_audio_when_stopped() {
         "Loom3 preview should produce audible output while stopped (peak={peak})"
     );
 }
+
+#[test]
+fn loom3_cutoff_override_clears_on_unlocked_note_and_stop() {
+    let mut m = Module::new(4);
+    let gi = crate::grid::create_loom3_acid(&mut m, Some(0)).unwrap();
+    let ch = m.grids[gi].channel_for_column(0);
+    // Row 0: locked Z10 (16% cutoff). Row 1: unlocked note (must reset cutoff override).
+    m.patterns[0].set(
+        0,
+        ch,
+        m.channels,
+        Cell {
+            note: 27,
+            instrument: m.grids[gi].columns[0],
+            volume: 0x40,
+            effect: FX_SID_CUTOFF,
+            param: 16,
+            ..Cell::default()
+        },
+    );
+    m.patterns[0].set(
+        1,
+        ch,
+        m.channels,
+        Cell {
+            note: 27,
+            instrument: m.grids[gi].columns[0],
+            volume: 0x40,
+            ..Cell::default()
+        },
+    );
+    let mut e = Engine::new(m, 44100);
+    e.play_pattern(0, 0);
+    let mut buf = vec![0.0f32; 512 * 2];
+    e.render(&mut buf);
+    assert_eq!(e.channels[ch].acid_cutoff, Some(16));
+    // Advance past row 0 into row 1 (~120 ms at 125 BPM).
+    for _ in 0..20 {
+        e.render(&mut buf);
+        if e.row >= 1 {
+            break;
+        }
+    }
+    assert_eq!(e.channels[ch].acid_cutoff, None);
+    // Stopping also clears any leftover lock.
+    e.channels[ch].acid_cutoff = Some(50);
+    e.channels[ch].acid_res = Some(75);
+    e.stop_channel(ch);
+    assert_eq!(e.channels[ch].acid_cutoff, None);
+    assert_eq!(e.channels[ch].acid_res, None);
+}
