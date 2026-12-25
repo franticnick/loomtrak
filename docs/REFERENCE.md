@@ -695,7 +695,12 @@ headless screenshots/tests.
   author messages easy to read. Shift-click rows to select a range, then
   `Ctrl+G` on `F3` (or with a sidebar range selected anywhere) creates a
   named collapsible instrument group; click a header to select it and click its
-  arrow or use `Ctrl+Shift+G` to toggle. Double-click an instrument row to
+  arrow or use `Ctrl+Shift+G` to toggle. Drag instrument rows to reorder or
+  regroup: dropping on an upper/lower row half inserts before/after that slot,
+  a group header appends into the group, and ungrouped rows remove the
+  instrument from its group; slot references in patterns and GRID columns are
+  remapped, group ranges stay contiguous, and the move is undoable (`Esc`
+  cancels while dragging). Double-click an instrument row to
   rename that instrument directly from the list (undoable), or double-click a
   group header to rename the group — both work on any screen (no `F3` switch
   needed). With a header selected on the Instrument screen (`F3`), `Enter`/`Space`
@@ -821,7 +826,8 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | **FX** button / `Shift+Enter` | Open FX Assist for the selected GRID cell in GRID context (`Apply Next` advances to the next GRID step/page); changes auto-preview the draft cell, `TEST`/`Space` toggles a loop, `AUTO`/`A` toggles auto preview |
 | Click a step | With the selected paint color/pitch: paint an off cell, repaint a lit cell of another color/pitch (keeping velocity/effect), or select/keep a lit cell already matching so it can be edited |
 | Double-click a step | Clear the cell (note + FX; one undo step) |
-| `Space` / `Enter` | Toggle paint/clear on the cursor step |
+| `Enter` | Toggle paint/clear on the cursor step |
+| `Space` | Play/pause the GRID page preview in place (starts the page when stopped, pauses/resumes when playing; mirrors `F5`) |
 | Drag across steps | Paint a stroke with the selected color; the whole stroke is one undo step |
 | Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (preserves existing instrument/velocity; new cells use the selected paint color) |
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
@@ -843,7 +849,7 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
 | Horizontal scroll / `Shift`+wheel | Scroll columns when the active GRID has more than ten columns |
 | `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
-| `F5` / top-bar `PLAY` | Loop-preview only the current 16-step GRID page with only the active GRID instrument's channels audible |
+| `Space` / `F5` / top-bar `PLAY` | Play/pause the current 16-step GRID page loop with only the active GRID instrument's channels audible |
 | `F6` / top-bar `PTN` / `PLAY PAT` | Loop the full current pattern with all channels including GRID |
 | `F7` | Play the song from the cursor's order/row |
 | `F8` / top-bar `STOP` | End the GRID preview |
@@ -873,16 +879,20 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 - **Grid-only preview vs full pattern:** while on GRID, Play/`F5` calls
   `Engine::play_grid_preview` with the active GRID channel range, looping the
   current page's row range and muting channels outside that range in the mixer;
-  `Stop`/`F8` clears the filter, and normal Play from other screens clears it
-  automatically. The GRID page playhead highlights the sounding step.
+  `Stop`/`F8` clears the filter, leaving the GRID screen stops the page
+  preview, and normal Play from other screens clears it automatically. The GRID
+  page playhead highlights the sounding step.
   `F6`/`PTN` or **PLAY PAT** runs normal `play_pattern` on the current pattern
   (all channels, no filter); `F7` plays the song from the cursor.
 - **Palette & painting:** right-click on the GRID editor opens a floating
   `SOUND PALETTE` popup near the pointer (clamped over the grid workspace;
   right-click again, `Esc`, or clicking outside closes it without painting).
   Entries are the distinct instrument slots bound to the active GRID's columns
-  (`palette_instruments`), in column order, each with a stable derived color,
-  slot number and name (2 columns; popup height grows with the palette).
+  plus current members of the instrument group the GRID was created from
+  (`grid_palette_instruments`), column order then new group members, each with
+  a stable derived color, slot number and name (2 columns; popup height grows
+  with the palette). Newly added instruments in that group become selectable
+  paint colors without rewriting existing GRID columns.
   Hovering a swatch updates the popup highlight and auditions that instrument's
   sample at its matching column root note (C-4 fallback); hovering off stops the
   audition. Clicking a swatch sets the paint instrument and closes the popup.
@@ -893,10 +903,11 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
   paints; lit cell with a different instrument/pitch repaints preserving
   velocity and effect; lit cell already matching selects/keeps the cell (status
   hints "double-click clears"). A double-click within 400 ms on the same cell
-  calls `clear_step` and removes it completely. `Space`/`Enter` still toggles
-  paint/clear via `click_paint_step_with_note`. Drag paints cells without
+  calls `clear_step` and removes it completely. `Enter` toggles paint/clear via
+  `click_paint_step_with_note`. Drag paints cells without
   clearing; release records one undo step. Palette membership derives from the
-  column defaults; changing a column via PICK updates it.
+  column defaults plus the source instrument group; changing a column via PICK
+  updates it.
 - **Note & scale picker:** the NOTE button opens a popup listing the active
   GRID's scale notes across two octaves (`scale_notes_in_two_octaves`) with key
   root (`scale_root`), scale index (`scale` into `JAM_SCALES`), octave pager and
@@ -1018,9 +1029,17 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 
 The left list shows every order with its pattern number, pattern length and
 non-empty event count; the playing order is highlighted red. On every screen
-the deck **ORDER** list provides quick order selection/jumps (click or wheel)
-plus footer buttons `+`, `-`, `N`, `P-`, `P+` for adding/removing orders,
-creating a new pattern/order, and assigning the previous/next pattern,
+the deck **ORDER** panel spans the full right side of the deck as a compact
+lane matrix: each row shows the order number plus per-channel cells matching
+MATRIX (`Pxx` primary, `*Pxx` override, `OFF`). Six channels fit at once; wider
+modules get an interactive horizontal scrollbar (and horizontal wheel scroll).
+Left-click a lane cell to increase its pattern number (wrapping across
+patterns), right-click to decrease it; lanes equal to the slot's primary
+pattern canonicalize back to `Primary` and `OFF` enters the cycle at pattern 0
+(forward) or the last pattern (backward). Lane edits are undoable. Click the
+order gutter or use the wheel for quick selection/jumps; footer buttons `+`,
+`-`, `N`, `P-`, `P+` add/remove orders, create a new pattern/order, and assign
+the previous/next pattern,
 so the persistent sidebar is free for the **INSTRUMENTS** list, **MIXER** and
 **INSPECTOR**. The sidebar mixer combines per-channel 0–200% volume readouts
 and draggable faders, Mute/Solo buttons, VU meters, and a footer **MSTR** strip
@@ -1556,7 +1575,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 291 tests: 162 library unit + 129 UI integration
+cargo test                 # 302 tests: 166 library unit + 136 UI integration
 cargo build --release
 ```
 

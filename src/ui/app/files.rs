@@ -86,6 +86,7 @@ impl App {
             entries: Vec::new(),
             selected: 0,
             scroll: 0,
+            filename_cursor: filename.chars().count(),
             filename,
             filename_focus: matches!(
                 mode,
@@ -316,6 +317,7 @@ impl App {
             } else {
                 state.mode = FileMode::OpenModule;
                 state.filename.clear();
+                state.filename_cursor = 0;
                 state.filename_focus = false;
                 state.selected = 0;
                 state.scroll = 0;
@@ -414,7 +416,7 @@ impl App {
                     self.file_enter_dir(entry.path);
                 } else {
                     if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                        state.filename = entry.name.clone();
+                        state.set_filename(entry.name.clone());
                         state.filename_focus = true;
                         state.error = None;
                     }
@@ -618,6 +620,8 @@ impl App {
                 self.selected_order = 0;
                 self.order_scroll = 0;
                 self.deck_order_scroll = 0;
+                self.deck_ch_scroll = 0;
+                self.deck_ch_drag = None;
                 self.side_instr_scroll = 0;
                 self.cursor_row = 0;
                 self.cursor_channel = 0;
@@ -800,7 +804,8 @@ impl App {
                     state.dir = parent.to_path_buf();
                     Self::refresh_file_entries(state);
                 }
-                state.filename = Self::sanitize_filename(&stem, "untitled", ".xm");
+                let fname = Self::sanitize_filename(&stem, "untitled", ".xm");
+                state.set_filename(fname);
             }
             self.set_status("Imported module: choose a file name to save it as XM");
             return;
@@ -862,6 +867,8 @@ impl App {
         self.selected_order = 0;
         self.order_scroll = 0;
         self.deck_order_scroll = 0;
+        self.deck_ch_scroll = 0;
+        self.deck_ch_drag = None;
         self.side_instr_scroll = 0;
         self.cursor_row = 0;
         self.cursor_channel = 0;

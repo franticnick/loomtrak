@@ -331,6 +331,32 @@ fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &m
             }
         }
     }
+    if let Some(drag) = app.instrument_drag {
+        if drag.active {
+            if let Some(src_lane) = lanes
+                .iter()
+                .position(|lane| matches!(lane, InstrumentLane::Instrument(i) if *i == drag.from))
+            {
+                if src_lane >= scroll && src_lane < scroll + visible {
+                    let sy = ly + (src_lane - scroll) as i32 * rh;
+                    f.rect(row_x, sy, row_w, rh, LCYAN);
+                }
+            }
+            if let Some(target) = drag.target {
+                if target.lane >= scroll && target.lane < scroll + visible {
+                    let ty = ly + (target.lane - scroll) as i32 * rh;
+                    f.rect(row_x, ty, row_w, rh, YELLOW);
+                }
+                let list_top = ly;
+                let list_bottom = ly + visible as i32 * rh;
+                if target.line_y >= list_top && target.line_y <= list_bottom {
+                    let yy = (target.line_y - 1).clamp(list_top, list_bottom - 2);
+                    f.hline(row_x, yy, row_w, YELLOW);
+                    f.hline(row_x, yy + 1, row_w, YELLOW);
+                }
+            }
+        }
+    }
     f.scrollbar_v(
         SIDEBAR_INSTRUMENTS_SCROLL_X,
         SIDEBAR_INSTRUMENTS_SCROLL_Y,

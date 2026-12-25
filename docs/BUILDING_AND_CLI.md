@@ -227,7 +227,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test               # 291 tests: 162 library unit + 129 UI integration
+cargo test               # 302 tests: 166 library unit + 136 UI integration
 cargo test --release
 cargo build --release
 ```

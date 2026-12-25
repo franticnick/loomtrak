@@ -540,9 +540,9 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         f.text(sx + 3, sy + 2, "SCOPE", DGRAY);
     }
 
-    // ---- Panel C left: deck order list ---------------------------------
-    let ox = 432;
-    let ow = 104;
+    // ---- Panel C: expanded deck ORDER lane matrix -----------------------
+    let ox = DECK_ORDER_X;
+    let ow = DECK_ORDER_W;
     f.panel(ox, DECK_Y, ow, DECK_H, "ORDER", YELLOW);
     let total = module.orders.len();
     let visible = DECK_ORDER_VISIBLE;
@@ -551,19 +551,36 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
     } else {
         None
     };
-    let mut scroll = app.deck_order_scroll.min(total.saturating_sub(visible));
-    let ensure = |s: &mut usize, idx: usize| {
-        if idx < *s {
-            *s = idx;
-        } else if idx >= *s + visible {
-            *s = idx + 1 - visible;
+    let scroll = deck_order_scroll_offset(
+        app.deck_order_scroll,
+        app.selected_order,
+        playing_order,
+        app.follow_playback,
+        total,
+    );
+    let row_x = DECK_ORDER_ROW_X;
+    let row_w = DECK_ORDER_ROW_W;
+    let total_ch = module.channels.max(1);
+    let visible_ch = DECK_ORDER_VISIBLE_CHANNELS;
+    let ch_scroll = app.deck_ch_scroll.min(total_ch.saturating_sub(visible_ch));
+    let cell_pitch = DECK_ORDER_CELL_W + DECK_ORDER_CELL_GAP;
+    // Channel header row aligned over the lane cells (so horizontal scrolling
+    // visibly shows which channel columns are on screen).
+    f.fill(
+        DECK_ORDER_ROW_X,
+        DECK_ORDER_HEADER_Y,
+        DECK_ORDER_ROW_W,
+        DECK_ORDER_ROW_H,
+        0x0A1424,
+    );
+    for vis_ch in 0..visible_ch {
+        let ch = ch_scroll + vis_ch;
+        if ch >= total_ch {
+            break;
         }
-    };
-    ensure(&mut scroll, app.selected_order.min(total.saturating_sub(1)));
-    if let Some(po) = playing_order {
-        if app.follow_playback {
-            ensure(&mut scroll, po);
-        }
+        let cx = DECK_ORDER_CELL_X + vis_ch as i32 * cell_pitch;
+        let label = format!("CH{:02}", ch + 1);
+        f.text_lim(cx, DECK_ORDER_HEADER_Y, &label, LBLUE, 4);
     }
     for i in 0..visible {
         let oi = scroll + i;
@@ -577,21 +594,56 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
             PLAY_BG
         } else if sel {
             CURSOR_BG
+        } else if i % 2 == 0 {
+            0x0A1628
         } else {
-            PANEL_BG
+            0x07101E
         };
-        f.fill(ox + 2, ry, ow - 12, DECK_ORDER_ROW_H, bg);
-        let pat = module.orders[oi];
-        let txt = format!("{:02X} P{:02X}", oi, pat);
-        f.text(ox + 5, ry, &txt, if play || sel { YELLOW } else { LGRAY });
+        f.fill(row_x, ry, row_w, DECK_ORDER_ROW_H, bg);
         if play {
-            f.text(ox + ow - 12, ry, "*", WHITE);
+            f.fill(row_x, ry, 2, DECK_ORDER_ROW_H, LRED);
+        } else if sel {
+            f.fill(row_x, ry, 2, DECK_ORDER_ROW_H, YELLOW);
+        }
+        f.text(
+            row_x + 6,
+            ry,
+            &format!("{:02X}", oi),
+            if play || sel { YELLOW } else { LGRAY },
+        );
+        let pat = module.orders[oi];
+        let primary_col = pattern_color(pat as usize);
+        for vis_ch in 0..visible_ch {
+            let ch = ch_scroll + vis_ch;
+            if ch >= total_ch {
+                break;
+            }
+            let cx = DECK_ORDER_CELL_X + vis_ch as i32 * cell_pitch;
+            let lane = module.lane_ref(oi, ch);
+            let (label, fg, tint, strength) = match lane {
+                LaneRef::Primary => (format!("P{:02X}", pat), primary_col, primary_col, 0.22),
+                LaneRef::Pattern(p) => {
+                    let pc = pattern_color(p as usize);
+                    (format!("*P{:02X}", p), pc, pc, 0.32)
+                }
+                LaneRef::Off => ("OFF".to_string(), LRED, LRED, 0.18),
+            };
+            f.fill(
+                cx,
+                ry,
+                DECK_ORDER_CELL_W,
+                DECK_ORDER_ROW_H,
+                mix_rgb(bg, tint, strength),
+            );
+            let text_w = label.chars().count() as i32 * 8;
+            let tx = cx + (DECK_ORDER_CELL_W - text_w) / 2;
+            f.text(tx, ry, &label, fg);
         }
         spot(
             spots,
-            ox + 2,
+            row_x,
             ry,
-            ow - 10,
+            DECK_ORDER_GUTTER_W,
             DECK_ORDER_ROW_H,
             Action::OrderSelect(oi),
         );
@@ -605,7 +657,18 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         visible,
         scroll,
     );
-    // Compact quick controls in the free strip under the 11 order rows.
+    if total_ch > visible_ch {
+        f.scrollbar_h(
+            DECK_ORDER_HSCROLL_X,
+            DECK_ORDER_HSCROLL_Y,
+            DECK_ORDER_HSCROLL_W,
+            DECK_ORDER_HSCROLL_H,
+            total_ch,
+            visible_ch,
+            ch_scroll,
+        );
+    }
+    // Compact quick controls in the free strip under the order rows.
     let ctrl_y = DECK_ORDER_CTRL_Y;
     let ctrl_h = DECK_ORDER_CTRL_H;
     let mut bx = ox + 2;
@@ -620,62 +683,10 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         spot(spots, bx, ctrl_y, w, ctrl_h, action);
         bx += w + 3;
     }
-
-    // ---- Panel C right: channels / VU ----------------------------------
-    let cx = 536;
-    let cw = MAIN_W - cx - 4;
-    let total_ch = module.channels.max(1);
-    let pages = total_ch.div_ceil(DECK_CH_VISIBLE).max(1);
-    let page = app.ch_page.min(pages - 1);
-    let first_ch = page * DECK_CH_VISIBLE;
-    let shown = (total_ch - first_ch).min(DECK_CH_VISIBLE);
-    let ch_title = if pages > 1 {
-        format!("CH {}-{}/{}", first_ch + 1, first_ch + shown, total_ch)
-    } else {
-        "CHANNELS".to_string()
-    };
-    f.panel(cx, DECK_Y, cw, DECK_H, &ch_title, YELLOW);
-    for slot in 0..shown {
-        let i = first_ch + slot;
-        let ry = DECK_CH_Y + slot as i32 * DECK_CH_ROW_H;
-        let muted = eng.is_muted_by_user(i);
-        let soloed = eng.solo.get(i).copied().unwrap_or(false);
-        if slot % 2 == 0 {
-            f.fill(cx + 2, ry, cw - 4, DECK_CH_ROW_H, 0x060C1C);
-        }
-        let num_col = if eng.mute.get(i).copied().unwrap_or(false) {
-            RED
-        } else if soloed {
-            YELLOW
-        } else {
-            LBLUE
-        };
-        f.text(cx + 4, ry, &format!("{:02}", i + 1), num_col);
-        let (ntxt, ncol) = if eng.playing && eng.channel_is_active(i) {
-            let n = eng.channel_note(i);
-            if n > 0 && n < NOTE_OFF {
-                (note_to_string(n), LGRAY)
-            } else {
-                ("...".into(), DGRAY)
-            }
-        } else {
-            ("...".into(), DGRAY)
-        };
-        f.text(cx + 20, ry, &ntxt, ncol);
-        let level = if eng.playing && !muted {
-            eng.vu_l[i].max(eng.vu_r[i])
-        } else {
-            0.0
-        };
-        f.vu_bar(cx + 48, ry + 1, cx + cw - 5, level, true);
-        spot(
-            spots,
-            cx + 2,
-            ry,
-            cw - 4,
-            DECK_CH_ROW_H,
-            Action::ChannelMute(i),
-        );
+    let edit_hint = "click = edit";
+    let ehx = ox + ow - 4 - edit_hint.chars().count() as i32 * 8;
+    if ehx > bx + 4 {
+        f.text(ehx, ctrl_y + 1, edit_hint, 0x4C6C8C);
     }
 }
 
@@ -839,7 +850,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
         Screen::Arranger => "Enter pick  Del prim  O off  Ins +slot  U new pat  Ctrl+Del -slot",
         Screen::Jam => "Space play/stop  Enter launch  Click=queue  Shift+click=now",
         Screen::Grid => {
-            "Click=step  Play=grid  F6=full pattern  I=pick  Ins=+col  Del=-last  Pg=page"
+            "Space play  Enter paint  Click=step  Play=grid  F6=full pattern  I=pick  Ins=+col  Del=-last  Pg=page"
         }
         Screen::Help => "F2/F3 editors  F12 Orders  F9 Open  F10 Save  F11 Export",
         Screen::Tutorial => "Left/Right lessons  Enter next  Esc exit  Ctrl+T tour",

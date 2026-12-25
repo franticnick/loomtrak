@@ -156,6 +156,68 @@ pub fn pat_channel_thumb(scroll_channel: usize, total_channels: usize) -> (i32, 
     (PAT_CH_TRACK_X + pos, thumb_w)
 }
 
+/// Top-deck ORDER vertical scroll offset (shared by renderer and hit-testing).
+pub fn deck_order_scroll_offset(
+    offset: usize,
+    selected: usize,
+    playing: Option<usize>,
+    follow: bool,
+    total: usize,
+) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    let visible = DECK_ORDER_VISIBLE;
+    let max_scroll = total.saturating_sub(visible);
+    let mut s = offset.min(max_scroll);
+    if selected < s {
+        s = selected;
+    } else if selected >= s + visible {
+        s = selected + 1 - visible;
+    }
+    if follow {
+        if let Some(po) = playing {
+            if po < s {
+                s = po;
+            } else if po >= s + visible {
+                s = po + 1 - visible;
+            }
+        }
+    }
+    s.min(max_scroll)
+}
+
+/// Horizontal scrollbar thumb `(x, width)` matching `Frame::scrollbar_h`.
+pub fn hscroll_thumb(x: i32, w: i32, total: usize, visible: usize, offset: usize) -> (i32, i32) {
+    let track = (w - 2).max(1) as f32;
+    let max_off = total.saturating_sub(visible);
+    if total == 0 || max_off == 0 {
+        return (x + 1, (w - 2).max(1));
+    }
+    let thumb_w = (((visible as f32 / total as f32) * track).max(8.0) as i32).min(w - 2);
+    let pos = (offset.min(max_off) as f32 / max_off as f32) * (track - thumb_w as f32);
+    (x + 1 + pos as i32, thumb_w)
+}
+
+/// Resolve a horizontal thumb left edge back into a scroll offset.
+pub fn hscroll_offset_for_thumb(
+    x: i32,
+    w: i32,
+    total: usize,
+    visible: usize,
+    thumb_x: i32,
+) -> usize {
+    let track = (w - 2).max(1) as f32;
+    let max_off = total.saturating_sub(visible);
+    if total == 0 || max_off == 0 {
+        return 0;
+    }
+    let thumb_w = (((visible as f32 / total as f32) * track).max(8.0) as i32).min(w - 2);
+    let span = (track - thumb_w as f32).max(1.0);
+    let rel = (thumb_x - (x + 1)) as f32;
+    ((rel.clamp(0.0, span) / span) * max_off as f32).round() as usize
+}
+
 /// Resolve a thumb left-edge x coordinate into a channel scroll offset.
 pub fn pat_channel_from_thumb_x(thumb_x: i32, total_channels: usize) -> usize {
     let max_scroll = total_channels.saturating_sub(PAT_VISIBLE_CHANNELS);
@@ -363,17 +425,31 @@ pub const WAVE_BODY_Y: i32 = WAVE_Y + WAVE_LOOP_LANE_H + WAVE_SEL_LANE_H;
 pub const WAVE_BODY_H: i32 = WAVE_H - WAVE_LOOP_LANE_H - WAVE_SEL_LANE_H;
 pub const WAVE_CTRL_Y: i32 = 298;
 
-// Top-deck order list.
-pub const DECK_ORDER_X: i32 = 436;
-pub const DECK_ORDER_Y: i32 = 28;
+// Top-deck order list (expanded across the old channels-panel space; its
+// rows show a compact Song Arranger lane matrix over all channels).
+pub const DECK_ORDER_X: i32 = 432;
+pub const DECK_ORDER_HEADER_Y: i32 = 25;
+pub const DECK_ORDER_Y: i32 = 34;
+pub const DECK_ORDER_W: i32 = MAIN_W - DECK_ORDER_X - 4;
 pub const DECK_ORDER_ROW_H: i32 = 8;
-pub const DECK_ORDER_VISIBLE: usize = 11;
-pub const DECK_ORDER_CTRL_Y: i32 = DECK_ORDER_Y + DECK_ORDER_VISIBLE as i32 * DECK_ORDER_ROW_H;
+pub const DECK_ORDER_VISIBLE: usize = 9;
+pub const DECK_ORDER_ROW_X: i32 = DECK_ORDER_X + 2;
+pub const DECK_ORDER_GUTTER_W: i32 = 22;
+pub const DECK_ORDER_CELL_X: i32 = DECK_ORDER_ROW_X + DECK_ORDER_GUTTER_W;
+pub const DECK_ORDER_CELL_W: i32 = 32;
+pub const DECK_ORDER_CELL_GAP: i32 = 2;
+pub const DECK_ORDER_ROW_W: i32 = DECK_ORDER_SCROLL_X - 2 - DECK_ORDER_ROW_X;
+pub const DECK_ORDER_GRID_W: i32 = DECK_ORDER_ROW_X + DECK_ORDER_ROW_W - 2 - DECK_ORDER_CELL_X;
+pub const DECK_ORDER_VISIBLE_CHANNELS: usize = ((DECK_ORDER_GRID_W + DECK_ORDER_CELL_GAP)
+    / (DECK_ORDER_CELL_W + DECK_ORDER_CELL_GAP))
+    as usize;
+pub const DECK_ORDER_HSCROLL_X: i32 = DECK_ORDER_CELL_X;
+pub const DECK_ORDER_HSCROLL_Y: i32 =
+    DECK_ORDER_Y + DECK_ORDER_VISIBLE as i32 * DECK_ORDER_ROW_H + 1;
+pub const DECK_ORDER_HSCROLL_W: i32 = DECK_ORDER_GRID_W;
+pub const DECK_ORDER_HSCROLL_H: i32 = 8;
+pub const DECK_ORDER_CTRL_Y: i32 = DECK_ORDER_HSCROLL_Y + DECK_ORDER_HSCROLL_H + 1;
 pub const DECK_ORDER_CTRL_H: i32 = 10;
-pub const DECK_CH_X: i32 = 537;
-pub const DECK_CH_Y: i32 = 28;
-pub const DECK_CH_ROW_H: i32 = 9;
-pub const DECK_CH_VISIBLE: usize = 10;
 
 // Orders screen list.
 pub const ORDERS_LIST_X: i32 = 4;
@@ -580,7 +656,7 @@ pub const PATTERN_ROWS_SCROLL_X: i32 = MAIN_W - 8;
 pub const PATTERN_ROWS_SCROLL_W: i32 = 8;
 pub const PATTERN_ROWS_SCROLL_H: i32 = PAT_VISIBLE_ROWS as i32 * PAT_ROW_H;
 
-pub const DECK_ORDER_SCROLL_X: i32 = DECK_ORDER_X + 104 - 9;
+pub const DECK_ORDER_SCROLL_X: i32 = DECK_ORDER_X + DECK_ORDER_W - 11;
 pub const DECK_ORDER_SCROLL_Y: i32 = DECK_ORDER_Y;
 pub const DECK_ORDER_SCROLL_W: i32 = 7;
 pub const DECK_ORDER_SCROLL_H: i32 = DECK_ORDER_VISIBLE as i32 * DECK_ORDER_ROW_H;

@@ -22,8 +22,12 @@ impl App {
         }
         match action {
             Action::Tab(s) => {
+                let leaving_grid = self.screen == Screen::Grid && s != Screen::Grid;
                 if s != self.screen {
                     self.stop_preview_if_active();
+                    if leaving_grid {
+                        self.stop_grid_preview_if_active();
+                    }
                 }
                 self.screen = s;
                 self.num_edit = None;
@@ -44,7 +48,7 @@ impl App {
                 self.grid_paint_drag = false;
                 self.grid_paint_last = None;
                 self.grid_paint_before = None;
-                if self.screen == Screen::Grid && s != Screen::Grid {
+                if leaving_grid {
                     self.grid_setup_mode = false;
                 }
                 self.map_drag_active = false;
@@ -752,6 +756,7 @@ impl App {
             Action::FileFocusFilename => {
                 if let Some(Dialog::File(state)) = self.dialog.as_mut() {
                     state.filename_focus = true;
+                    state.clamp_filename_cursor();
                     state.error = None;
                 }
             }

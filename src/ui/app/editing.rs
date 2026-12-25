@@ -322,6 +322,20 @@ impl App {
             && !eng.row_preview_active()
     }
 
+    /// Stop the GRID-only page preview when leaving the GRID screen so it
+    /// cannot keep looping one page as Pattern/other transport playback.
+    pub(crate) fn stop_grid_preview_if_active(&mut self) -> bool {
+        let active = {
+            let eng = self.lock();
+            eng.playing && eng.preview_grid_only
+        };
+        if !active {
+            return false;
+        }
+        self.execute_action(Action::Stop);
+        true
+    }
+
     /// Stop the active selection-block preview loop, if one owns playback.
     fn stop_selection_preview_loop_if_active(&mut self) -> bool {
         if !self.selection_preview_loop_active() {

@@ -842,10 +842,10 @@ pub fn fraction_chip_label(field: FxField, value: u8, max: u8) -> String {
 pub const MODAL_W: i32 = 880;
 pub const MODAL_H: i32 = 448;
 pub const LIST_COLS: usize = 2;
-pub const LIST_ROWS: usize = 19;
+pub const LIST_ROWS: usize = 20;
 pub const ITEM_W: i32 = 164;
 pub const ITEM_H: i32 = 15;
-pub const ITEM_STEP: i32 = 18;
+pub const ITEM_STEP: i32 = 17;
 
 pub fn modal_origin() -> (i32, i32) {
     (
@@ -950,6 +950,39 @@ mod tests {
         assert!(def_index("EE").is_some());
         assert!(def_index("X2").is_some());
         assert_eq!(defs()[def_index("C").unwrap()].name, "Set Volume");
+    }
+
+    #[test]
+    fn effect_catalog_items_fit_inside_list_panel() {
+        let defs = defs();
+        assert!(
+            defs.len() <= LIST_COLS * LIST_ROWS,
+            "{} effects do not fit in {LIST_COLS} x {LIST_ROWS}",
+            defs.len()
+        );
+        let (mx, my) = modal_origin();
+        let (px0, py0) = (mx + 8, my + 22);
+        let (px1, py1) = (px0 + 348, py0 + 356);
+        for idx in 0..defs.len() {
+            let (ix, iy, iw, ih) = item_rect(idx);
+            assert!(
+                idx / LIST_ROWS < LIST_COLS,
+                "{} spills into a third column",
+                defs[idx].code
+            );
+            assert!(
+                ix >= px0 && ix + iw <= px1,
+                "{} spills horizontally: {ix}..{} outside {px0}..{px1}",
+                defs[idx].code,
+                ix + iw
+            );
+            assert!(
+                iy >= py0 && iy + ih <= py1,
+                "{} spills vertically: {iy}..{} outside {py0}..{py1}",
+                defs[idx].code,
+                iy + ih
+            );
+        }
     }
 
     #[test]

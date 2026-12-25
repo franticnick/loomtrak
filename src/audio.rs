@@ -16,18 +16,19 @@ pub struct AudioOutput {
     pub device_name: String,
 }
 
-/// Build stream configs to try in order: a balanced fixed buffer first
-/// (1024 frames ≈ 23 ms, then 512 frames ≈ 11 ms, clamped to the device's
-/// advertised range), falling back to the platform default buffer.
+/// Build stream configs to try in order: a spacious fixed buffer first
+/// (2048 frames ≈ 46 ms, then 1024 ≈ 23 ms and 512 ≈ 11 ms, clamped to the
+/// device's advertised range), falling back to the platform default buffer.
 ///
-/// CPAL's ALSA backend splits a fixed buffer into four periods, so 1024 gives
-/// a 256-frame period (≈ 5.8 ms at 44.1 kHz) instead of a tiny period that
-/// makes the callback easy to starve under CPU load.
+/// CPAL's ALSA backend splits a fixed buffer into four periods, so 2048 gives
+/// a 512-frame period (≈ 11.6 ms at 44.1 kHz). Dense live SID playback (and
+/// UI rendering contending for the engine mutex) can otherwise starve the
+/// 256-frame period of a 1024-frame buffer and produce ALSA underruns.
 fn preferred_configs(supported: &SupportedStreamConfig) -> Vec<StreamConfig> {
     let base: StreamConfig = supported.config();
     let mut configs = Vec::new();
     if let SupportedBufferSize::Range { min, max } = *supported.buffer_size() {
-        for preferred in [1024u32, 512u32] {
+        for preferred in [2048u32, 1024u32, 512u32] {
             let frames = preferred.clamp(min, max);
             if frames == 0 {
                 continue;
@@ -55,10 +56,10 @@ fn audio_err(err: cpal::StreamError) {
 /// Open the default output device and stream the engine in real time.
 ///
 /// The engine's mix rate is updated to the device sample rate before the
-/// stream starts. A balanced fixed buffer (~23 ms) is requested first so the
-/// callback has enough slack to survive UI work and CPU contention while
-/// keeping keyboard auditioning responsive; if the backend rejects it, a
-/// 512-frame buffer and then the default buffer are tried automatically.
+/// stream starts. A spacious fixed buffer (~46 ms) is requested first so the
+/// callback has enough slack to survive dense live SID synthesis, UI work and
+/// CPU contention; if the backend rejects it, 1024- and 512-frame buffers and
+/// then the default buffer are tried automatically.
 pub fn start_audio(engine: Arc<Mutex<Engine>>) -> Result<AudioOutput, String> {
     let host = cpal::default_host();
     let device = host
@@ -259,10 +260,11 @@ mod tests {
             min: 32,
             max: 4096,
         }));
-        assert_eq!(configs.len(), 3);
-        assert_eq!(configs[0].buffer_size, BufferSize::Fixed(1024));
-        assert_eq!(configs[1].buffer_size, BufferSize::Fixed(512));
-        assert_eq!(configs[2].buffer_size, BufferSize::Default);
+        assert_eq!(configs.len(), 4);
+        assert_eq!(configs[0].buffer_size, BufferSize::Fixed(2048));
+        assert_eq!(configs[1].buffer_size, BufferSize::Fixed(1024));
+        assert_eq!(configs[2].buffer_size, BufferSize::Fixed(512));
+        assert_eq!(configs[3].buffer_size, BufferSize::Default);
 
         // Clamp to the device range and avoid duplicate attempts.
         let configs = preferred_configs(&fake_supported(SupportedBufferSize::Range {

@@ -60,6 +60,20 @@ fn click_spot(app: &mut App, action: Action) -> bool {
     false
 }
 
+fn action_rect(app: &mut App, action: Action) -> (i32, i32, i32, i32) {
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(app, &eng)
+    };
+    app.hotspots = spots;
+    let h = app
+        .hotspots
+        .iter()
+        .find(|h| h.action == action)
+        .unwrap_or_else(|| panic!("missing hotspot {action:?}"));
+    (h.x, h.y, h.w, h.h)
+}
+
 fn grid_cell_center(app: &App, col: usize, row: usize) -> (i32, i32) {
     let (_, spots) = {
         let eng = app.lock();
@@ -329,10 +343,10 @@ fn transport_hotspots_and_tabs() {
         let eng = app.lock();
         assert!(!eng.playing);
     }
-    // Channel mute via clicking the channels deck row.
-    assert!(click_spot(&mut app, Action::ChannelMute(2)));
+    // Channel mute via clicking the sidebar mixer M button.
+    assert!(click_spot(&mut app, Action::MixerMute(2)));
     assert!(app.lock().mute[2]);
-    assert!(click_spot(&mut app, Action::ChannelMute(2)));
+    assert!(click_spot(&mut app, Action::MixerMute(2)));
     assert!(!app.lock().mute[2]);
     // Play pattern mode.
     assert!(click_spot(&mut app, Action::PlayPattern));
@@ -402,11 +416,11 @@ fn instrument_selector_and_keyboard_helpers() {
     assert_eq!(app.screen, Screen::Orders);
     app.handle_keys(&[Key::F2], false, false);
     assert_eq!(app.screen, Screen::Pattern);
-    // Shift+F5 remains a GRID alias without starting playback; plain F5 plays.
+    // Shift+F5 no longer opens GRID; it acts like plain F5 playback.
     app.handle_keys(&[Key::F5], true, false);
-    assert_eq!(app.screen, Screen::Grid);
-    assert!(!app.lock().playing);
-    app.handle_keys(&[Key::F2], false, false);
+    assert_eq!(app.screen, Screen::Pattern);
+    assert!(app.lock().playing);
+    app.execute_action(Action::Stop);
     app.handle_keys(&[Key::F4], false, false);
     assert_eq!(app.screen, Screen::Grid);
     app.handle_keys(&[Key::F2], false, false);
@@ -1548,6 +1562,93 @@ fn drag_scrollbar_down_up(app: &mut App, x: i32, y_start: i32, y_end: i32) {
 }
 
 #[test]
+fn save_dialog_arrow_keys_move_filename_cursor() {
+    let dir = temp_dir("save_cursor");
+    let mut app = make_app(build_demo_song());
+    app.last_dir = dir;
+    app.lock().module.name = "Tiny Test".into();
+    app.handle_keys(&[Key::F10], false, false);
+    let (name, cursor) = match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert!(st.filename_focus);
+            (st.filename.clone(), st.filename_cursor)
+        }
+        other => panic!("expected save dialog, got {other:?}"),
+    };
+    assert_eq!(name, "Tiny_Test.xm");
+    assert_eq!(cursor, name.chars().count());
+
+    // Left arrows move the cursor back; typing inserts at the cursor.
+    app.handle_keys(&[Key::Left], false, false);
+    app.handle_keys(&[Key::Left], false, false);
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("save dialog closed");
+        };
+        assert_eq!(st.filename_cursor, 10);
+    }
+    app.handle_keys(&[Key::Key9], false, false);
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("save dialog closed");
+        };
+        assert_eq!(st.filename, "Tiny_Test.9xm");
+        assert_eq!(st.filename_cursor, 11);
+    }
+
+    // Home/End jump; Delete removes at cursor, Backspace removes before.
+    app.handle_keys(&[Key::Home], false, false);
+    app.handle_keys(&[Key::Delete], false, false);
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("save dialog closed");
+        };
+        assert_eq!(st.filename, "iny_Test.9xm");
+        assert_eq!(st.filename_cursor, 0);
+    }
+    app.handle_keys(&[Key::End], false, false);
+    app.handle_keys(&[Key::Backspace], false, false);
+    {
+        let Some(Dialog::File(st)) = app.dialog.as_ref() else {
+            panic!("save dialog closed");
+        };
+        assert_eq!(st.filename, "iny_Test.9x");
+        assert_eq!(st.filename_cursor, st.filename.chars().count());
+    }
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(
+        match &app.dialog {
+            Some(Dialog::File(st)) => st.filename_cursor,
+            _ => panic!("save dialog closed"),
+        },
+        10
+    );
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(
+        match &app.dialog {
+            Some(Dialog::File(st)) => st.filename_cursor,
+            _ => panic!("save dialog closed"),
+        },
+        11
+    );
+
+    // Long names keep the cursor visible while rendering at any position.
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.set_filename(format!("{}.xm", "a".repeat(60)));
+        st.filename_cursor_home();
+    }
+    for _ in 0..60 {
+        app.handle_keys(&[Key::Right], false, false);
+    }
+    let _ = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
 fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
     // ---- File dialog list scrollbar ------------------------------------
     let mut app = make_app(Module::new(4));
@@ -1565,6 +1666,7 @@ fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
         selected: 0,
         scroll: 0,
         filename: String::new(),
+        filename_cursor: 0,
         filename_focus: false,
         error: None,
         marked: Vec::new(),
@@ -1781,7 +1883,7 @@ fn sidebar_instruments_mixer_and_inspector_are_interactive() {
     assert!(app
         .hotspots
         .iter()
-        .any(|h| h.action == Action::OrderSelect(2) && h.x >= 432 && h.x < 536));
+        .any(|h| h.action == Action::OrderSelect(2) && h.x >= 432 && h.x < 682));
     assert!(!app
         .hotspots
         .iter()
@@ -1833,7 +1935,7 @@ fn sidebar_instruments_mixer_and_inspector_are_interactive() {
         .iter()
         .any(|h| matches!(h.action, Action::InstrumentSelect(idx) if idx == 59) && h.x >= 640));
 
-    // Mixer sidebar pages channels with the wheel and shares ch_page with deck.
+    // Mixer sidebar pages channels with the wheel.
     assert_eq!(app.ch_page, 0);
     app.handle_mouse(700, 220, false, false, Some((0.0, -1.0)));
     assert_eq!(app.ch_page, 1);
@@ -2497,11 +2599,16 @@ fn ft4_load_mod(path: &std::path::Path) -> Module {
 }
 
 #[test]
-fn channel_pager_and_engine_badge_hotspots() {
+fn engine_badge_and_expanded_deck_order_panel() {
     let mut m = build_demo_song();
     m.channels = 26;
     for pat in &mut m.patterns {
         pat.resize_channels(26, 7);
+    }
+    // Exercise the read-only MATRIX lane summary on order 0 (including token
+    // packing/overflow when many channels have overrides).
+    for ch in 0..m.channels {
+        m.set_lane_ref(0, ch, LaneRef::Off);
     }
     let mut app = make_app(m);
     // Top-bar engine badge toggles XM linear <-> ProTracker Amiga.
@@ -2511,31 +2618,125 @@ fn channel_pager_and_engine_badge_hotspots() {
     assert!(click_spot(&mut app, Action::ToggleLinear));
     assert!(app.lock().module.linear());
 
-    // Page 0 exposes channels 0..9; wheel over the channel panel pages to 1.
-    let (_, spots) = {
-        let eng = app.lock();
-        render::render(&app, &eng)
-    };
-    assert!(spots.iter().any(|h| h.action == Action::ChannelMute(9)));
-    assert!(!spots.iter().any(|h| h.action == Action::ChannelMute(10)));
-    app.hotspots = spots;
-    app.handle_mouse(560, 60, false, false, Some((0.0, -1.0)));
-    assert_eq!(app.ch_page, 1);
+    // The deck CHANNELS panel is gone: the expanded ORDER panel stretches
+    // across the freed space and exposes clickable order rows there instead.
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
     app.hotspots = spots;
-    assert!(app
-        .hotspots
-        .iter()
-        .any(|h| h.action == Action::ChannelMute(10)));
     assert!(!app
         .hotspots
         .iter()
-        .any(|h| h.action == Action::ChannelMute(0)));
-    assert!(click_spot(&mut app, Action::ChannelMute(11)));
-    assert!(app.lock().mute[11]);
+        .any(|h| matches!(h.action, Action::ChannelMute(_))));
+    assert!(app
+        .hotspots
+        .iter()
+        .any(|h| h.action == Action::OrderSelect(0) && h.x >= 432 && h.x < 682));
+    // Wheel over the expanded ORDER area steps orders, not channel pages.
+    app.selected_order = 0;
+    app.select_order(0);
+    app.handle_mouse(560, 60, false, false, Some((0.0, -1.0)));
+    assert_eq!(app.ch_page, 0);
+    assert_eq!(app.selected_order, 1);
+}
+
+#[test]
+fn deck_order_lane_matrix_edits_patterns_and_scrolls_channels() {
+    use loomtrak::ui::layout::{
+        hscroll_thumb, DECK_ORDER_CELL_GAP, DECK_ORDER_CELL_W, DECK_ORDER_CELL_X,
+        DECK_ORDER_HSCROLL_W, DECK_ORDER_HSCROLL_X, DECK_ORDER_HSCROLL_Y, DECK_ORDER_ROW_H,
+        DECK_ORDER_VISIBLE_CHANNELS, DECK_ORDER_Y,
+    };
+    let mut m = build_demo_song();
+    let old_ch = m.channels;
+    m.channels = 12;
+    for pat in &mut m.patterns {
+        pat.resize_channels(12, old_ch);
+    }
+    let mut app = make_app(m);
+    let cell_xy = |col: usize, row: usize| -> (i32, i32) {
+        let pitch = DECK_ORDER_CELL_W + DECK_ORDER_CELL_GAP;
+        (
+            DECK_ORDER_CELL_X + col as i32 * pitch + DECK_ORDER_CELL_W / 2,
+            DECK_ORDER_Y + row as i32 * DECK_ORDER_ROW_H + DECK_ORDER_ROW_H / 2,
+        )
+    };
+    let left_click = |app: &mut App, x: i32, y: i32| {
+        app.handle_mouse(x, y, true, false, None);
+        app.handle_mouse(x, y, false, false, None);
+    };
+    let right_click = |app: &mut App, x: i32, y: i32| {
+        app.handle_mouse_right(x, y, true);
+        app.handle_mouse_right(x, y, false);
+    };
+
+    // Order 0 uses primary pattern P00. Left click increments to P01, right
+    // click decrements back to the primary (canonical Primary), then wraps to
+    // P03 backwards, and left click wraps forward to Primary again.
+    let (x0, y0) = cell_xy(0, 0);
+    left_click(&mut app, x0, y0);
+    assert_eq!(app.lock().module.lane_ref(0, 0), LaneRef::Pattern(1));
+    assert_eq!(app.selected_order, 0);
+    assert_eq!(app.cursor_channel, 0);
+    right_click(&mut app, x0, y0);
+    assert_eq!(app.lock().module.lane_ref(0, 0), LaneRef::Primary);
+    right_click(&mut app, x0, y0);
+    assert_eq!(app.lock().module.lane_ref(0, 0), LaneRef::Pattern(3));
+    left_click(&mut app, x0, y0);
+    assert_eq!(app.lock().module.lane_ref(0, 0), LaneRef::Primary);
+
+    // OFF enters the pattern cycle: left -> P00 (primary), right -> P03.
+    app.set_arranger_lane(0, 1, LaneRef::Off);
+    let (x1, y1) = cell_xy(1, 0);
+    left_click(&mut app, x1, y1);
+    assert_eq!(app.lock().module.lane_ref(0, 1), LaneRef::Primary);
+    app.set_arranger_lane(0, 1, LaneRef::Off);
+    right_click(&mut app, x1, y1);
+    assert_eq!(app.lock().module.lane_ref(0, 1), LaneRef::Pattern(3));
+
+    // Clicking a cell in another order selects that order and channel; order 1
+    // primary is P01 -> left click gives P02 (override).
+    let (x2, y2) = cell_xy(2, 1);
+    left_click(&mut app, x2, y2);
+    assert_eq!(app.selected_order, 1);
+    assert_eq!(app.cursor_channel, 2);
+    assert_eq!(app.lock().module.lane_ref(1, 2), LaneRef::Pattern(2));
+
+    // Horizontal scrollbar: 12 channels > 6 visible. Click the track near its
+    // right end to scroll; the leftmost visible cell now edits the scrolled
+    // channel, not channel 0.
+    assert_eq!(DECK_ORDER_VISIBLE_CHANNELS, 6);
+    let vis = DECK_ORDER_VISIBLE_CHANNELS;
+    let track_y = DECK_ORDER_HSCROLL_Y + 3;
+    let right_end = DECK_ORDER_HSCROLL_X + DECK_ORDER_HSCROLL_W - 3;
+    left_click(&mut app, right_end, track_y);
+    assert!(app.deck_ch_scroll > 0);
+    let scrolled = app.deck_ch_scroll;
+    assert_eq!(scrolled, 12 - vis);
+    app.select_order(0);
+    let (x0, y0) = cell_xy(0, 0);
+    left_click(&mut app, x0, y0);
+    assert_eq!(app.lock().module.lane_ref(0, 0), LaneRef::Primary);
+    assert_eq!(app.lock().module.lane_ref(0, scrolled), LaneRef::Pattern(1));
+
+    // Drag the horizontal thumb back to the left end.
+    let (tx, tw) = hscroll_thumb(
+        DECK_ORDER_HSCROLL_X,
+        DECK_ORDER_HSCROLL_W,
+        12,
+        vis,
+        scrolled,
+    );
+    let thumb_y = DECK_ORDER_HSCROLL_Y + 2;
+    app.handle_mouse(tx + tw / 2, thumb_y, true, false, None);
+    app.handle_mouse(DECK_ORDER_HSCROLL_X + 1, thumb_y, true, false, None);
+    app.handle_mouse(DECK_ORDER_HSCROLL_X + 1, thumb_y, false, false, None);
+    assert_eq!(app.deck_ch_scroll, 0);
+
+    // Lane edits are undoable like MATRIX lane changes.
+    app.handle_keys(&[Key::Z], false, true);
+    assert_eq!(app.lock().module.lane_ref(0, scrolled), LaneRef::Primary);
 }
 
 #[test]
@@ -8614,18 +8815,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0x4157_bcab_24f1_87dd),
-        ("instrument", 0x6543_19f3_4840_a09e),
-        ("sample", 0xb9ae_de0c_91e0_fddf),
-        ("orders", 0xb24a_df76_8f41_b6c0),
-        ("arranger", 0xd3b1_014b_bab0_383d),
-        ("jam", 0x15e0_6788_833a_aff9),
-        ("help", 0x89b4_cfa3_d042_5735),
-        ("tutorial", 0x56b3_9d4f_ff8b_ae33),
-        ("visualizer", 0x112b_db70_cce4_c88d),
-        ("dialog_song_info", 0x597b_6159_0943_a6ee),
-        ("dialog_import_notes", 0x51d3_826f_c033_8894),
-        ("context_help_pattern", 0x5ee6_0164_f86b_3fda),
+        ("pattern", 0x4431_c25b_070f_dae2),
+        ("instrument", 0x7128_45b6_0435_8e6d),
+        ("sample", 0xec39_5980_1d1d_131c),
+        ("orders", 0xa815_dd19_85a8_9bb3),
+        ("arranger", 0xba56_9e60_113a_e156),
+        ("jam", 0x62b0_81eb_a2a4_3922),
+        ("help", 0xf8b5_0b3e_b9c4_ca36),
+        ("tutorial", 0x829a_bbcd_416d_b2e0),
+        ("visualizer", 0x7e90_c452_7538_e6f2),
+        ("dialog_song_info", 0x24ea_712c_0d66_9d79),
+        ("dialog_import_notes", 0x863e_e8fb_640e_b311),
+        ("context_help_pattern", 0xedc5_b0cd_d6b3_3efd),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -9842,7 +10043,7 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     assert_eq!(app.grid_col, 1);
     app.handle_keys(&[Key::Down], false, false);
     assert_eq!(app.grid_row, 1);
-    app.handle_keys(&[Key::Space], false, false);
+    app.handle_keys(&[Key::Enter], false, false);
     {
         let eng = app.lock();
         let cell = eng.module.patterns[0].get(1, 9, 13);
@@ -9864,6 +10065,359 @@ fn grid_creates_from_instrument_group_edits_steps_rows_pages_and_instruments() {
     app.grid_scroll_columns(-1);
     assert_eq!(app.grid_col_scroll, 1);
     assert_eq!(app.grid_col, 10);
+}
+
+#[test]
+fn space_on_grid_plays_and_pauses_page_preview_without_painting() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    app.grid_col = 0;
+    app.grid_row = 0;
+    let before = app.lock().module.patterns[0].cells.clone();
+
+    // Space starts the GRID page preview (like F5) and never toggles the step.
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((0, 16)));
+    }
+    assert_eq!(app.lock().module.patterns[0].cells, before);
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(
+            eng.playing && eng.paused,
+            "second Space pauses the GRID preview"
+        );
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(
+            eng.playing && !eng.paused && eng.preview_grid_only,
+            "third Space resumes the GRID preview"
+        );
+    }
+    app.execute_action(Action::Stop);
+    assert_eq!(app.lock().module.patterns[0].cells, before);
+
+    // Enter still paints/clears the cursor step.
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        let ch = m.grids[0].channel_for_column(0);
+        let cell = m.patterns[0].get(0, ch, m.channels);
+        assert_eq!(cell.note, loomtrak::grid::GRID_NOTE);
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.lock().module.patterns[0].cells, before);
+}
+
+#[test]
+fn leaving_grid_preview_returns_pattern_f5_to_whole_song() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, Some((0, 16)));
+    }
+
+    // Suppress the page preview with Space (pause), then switch to Pattern:
+    // switching away from GRID must end the grid-only page loop.
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().paused);
+    app.handle_keys(&[Key::F2], false, false);
+    assert_eq!(app.screen, Screen::Pattern);
+    {
+        let eng = app.lock();
+        assert!(!eng.playing, "leaving GRID stops its page preview");
+        assert!(!eng.paused);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, None);
+        assert_eq!(eng.preview_grid_channels, None);
+    }
+
+    // Pattern Space/F5 now starts whole-song playback, not a page loop.
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, None);
+        assert_eq!(eng.preview_channels, None);
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().paused);
+    app.handle_keys(&[Key::F8], false, false);
+    app.handle_keys(&[Key::F5], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert_eq!(eng.loop_rows, None);
+        assert!(!eng.preview_grid_only);
+    }
+    app.execute_action(Action::Stop);
+
+    // Clicking the Pattern tab (Action::Tab) also stops an active GRID
+    // preview instead of carrying the page loop into Pattern.
+    app.screen = Screen::Grid;
+    app.handle_keys(&[Key::F5], false, false);
+    assert!(app.lock().preview_grid_only);
+    app.execute_action(Action::Tab(Screen::Pattern));
+    {
+        let eng = app.lock();
+        assert!(!eng.playing);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.loop_rows, None);
+    }
+}
+
+#[test]
+fn space_after_creating_second_grid_previews_the_new_grid() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    assert_eq!(app.grid_index, 0);
+
+    // Start then pause the first GRID's page preview with Space.
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.preview_grid_only);
+        assert_eq!(eng.preview_grid_channels, Some((8, 12)));
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused);
+        assert_eq!(eng.preview_grid_channels, Some((8, 12)));
+    }
+
+    // Open setup and create a second GRID from SYNTH (appends CH13-15).
+    assert!(click_spot(&mut app, Action::GridSetupOpen));
+    assert!(click_spot(&mut app, Action::GridCreateGroup(1)));
+    assert!(!app.grid_setup_mode);
+    assert_eq!(app.grid_index, 1);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.grids.len(), 2);
+        assert_eq!(eng.module.grids[1].name, "SYNTH");
+        assert_eq!(eng.module.grids[1].base_channel, 12);
+        assert!(
+            !eng.playing && !eng.paused,
+            "creating a new GRID stops the old GRID page preview"
+        );
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.preview_grid_channels, None);
+        assert_eq!(eng.loop_rows, None);
+    }
+
+    // Space now previews the new GRID, not the previous one.
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.preview_grid_channels, Some((12, 15)));
+        assert_eq!(eng.loop_rows, Some((0, 16)));
+    }
+
+    // Switching active GRID also ends the old GRID's preview.
+    app.handle_keys(&[Key::Tab], true, false);
+    assert_eq!(app.grid_index, 0);
+    {
+        let eng = app.lock();
+        assert!(!eng.playing);
+        assert!(!eng.preview_grid_only);
+        assert_eq!(eng.preview_grid_channels, None);
+    }
+}
+
+#[test]
+fn sidebar_instrument_drag_moves_between_groups_and_remaps_refs() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0))); // DRUMS I01-I04
+
+    // New ungrouped instrument at slot I0A (index 9), referenced by a pattern
+    // cell, to drag into the DRUMS group.
+    app.new_instrument();
+    assert_eq!(app.selected_instrument, 10);
+    app.lock().module.instruments[9].name = "Lead".into();
+    {
+        let mut eng = app.lock();
+        let chs = eng.module.channels;
+        eng.module.patterns[0].set(
+            0,
+            0,
+            chs,
+            Cell {
+                note: 49,
+                instrument: 10,
+                ..Cell::default()
+            },
+        );
+    }
+    assert_eq!(app.lock().module.grids[0].columns, vec![1, 2, 3, 4]);
+
+    // Drag Lead onto the top half of I02 (index 1) -> insert before I02 in
+    // DRUMS.
+    let (sx, sy, sw, sh) = action_rect(&mut app, Action::InstrumentSelect(9));
+    let (tx, ty, _, _) = action_rect(&mut app, Action::InstrumentSelect(1));
+    app.handle_mouse(sx + sw / 2, sy + sh / 2, true, false, None);
+    assert!(app.instrument_drag.is_some());
+    app.handle_mouse(tx + 20, ty + 2, true, false, None);
+    let drag = app.instrument_drag.expect("drag state");
+    assert!(drag.active);
+    let target = drag.target.expect("drop target");
+    assert_eq!((target.insert_before, target.group), (1, Some(0)));
+    app.handle_mouse(tx + 20, ty + 2, false, false, None);
+    assert!(app.instrument_drag.is_none());
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[1].name, "Lead");
+        assert_eq!(
+            (
+                m.instrument_groups[0].name.as_str(),
+                m.instrument_groups[0].start,
+                m.instrument_groups[0].count
+            ),
+            ("DRUMS", 0, 5)
+        );
+        assert_eq!(
+            (m.instrument_groups[1].start, m.instrument_groups[1].count),
+            (5, 3)
+        );
+        assert_eq!(m.patterns[0].get(0, 0, m.channels).instrument, 2);
+        assert_eq!(m.grids[0].columns, vec![1, 3, 4, 5]);
+    }
+    assert_eq!(
+        app.selected_instrument, 2,
+        "selection follows the moved slot"
+    );
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Moved I0A 'Lead' to I02 in group 'DRUMS'"));
+
+    // Drag Lead from DRUMS onto the SYNTH group header (group 1).
+    let (lx, ly, lw, lh) = action_rect(&mut app, Action::InstrumentSelect(1));
+    let (gx, gy, gw, gh) = action_rect(&mut app, Action::InstrumentGroupSelect(1));
+    app.handle_mouse(lx + lw / 2, ly + lh / 2, true, false, None);
+    app.handle_mouse(gx + gw / 2, gy + gh / 2, true, false, None);
+    let drag = app.instrument_drag.expect("drag state");
+    assert!(drag.active);
+    assert_eq!(drag.target.expect("target").group, Some(1));
+    app.handle_mouse(gx + gw / 2, gy + gh / 2, false, false, None);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[7].name, "Lead");
+        assert_eq!(
+            (
+                m.instrument_groups[0].start,
+                m.instrument_groups[0].count,
+                m.instrument_groups[1].start,
+                m.instrument_groups[1].count
+            ),
+            (0, 4, 4, 4)
+        );
+        assert_eq!(m.patterns[0].get(0, 0, m.channels).instrument, 8);
+        assert_eq!(m.grids[0].columns, vec![1, 2, 3, 4]);
+    }
+    assert_eq!(app.selected_instrument, 8);
+
+    // Drag Lead out of SYNTH onto an ungrouped empty row (I0B index 10 top).
+    let (lx, ly, lw, lh) = action_rect(&mut app, Action::InstrumentSelect(7));
+    let (ux, uy, _, _) = action_rect(&mut app, Action::InstrumentSelect(10));
+    app.handle_mouse(lx + lw / 2, ly + lh / 2, true, false, None);
+    app.handle_mouse(ux + 20, uy + 2, true, false, None);
+    app.handle_mouse(ux + 20, uy + 2, false, false, None);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[9].name, "Lead");
+        assert_eq!(m.instrument_group_at(9), None);
+        assert_eq!(
+            (m.instrument_groups[0].count, m.instrument_groups[1].count),
+            (4, 3)
+        );
+        assert_eq!(m.patterns[0].get(0, 0, m.channels).instrument, 10);
+    }
+    assert_eq!(app.selected_instrument, 10);
+
+    // Undo/redo restore the full move (slots, groups, and references).
+    app.handle_keys(&[Key::Z], false, true);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[7].name, "Lead");
+        assert_eq!(m.instrument_groups[1].count, 4);
+        assert_eq!(m.patterns[0].get(0, 0, m.channels).instrument, 8);
+    }
+    app.handle_keys(&[Key::Y], false, true);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        assert_eq!(m.instruments[9].name, "Lead");
+        assert_eq!(m.instrument_group_at(9), None);
+        assert_eq!(m.patterns[0].get(0, 0, m.channels).instrument, 10);
+    }
+}
+
+#[test]
+fn grid_right_click_palette_includes_new_member_of_source_group() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(2))); // ACCENTS I08-I09
+    assert_eq!(app.lock().module.grids[0].columns, vec![8, 9]);
+
+    // Add a new instrument (slot I0A) and include it in the ACCENTS group.
+    app.new_instrument();
+    assert_eq!(app.selected_instrument, 10);
+    app.lock().module.instruments[9].name = "New Accent".into();
+    app.lock().module.instrument_groups[2].count = 3;
+
+    // It must appear in the right-click SOUND PALETTE popup.
+    let (cx, cy) = grid_cell_center(&app, 0, 0);
+    app.handle_mouse_right(cx, cy, true);
+    app.handle_mouse_right(cx, cy, false);
+    assert!(app.grid_palette_popup.is_some());
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridPalette(8)));
+    assert!(spots.iter().any(|h| h.action == Action::GridPalette(9)));
+    assert!(
+        spots.iter().any(|h| h.action == Action::GridPalette(10)),
+        "new group instrument must be selectable from the SOUND PALETTE"
+    );
+    assert!(click_spot(&mut app, Action::GridPalette(10)));
+    assert!(app.grid_palette_popup.is_none());
+    assert_eq!(app.grid_paint, Some(10));
+
+    // Painting with the new palette color uses instrument 10.
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.handle_keys(&[Key::Enter], false, false);
+    {
+        let eng = app.lock();
+        let m = &eng.module;
+        let ch = m.grids[0].channel_for_column(0);
+        assert_eq!(m.patterns[0].get(0, ch, m.channels).instrument, 10);
+    }
 }
 
 #[test]

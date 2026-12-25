@@ -388,7 +388,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "The status bar right side shows octave, channel, instrument, edit step and EDIT/REC mode.",
     },
     HelpDetail {
-        body: "The deck summarises the selected instrument/sample, current pattern and order, speed, BPM, global volume, period engine and oscilloscope. The order buttons (+ - N P- P+) edit the order list; double-clicking an order while playing jumps to it (Song mode).",
+        body: "The deck summarises the selected instrument/sample, current pattern and order, speed, BPM, global volume, period engine and oscilloscope. The expanded ORDER panel uses the full right side as a compact MATRIX lane grid: each line shows the order number and per-channel cells (Pxx primary, *Pxx override, OFF) with a horizontal scrollbar for wide modules. Left-click a lane cell to increase its pattern number; right-click to decrease it (undoable). Order buttons (+ - N P- P+) edit the order list; wheel steps orders; double-clicking an order while playing jumps to it (Song mode).",
         steps: &[
             "Use the deck order buttons or F12 Orders to edit the sequence.",
             "Click the engine badge (XM-LIN / PT-AMI) to switch period behaviour.",
@@ -429,7 +429,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "CP sets copy scope (all / note+instrument / note only) for track copy and paste operations.",
     },
     HelpDetail {
-        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, and use the + / - buttons to add (blank, audio, Starter Kit or drum kit) or remove an instrument. Collapsible groups organise slots and stay saved in .loomtrak projects.",
+        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, and use the + / - buttons to add (blank, audio, Starter Kit or drum kit) or remove an instrument. Collapsible groups organise slots (drag rows between groups or onto headers) and stay saved in .loomtrak projects.",
         steps: &[
             "Click an instrument row to select it; click again or use the Instrument tab to edit.",
             "Double-click a row or group to rename it.",
@@ -1070,9 +1070,9 @@ static GRID_ITEMS: &[HelpItem] = &[
 ];
 static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID (also F4)"),
-    k("F5 / F6", "Preview page / full pattern"),
+    k("Space / F5 / F6", "Play/pause page / full pattern"),
     k("Arrows/Tab", "Move/cross/select (Shift)"),
-    k("Space / Enter", "Paint/clear; Shift+Enter FX"),
+    k("Enter", "Paint/clear; Shift+Enter FX"),
     k("Piano keys [ ]", "Write note; octave down/up"),
     k("- / =", "Velocity level 1..8"),
     k("Ctrl+E", "Euclid / random generator"),

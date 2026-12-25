@@ -79,6 +79,46 @@ impl App {
         self.set_arranger_lane(slot, ch, lane);
     }
 
+    /// Deck ORDER lane click: select the cell and cycle its source pattern
+    /// number by `delta` (+1 left click, -1 right click). Primary uses the
+    /// order's primary pattern as its current number; OFF enters the pattern
+    /// cycle at pattern 0 (forward) or the last pattern (backward).
+    pub fn step_deck_order_lane(&mut self, slot: usize, ch: usize, delta: i32) {
+        self.select_order(slot);
+        self.cursor_channel = ch;
+        if self.screen == Screen::Pattern {
+            self.ensure_cursor_visible();
+        }
+        let patterns_len = self.lock().module.patterns.len();
+        if patterns_len == 0 {
+            self.set_status("No patterns to assign");
+            return;
+        }
+        let (primary, current) = {
+            let eng = self.lock();
+            (
+                eng.module.pattern_for_order(slot),
+                eng.module.lane_ref(slot, ch),
+            )
+        };
+        let current_num = match current {
+            LaneRef::Primary => Some(primary as usize),
+            LaneRef::Pattern(p) => Some(p as usize),
+            LaneRef::Off => None,
+        };
+        let next = match current_num {
+            Some(p) => (p as i32 + delta).rem_euclid(patterns_len as i32) as usize,
+            None if delta > 0 => 0,
+            None => patterns_len - 1,
+        };
+        let lane = if next == primary as usize {
+            LaneRef::Primary
+        } else {
+            LaneRef::Pattern(next as u16)
+        };
+        self.set_arranger_lane(slot, ch, lane);
+    }
+
     pub fn set_arranger_lane(&mut self, slot: usize, ch: usize, lane: LaneRef) {
         let (changed, primary, before) = {
             let mut eng = self.lock();

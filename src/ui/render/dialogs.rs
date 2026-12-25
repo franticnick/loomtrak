@@ -2786,17 +2786,21 @@ pub(super) fn draw_file_modal(
                 PANEL_LINE
             },
         );
-        let shown_tail: String = {
-            let chars: Vec<char> = state.filename.chars().collect();
-            if chars.len() > 42 {
-                chars[chars.len() - 42..].iter().collect()
-            } else {
-                state.filename.clone()
-            }
+        let chars: Vec<char> = state.filename.chars().collect();
+        let cursor = state.filename_cursor.min(chars.len());
+        let max_chars = (((fw - 16) / 8).max(1)) as usize;
+        let start = if chars.len() <= max_chars {
+            0
+        } else {
+            let centered = cursor.saturating_sub(max_chars / 2);
+            centered.min(chars.len() - max_chars)
         };
-        let tx = f.text(fx + 4, fy + 4, &shown_tail, WHITE);
+        let end = (start + max_chars).min(chars.len());
+        let shown: String = chars[start..end].iter().collect();
+        f.text(fx + 4, fy + 4, &shown, WHITE);
         if state.filename_focus {
-            f.fill(tx, fy + 4, 6, 9, YELLOW);
+            let cursor_x = fx + 4 + (cursor.saturating_sub(start)) as i32 * 8;
+            f.fill(cursor_x, fy + 4, 6, 9, YELLOW);
         }
         spot(spots, fx, fy, fw, 16, Action::FileFocusFilename);
         f.text(fx + fw + 10, fy + 4, "Tab: list/name", DGRAY);

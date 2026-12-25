@@ -76,9 +76,11 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              GRID page/channels in a loop; F6/PTN (or PLAY PAT) plays the
              full current pattern with all channels including GRID; F8/STOP ends it.
              Normal playback from other screens remains unaffected.
-    Instruments sidebar: click a row to preview; + opens Add Instrument (new blank,
-             import WAV as new instrument, Starter Kit, five drum kits into free slots),
-             - removes/clears the selected instrument (confirm, undoable).
+    Instruments sidebar: click a row to preview; drag rows to reorder/regroup between
+             groups (drop on a group header to append, ungrouped row to remove);
+             + opens Add Instrument (new blank, import WAV as new instrument,
+             Starter Kit, five drum kits into free slots), - removes/clears the
+             selected instrument (confirm, undoable).
 ";
 
 fn main() -> ExitCode {

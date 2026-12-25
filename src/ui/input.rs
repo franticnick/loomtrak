@@ -913,6 +913,11 @@ impl App {
     }
 
     fn handle_global_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        if key == Key::Escape && self.instrument_drag.is_some() {
+            self.instrument_drag = None;
+            self.set_status("Instrument move cancelled");
+            return;
+        }
         // A floating dropdown captures navigation keys while open.
         if self.theme_menu_open {
             let count = Theme::all().len();
@@ -1030,6 +1035,9 @@ impl App {
                 return;
             }
             Key::F2 => {
+                if self.screen == Screen::Grid {
+                    self.stop_grid_preview_if_active();
+                }
                 self.screen = Screen::Pattern;
                 self.grid_note_latch = false;
                 self.grid_palette_popup = None;
@@ -1038,6 +1046,9 @@ impl App {
                 return;
             }
             Key::F3 => {
+                if self.screen == Screen::Grid {
+                    self.stop_grid_preview_if_active();
+                }
                 self.screen = Screen::Instrument;
                 self.grid_note_latch = false;
                 self.grid_palette_popup = None;
@@ -1050,15 +1061,14 @@ impl App {
                 return;
             }
             Key::F12 => {
+                if self.screen == Screen::Grid {
+                    self.stop_grid_preview_if_active();
+                }
                 self.screen = Screen::Orders;
                 self.grid_note_latch = false;
                 self.grid_palette_popup = None;
                 self.grid_note_picker = None;
                 self.stop_preview_if_active();
-                return;
-            }
-            Key::F5 if shift => {
-                self.execute_action(Action::Tab(Screen::Grid));
                 return;
             }
             Key::F5 => {
@@ -1098,11 +1108,12 @@ impl App {
             && key == Key::Space
             && matches!(
                 self.screen,
-                Screen::Pattern | Screen::Arranger | Screen::Visualizer
+                Screen::Pattern | Screen::Arranger | Screen::Visualizer | Screen::Grid
             )
         {
             // Space toggles play/pause in place: start when stopped, pause
             // when playing, resume from the same position on the next press.
+            // On GRID, starting mirrors F5 (the grid page preview).
             // F5 remains the play-from-start shortcut.
             if self.lock().playing {
                 self.execute_action(Action::PauseResume);
@@ -3047,6 +3058,25 @@ impl App {
                 }
                 return;
             }
+            Key::Left if focus_name => {
+                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                    state.filename_move_cursor(-1);
+                }
+                return;
+            }
+            Key::Right if focus_name => {
+                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                    state.filename_move_cursor(1);
+                }
+                return;
+            }
+            Key::Delete if focus_name => {
+                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                    state.filename_delete();
+                    state.error = None;
+                }
+                return;
+            }
             Key::Up => {
                 if focus_name {
                     if let Some(Dialog::File(state)) = self.dialog.as_mut() {
@@ -3076,11 +3106,23 @@ impl App {
                 return;
             }
             Key::Home => {
-                self.file_select_move(0, shift);
+                if focus_name {
+                    if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                        state.filename_cursor_home();
+                    }
+                } else {
+                    self.file_select_move(0, shift);
+                }
                 return;
             }
             Key::End => {
-                self.file_select_move(last, shift);
+                if focus_name {
+                    if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                        state.filename_cursor_end();
+                    }
+                } else {
+                    self.file_select_move(last, shift);
+                }
                 return;
             }
             Key::Enter => {
@@ -3090,7 +3132,7 @@ impl App {
             Key::Backspace => {
                 if focus_name {
                     if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-                        state.filename.pop();
+                        state.filename_backspace();
                         state.error = None;
                     }
                 } else {
@@ -3108,7 +3150,7 @@ impl App {
                 if !c.is_control() {
                     if let Some(Dialog::File(state)) = self.dialog.as_mut() {
                         if state.filename.chars().count() < 64 {
-                            state.filename.push(c);
+                            state.filename_insert(c);
                             state.error = None;
                         }
                     }
@@ -3127,6 +3169,10 @@ impl App {
         let clicked = down && !self.mouse_prev_right_down;
         self.mouse_prev_right_down = down;
         if !clicked || self.context_help.is_some() || self.dialog.is_some() {
+            return;
+        }
+        if let Some((slot, ch)) = self.deck_order_cell_at(x, y) {
+            self.step_deck_order_lane(slot, ch, -1);
             return;
         }
         match self.screen {
@@ -3205,6 +3251,15 @@ impl App {
                 && x < SIDEBAR_X + SIDEBAR_W
                 && y >= SIDEBAR_INSTRUMENTS_Y
                 && y < SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H;
+        }
+
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.instrument_drag.is_some()
+            && self.handle_instrument_drag_mouse(x, y, down, clicked, released)
+        {
+            self.mouse_prev_down = down;
+            return;
         }
 
         if let Some((sx, sy)) = scroll {
@@ -3309,6 +3364,14 @@ impl App {
             return;
         }
 
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.handle_deck_order_mouse(x, y, down, clicked, released)
+        {
+            self.mouse_prev_down = down;
+            return;
+        }
+
         if self.dialog.is_none() && self.screen == Screen::Grid {
             if self.handle_grid_mouse(x, y, down, clicked, released, shift) {
                 self.mouse_prev_down = down;
@@ -3375,8 +3438,17 @@ impl App {
                     Action::InstrumentSelect(idx) if shift => Action::InstrumentExtend(idx),
                     other => other,
                 };
+                let drag_from = match &action {
+                    Action::InstrumentSelect(idx) => Some(*idx),
+                    _ => None,
+                };
                 let consumes_grid_click = matches!(&action, Action::ToggleSelectionLoop);
                 self.execute_action(action);
+                if let Some(idx) = drag_from {
+                    if self.dialog.is_none() && self.context_help.is_none() {
+                        self.begin_instrument_drag(idx, x, y);
+                    }
+                }
                 // After a hotspot click, don't fall through to raw pattern clicks unless
                 // the pointer is inside the pattern grid (the Loop? checkbox overlays
                 // the selection inside the grid, so swallow that click explicitly).
@@ -3398,6 +3470,133 @@ impl App {
             _ => {}
         }
         self.mouse_prev_down = down;
+    }
+
+    /// Resolve the deck ORDER lane-matrix cell `(order slot, channel)` under
+    /// the pointer, if any.
+    fn deck_order_cell_at(&self, x: i32, y: i32) -> Option<(usize, usize)> {
+        let visible = DECK_ORDER_VISIBLE;
+        if y < DECK_ORDER_Y || y >= DECK_ORDER_Y + visible as i32 * DECK_ORDER_ROW_H {
+            return None;
+        }
+        let row = ((y - DECK_ORDER_Y) / DECK_ORDER_ROW_H) as usize;
+        if row >= visible {
+            return None;
+        }
+        let visible_ch = DECK_ORDER_VISIBLE_CHANNELS;
+        let pitch = DECK_ORDER_CELL_W + DECK_ORDER_CELL_GAP;
+        let x_rel = x - DECK_ORDER_CELL_X;
+        if x_rel < 0 || x_rel >= visible_ch as i32 * pitch - DECK_ORDER_CELL_GAP {
+            return None;
+        }
+        let col = (x_rel / pitch) as usize;
+        if col >= visible_ch || x_rel % pitch >= DECK_ORDER_CELL_W {
+            return None;
+        }
+        let eng = self.lock();
+        let module = &eng.module;
+        let orders = module.orders.len();
+        if orders == 0 {
+            return None;
+        }
+        let playing_order = if eng.playing && matches!(eng.mode, PlayMode::Song | PlayMode::Jam) {
+            Some(eng.song_pos)
+        } else {
+            None
+        };
+        let scroll = deck_order_scroll_offset(
+            self.deck_order_scroll,
+            self.selected_order,
+            playing_order,
+            self.follow_playback,
+            orders,
+        );
+        let oi = scroll + row;
+        if oi >= orders {
+            return None;
+        }
+        let total_ch = module.channels.max(1);
+        let ch_scroll = self.deck_ch_scroll.min(total_ch.saturating_sub(visible_ch));
+        let ch = ch_scroll + col;
+        (ch < total_ch).then_some((oi, ch))
+    }
+
+    /// Deck ORDER lane matrix interaction: horizontal scrollbar drag/click and
+    /// left-click pattern-number increment on a channel cell.
+    fn handle_deck_order_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) -> bool {
+        let visible_ch = DECK_ORDER_VISIBLE_CHANNELS;
+        let total_ch = self.lock().module.channels.max(1);
+        let max_scroll = total_ch.saturating_sub(visible_ch);
+        if down {
+            if self.deck_ch_drag.is_none()
+                && clicked
+                && x >= DECK_ORDER_HSCROLL_X
+                && x < DECK_ORDER_HSCROLL_X + DECK_ORDER_HSCROLL_W
+                && y >= DECK_ORDER_HSCROLL_Y
+                && y < DECK_ORDER_HSCROLL_Y + DECK_ORDER_HSCROLL_H
+            {
+                if max_scroll > 0 {
+                    let offset = self.deck_ch_scroll.min(max_scroll);
+                    let (tx, tw) = hscroll_thumb(
+                        DECK_ORDER_HSCROLL_X,
+                        DECK_ORDER_HSCROLL_W,
+                        total_ch,
+                        visible_ch,
+                        offset,
+                    );
+                    if x >= tx && x < tx + tw {
+                        self.deck_ch_drag = Some(x - tx);
+                    } else {
+                        let off = hscroll_offset_for_thumb(
+                            DECK_ORDER_HSCROLL_X,
+                            DECK_ORDER_HSCROLL_W,
+                            total_ch,
+                            visible_ch,
+                            x - tw / 2,
+                        )
+                        .min(max_scroll);
+                        self.deck_ch_scroll = off;
+                        let (atx, _) = hscroll_thumb(
+                            DECK_ORDER_HSCROLL_X,
+                            DECK_ORDER_HSCROLL_W,
+                            total_ch,
+                            visible_ch,
+                            off,
+                        );
+                        self.deck_ch_drag = Some((x - atx).clamp(0, (tw - 1).max(0)));
+                    }
+                }
+                return true;
+            }
+            if let Some(grab) = self.deck_ch_drag {
+                let off = hscroll_offset_for_thumb(
+                    DECK_ORDER_HSCROLL_X,
+                    DECK_ORDER_HSCROLL_W,
+                    total_ch,
+                    visible_ch,
+                    x - grab,
+                )
+                .min(max_scroll);
+                self.deck_ch_scroll = off;
+                return true;
+            }
+            if clicked {
+                if let Some((slot, ch)) = self.deck_order_cell_at(x, y) {
+                    self.step_deck_order_lane(slot, ch, 1);
+                    return true;
+                }
+            }
+        } else if released && self.deck_ch_drag.take().is_some() {
+            return true;
+        }
+        false
     }
 
     /// Sidebar mixer fader drag handling (master strip and channel bars).
@@ -4054,7 +4253,7 @@ impl App {
             Key::Enter if shift => {
                 self.open_grid_fx_assist();
             }
-            Key::Space | Key::Enter => {
+            Key::Enter => {
                 let (col, row) = (self.grid_col, self.grid_row);
                 self.grid_toggle_step(col, row);
             }
@@ -4172,7 +4371,7 @@ impl App {
         let entries = {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index)
-                .map(|gi| crate::grid::palette_instruments(&eng.module.grids[gi]))
+                .map(|gi| crate::grid::grid_palette_instruments(&eng.module, &eng.module.grids[gi]))
                 .unwrap_or_default()
         };
         let pick = grid_palette_popup_hit(popup.x, popup.y, entries.len(), x, y)
@@ -4418,6 +4617,30 @@ impl App {
             self.scroll_pattern_channels(dir);
             return;
         }
+        if self.dialog.is_none()
+            && sx != 0.0
+            && x >= DECK_ORDER_CELL_X
+            && x < DECK_ORDER_CELL_X + DECK_ORDER_GRID_W
+            && y >= DECK_ORDER_Y
+            && y < DECK_ORDER_Y + DECK_ORDER_VISIBLE as i32 * DECK_ORDER_ROW_H
+        {
+            let channels = self.lock().module.channels.max(1);
+            let visible = DECK_ORDER_VISIBLE_CHANNELS;
+            let max_scroll = channels.saturating_sub(visible);
+            let dir = if sx > 0.0 { 1 } else { -1 };
+            let next = (self.deck_ch_scroll as i32 + dir).clamp(0, max_scroll as i32) as usize;
+            if next != self.deck_ch_scroll {
+                self.deck_ch_scroll = next;
+                let last = (next + visible).min(channels);
+                self.set_status(format!(
+                    "Deck channels {}-{} of {}",
+                    next + 1,
+                    last,
+                    channels
+                ));
+            }
+            return;
+        }
         if sy == 0.0 {
             return;
         }
@@ -4475,8 +4698,13 @@ impl App {
             self.file_select_move(new, false);
             return;
         }
-        // Wheel over the deck order list steps the selected order on every screen.
-        if x >= 432 && x < 536 && y >= DECK_Y && y < DECK_Y + DECK_H {
+        // Wheel over the expanded deck order list steps the selected order on
+        // every screen.
+        if x >= DECK_ORDER_X
+            && x < DECK_ORDER_X + DECK_ORDER_W
+            && y >= DECK_Y
+            && y < DECK_Y + DECK_H
+        {
             let len = self.lock().module.orders.len();
             if len > 0 {
                 if self.lock().transport_playing() && self.follow_playback {
@@ -4526,19 +4754,6 @@ impl App {
                     let last = (first + SIDEBAR_MIX_CHANNELS - 1).min(channels);
                     self.set_status(format!("Mixer channels {}-{} of {}", first, last, channels));
                 }
-            }
-            return;
-        }
-        // Wheel over the deck's channel panel pages through 10-channel banks.
-        if x >= 536 && x < MAIN_W && y >= DECK_Y && y < DECK_Y + DECK_H {
-            let channels = self.lock().module.channels.max(1);
-            let pages = channels.div_ceil(DECK_CH_VISIBLE).max(1);
-            let new_page = (self.ch_page as i32 + dir).clamp(0, pages as i32 - 1) as usize;
-            if new_page != self.ch_page {
-                self.ch_page = new_page;
-                let first = self.ch_page * DECK_CH_VISIBLE + 1;
-                let last = (first + DECK_CH_VISIBLE - 1).min(channels);
-                self.set_status(format!("Mixer channels {}-{} of {}", first, last, channels));
             }
             return;
         }

@@ -938,6 +938,17 @@ pub struct GridDevice {
     pub scale: u8,
 }
 
+/// Result of moving one instrument slot (sidebar drag-and-drop).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstrumentMove {
+    /// New 0-based slot of the moved instrument.
+    pub new_slot: usize,
+    /// 1-based old slot -> new slot mapping (index 0 stays 0).
+    pub slot_map: Vec<u8>,
+    /// False when the drop target was already the instrument's position/group.
+    pub changed: bool,
+}
+
 impl GridDevice {
     pub fn channel_for_column(&self, col: usize) -> usize {
         self.base_channel + col
@@ -1572,6 +1583,137 @@ impl Module {
             .position(|g| instrument >= g.start && instrument < g.start + g.count)
     }
 
+    /// Move instrument slot `from` to the boundary `insert_before` (old slot
+    /// order, 0..=slots) and optionally change its group membership to
+    /// `target_group` (`None` = ungrouped). Reorders slots, keeps every
+    /// instrument group contiguous, remaps pattern cells and GRID columns so
+    /// playback/export stay identical, and returns the slot permutation used.
+    pub fn move_instrument_slot(
+        &mut self,
+        from: usize,
+        insert_before: usize,
+        target_group: Option<usize>,
+    ) -> Result<InstrumentMove, String> {
+        let total = self.instruments.len().min(MAX_INSTRUMENTS);
+        if total == 0 {
+            return Err("No instruments to move".to_string());
+        }
+        if from >= total {
+            return Err("Instrument slot out of range".to_string());
+        }
+        if let Some(gi) = target_group {
+            if gi >= self.instrument_groups.len() {
+                return Err("Instrument group not found".to_string());
+            }
+        }
+        let before = insert_before.min(total);
+        let old_groups = self.instrument_groups.clone();
+        let old_group_of: Vec<Option<usize>> = (0..total)
+            .map(|slot| self.instrument_group_at(slot))
+            .collect();
+
+        // New slot order: remove the dragged slot, then insert it at the old
+        // boundary (adjusted for the removal).
+        let mut new_order: Vec<usize> = (0..total).filter(|&i| i != from).collect();
+        let insert_at = if from < before { before - 1 } else { before };
+        new_order.insert(insert_at, from);
+
+        // New group membership per old slot: only the dragged slot changes.
+        let mut group_of = old_group_of.clone();
+        group_of[from] = target_group;
+
+        // Recompute contiguous ranges; reject if any group would split.
+        let mut new_groups = Vec::with_capacity(old_groups.len());
+        for (gi, old) in old_groups.iter().enumerate() {
+            let mut start = None;
+            let mut last = 0usize;
+            let mut count = 0usize;
+            for (new_pos, &old_id) in new_order.iter().enumerate() {
+                if group_of[old_id] == Some(gi) {
+                    if start.is_none() {
+                        start = Some(new_pos);
+                    }
+                    last = new_pos;
+                    count += 1;
+                }
+            }
+            if let Some(start) = start {
+                if last + 1 - start != count {
+                    return Err("Instrument groups would become non-contiguous".to_string());
+                }
+                let mut group = old.clone();
+                group.start = start;
+                group.count = count;
+                new_groups.push(group);
+            }
+        }
+
+        let order_changed = new_order
+            .iter()
+            .enumerate()
+            .any(|(new_pos, &old)| new_pos != old);
+        let membership_changed = old_group_of[from] != target_group;
+        let mut slot_map: Vec<u8> = (0..=MAX_INSTRUMENTS).map(|i| i as u8).collect();
+        for (new_pos, &old_id) in new_order.iter().enumerate() {
+            slot_map[old_id + 1] = (new_pos + 1) as u8;
+        }
+        let new_slot = new_order
+            .iter()
+            .position(|&old_id| old_id == from)
+            .unwrap_or(from);
+        if !order_changed && !membership_changed {
+            return Ok(InstrumentMove {
+                new_slot,
+                slot_map,
+                changed: false,
+            });
+        }
+
+        // Move instrument data into the new slot order without cloning sample
+        // payloads.
+        let old_len = self.instruments.len();
+        let mut old_slots: Vec<Option<Instrument>> = std::mem::take(&mut self.instruments)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut new_instruments = Vec::with_capacity(old_len);
+        for pos in 0..old_len {
+            let take_pos = if pos < total { new_order[pos] } else { pos };
+            new_instruments.push(
+                old_slots[take_pos]
+                    .take()
+                    .expect("instrument slot permutation covers each slot once"),
+            );
+        }
+        self.instruments = new_instruments;
+        self.instrument_groups = new_groups;
+        self.sanitize_instrument_groups();
+
+        // Remap every stored instrument reference through the permutation.
+        for pat in &mut self.patterns {
+            for cell in &mut pat.cells {
+                let ins = cell.instrument as usize;
+                if ins > 0 && ins <= MAX_INSTRUMENTS {
+                    cell.instrument = slot_map[ins];
+                }
+            }
+        }
+        for grid in &mut self.grids {
+            for ins in &mut grid.columns {
+                let n = *ins as usize;
+                if n > 0 && n <= MAX_INSTRUMENTS {
+                    *ins = slot_map[n];
+                }
+            }
+        }
+        self.modified = true;
+        Ok(InstrumentMove {
+            new_slot,
+            slot_map,
+            changed: true,
+        })
+    }
+
     /// Visible instrument slot indices in sidebar order.
     pub fn visible_instruments(&self) -> Vec<usize> {
         self.instrument_lanes()
@@ -1950,6 +2092,112 @@ mod tests {
         m.orders = vec![0];
         m.set_lane_ref(0, 1, LaneRef::Pattern(1));
         assert!(m.flatten_arrangement().is_err());
+    }
+
+    #[test]
+    fn move_instrument_slot_remaps_refs_and_keeps_groups_contiguous() {
+        let mut m = Module::new(4);
+        for (i, name) in ["A", "B", "C", "D", "E", "F", "G"].iter().enumerate() {
+            m.instruments[i].name = (*name).into();
+        }
+        m.instrument_groups = vec![
+            InstrumentGroup {
+                name: "FIRST".into(),
+                start: 0,
+                count: 3,
+                collapsed: false,
+            },
+            InstrumentGroup {
+                name: "SECOND".into(),
+                start: 5,
+                count: 2,
+                collapsed: false,
+            },
+        ];
+        m.grids.push(GridDevice {
+            name: "FIRST".into(),
+            base_channel: 0,
+            columns: vec![1, 2, 3],
+            notes: vec![DEFAULT_GRID_NOTE; 3],
+            scale_root: 0,
+            scale: 0,
+        });
+        m.patterns[0].set(
+            0,
+            0,
+            4,
+            Cell {
+                note: 49,
+                instrument: 4,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            4,
+            Cell {
+                note: 50,
+                instrument: 2,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            2,
+            0,
+            4,
+            Cell {
+                note: 51,
+                instrument: 6,
+                ..Cell::default()
+            },
+        );
+
+        // Move ungrouped slot 4 (I04 'D') into FIRST before I02.
+        let mv = m.move_instrument_slot(3, 1, Some(0)).unwrap();
+        assert!(mv.changed);
+        assert_eq!(mv.new_slot, 1);
+        let names: Vec<&str> = m.instruments[..7].iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["A", "D", "B", "C", "E", "F", "G"]);
+        assert_eq!(
+            (
+                m.instrument_groups[0].name.as_str(),
+                m.instrument_groups[0].start,
+                m.instrument_groups[0].count
+            ),
+            ("FIRST", 0, 4)
+        );
+        assert_eq!(
+            (
+                m.instrument_groups[1].name.as_str(),
+                m.instrument_groups[1].start,
+                m.instrument_groups[1].count
+            ),
+            ("SECOND", 5, 2)
+        );
+        assert_eq!(m.patterns[0].get(0, 0, 4).instrument, 2);
+        assert_eq!(m.patterns[0].get(1, 0, 4).instrument, 3);
+        assert_eq!(m.patterns[0].get(2, 0, 4).instrument, 6);
+        assert_eq!(m.grids[0].columns, vec![1, 3, 4]);
+
+        // Move I02 (now 'D' at index 1) from FIRST into SECOND (append).
+        let mv2 = m.move_instrument_slot(1, 7, Some(1)).unwrap();
+        assert!(mv2.changed);
+        assert_eq!(mv2.new_slot, 6);
+        assert_eq!(m.instruments[6].name, "D");
+        assert_eq!(
+            (m.instrument_groups[0].start, m.instrument_groups[0].count),
+            (0, 3)
+        );
+        assert_eq!(
+            (m.instrument_groups[1].start, m.instrument_groups[1].count),
+            (4, 3)
+        );
+
+        // Dropping in the same place/group is a no-op.
+        let noop = m.move_instrument_slot(0, 1, Some(0)).unwrap();
+        assert!(!noop.changed);
+        assert_eq!(m.instruments[0].name, "A");
     }
 
     #[test]

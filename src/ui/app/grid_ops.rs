@@ -31,7 +31,7 @@ impl App {
         col: usize,
     ) -> Option<u8> {
         let grid = module.grids.get(grid_idx)?;
-        crate::grid::resolve_paint_instrument(grid, selected, col)
+        crate::grid::resolve_paint_instrument(module, grid, selected, col)
     }
 
     /// Resolve the explicit paint pitch for the selected GRID column: a valid
@@ -129,6 +129,9 @@ impl App {
         let Some((name, base, end, total, total_grids)) = info else {
             return;
         };
+        // A page preview belongs to the GRID it started on; switching to
+        // another GRID must not leave Space pausing/resuming the old one.
+        self.stop_grid_preview_if_active();
         self.grid_index = next_idx;
         self.grid_setup_mode = false;
         self.grid_sel = None;
@@ -350,6 +353,7 @@ impl App {
         match res {
             Ok(grid_idx) => {
                 let before_channels = before.channels;
+                self.stop_grid_preview_if_active();
                 self.record_module_undo_labeled(before, "create GRID");
                 self.grid_index = grid_idx;
                 self.grid_setup_mode = false;
@@ -399,6 +403,7 @@ impl App {
         match res {
             Ok(grid_idx) => {
                 let before_channels = before.channels;
+                self.stop_grid_preview_if_active();
                 self.record_module_undo_labeled(before, "create GRID kit");
                 self.grid_index = grid_idx;
                 self.grid_setup_mode = false;
@@ -499,7 +504,7 @@ impl App {
         }
     }
 
-    /// Click/space one GRID step using the selected palette color. An off cell
+    /// Click/Enter one GRID step using the selected palette color. An off cell
     /// paints the selected instrument, a lit cell with the same instrument
     /// clears, and a lit cell with another instrument repaints (keeping note,
     /// velocity and effect).
@@ -615,7 +620,7 @@ impl App {
         instrument: u8,
     ) -> Option<(String, u8, Option<usize>)> {
         let grid = module.grids.get(grid_idx)?;
-        let palette = crate::grid::palette_instruments(grid);
+        let palette = crate::grid::grid_palette_instruments(module, grid);
         if !palette.contains(&instrument) {
             return None;
         }
@@ -730,7 +735,8 @@ impl App {
             let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) else {
                 return false;
             };
-            let palette = crate::grid::palette_instruments(&eng.module.grids[grid_idx]);
+            let palette =
+                crate::grid::grid_palette_instruments(&eng.module, &eng.module.grids[grid_idx]);
             if palette.is_empty() {
                 return false;
             }
@@ -777,7 +783,9 @@ impl App {
                 Vec::new()
             } else {
                 Self::active_grid_index(&eng.module, self.grid_index)
-                    .map(|gi| crate::grid::palette_instruments(&eng.module.grids[gi]))
+                    .map(|gi| {
+                        crate::grid::grid_palette_instruments(&eng.module, &eng.module.grids[gi])
+                    })
                     .unwrap_or_default()
             }
         };
@@ -1670,7 +1678,7 @@ impl App {
             let paint_instrument = grid_idx.and_then(|gi| {
                 let grid = &eng.module.grids[gi];
                 let ins = self.grid_paint?;
-                crate::grid::palette_instruments(grid)
+                crate::grid::grid_palette_instruments(&eng.module, grid)
                     .contains(&ins)
                     .then_some(ins)
             });

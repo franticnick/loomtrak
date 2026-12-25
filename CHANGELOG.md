@@ -4,6 +4,46 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v0.9.9 — 2026-12-25
+
+- **GRID transport, palette and FX fixes:** **Space** now toggles play/pause
+  on GRID (starting the current page preview like `F5`, pausing/resuming in
+  place), while `Enter` toggles paint/clear. Leaving GRID or creating/switching
+  a GRID instrument stops any older page preview so `Space`/`F5` on Pattern
+  starts whole-song playback instead of replaying a page loop. `Shift+F5` is no
+  longer a GRID shortcut. The right-click **SOUND PALETTE** follows the current
+  membership of the source instrument group, so newly added group instruments
+  become selectable paint colors. Fixed the 40-effect FX Assist catalog
+  overflowing its panel (now 2 x 20) and GRID FX badges overflowing cells for
+  effects above `F` (single-letter XM codes such as `R4F`/`X11`).
+- **Instrument list drag-and-drop:** drag instrument rows in the sidebar to
+  reorder slots, drop on a group header or inside another group to move between
+  groups, or drop on an ungrouped row to remove it from its group. Group ranges
+  stay contiguous, pattern cells and GRID columns are remapped so songs sound
+  unchanged, drag feedback and `Esc` cancel are shown, and each move is one
+  undo step (transport stops when slots move).
+- **Expanded deck ORDER lane matrix:** removed the deck CHANNELS panel and
+  expanded ORDER across the full right deck width. Each order row is a compact
+  MATRIX-style lane grid over all channels (`Pxx` primary, `*Pxx` override,
+  `OFF`) with `CHxx` column headers and an interactive horizontal scrollbar
+  (plus horizontal wheel). Left-click a lane cell increases its pattern number;
+  right-click decreases it (wrapping, primary canonicalisation, `OFF` entry,
+  undoable). The vertical order scrollbar, gutter selection/jump and quick
+  order buttons remain; the full MATRIX screen is unchanged.
+- **Audio stability:** the output stream now prefers a 2048-frame buffer
+  (1024/512-frame fallbacks, then device default) with CPAL's ALSA period split
+  giving ~11.6 ms periods, preventing ALSA underruns during dense live SID
+  playback and UI contention.
+- **Save dialog filename editing:** Save/Export filename fields now track a
+  text cursor: Left/Right move it, Home/End jump, Delete/Backspace edit at the
+  cursor, typing inserts mid-name, and long names scroll to keep the cursor
+  visible.
+- **Docs/help/tests:** updated contextual help, README, User Guide, Reference,
+  golden pixel hashes, and added regression tests for GRID preview/switch
+  fixes, FX catalog/cell badge widths, instrument drag-and-drop/remapping, deck
+  ORDER lane editing/scrolling, and save-dialog filename cursor movement.
+  Suite: **302 tests (166 library + 136 UI)**.
+
 ## v0.9.8 — 2026-12-24
 
 - **Pattern selection preview & transport keys:** multi-cell selections in the

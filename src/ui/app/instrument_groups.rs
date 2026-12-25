@@ -307,6 +307,263 @@ impl App {
         });
     }
 
+    fn instrument_slot_label(module: &Module, slot: usize) -> String {
+        let name = module
+            .instruments
+            .get(slot)
+            .map(|ins| {
+                if !ins.name.is_empty() {
+                    ins.name.clone()
+                } else if let Some(s) = ins.samples.iter().find(|s| !s.name.is_empty()) {
+                    s.name.clone()
+                } else if ins.has_samples() {
+                    "(unnamed)".to_string()
+                } else {
+                    "--".to_string()
+                }
+            })
+            .unwrap_or_else(|| "--".to_string());
+        let short: String = name.chars().take(18).collect();
+        format!("I{:02X} '{}'", slot + 1, short)
+    }
+
+    /// Begin a pending instrument-row drag from `idx` at pointer `(x, y)`.
+    pub(crate) fn begin_instrument_drag(&mut self, idx: usize, x: i32, y: i32) {
+        let draggable = {
+            let eng = self.lock();
+            eng.module
+                .instruments
+                .get(idx)
+                .is_some_and(|ins| !ins.is_unused_slot())
+        };
+        if !draggable {
+            return;
+        }
+        self.instrument_drag = Some(InstrumentDrag {
+            from: idx,
+            start_x: x,
+            start_y: y,
+            active: false,
+            target: None,
+        });
+    }
+
+    /// Visible sidebar instrument lanes and scroll offset (matches rendering).
+    fn sidebar_instrument_view(&self) -> (Vec<InstrumentLane>, usize, usize) {
+        let eng = self.lock();
+        let module = &eng.module;
+        let lanes = module.instrument_lanes();
+        let total_instruments = module.instruments.len().min(MAX_INSTRUMENTS).max(1);
+        let visible = SIDEBAR_INSTRUMENTS_VISIBLE;
+        let scroll = if !module.instrument_groups.is_empty() {
+            let focus = self.sidebar_instrument_focus_lane(module);
+            visible_scroll_offset(self.side_instr_scroll, focus, lanes.len().max(1), visible)
+        } else {
+            self.side_instr_scroll
+                .min(total_instruments.saturating_sub(visible))
+        };
+        (lanes, scroll, visible)
+    }
+
+    /// Resolve the drop target under pointer `(x, y)`, or `None` when outside
+    /// the instrument list rows.
+    fn sidebar_drop_target_at(&self, x: i32, y: i32) -> Option<InstrumentDropTarget> {
+        let ox = SIDEBAR_X + 2;
+        let oy = SIDEBAR_INSTRUMENTS_Y;
+        let ow = SIDEBAR_W - 4;
+        let ly = oy + 12;
+        let rh = SIDEBAR_INSTRUMENTS_ROW_H;
+        let row_x = ox + 2;
+        let row_w = ow - 14;
+        let (lanes, scroll, visible) = self.sidebar_instrument_view();
+        if x < row_x || x >= row_x + row_w {
+            return None;
+        }
+        let list_bottom = ly + visible as i32 * rh;
+        if y < ly || y >= list_bottom {
+            return None;
+        }
+        let row = ((y - ly) / rh) as usize;
+        if row >= visible {
+            return None;
+        }
+        let lane_idx = scroll + row;
+        let lane = *lanes.get(lane_idx)?;
+        let row_top = ly + row as i32 * rh;
+        let eng = self.lock();
+        let module = &eng.module;
+        let total = module.instruments.len().min(MAX_INSTRUMENTS);
+        match lane {
+            InstrumentLane::Instrument(idx) => {
+                let lower = y >= row_top + rh / 2;
+                Some(InstrumentDropTarget {
+                    insert_before: if lower { idx + 1 } else { idx }.min(total),
+                    group: module.instrument_group_at(idx),
+                    lane: lane_idx,
+                    line_y: if lower { row_top + rh } else { row_top },
+                })
+            }
+            InstrumentLane::Group(gi) => {
+                let group = module.instrument_groups.get(gi)?;
+                let line_y = if group.collapsed {
+                    row_top + rh
+                } else {
+                    (row_top + (1 + group.count as i32) * rh).min(list_bottom)
+                };
+                Some(InstrumentDropTarget {
+                    insert_before: group.start.saturating_add(group.count).min(total),
+                    group: Some(gi),
+                    lane: lane_idx,
+                    line_y,
+                })
+            }
+        }
+    }
+
+    fn set_instrument_drag_status(&mut self, drag: InstrumentDrag) {
+        let (label, group_name) = {
+            let eng = self.lock();
+            let label = Self::instrument_slot_label(&eng.module, drag.from);
+            let group_name = drag.target.and_then(|t| {
+                t.group
+                    .and_then(|gi| eng.module.instrument_groups.get(gi))
+                    .map(|g| g.name.clone())
+            });
+            (label, group_name)
+        };
+        let msg = match drag.target {
+            None => format!("Moving {label} - drop on a group or row (Esc cancels)"),
+            Some(_) if group_name.is_some() => format!(
+                "Moving {label} -> group '{}' (drop to place, Esc cancels)",
+                group_name.unwrap_or_default()
+            ),
+            Some(_) => format!("Moving {label} -> ungrouped (drop to place, Esc cancels)"),
+        };
+        self.set_status(msg);
+    }
+
+    /// Handle mouse input while an instrument drag is pending/active.
+    /// Returns true when the event was consumed by the drag.
+    pub(crate) fn handle_instrument_drag_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        _released: bool,
+    ) -> bool {
+        let Some(mut drag) = self.instrument_drag else {
+            return false;
+        };
+        if clicked {
+            // Missed release edge: cancel the stale drag and let the click proceed.
+            self.instrument_drag = None;
+            return false;
+        }
+        if down {
+            if !drag.active && ((x - drag.start_x).abs() >= 4 || (y - drag.start_y).abs() >= 4) {
+                drag.active = true;
+                self.stop_preview_if_active();
+            }
+            if drag.active {
+                let target = self.sidebar_drop_target_at(x, y);
+                let changed = target != drag.target;
+                drag.target = target;
+                self.instrument_drag = Some(drag);
+                if changed {
+                    self.set_instrument_drag_status(drag);
+                }
+            } else {
+                self.instrument_drag = Some(drag);
+            }
+            return true;
+        }
+        if drag.active {
+            let target = self.sidebar_drop_target_at(x, y);
+            self.instrument_drag = None;
+            self.apply_instrument_drop(drag.from, target);
+            return true;
+        }
+        self.instrument_drag = None;
+        false
+    }
+
+    /// Commit a sidebar drop: move the instrument to the drop boundary and
+    /// group, remapping pattern/GRID references and recording one undo step.
+    fn apply_instrument_drop(&mut self, from: usize, target: Option<InstrumentDropTarget>) {
+        let Some(target) = target else {
+            self.set_status("Instrument move cancelled");
+            return;
+        };
+        let (before, from_label, target_name) = {
+            let eng = self.lock();
+            let from_label = Self::instrument_slot_label(&eng.module, from);
+            let target_name = target
+                .group
+                .and_then(|gi| eng.module.instrument_groups.get(gi))
+                .map(|g| g.name.clone());
+            (eng.module.clone(), from_label, target_name)
+        };
+        self.stop_preview_if_active();
+        let res = {
+            let mut eng = self.lock();
+            let res = eng
+                .module
+                .move_instrument_slot(from, target.insert_before, target.group);
+            if res.as_ref().is_ok_and(|mv| mv.changed) {
+                // Slot numbers changed and pattern/GRID references were
+                // remapped; stop transport so live channels do not keep old
+                // slot numbers.
+                eng.stop();
+            }
+            res
+        };
+        match res {
+            Ok(mv) if mv.changed => {
+                self.clear_live_record_state();
+                self.preview_active = false;
+                self.sample_preview_active = false;
+                self.pattern_preview_active = false;
+                self.preview_note = None;
+                self.midi_preview_owned = false;
+                self.record_module_undo_labeled(before, "move instrument");
+                let map = &mv.slot_map;
+                let map_num = |n: u8| -> u8 {
+                    let idx = n as usize;
+                    if idx > 0 && idx < map.len() {
+                        map[idx]
+                    } else {
+                        n
+                    }
+                };
+                self.selected_instrument =
+                    map_num(self.selected_instrument).clamp(1, MAX_INSTRUMENTS as u8);
+                if let Some(paint) = self.grid_paint {
+                    self.grid_paint = Some(map_num(paint));
+                }
+                self.selected_instrument_group = None;
+                self.instrument_sel = None;
+                self.last_instrument_click = None;
+                self.last_instrument_group_click = None;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
+                self.ensure_instrument_scroll();
+                let dest = match target_name {
+                    Some(name) => format!(" in group '{}'", name),
+                    None => " (ungrouped)".to_string(),
+                };
+                self.set_status(format!(
+                    "Moved {} to I{:02X}{}",
+                    from_label,
+                    mv.new_slot + 1,
+                    dest
+                ));
+            }
+            Ok(_) => self.set_status("Instrument is already in that position/group"),
+            Err(msg) => self.set_status(msg),
+        }
+    }
+
     /// Step the selected instrument to the previous/next *visible* sidebar
     /// instrument, wrapping around (skips members of collapsed groups).
     pub fn step_instrument(&mut self, delta: isize) {

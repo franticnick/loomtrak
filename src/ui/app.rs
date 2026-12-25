@@ -54,6 +54,29 @@ pub enum MixerTarget {
     Channel(usize),
 }
 
+/// Visual drop target while dragging an instrument row in the sidebar list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InstrumentDropTarget {
+    /// Insertion boundary in the pre-move slot order (0..=slots).
+    pub insert_before: usize,
+    /// Target instrument group to join; `None` = ungrouped.
+    pub group: Option<usize>,
+    /// Absolute lane row under the pointer (for highlighting).
+    pub lane: usize,
+    /// Screen y of the insertion line indicator.
+    pub line_y: i32,
+}
+
+/// Sidebar instrument drag state (press row, move past threshold, drop).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InstrumentDrag {
+    pub from: usize,
+    pub start_x: i32,
+    pub start_y: i32,
+    pub active: bool,
+    pub target: Option<InstrumentDropTarget>,
+}
+
 /// Where a live-recorded note came from, so key releases can write note-offs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveNoteSource {
@@ -567,6 +590,8 @@ pub struct FileState {
     pub selected: usize,
     pub scroll: usize,
     pub filename: String,
+    /// Character index (not byte offset) of the text cursor in `filename`.
+    pub filename_cursor: usize,
     pub filename_focus: bool,
     pub error: Option<String>,
     /// Import-sample multi-selection flags parallel to `entries`.
@@ -581,6 +606,61 @@ pub struct FileState {
 }
 
 impl FileState {
+    pub fn filename_char_len(&self) -> usize {
+        self.filename.chars().count()
+    }
+
+    /// Replace the filename and place the cursor at the end.
+    pub fn set_filename(&mut self, value: String) {
+        self.filename = value;
+        self.filename_cursor = self.filename_char_len();
+    }
+
+    pub fn clamp_filename_cursor(&mut self) {
+        self.filename_cursor = self.filename_cursor.min(self.filename_char_len());
+    }
+
+    pub fn filename_move_cursor(&mut self, delta: i32) {
+        let len = self.filename_char_len();
+        let cur = self.filename_cursor.min(len) as i32;
+        self.filename_cursor = (cur + delta).clamp(0, len as i32) as usize;
+    }
+
+    pub fn filename_cursor_home(&mut self) {
+        self.filename_cursor = 0;
+    }
+
+    pub fn filename_cursor_end(&mut self) {
+        self.filename_cursor = self.filename_char_len();
+    }
+
+    pub fn filename_insert(&mut self, c: char) {
+        let mut chars: Vec<char> = self.filename.chars().collect();
+        let cur = self.filename_cursor.min(chars.len());
+        chars.insert(cur, c);
+        self.filename = chars.into_iter().collect();
+        self.filename_cursor = cur + 1;
+    }
+
+    pub fn filename_backspace(&mut self) {
+        let mut chars: Vec<char> = self.filename.chars().collect();
+        let cur = self.filename_cursor.min(chars.len());
+        if cur > 0 {
+            chars.remove(cur - 1);
+            self.filename = chars.into_iter().collect();
+            self.filename_cursor = cur - 1;
+        }
+    }
+
+    pub fn filename_delete(&mut self) {
+        let mut chars: Vec<char> = self.filename.chars().collect();
+        let cur = self.filename_cursor.min(chars.len());
+        if cur < chars.len() {
+            chars.remove(cur);
+            self.filename = chars.into_iter().collect();
+        }
+    }
+
     /// Number of marked audio-file rows in the import browser.
     pub fn import_selection_count(&self) -> usize {
         self.entries
@@ -1225,6 +1305,8 @@ pub struct App {
     pub selected_order: usize,
     pub order_scroll: usize,
     pub deck_order_scroll: usize,
+    /// First channel shown in the deck ORDER lane matrix (horizontal scroll).
+    pub deck_ch_scroll: usize,
     /// Independent viewport offset for the persistent sidebar Instruments list.
     pub side_instr_scroll: usize,
     /// When true the pattern editor follows the playing order and row.
@@ -1241,6 +1323,8 @@ pub struct App {
     pub selected_instrument_group: Option<usize>,
     /// Sidebar instrument range selection as (anchor, end) 0-based slots.
     pub instrument_sel: Option<(usize, usize)>,
+    /// Active drag-and-drop of an instrument row in the sidebar list.
+    pub instrument_drag: Option<InstrumentDrag>,
     /// Field filter used by block and whole-track copy/cut/paste.
     pub copy_scope: CopyScope,
     /// Live Jam clip launcher state.
@@ -1294,7 +1378,7 @@ pub struct App {
     pub grid_paint_drag: bool,
     pub grid_paint_last: Option<(usize, usize)>,
     pub grid_paint_before: Option<(usize, Pattern)>,
-    /// First channel shown in the deck's channel/mixer panel (page of 10).
+    /// First channel shown in the sidebar mixer panel (page of 10).
     pub ch_page: usize,
 
     // Instrument editor
@@ -1311,6 +1395,8 @@ pub struct App {
     pub mixer_drag: Option<MixerTarget>,
     pub scroll_drag: Option<ScrollDrag>,
     pub pat_ch_drag: Option<i32>,
+    /// Active horizontal thumb drag in the deck ORDER lane matrix.
+    pub deck_ch_drag: Option<i32>,
     pub fx_assist_last_def: Option<usize>,
     pub fx_drag: Option<usize>,
     /// FX Assist audition: auto-preview on changes, active loop state and the
@@ -1472,6 +1558,7 @@ impl App {
             selected_order: 0,
             order_scroll: 0,
             deck_order_scroll: 0,
+            deck_ch_scroll: 0,
             side_instr_scroll: 0,
             follow_playback: true,
             pattern_sel: None,
@@ -1480,6 +1567,7 @@ impl App {
             selected_group: None,
             selected_instrument_group: None,
             instrument_sel: None,
+            instrument_drag: None,
             copy_scope: CopyScope::All,
             jam_page: 0,
             jam_scale: 1,
@@ -1521,6 +1609,7 @@ impl App {
             mixer_drag: None,
             scroll_drag: None,
             pat_ch_drag: None,
+            deck_ch_drag: None,
             fx_assist_last_def: None,
             fx_drag: None,
             fx_assist_auto_preview: true,
@@ -1864,10 +1953,12 @@ impl App {
             self.selected_sample = n_samples - 1;
         }
         self.selected_instrument = self.selected_instrument.clamp(1, MAX_INSTRUMENTS as u8);
-        let pages = ch.div_ceil(DECK_CH_VISIBLE).max(1);
+        let pages = ch.div_ceil(SIDEBAR_MIX_CHANNELS).max(1);
         if self.ch_page >= pages {
             self.ch_page = pages - 1;
         }
+        let deck_visible = DECK_ORDER_VISIBLE_CHANNELS;
+        self.deck_ch_scroll = self.deck_ch_scroll.min(ch.saturating_sub(deck_visible));
     }
 
     pub fn clamp_all(&mut self) {

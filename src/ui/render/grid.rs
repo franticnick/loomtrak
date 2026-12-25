@@ -55,6 +55,12 @@ fn grid_palette_name(module: &Module, grid: &GridDevice, instrument: u8) -> Stri
     }
 }
 
+/// Compact 3-character effect badge for a GRID cell (effect letter + two
+/// hex parameter digits, e.g. `R4F` for effect `0x1B`).
+fn grid_fx_code(effect: u8, param: u8) -> String {
+    format!("{}{:02X}", effect_to_char(effect), param)
+}
+
 pub(super) fn instrument_display_name(ins: &Instrument) -> &str {
     if !ins.name.is_empty() {
         ins.name.as_str()
@@ -266,7 +272,7 @@ fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mu
     else {
         return;
     };
-    let palette = grid_dom::palette_instruments(grid);
+    let palette = grid_dom::grid_palette_instruments(module, grid);
     if palette.is_empty() {
         return;
     }
@@ -276,8 +282,8 @@ fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mu
     f.fill(px, py, w, h, 0x00081A);
     f.rect(px, py, w, h, YELLOW);
     let sel_col = app.grid_col.min(grid.columns.len().saturating_sub(1));
-    let active =
-        grid_dom::resolve_paint_instrument(grid, app.grid_paint, sel_col).unwrap_or(palette[0]);
+    let active = grid_dom::resolve_paint_instrument(module, grid, app.grid_paint, sel_col)
+        .unwrap_or(palette[0]);
     let active_name = grid_palette_name(module, grid, active);
     let title = format!(
         "SOUND PALETTE  {:02X} {}",
@@ -749,7 +755,8 @@ fn draw_grid_editor(
 
     // Selected column info strip plus the active palette paint color.
     let info_y = y0 + 30;
-    let paint_ins = grid_dom::resolve_paint_instrument(grid, app.grid_paint, sel_col).unwrap_or(1);
+    let paint_ins =
+        grid_dom::resolve_paint_instrument(module, grid, app.grid_paint, sel_col).unwrap_or(1);
     let paint_name = module
         .instruments
         .get((paint_ins.saturating_sub(1)) as usize)
@@ -971,9 +978,10 @@ fn draw_grid_editor(
                 }
             }
             if has_fx {
-                // Effect code badge (effect hex digit + two param digits),
-                // shown on lit and effect-only cells.
-                let code = format!("{:X}{:02X}", step_data.effect, step_data.param);
+                // Effect code badge (single effect letter + two param digits),
+                // shown on lit and effect-only cells. Always 3 chars so it stays
+                // inside the narrow GRID cell border.
+                let code = grid_fx_code(step_data.effect, step_data.param);
                 f.fill(sx + 30, sy + 3, 26, GRID_CELL_H - 6, 0x04140C);
                 f.text(sx + 31, sy + 3, &code, LCYAN);
             }
@@ -1029,4 +1037,31 @@ fn draw_grid_editor(
     );
     draw_grid_note_picker_popup(f, app, module, spots);
     draw_grid_palette_popup(f, app, module, spots);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_fx_code_always_fits_the_cell_badge() {
+        for effect in 0..=0x23u8 {
+            let code = grid_fx_code(effect, 0x4F);
+            assert_eq!(
+                code.chars().count(),
+                3,
+                "effect {effect:#X} badge {code:?} must stay 3 chars wide"
+            );
+            assert_eq!(code.chars().next(), Some(effect_to_char(effect)));
+            assert_eq!(&code[1..], "4F");
+        }
+        assert_eq!(grid_fx_code(0x1B, 0x4F), "R4F");
+        assert_eq!(grid_fx_code(0x21, 0x11), "X11");
+        assert_eq!(grid_fx_code(0x22, 0x7F), "Y7F");
+        let cell_inner = GRID_COL_W - 31 - 1;
+        assert!(
+            3 * 8 <= cell_inner,
+            "3-char FX badge overflows the GRID cell"
+        );
+    }
 }

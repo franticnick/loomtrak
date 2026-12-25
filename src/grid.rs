@@ -96,11 +96,79 @@ pub fn palette_instruments(grid: &GridDevice) -> Vec<u8> {
     out
 }
 
+/// Instrument group a GRID was created from, if it still exists. Prefers a
+/// same-named group, then the group containing the most GRID column
+/// instruments (so regrouping/renaming keeps the palette linked).
+pub fn source_instrument_group<'a>(
+    module: &'a Module,
+    grid: &GridDevice,
+) -> Option<&'a InstrumentGroup> {
+    let total = module.instruments.len().min(MAX_INSTRUMENTS).max(1);
+    let mut best: Option<(bool, usize, &InstrumentGroup)> = None;
+    for group in &module.instrument_groups {
+        let start = group.start.min(total);
+        let end = group.start.saturating_add(group.count).min(total);
+        if end <= start {
+            continue;
+        }
+        let overlap = grid
+            .columns
+            .iter()
+            .filter(|&&ins| {
+                let slot = (ins as usize).saturating_sub(1);
+                ins > 0 && slot >= start && slot < end
+            })
+            .count();
+        let name_match = group.name == grid.name;
+        let candidate = (name_match, overlap);
+        if candidate.1 == 0 && !candidate.0 {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((best_name, best_overlap, _)) => match (candidate.0, best_name) {
+                (true, false) => true,
+                (false, true) => false,
+                _ => candidate.1 > best_overlap,
+            },
+        };
+        if better {
+            best = Some((candidate.0, candidate.1, group));
+        }
+    }
+    best.map(|(_, _, group)| group)
+}
+
+/// Palette for a GRID: its column instruments plus every current member of
+/// the instrument group the GRID was created from. Adding a new instrument to
+/// that group makes it selectable in the right-click SOUND PALETTE without
+/// rewriting existing GRID columns.
+pub fn grid_palette_instruments(module: &Module, grid: &GridDevice) -> Vec<u8> {
+    let mut out = palette_instruments(grid);
+    if let Some(group) = source_instrument_group(module, grid) {
+        let total = module.instruments.len().min(MAX_INSTRUMENTS).max(1);
+        let start = group.start.min(total);
+        let end = group.start.saturating_add(group.count).min(total);
+        for slot in start..end {
+            let ins = (slot + 1) as u8;
+            if !out.contains(&ins) {
+                out.push(ins);
+            }
+        }
+    }
+    out
+}
+
 /// Resolve the active paint instrument for a GRID: `selected` when it is still
 /// part of the grid's palette, else the selected column's default instrument
 /// (falling back to the first palette entry).
-pub fn resolve_paint_instrument(grid: &GridDevice, selected: Option<u8>, col: usize) -> Option<u8> {
-    let palette = palette_instruments(grid);
+pub fn resolve_paint_instrument(
+    module: &Module,
+    grid: &GridDevice,
+    selected: Option<u8>,
+    col: usize,
+) -> Option<u8> {
+    let palette = grid_palette_instruments(module, grid);
     if let Some(ins) = selected {
         if palette.contains(&ins) {
             return Some(ins);
@@ -769,7 +837,7 @@ pub fn paint_step(
     )
 }
 
-/// Toggle paint semantics for one GRID step (used by `Space`/`Enter`): off
+/// Toggle paint semantics for one GRID step (used by `Enter`/click): off
 /// cells get the selected instrument/pitch; a lit cell already matching the
 /// selected instrument (and selected pitch, when one is supplied) is cleared;
 /// otherwise it is repainted keeping its velocity and effect. With `note` =
@@ -2272,6 +2340,34 @@ mod tests {
         append_column(&mut m, 0, 9).unwrap();
         let palette = palette_instruments(&m.grids[0]);
         assert_eq!(palette, vec![1, 2, 3, 4, 9]);
+    }
+
+    #[test]
+    fn grid_palette_tracks_source_instrument_group_members() {
+        let mut m = build_demo_song();
+        create_from_instrument_group(&mut m, 0, None).unwrap();
+        create_from_instrument_group(&mut m, 2, None).unwrap(); // ACCENTS: I08-I09
+        let accents = m.grids[1].clone();
+        assert_eq!(grid_palette_instruments(&m, &accents), vec![8, 9]);
+        assert_eq!(grid_palette_instruments(&m, &m.grids[0]), vec![1, 2, 3, 4]);
+
+        // Adding a new instrument to the source group extends the palette
+        // without touching existing GRID columns.
+        m.instruments[9].name = "New Voice".into();
+        m.instrument_groups[2].count = 3;
+        assert_eq!(grid_palette_instruments(&m, &accents), vec![8, 9, 10]);
+        assert_eq!(
+            resolve_paint_instrument(&m, &accents, Some(10), 0),
+            Some(10)
+        );
+        assert_eq!(grid_palette_instruments(&m, &m.grids[0]), vec![1, 2, 3, 4]);
+
+        // Regrouping with a different name still links via overlapping slots.
+        m.instrument_groups[2].name = "NEW GROUP".into();
+        assert_eq!(grid_palette_instruments(&m, &accents), vec![8, 9, 10]);
+        // Removing the group falls back to the GRID columns only.
+        m.instrument_groups.remove(2);
+        assert_eq!(grid_palette_instruments(&m, &accents), vec![8, 9]);
     }
 
     #[test]

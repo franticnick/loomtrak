@@ -69,11 +69,17 @@ pause/resume, and **`F8`** to stop.
     fadeout/vibrato summary and sample waveform preview.
   - *Module panel*: order/pattern, row/speed/BPM, channels/global volume,
     engine mode, elapsed time and oscilloscope.
-  - *Order list*: compact song order overview (click an order to jump; footer
-    buttons `+`/`-` add/remove orders, `N` creates a new pattern/order, and
-    `P-`/`P+` assign the previous/next pattern to the selected order).
-  - *Channels panel*: 10 VU/note meters per page; click a row to mute,
-    Shift+click to solo, wheel to page.
+  - *Order list (expanded)*: compact song-order lane matrix across the full
+    deck width. Each row shows the order number and per-channel lane cells just
+    like **MATRIX** (`Pxx` primary, `*Pxx` override, `OFF`), with the visible
+    channels following the horizontal scrollbar (or horizontal wheel) when the
+    module has more than six channels. Click the order gutter to select/jump;
+    wheel steps orders; footer buttons `+`/`-` add/remove orders, `N` creates a
+    new pattern/order, and `P-`/`P+` assign the previous/next pattern to the
+    selected order. Click a lane cell with the **left mouse button** to
+    increase its pattern number, or the **right mouse button** to decrease it
+    (wraps across patterns; equal to the order's primary pattern resets to
+    primary; `OFF` enters at the first/last pattern). Edits are undoable.
 - **Tabs:** `F2 PATTERN`, `F3 INST` (instrument + mixed LAYERS + sample child
   editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam),
   `MANUAL` (full key reference) and `VIS` (Visualizer, `Ctrl+K`). The guided
@@ -818,6 +824,12 @@ you can see them on first launch.
   any screen), or on the Instrument screen when no envelope point is selected.
   Clicking elsewhere clears list focus so Delete keeps its normal editor action.
   Empty slots report that there is nothing to remove.
+- **Drag and drop:** drag an instrument row up or down to reorder slots. Drop
+  on an upper/lower row half to insert before/after it; drop on a group header
+  to append it to that group; drop inside another group to move it between
+  groups; drop on an ungrouped row to remove it from its group. Group ranges
+  stay contiguous and pattern/GRID instrument references are remapped so the
+  song sounds unchanged. The move is one undo step; `Esc` cancels during drag.
 - **Create:** Shift-click an instrument row to extend a contiguous range from
   the selected anchor (for example select 02, Shift-click 04 → 02–04), then
   press **`Ctrl+G`** on the Instrument screen (`F3`). With no range it groups
@@ -940,6 +952,8 @@ non-destructive draft audio preview.
 | **FX** button / `Shift+Enter` | Open FX Assist for the selected GRID cell (effect-only cells included); changes auto-audition the draft effect, `TEST`/`Space` toggles a continuous preview, `AUTO`/`A` toggles auto-preview; Apply Next advances step-by-step and cells show `FX` codes |
 | Click a step cell | With the selected paint color/pitch: off cell paints; lit cell of another color/pitch repaints it (keeping velocity/effect); lit cell already matching selects/keeps it so you can edit the cell without deleting it |
 | Double-click a step cell | Clear the cell completely (note + FX; one undo step) |
+| `Enter` | Toggle paint/clear on the cursor step |
+| `Space` | Play/pause the GRID page preview in place (`F5` also starts it) |
 | Drag across step cells | Paint a stroke with the selected color (adds/repaints cells; one undo step for the whole stroke) |
 | Piano keys (`Z S X D C V ...` / `Q 2 W 3 E ...`) | Write a real note into the cursor step (turns it on; keeps an existing cell's instrument/velocity, new cells use the selected paint color) |
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
@@ -962,17 +976,17 @@ non-destructive draft audio preview.
 | **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
 | Arrows | Move the row/column cursor; Left/Right at a GRID edge cross to the adjacent GRID instrument in channel order |
 | Horizontal scroll / `Shift`+wheel | Scroll columns when the active grid has more than ten columns |
-| **F5 / top-bar PLAY** | Preview only the current GRID page in a loop with only the active GRID instrument's channels audible |
+| **Space / F5 / top-bar PLAY** | Play/pause only the current GRID page in a loop with only the active GRID instrument's channels audible |
 | **F6 / top-bar PTN / `PLAY PAT`** | Loop the full current pattern with all channels (GRID together with the rest of the pattern) |
 | **F7** | Play the song from the cursor's order/row |
 | **F8 / top-bar STOP** | End the GRID preview |
 
-- **Grid-only preview:** pressing PLAY/F5 while on the GRID screen does not play
+- **Grid-only preview:** pressing PLAY/F5/Space while on the GRID screen does not play
   the song or the whole pattern. It loops the **current 16-step page** and
   filters audio so only the channels of the **active GRID instrument** sound;
   other channels, song order progression and other instruments stay silent. The
-  playing step is highlighted in cyan. Press STOP/F8 to end it, or start normal
-  playback from another screen (which clears the filter). Editing steps while
+  playing step is highlighted in cyan. Press STOP/F8 to end it, leave the GRID
+  screen, or start normal playback from another screen (which clears the filter). Editing steps while
   the preview loops changes what you hear on the next pass. To hear GRID
   together with the whole pattern, press **F6** / top-bar **PTN** / the GRID
   **`PLAY PAT`** button instead: that loops the full pattern with every channel
@@ -981,7 +995,9 @@ non-destructive draft audio preview.
   floating **SOUND PALETTE** near the pointer (the sidebar stays on the normal
   instrument list). It lists the distinct instruments bound to the GRID's
   columns (so a kit's ten voices or a group's members) as colored swatches with
-  slot number + name. **Hover** a swatch to audition that instrument at its
+  slot number + name. If the GRID was created from an instrument group, the
+  palette also follows that group's current membership, so newly added group
+  instruments become selectable paint colors without changing GRID columns. **Hover** a swatch to audition that instrument at its
   column root note; it highlights and the status line shows
   `GRID palette: preview ...`. **Click** a swatch to choose that paint color and
   close the popup; the grid info strip shows `PAINT <slot> <name>` + color chip.
@@ -1272,9 +1288,8 @@ LoomTrak includes eight built-in palette presets:
 
 ## 9. Mixer, engine and Song Info
 
-- Sidebar **MIXER** and deck **CHANNELS** page through 10-channel banks with
-  the wheel. In the sidebar, **M always mutes** and **S always solos** (even if
-  Shift is held). Shift+click solo still works on deck channel rows.
+- The sidebar **MIXER** pages through 10-channel banks with the wheel.
+  **M always mutes** and **S always solos** (even if Shift is held).
 - **Master volume and per-channel faders:** each sidebar mixer row shows the
   channel gain as a number (000–200) and a horizontal fader. Click/drag the
   fader to set 0–200%; click the numeric value to reset that channel to 100%.
