@@ -25,8 +25,9 @@ pub const SID_WAVEFORMS: [&str; 8] = [
     "NOISE",
 ];
 
-/// Chip/clock combinations encoded in [`SidPatch::model`]/`clock`.
-pub const SID_CHIPS: [&str; 4] = ["6581 PAL", "6581 NTSC", "8580 PAL", "8580 NTSC"];
+/// Chip/clock combinations encoded in [`SidPatch::model`]/`clock`:
+/// bit 0 = model (0: 6581, 1: 8580), bit 1 = clock (0: PAL, 1: NTSC).
+pub const SID_CHIPS: [&str; 4] = ["6581 PAL", "8580 PAL", "6581 NTSC", "8580 NTSC"];
 
 pub const SID_FILTER_MODES: [&str; 5] = ["OFF", "LOW", "BAND", "HIGH", "NOTCH"];
 
@@ -118,6 +119,7 @@ pub struct SidVoice {
     last_pulse_reg: u16,
     last_cutoff_reg: u16,
     last_mod_freq_reg: u16,
+    last_mod_pitch: i8,
     pwm_override: Option<u8>,
     pulse_reg_override: Option<u16>,
     cutoff_override: Option<u16>,
@@ -183,6 +185,7 @@ impl SidVoice {
             last_pulse_reg: pulse_reg,
             last_cutoff_reg: u16::MAX,
             last_mod_freq_reg: mod_reg,
+            last_mod_pitch: patch.mod_pitch,
             pwm_override: None,
             pulse_reg_override: None,
             cutoff_override: None,
@@ -253,8 +256,14 @@ impl SidVoice {
         self.pulse_reg_override = None;
         self.cutoff_override = None;
         self.write_filter(patch.cutoff);
+        let was_gate_on = self.gate_on;
         self.gate_on = true;
         self.release_frames = 0;
+        self.frame_accum = 0;
+        if was_gate_on {
+            // Produce an explicit 1 -> 0 -> 1 gate edge so the SID ADSR restarts.
+            self.write_control(0);
+        }
         self.write_control(CTRL_GATE);
         self.update_modulation();
     }
@@ -299,13 +308,17 @@ impl SidVoice {
     /// modulator override is active, the internal modulator oscillator tracks
     /// this pitch through the patch's Mod Pitch offset.
     pub fn set_frequency_reg(&mut self, reg: u16) {
-        if reg != self.last_freq_reg {
+        let freq_changed = reg != self.last_freq_reg;
+        if freq_changed {
             self.chip.write_register(V1_FREQ_LO, (reg & 0xFF) as u8);
             self.chip.write_register(V1_FREQ_HI, (reg >> 8) as u8);
             self.last_freq_reg = reg;
         }
-        if self.mod_freq_override.is_none() {
+        if self.mod_freq_override.is_none()
+            && (freq_changed || self.last_mod_pitch != self.patch.mod_pitch)
+        {
             let mod_reg = mod_freq_reg_for(self.last_freq_reg, self.patch.mod_pitch);
+            self.last_mod_pitch = self.patch.mod_pitch;
             self.write_mod_frequency(mod_reg);
         }
     }
@@ -326,8 +339,10 @@ impl SidVoice {
             return;
         }
         self.mod_freq_override = reg;
-        let next =
-            reg.unwrap_or_else(|| mod_freq_reg_for(self.last_freq_reg, self.patch.mod_pitch));
+        let next = reg.unwrap_or_else(|| {
+            self.last_mod_pitch = self.patch.mod_pitch;
+            mod_freq_reg_for(self.last_freq_reg, self.patch.mod_pitch)
+        });
         self.write_mod_frequency(next);
     }
 
@@ -414,7 +429,7 @@ impl SidVoice {
         self.gate_on = false;
         let ctrl = self.chip.control(0) & !CTRL_GATE;
         self.chip.write_register(V1_CONTROL, ctrl);
-        let ms = release_ms(self.patch.release) as u64;
+        let ms = release_ms(self.last_sr & 0x0F) as u64;
         self.release_frames =
             (ms * self.sample_rate as u64 / 1000).max(1) + (self.sample_rate as u64 / 50).max(1);
     }
@@ -454,10 +469,12 @@ impl SidVoice {
                 let p = self.pwm_phase % 1024;
                 let tri = if p < 512 { p as i32 } else { 1023 - p as i32 } - 256;
                 pw += (tri * self.patch.pwm_depth as i32) / 256;
-                self.pwm_phase =
-                    (self.pwm_phase + (self.patch.pwm_rate as u16).saturating_mul(4)) % 1024;
+                // Cap step below Nyquist (512 of 1024) so pwm_rate 129..=255
+                // never aliases backward.
+                let step = (self.patch.pwm_rate as u16).min(127).saturating_mul(4);
+                self.pwm_phase = (self.pwm_phase + step) % 1024;
             }
-            let pw = pw.clamp(1, 99) as u8;
+            let pw = pw.clamp(0, 100) as u8;
             pulse_width_reg(pw)
         };
         if pulse_reg != self.last_pulse_reg {
@@ -514,9 +531,12 @@ fn normalize_peak(data: &mut [f32], target: f32) {
 fn fade_tail(data: &mut [f32], frames: usize) {
     let n = data.len();
     let frames = frames.min(n);
+    if frames == 0 {
+        return;
+    }
     for i in 0..frames {
         let idx = n - frames + i;
-        data[idx] *= i as f32 / frames.max(1) as f32;
+        data[idx] *= (frames - 1 - i) as f32 / frames as f32;
     }
 }
 
@@ -1096,5 +1116,47 @@ mod tests {
             let peak = sample.data.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
             assert!(peak > 0.5);
         }
+    }
+
+    #[test]
+    fn fade_tail_ramps_down_to_zero() {
+        let mut buf = vec![1.0f32; 16];
+        fade_tail(&mut buf, 8);
+        assert_eq!(buf[0], 1.0);
+        assert_eq!(buf[7], 1.0);
+        assert!(buf[8] > buf[15]);
+        assert!(buf[15].abs() < 1e-6);
+        for w in buf[8..].windows(2) {
+            assert!(w[0] > w[1], "tail should strictly decrease: {buf:?}");
+        }
+    }
+
+    #[test]
+    fn chip_labels_match_model_and_clock_bit_packing() {
+        for model in 0..=1u8 {
+            for clock in 0..=1u8 {
+                let idx = ((model & 1) | ((clock & 1) << 1)) as usize;
+                let label = SID_CHIPS[idx];
+                assert!(label.contains(if model == 0 { "6581" } else { "8580" }));
+                assert!(label.contains(if clock == 0 { "PAL" } else { "NTSC" }));
+            }
+        }
+    }
+
+    #[test]
+    fn note_off_honors_sr_override_release_time() {
+        let patch = SidPatch {
+            release: 0, // shortest patch release (~6 ms)
+            ..SidPatch::default()
+        };
+        let mut v = SidVoice::new(patch, 49, 44100);
+        // Override release nibble to 15 (longest release: 24,000 ms).
+        v.set_adsr_override(None, Some(0xF));
+        v.note_off();
+        assert!(
+            v.release_frames > 44100,
+            "release should honor sr_override, got {} frames",
+            v.release_frames
+        );
     }
 }

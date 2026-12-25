@@ -305,20 +305,31 @@ fn render_stream(
         Ok(()) => {}
         Err(first) => {
             // Windows does not replace an existing destination on rename.
-            if final_path.exists() {
-                fs::remove_file(final_path).map_err(|e| {
+            // Move the existing file aside first so a failed rename can roll back.
+            let backup = if final_path.exists() {
+                let bak = temp_path_for(final_path).with_extension("bak");
+                fs::rename(final_path, &bak).map_err(|e| {
                     format!(
                         "cannot replace {}: {e} (rename first failed: {first})",
                         final_path.display()
                     )
                 })?;
-            }
-            fs::rename(temp, final_path).map_err(|e| {
-                format!(
+                Some(bak)
+            } else {
+                None
+            };
+            if let Err(e) = fs::rename(temp, final_path) {
+                if let Some(bak) = backup {
+                    let _ = fs::rename(&bak, final_path);
+                }
+                return Err(format!(
                     "cannot finalize {}: {e} (rename first failed: {first})",
                     final_path.display()
-                )
-            })?;
+                ));
+            }
+            if let Some(bak) = backup {
+                let _ = fs::remove_file(&bak);
+            }
         }
     }
     let seconds = rendered_frames as f64 / sample_rate as f64;

@@ -247,7 +247,8 @@ pub struct Cell {
     pub instrument: u8,
     /// XM volume-column byte (0x10..=0x50 set volume, 0x60.. groups, 0 = empty).
     pub volume: u8,
-    /// XM effect number (0..=0x21). 0 with param 0 means no effect.
+    /// XM effect number (0..=0x23, including LoomTrak SID 0x22/0x23).
+    /// 0 with param 0 means no effect.
     pub effect: u8,
     /// Effect parameter byte.
     pub param: u8,
@@ -261,16 +262,16 @@ pub struct Cell {
     /// frequency register for ring-modulated/synced voices (0 = derive from
     /// the instrument patch's Mod Pitch).
     pub sid_mod_freq: u16,
-    /// Hidden SID-import automation: captured attack/decay register byte + 1
-    /// (0 = use the instrument patch). Preserves mid-note ADSR writes and the
-    /// player's release-tail cutoff after gate-off.
-    pub sid_ad: u16,
-    /// Hidden SID-import automation: captured sustain/release register byte + 1
-    /// (0 = use the instrument patch).
-    pub sid_sr: u16,
+    /// Hidden SID-import automation: captured attack/decay register byte
+    /// (`None` = use the instrument patch). Preserves mid-note ADSR writes and
+    /// the player's release-tail cutoff after gate-off.
+    pub sid_ad: Option<u8>,
+    /// Hidden SID-import automation: captured sustain/release register byte
+    /// (`None` = use the instrument patch).
+    pub sid_sr: Option<u8>,
     /// Hidden SID-import automation: captured CONTROL register bits with the
-    /// gate bit cleared, + 1 (waveform/sync/ring/test; 0 = use the patch).
-    pub sid_ctrl: u16,
+    /// gate bit cleared (waveform/sync/ring/test; `None` = use the patch).
+    pub sid_ctrl: Option<u8>,
 }
 
 impl Cell {
@@ -288,9 +289,9 @@ impl Cell {
         self.sid_freq != 0
             || self.sid_pw != 0
             || self.sid_mod_freq != 0
-            || self.sid_ad != 0
-            || self.sid_sr != 0
-            || self.sid_ctrl != 0
+            || self.sid_ad.is_some()
+            || self.sid_sr.is_some()
+            || self.sid_ctrl.is_some()
     }
 
     /// Remove hidden SID-import automation (called when a cell is edited by
@@ -299,9 +300,9 @@ impl Cell {
         self.sid_freq = 0;
         self.sid_pw = 0;
         self.sid_mod_freq = 0;
-        self.sid_ad = 0;
-        self.sid_sr = 0;
-        self.sid_ctrl = 0;
+        self.sid_ad = None;
+        self.sid_sr = None;
+        self.sid_ctrl = None;
     }
 
     pub fn clear(&mut self) {
@@ -681,7 +682,7 @@ impl Default for Instrument {
 
 impl Instrument {
     pub fn is_empty(&self) -> bool {
-        self.samples.iter().all(|s| s.is_empty())
+        self.sid.is_none() && self.samples.iter().all(|s| s.is_empty())
     }
 
     pub fn has_samples(&self) -> bool {
@@ -938,6 +939,15 @@ pub struct GridDevice {
     pub scale: u8,
 }
 
+/// Result of deleting one or more unreferenced patterns.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternDelete {
+    /// Old pattern indices removed, sorted.
+    pub deleted: Vec<usize>,
+    /// Old pattern index -> new index (`None` = deleted).
+    pub pattern_map: Vec<Option<usize>>,
+}
+
 /// Result of moving one instrument slot (sidebar drag-and-drop).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstrumentMove {
@@ -1098,6 +1108,89 @@ impl Module {
 
     pub fn pattern_at_mut(&mut self, idx: usize) -> Option<&mut Pattern> {
         self.patterns.get_mut(idx)
+    }
+
+    /// Delete one or more unreferenced patterns, reindexing orders and
+    /// arranger lane references. Patterns used by any order or MATRIX lane
+    /// override are refused, and at least one pattern must remain.
+    pub fn delete_patterns(&mut self, indices: &[usize]) -> Result<PatternDelete, String> {
+        let mut indices: Vec<usize> = indices
+            .iter()
+            .copied()
+            .filter(|&idx| idx < self.patterns.len())
+            .collect();
+        indices.sort_unstable();
+        indices.dedup();
+        if indices.is_empty() {
+            return Err("No patterns selected to delete".to_string());
+        }
+        if indices.len() >= self.patterns.len() {
+            return Err("At least one pattern must remain".to_string());
+        }
+        for &idx in &indices {
+            if let Some(slot) = self.orders.iter().position(|&p| p as usize == idx) {
+                return Err(format!(
+                    "Cannot delete P{:02X}: used by order {:02X} (reassign it first)",
+                    idx, slot
+                ));
+            }
+            if let Some(arr) = self.arranger.as_ref() {
+                let slot_count = self.orders.len().min(arr.slots.len());
+                for slot in 0..slot_count {
+                    let ch_count = self.channels.min(arr.slots[slot].len());
+                    for ch in 0..ch_count {
+                        if matches!(arr.slots[slot][ch], LaneRef::Pattern(p) if p as usize == idx) {
+                            return Err(format!(
+                                "Cannot delete P{:02X}: used by a MATRIX lane (slot {:02X} ch {:02X})",
+                                idx,
+                                slot,
+                                ch + 1
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let old_len = self.patterns.len();
+        let old_patterns = std::mem::take(&mut self.patterns);
+        let mut pattern_map: Vec<Option<usize>> = vec![None; old_len];
+        let mut keep = Vec::with_capacity(old_len - indices.len());
+        let mut del_pos = 0usize;
+        for (old_idx, pat) in old_patterns.into_iter().enumerate() {
+            if del_pos < indices.len() && indices[del_pos] == old_idx {
+                del_pos += 1;
+            } else {
+                pattern_map[old_idx] = Some(keep.len());
+                keep.push(pat);
+            }
+        }
+        self.patterns = keep;
+        for order in &mut self.orders {
+            let old = *order as usize;
+            *order = match pattern_map.get(old).copied().flatten() {
+                Some(new) => new as u16,
+                None => 0,
+            };
+        }
+        if let Some(arr) = self.arranger.as_mut() {
+            for lanes in &mut arr.slots {
+                for lane in lanes.iter_mut() {
+                    if let LaneRef::Pattern(p) = *lane {
+                        let old = p as usize;
+                        *lane = match pattern_map.get(old).copied().flatten() {
+                            Some(new) => LaneRef::Pattern(new as u16),
+                            None => LaneRef::Primary,
+                        };
+                    }
+                }
+            }
+        }
+        self.sanitize_arranger();
+        self.modified = true;
+        Ok(PatternDelete {
+            deleted: indices,
+            pattern_map,
+        })
     }
 
     /// Current pattern number played at an order position.
@@ -1864,6 +1957,11 @@ impl Module {
                 if s.data.len() > MAX_SAMPLE_FRAMES {
                     s.data.truncate(MAX_SAMPLE_FRAMES);
                 }
+                for v in &mut s.data {
+                    if !v.is_finite() {
+                        *v = 0.0;
+                    }
+                }
                 if s.loop_type != LoopType::None {
                     let len = s.data.len() as u32;
                     if s.loop_start >= len {
@@ -1892,9 +1990,21 @@ impl Module {
 fn sanitize_envelope(env: &Envelope) -> Envelope {
     let mut e = env.clone();
     e.points.truncate(MAX_ENVELOPE_POINTS);
+    let mut prev_tick = 0u16;
     for p in &mut e.points {
-        p.0 = p.0.min(0x7FFF);
+        p.0 = p.0.clamp(prev_tick, 0x7FFF);
+        prev_tick = p.0;
         p.1 = p.1.min(64);
+    }
+    if e.points.is_empty() {
+        e.sustain = 0;
+        e.loop_start = 0;
+        e.loop_end = 0;
+    } else {
+        let last = (e.points.len() - 1) as u8;
+        e.sustain = e.sustain.min(last);
+        e.loop_start = e.loop_start.min(last);
+        e.loop_end = e.loop_end.clamp(e.loop_start, last);
     }
     e
 }

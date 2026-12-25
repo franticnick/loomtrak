@@ -197,7 +197,7 @@ fn configure_launchkey_outputs() -> Vec<MidiOutputConnection> {
 pub fn start_midi_input(tx: Sender<MidiInputEvent>) -> Result<MidiInputHandle, String> {
     let mut probe =
         MidiInput::new("LoomTrak").map_err(|e| format!("cannot create MIDI input: {e}"))?;
-    probe.ignore(Ignore::None);
+    probe.ignore(Ignore::Sysex);
     let port_info: Vec<(_, String)> = probe
         .ports()
         .into_iter()
@@ -220,7 +220,7 @@ pub fn start_midi_input(tx: Sender<MidiInputEvent>) -> Result<MidiInputHandle, S
         // midir's `connect` consumes the MidiInput, so each port gets its own.
         let mut input =
             MidiInput::new("LoomTrak").map_err(|e| format!("cannot create MIDI input: {e}"))?;
-        input.ignore(Ignore::None);
+        input.ignore(Ignore::Sysex);
         let tx = tx.clone();
         match input.connect(
             &port,

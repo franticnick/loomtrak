@@ -1385,7 +1385,10 @@ fn pause_button_and_keys_freeze_and_resume_transport() {
     // Top-bar PAUSE button pauses and turns into RESUME.
     assert!(click_spot(&mut app, Action::PauseResume));
     assert!(app.lock().paused);
-    assert!(app.status_message().unwrap_or("").contains("Paused"));
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("press Space to resume"));
     assert!(click_spot(&mut app, Action::PauseResume));
     assert!(!app.lock().paused);
 
@@ -2737,6 +2740,381 @@ fn deck_order_lane_matrix_edits_patterns_and_scrolls_channels() {
     // Lane edits are undoable like MATRIX lane changes.
     app.handle_keys(&[Key::Z], false, true);
     assert_eq!(app.lock().module.lane_ref(0, scrolled), LaneRef::Primary);
+}
+
+#[test]
+fn pattern_header_menu_selects_referenced_and_unreferenced_patterns() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::PatternMenu));
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    assert!(app.pattern_menu_open);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::PatternSelect(0)));
+    assert!(spots.iter().any(|h| h.action == Action::PatternSelect(3)));
+    // Pattern 2 is used by order 2; choosing it selects that order.
+    assert!(click_spot(&mut app, Action::PatternSelect(2)));
+    assert!(!app.pattern_menu_open);
+    assert_eq!(app.selected_order, 2);
+    assert_eq!(app.pattern_edit, None);
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), 2);
+    }
+
+    // Keyboard navigation: open menu (hover starts on current pattern), Down
+    // moves to the next pattern, Enter selects it.
+    app.select_order(0);
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    assert_eq!(app.pattern_menu_hover, Some(0));
+    app.handle_keys(&[Key::End], false, false);
+    assert_eq!(app.pattern_menu_hover, Some(3));
+    app.handle_keys(&[Key::Home], false, false);
+    assert_eq!(app.pattern_menu_hover, Some(0));
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(app.pattern_menu_hover, Some(1));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.selected_order, 1); // first order using P01
+    assert!(!app.pattern_menu_open);
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), 1);
+    }
+
+    // Esc closes the menu without changing the editing target; clicking
+    // outside also closes it.
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(!app.pattern_menu_open);
+    assert_eq!(app.selected_order, 1);
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    app.handle_mouse(300, 300, true, false, None);
+    app.handle_mouse(300, 300, false, false, None);
+    assert!(!app.pattern_menu_open);
+    assert_eq!(app.selected_order, 1);
+
+    // Unreferenced patterns open directly for editing (`pattern_edit`) and F6
+    // plays the chosen pattern.
+    app.lock().module.orders = vec![0];
+    app.select_order(0);
+    app.clamp_all();
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    assert!(click_spot(&mut app, Action::PatternSelect(3)));
+    assert_eq!(app.selected_order, 0);
+    assert_eq!(app.pattern_edit, Some(3));
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), 3);
+    }
+    app.handle_keys(&[Key::F6], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.pattern_index, 3);
+    }
+    app.execute_action(Action::Stop);
+    // Leaving Pattern clears the direct-edit target.
+    app.handle_keys(&[Key::F4], false, false);
+    assert_eq!(app.screen, Screen::Grid);
+    assert_eq!(app.pattern_edit, None);
+
+    // Many patterns scroll inside the menu (End jumps to the last pattern).
+    let mut m = loomtrak::model::Module::new(4);
+    m.patterns.clear();
+    for _ in 0..25 {
+        m.patterns
+            .push(loomtrak::model::Pattern::new(16, m.channels));
+    }
+    m.orders = vec![0];
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    app.handle_keys(&[Key::End], false, false);
+    assert!(app.pattern_menu_scroll > 0);
+    assert_eq!(app.pattern_menu_hover, Some(24));
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.pattern_edit, Some(24));
+}
+
+#[test]
+fn pattern_menu_marks_new_and_deletes_unreferenced_patterns() {
+    let mut m = Module::new(4);
+    m.patterns.clear();
+    for _ in 0..5 {
+        m.patterns.push(Pattern::new(16, m.channels));
+    }
+    m.orders = vec![0, 2];
+    m.arranger = Some(Arranger {
+        slots: vec![vec![LaneRef::Primary; m.channels]; 2],
+    });
+    m.arranger.as_mut().unwrap().slots[1][0] = LaneRef::Pattern(3);
+    // Give one unreferenced pattern a distinctive note so reindexing is visible.
+    m.patterns[4].set(
+        0,
+        0,
+        2,
+        Cell {
+            note: 49,
+            ..Cell::default()
+        },
+    );
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.select_order(0);
+
+    // Open the picker; Space marks the hovered row, Down moves and marks another.
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    assert_eq!(app.pattern_menu_hover, Some(0));
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(app.pattern_menu_marks, vec![0]);
+    app.handle_keys(&[Key::Down], false, false);
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(app.pattern_menu_marks, vec![0, 1]);
+
+    // Deleting a marked referenced pattern is refused atomically.
+    app.handle_keys(&[Key::Delete], false, false);
+    assert_eq!(app.lock().module.patterns.len(), 5);
+    assert!(app.pattern_menu_open);
+    assert_eq!(app.pattern_menu_marks, vec![0, 1]);
+    assert!(
+        app.status_message()
+            .unwrap_or("")
+            .contains("Cannot delete P00"),
+        "status: {:?}",
+        app.status_message()
+    );
+
+    // Shift-click toggles marks too: unmark P00, mark P04, then delete both
+    // unreferenced patterns (P01 and P04) with the footer button.
+    let row0 = loomtrak::ui::layout::pattern_menu_item_rect(0);
+    let row4 = loomtrak::ui::layout::pattern_menu_item_rect(4);
+    let (x0, y0) = (row0.0 + 10, row0.1 + row0.3 / 2);
+    app.handle_mouse(x0, y0, true, true, None);
+    app.handle_mouse(x0, y0, false, true, None);
+    assert_eq!(app.pattern_menu_marks, vec![1]);
+    let (x4, y4) = (row4.0 + 10, row4.1 + row4.3 / 2);
+    app.handle_mouse(x4, y4, true, true, None);
+    app.handle_mouse(x4, y4, false, true, None);
+    assert_eq!(app.pattern_menu_marks, vec![1, 4]);
+
+    // With marks active the DELETE button shows the count and is clickable.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    let del = app
+        .hotspots
+        .iter()
+        .find(|h| h.action == Action::PatternMenuDelete)
+        .cloned()
+        .expect("delete button hotspot");
+    app.handle_mouse(del.x + del.w / 2, del.y + del.h / 2, true, false, None);
+    app.handle_mouse(del.x + del.w / 2, del.y + del.h / 2, false, false, None);
+
+    {
+        let eng = app.lock();
+        let module = &eng.module;
+        assert_eq!(module.patterns.len(), 3);
+        assert_eq!(module.orders, vec![0, 1]); // old P02 reindexed to P01
+        assert_eq!(module.lane_ref(0, 0), LaneRef::Primary);
+        assert_eq!(module.lane_ref(1, 0), LaneRef::Pattern(2)); // old P03 -> P02
+                                                                // The old P04 note is gone.
+        assert_eq!(module.patterns[2].get(0, 0, 2).note, 0);
+    }
+    assert!(app.pattern_menu_open);
+    assert!(app.pattern_menu_marks.is_empty());
+    assert!(
+        app.status_message()
+            .unwrap_or("")
+            .contains("Deleted 2 patterns: P01, P04"),
+        "status: {:?}",
+        app.status_message()
+    );
+
+    // Undo restores the deleted patterns and their original indices.
+    app.handle_keys(&[Key::Z], false, true);
+    {
+        let eng = app.lock();
+        let module = &eng.module;
+        assert_eq!(module.patterns.len(), 5);
+        assert_eq!(module.orders, vec![0, 2]);
+        assert_eq!(module.lane_ref(1, 0), LaneRef::Pattern(3));
+        assert_eq!(module.patterns[4].get(0, 0, 2).note, 49);
+    }
+
+    // Undo closed the picker; reopen it and delete a single hovered pattern
+    // with the keyboard.
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    app.handle_keys(&[Key::Home], false, false);
+    app.handle_keys(&[Key::Down], false, false);
+    app.handle_keys(&[Key::Delete], false, false);
+    assert_eq!(app.lock().module.patterns.len(), 4);
+    assert!(
+        app.status_message()
+            .unwrap_or("")
+            .contains("Deleted 1 pattern: P01"),
+        "status: {:?}",
+        app.status_message()
+    );
+
+    // + NEW creates a pattern and selects its new order, closing the picker.
+    let orders_before = app.lock().module.orders.len();
+    assert!(click_spot(&mut app, Action::PatternMenuNew));
+    assert!(!app.pattern_menu_open);
+    let (len, orders_len, sel) = {
+        let eng = app.lock();
+        (
+            eng.module.patterns.len(),
+            eng.module.orders.len(),
+            app.selected_order,
+        )
+    };
+    assert_eq!(len, 5);
+    assert_eq!(orders_len, orders_before + 1);
+    assert_eq!(sel, 1); // inserted right after order 0
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), 4);
+    }
+    // The new pattern is undoable as a single step.
+    app.handle_keys(&[Key::Z], false, true);
+    assert_eq!(app.lock().module.patterns.len(), 4);
+}
+
+#[test]
+fn close_request_prompts_unsaved_and_cancel_discard_work() {
+    let mut app = make_app(build_demo_song());
+    assert!(!app.module_modified());
+    // A clean song closes immediately without a prompt.
+    assert!(!app.handle_window_close_request());
+    assert!(app.quit);
+    assert!(app.dialog.is_none());
+
+    app.quit = false;
+    app.lock().module.modified = true;
+    assert!(app.handle_window_close_request());
+    assert!(matches!(app.dialog, Some(Dialog::CloseConfirm { .. })));
+    assert!(!app.quit);
+    // Repeated close requests keep the prompt alive rather than exiting.
+    assert!(app.handle_window_close_request());
+    assert!(matches!(app.dialog, Some(Dialog::CloseConfirm { .. })));
+    assert!(!app.quit);
+
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for action in [Action::CloseSave, Action::CloseDiscard, Action::CloseCancel] {
+        assert!(
+            spots.iter().any(|h| h.action == action),
+            "missing close prompt button {action:?}"
+        );
+    }
+
+    // Esc cancels the close and keeps the song open.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(!app.quit);
+    assert!(app.module_modified());
+
+    // Cancelling the close prompt restores a dialog that was open before.
+    app.dialog = Some(Dialog::Message {
+        title: "Existing dialog".into(),
+        lines: vec!["Keep me".into()],
+        error: false,
+    });
+    assert!(app.handle_window_close_request());
+    assert!(matches!(app.dialog, Some(Dialog::CloseConfirm { .. })));
+    assert!(click_spot(&mut app, Action::CloseCancel));
+    assert!(
+        matches!(app.dialog, Some(Dialog::Message { ref title, .. }) if title == "Existing dialog")
+    );
+    app.dialog = None;
+    assert!(!app.quit);
+    assert!(app.module_modified());
+
+    // Clicking Cancel does the same.
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseCancel));
+    assert!(app.dialog.is_none());
+    assert!(!app.quit);
+
+    // Clicking Don't Save exits and drops the edits.
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseDiscard));
+    assert!(app.dialog.is_none());
+    assert!(app.quit);
+}
+
+#[test]
+fn close_save_saves_native_songs_and_waits_for_untitled_save_dialog() {
+    let dir = temp_dir("close_save");
+    let project = dir.join("close_project.loomtrak");
+    let mut m = build_demo_song();
+    m.path = Some(project.clone());
+    m.modified = true;
+    let mut app = make_app(m);
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseSave));
+    assert!(app.quit);
+    assert!(!app.module_modified());
+    assert!(project.exists());
+    assert!(matches!(app.dialog, None));
+
+    // Existing XM songs save in place too.
+    let xm = dir.join("close_song.xm");
+    let mut m = build_demo_song();
+    m.path = Some(xm.clone());
+    m.modified = true;
+    let mut app = make_app(m);
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseSave));
+    assert!(app.quit);
+    assert!(!app.module_modified());
+    assert!(xm.exists());
+
+    // Untitled songs open the Save dialog and wait; cancelling clears the
+    // pending exit so a later normal save cannot quit unexpectedly.
+    let mut app = make_app(build_demo_song());
+    app.lock().module.modified = true;
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseSave));
+    assert!(!app.quit);
+    assert!(app.pending_quit_after_save);
+    assert!(matches!(app.dialog, Some(Dialog::File(ref st)) if st.mode == FileMode::SaveModule));
+    // Closing again while the save dialog is open keeps it alive.
+    assert!(app.handle_window_close_request());
+    assert!(app.pending_quit_after_save);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(!app.pending_quit_after_save);
+    assert!(!app.quit);
+    assert!(app.module_modified());
+
+    // Save through the file dialog commits and then exits.
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseSave));
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.dir = dir.clone();
+        st.filename = "quit_untitled.xm".into();
+        st.filename_cursor = st.filename.chars().count();
+    } else {
+        panic!("expected save file dialog");
+    }
+    assert!(click_spot(&mut app, Action::FileConfirm));
+    assert!(app.quit);
+    assert!(!app.pending_quit_after_save);
+    assert!(!app.module_modified());
+    assert!(dir.join("quit_untitled.xm").exists());
 }
 
 #[test]
@@ -5823,14 +6201,21 @@ fn context_help_follows_screen_and_preserves_dialog() {
         Some(HelpTarget::Pattern)
     );
 
-    // Manual / Tour buttons work from screen help.
+    // Manual opens inside the F1 overlay without changing the active editor
+    // screen; BACK/Esc returns to contextual help.
     app.execute_action(Action::ContextHelpFull);
-    assert!(app.context_help.is_none());
-    assert_eq!(app.screen, Screen::Help);
-    app.handle_keys(&[Key::F1], false, false);
+    assert!(app.context_help.as_ref().is_some_and(|h| h.full_manual));
+    assert_eq!(app.screen, Screen::Pattern);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::ContextHelpBack));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.context_help.as_ref().is_some_and(|h| !h.full_manual));
     assert_eq!(
         app.context_help.as_ref().map(|h| h.target),
-        Some(HelpTarget::HelpScreen)
+        Some(HelpTarget::Pattern)
     );
     app.execute_action(Action::ContextHelpTour);
     assert!(app.context_help.is_none());
@@ -5897,7 +6282,6 @@ fn context_help_tracks_clicked_tabs_and_drills_into_details() {
         Screen::Orders,
         Screen::Arranger,
         Screen::Jam,
-        Screen::Help,
         Screen::Visualizer,
     ];
     for scr in tabs {
@@ -8815,18 +9199,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0x4431_c25b_070f_dae2),
-        ("instrument", 0x7128_45b6_0435_8e6d),
-        ("sample", 0xec39_5980_1d1d_131c),
-        ("orders", 0xa815_dd19_85a8_9bb3),
-        ("arranger", 0xba56_9e60_113a_e156),
-        ("jam", 0x62b0_81eb_a2a4_3922),
-        ("help", 0xf8b5_0b3e_b9c4_ca36),
-        ("tutorial", 0x829a_bbcd_416d_b2e0),
-        ("visualizer", 0x7e90_c452_7538_e6f2),
-        ("dialog_song_info", 0x24ea_712c_0d66_9d79),
-        ("dialog_import_notes", 0x863e_e8fb_640e_b311),
-        ("context_help_pattern", 0xedc5_b0cd_d6b3_3efd),
+        ("pattern", 0xf1a025c5820e9d70),
+        ("instrument", 0x1e1f74f0c6c8f8fc),
+        ("sample", 0xc8805dae23fd81b1),
+        ("orders", 0xd8ca13eb32e9a6d2),
+        ("arranger", 0x61423c25c24d09db),
+        ("jam", 0x6d7910f1e1952447),
+        ("help", 0x583c92b5d4bfeeea),
+        ("tutorial", 0x1d5d742ee69360fb),
+        ("visualizer", 0x2bfe5876ab33a3ff),
+        ("dialog_song_info", 0x800c6edf919fa7e2),
+        ("dialog_import_notes", 0x7923_2552_947d_7532),
+        ("context_help_pattern", 0x09d3_3d26_05c6_3526),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -8902,7 +9286,7 @@ fn audio_render_regression_smoke() {
 #[test]
 fn theme_presets_parse_cycle_and_map() {
     let all = Theme::all();
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), 9);
     assert_eq!(all[0], Theme::ClassicVga);
     for (i, t) in all.iter().copied().enumerate() {
         assert_eq!(t.index(), i);
@@ -10116,6 +10500,34 @@ fn space_on_grid_plays_and_pauses_page_preview_without_painting() {
     }
     app.handle_keys(&[Key::Enter], false, false);
     assert_eq!(app.lock().module.patterns[0].cells, before);
+}
+
+#[test]
+fn space_on_grid_after_pausing_pattern_song_starts_grid_preview() {
+    let mut app = make_app(build_demo_song());
+    // Set up a GRID instrument first.
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    // Switch to Pattern, play song, then pause it.
+    app.execute_action(Action::Tab(Screen::Pattern));
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().playing && !app.lock().paused && !app.lock().preview_grid_only);
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.lock().playing && app.lock().paused && !app.lock().preview_grid_only);
+
+    // Switch back to GRID and press Space: must start GRID preview, not resume the song.
+    app.execute_action(Action::Tab(Screen::Grid));
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert!(
+            eng.preview_grid_only,
+            "Space on GRID after pausing the song should start GRID preview"
+        );
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.loop_rows, Some((0, 16)));
+    }
 }
 
 #[test]

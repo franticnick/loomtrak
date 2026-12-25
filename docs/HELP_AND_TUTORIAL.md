@@ -1,6 +1,6 @@
 ---
 title: Contextual Help & Guided Tutorial
-description: How LoomTrak's F1 visual contextual help, dialog ? buttons, MANUAL reference and LoomTrak Academy tutorial work.
+description: How LoomTrak's F1 visual contextual help, dialog ? buttons, in-overlay MANUAL reference and LoomTrak Academy tutorial work.
 ---
 
 # Contextual Help & Guided Tutorial
@@ -11,7 +11,7 @@ right where you need it:
 | Layer | Open it with | Best for |
 |---|---|---|
 | **Contextual visual help** | `F1`, top-bar `? F1`, or **`?`** in any dialog | Understanding the exact screen or dialog in front of you |
-| **MANUAL tab** | Click `MANUAL` in the tab bar | A permanent full-screen key and effect cheat sheet |
+| **In-overlay MANUAL** | Click **`MANUAL`** inside `? F1` | A full key, mouse and effect cheat sheet without leaving your editor |
 | **LoomTrak Academy** | `Ctrl+T` | A guided, 10-lesson interactive tour |
 
 ---
@@ -50,9 +50,9 @@ current screen/dialog without changing anything underneath.
   when a dialog is providing the topic, and the overlay always starts from the
   active tab/dialog.
 - **Footer:** `< PREV`, `NEXT >`, and `CLOSE [F1]`; on screens, **`MANUAL`**
-  and **`TOUR`** shortcuts appear too. Detail pages add **`BACK [Esc]`**; over a
-  dialog a **`TAB HELP`** button switches to the underlying tab's guide without
-  closing the dialog.
+  and **`TOUR`** shortcuts appear too. Detail pages and the full manual view
+  add **`BACK [Esc]`**; over a dialog a **`TAB HELP`** button switches to the
+  underlying tab's guide without closing the dialog.
 
 ### Opening, navigating and closing
 
@@ -66,7 +66,7 @@ current screen/dialog without changing anything underneath.
 | Back to the topic map | `Esc` or `Backspace`, or **`BACK [Esc]`** |
 | Close help and return | `F1` (closes from map or detail); `Esc` from the topic map; `CLOSE [F1]` |
 | Switch to underlying tab help | **`TAB HELP`** footer button when a dialog provides the topic |
-| Open the full MANUAL screen | `MANUAL` button (available when no dialog is underneath) |
+| Open the full MANUAL view | `MANUAL` button inside `? F1` (available when no dialog is underneath) |
 | Open LoomTrak Academy | `TOUR` button (available when no dialog is underneath) |
 | Cycle through screens | Prev/Next visits Pattern, Instrument, Sample, Orders, Arranger, Jam, GRID, Manual, Tutorial, Visualizer; a dialog topic is appended when help was opened over a dialog |
 
@@ -118,26 +118,35 @@ dialog.
 
 ---
 
-## MANUAL tab
+## Full MANUAL (inside `? F1`)
 
 ![MANUAL key reference screen](../assets/screenshots/help.png)
 
-Click **`MANUAL`** in the tab bar to open the full-screen static key reference.
+Open **`? F1`** on any main screen and click **`MANUAL`** in the footer to
+switch the overlay to the full static key reference without changing your active
+tab, cursor or scroll position. (The CLI `--screen help` flag still renders
+this layout directly for headless screenshots.)
+
 It collects:
 
-- Global keys (playback, files, export, undo, tools, Sound Lab, tutorial, MIDI rescan);
+- Global keys (playback, `Shift+F8` panic, files, export, undo, tools, Sound
+  Lab, tutorial, MIDI rescan, `Ctrl+Shift+L` integer scaling);
 - Mouse behavior for every screen and sidebar;
 - Pattern editing, block selection, row-number whole-line selection, copy/paste
   scopes, Pattern Tools, selection frame Loop? checkbox + F5 loop preview, PLAY
-  SEL selection preview and chord shortcuts;
+  SEL selection preview, clone pattern (`Ctrl+Shift+U`), jump to instrument
+  (`Ctrl+Enter`) and chord shortcuts;
 - Piano key mapping and volume-column commands;
 - Effect letters and parameter examples;
+- GRID column operations (`Ctrl+Delete` remove selected column,
+  `Ctrl+Shift+Left/Right` reorder selected column);
 - Window/resize, sidebar, engine/export and file/CLI reminders;
-- The top-bar **THEME** button opens a dropdown to choose among the eight
-  built-in colour palette presets (`Ctrl+Shift+T` anywhere still cycles).
+- The top-bar **THEME** button opens a dropdown to choose among the nine
+  built-in colour palette presets including **High Contrast** (`Ctrl+Shift+T`
+  anywhere still cycles).
 
-`F1` on the MANUAL screen explains the MANUAL screen itself with the
-contextual overlay, and `Ctrl+T` opens the tutorial from there.
+Press **`BACK`**, **`Esc`** or **`Backspace`** to return to the contextual
+topic map, or **`F1`** to close the overlay completely.
 
 ---
 

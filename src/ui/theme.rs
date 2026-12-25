@@ -20,9 +20,10 @@ pub enum Theme {
     GraphiteOrange,
     SteelTeal,
     Lagoon,
+    HighContrast,
 }
 
-pub const ALL_THEMES: [Theme; 8] = [
+pub const ALL_THEMES: [Theme; 9] = [
     Theme::ClassicVga,
     Theme::GreenPhosphor,
     Theme::AmberPhosphor,
@@ -31,6 +32,7 @@ pub const ALL_THEMES: [Theme; 8] = [
     Theme::GraphiteOrange,
     Theme::SteelTeal,
     Theme::Lagoon,
+    Theme::HighContrast,
 ];
 
 #[derive(Clone, Copy)]
@@ -67,7 +69,13 @@ impl Theme {
             Theme::GraphiteOrange => 5,
             Theme::SteelTeal => 6,
             Theme::Lagoon => 7,
+            Theme::HighContrast => 8,
         }
+    }
+
+    /// Background colour used for letterboxing in integer-scale mode.
+    pub fn bg_color(self) -> u32 {
+        self.spec().bg
     }
 
     /// Short display name for status messages and docs.
@@ -81,6 +89,7 @@ impl Theme {
             Theme::GraphiteOrange => "Graphite Orange",
             Theme::SteelTeal => "Steel Teal",
             Theme::Lagoon => "Lagoon",
+            Theme::HighContrast => "High Contrast",
         }
     }
 
@@ -95,6 +104,7 @@ impl Theme {
             Theme::GraphiteOrange => "graphite-orange",
             Theme::SteelTeal => "steel-teal",
             Theme::Lagoon => "lagoon",
+            Theme::HighContrast => "high-contrast",
         }
     }
 
@@ -114,6 +124,7 @@ impl Theme {
             "graphite" | "graphiteorange" | "orange" => Some(Theme::GraphiteOrange),
             "steel" | "steelteal" | "teal" => Some(Theme::SteelTeal),
             "lagoon" | "aqua" => Some(Theme::Lagoon),
+            "highcontrast" | "hc" | "contrast" | "accessible" => Some(Theme::HighContrast),
             _ => None,
         }
     }
@@ -414,6 +425,41 @@ impl Theme {
                 lum_scale: 1.03,
                 lum_add: 0.005,
             },
+            // Colorblind-safe high-contrast preset: avoids red/green ambiguity
+            // by separating warning/muted/active roles across orange/blue/yellow.
+            Theme::HighContrast => Spec {
+                bg: 0x000000,
+                neutral: Role {
+                    hue: 220.0,
+                    sat: 0.0,
+                },
+                blue: Role {
+                    hue: 210.0,
+                    sat: 0.95,
+                },
+                cyan: Role {
+                    hue: 192.0,
+                    sat: 0.95,
+                },
+                yellow: Role {
+                    hue: 54.0,
+                    sat: 1.0,
+                },
+                red: Role {
+                    hue: 28.0,
+                    sat: 1.0,
+                },
+                green: Role {
+                    hue: 195.0,
+                    sat: 0.92,
+                },
+                magenta: Role {
+                    hue: 300.0,
+                    sat: 0.92,
+                },
+                lum_scale: 1.25,
+                lum_add: 0.04,
+            },
         }
     }
 }
@@ -479,7 +525,8 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> u32 {
     (to_u8(r1) << 16) | (to_u8(g1) << 8) | to_u8(b1)
 }
 
-static LUTS: [OnceLock<Vec<u32>>; 8] = [const { OnceLock::new() }; 8];
+static LUTS: [OnceLock<Vec<u32>>; ALL_THEMES.len()] =
+    [const { OnceLock::new() }; ALL_THEMES.len()];
 
 fn lut_for(theme: Theme) -> &'static [u32] {
     LUTS[theme.index()].get_or_init(|| {

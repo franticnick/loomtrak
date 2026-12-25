@@ -114,6 +114,7 @@ impl HelpTarget {
                 FileMode::ImportSample => HelpTarget::FileImport,
             },
             Dialog::Confirm { .. } => HelpTarget::Confirm,
+            Dialog::CloseConfirm { .. } => HelpTarget::Confirm,
             Dialog::DropImport { .. } => HelpTarget::Confirm,
             Dialog::Message { .. } => HelpTarget::Message,
             Dialog::Prompt { .. } => HelpTarget::Prompt,
@@ -150,6 +151,9 @@ pub struct ContextHelpState {
     /// When set, the overlay shows the deeper detail page for this item index
     /// of the current topic instead of the screen-map overview.
     pub detail_item: Option<usize>,
+    /// When true, the overlay displays the full two-column cheat-sheet manual
+    /// in place so Esc/BACK returns directly to the contextual help view.
+    pub full_manual: bool,
 }
 
 impl ContextHelpState {
@@ -163,10 +167,14 @@ impl ContextHelpState {
             },
             origin_topic: target,
             detail_item: None,
+            full_manual: false,
         }
     }
 
     pub fn nav_label(&self) -> String {
+        if self.full_manual {
+            return "FULL MANUAL".to_string();
+        }
         if let Some(idx) = self.detail_item {
             let total = topic(self.target).items.len();
             return format!("DETAIL {:02}/{:02}", (idx + 1).min(total), total);
@@ -204,6 +212,7 @@ impl ContextHelpState {
             self.dialog_topic.unwrap_or(HelpTarget::Pattern)
         };
         self.detail_item = None;
+        self.full_manual = false;
     }
 
     /// Open the deeper detail page for item `idx` of the current topic.
@@ -211,15 +220,20 @@ impl ContextHelpState {
         let count = topic(self.target).items.len();
         if idx < count {
             self.detail_item = Some(idx);
+            self.full_manual = false;
             true
         } else {
             false
         }
     }
 
-    /// Return from a detail page to the topic overview. Returns false when no
-    /// detail page was open.
+    /// Return from the full manual or a detail page to the topic overview.
+    /// Returns false when already on the overview.
     pub fn back(&mut self) -> bool {
+        if self.full_manual {
+            self.full_manual = false;
+            return true;
+        }
         self.detail_item.take().is_some()
     }
 
@@ -356,7 +370,7 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
 static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME dropdown; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
-    i("Tabs", "Switch editors: F2 Pattern, F3 Instrument/Layers, F4 GRID, F12 Orders, MATRIX, JAM."),
+    i("Tabs / PAT picker", "Editors: F2 Pattern, F3 Inst, F4 GRID, F12 Orders, MATRIX, JAM. On Pattern, PAT xx v picker: +NEW/DEL, Space marks."),
     i("Pattern grid", "Rows x channels (8 visible); follow band. Amber=EDIT, red=REC. Click or move cursor Up/Down for note+FX preview stopped/paused; drag cells/row numbers for a selection (Loop?+F5 loops); header selects track; PLAY SEL/right-click plays block."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
@@ -1228,10 +1242,10 @@ static HELP_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static HELP_ITEMS: &[HelpItem] = &[
-    i("Top bar / tabs", "MANUAL is this full cheat-sheet screen; click tabs or press F2/F3/F12 to return to editors."),
-    i("Left columns", "Global keys, mouse/window tips, Mixer/MSTR, block tips and engine/export notes; scroll down for more sections."),
-    i("Right columns", "Pattern editor keys, piano mapping, volume-column commands, effect letters, Live Jam and sample operations."),
-    i("Sidebar", "Instruments, Mixer and Inspector remain visible on the manual screen; contextual help overlays above it."),
+    i("Top bar / tabs", "Click MANUAL inside F1 to open this full cheat sheet without leaving your editor."),
+    i("Left columns", "Global keys, mouse/window tips, Mixer/MSTR, workflow shortcuts and engine/export notes."),
+    i("Right columns", "Pattern editor keys, piano mapping, volume-column commands, effect letters, Live Jam and sample ops."),
+    i("Sidebar", "Instruments, Mixer and Inspector stay accessible when the help overlay is closed."),
     i("Status bar", "Hints and messages. Press F1 or `? F1` on any screen/dialog for the visual contextual guide."),
 ];
 static HELP_KEYS: &[HelpKey] = &[
@@ -1248,11 +1262,11 @@ static HELP_KEYS: &[HelpKey] = &[
 
 static HELP_SCREEN_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "MANUAL is the full-screen cheat sheet tab. The top bar/tabs remain available: click another tab or press F2/F3/F4/F12/Ctrl+Shift+M/Ctrl+J to leave the manual for an editor. F1 opens contextual visual help for whatever tab or dialog is active.",
+        body: "The full cheat sheet opens directly inside the F1 overlay (via MANUAL) so your active editor tab and cursor stay untouched. Press Esc or BACK to return to contextual help, or F1 to close completely.",
         steps: &[
             "Use top tabs or function shortcuts to switch editors.",
             "Press F1 on any tab to open its contextual map and detail pages.",
-            "Use the overlay's MANUAL button to return to this cheat sheet.",
+            "Press BACK/Esc to return to contextual help, or F1 to close.",
         ],
         tip: "The active tab is always highlighted; F1 help starts with that tab's topic.",
     },
@@ -1275,13 +1289,13 @@ static HELP_SCREEN_DETAILS: &[HelpDetail] = &[
         tip: "FX Assist (Enter on a cell) lets you choose effects by name without memorizing hex.",
     },
     HelpDetail {
-        body: "The sidebar remains visible on MANUAL: INSTRUMENTS lists slots, MIXER shows channel/master faders and AUDIO diagnostics, and INSPECTOR reports state plus undo/redo. Contextual help overlays above the screen and preserves everything underneath.",
+        body: "Contextual help overlays above the screen and preserves everything underneath. Click MANUAL inside F1 for the full keyboard, mouse, effect and engine reference without losing your place.",
         steps: &[
             "Click an instrument to select/preview it without leaving the manual.",
             "Use mixer controls or open AUDIO for limiter information.",
             "Press F1 for contextual help and close it to return to the manual.",
         ],
-        tip: "Sidebar interactions work the same on the manual screen as in editors.",
+        tip: "Close F1 anytime to return to the exact screen, cursor and sidebar state underneath.",
     },
     HelpDetail {
         body: "The status bar shows hints and messages, including help shortcuts. Press F1 or click ? F1 on any screen/dialog for the visual contextual guide; inside the guided overlay click any map pin or legend row to open a deeper detail page.",
@@ -1798,18 +1812,19 @@ static CONFIRM_BLOCKS: &[HelpBlock] = &[
         0.70,
         1.00,
         0.20,
-        "YES [Enter/Y] / NO [Esc/N]",
+        "YES/NO OR SAVE/DISCARD/CANCEL",
         Tone::Accent,
     ),
 ];
 static CONFIRM_ITEMS: &[HelpItem] = &[
     i("Header / `?`", "Title of the confirmation; `?` or F1 opens this help while keeping the question open underneath."),
     i("Message", "Read the consequence: discarding unsaved changes, overwriting a file, deleting a sample, or replacing instruments."),
-    i("Buttons", "Yes/Enter/Y confirms; No/Esc/N/Backspace cancels. Clicking a button works too."),
+    i("Buttons", "Yes/Enter/Y confirms; No/Esc/N/Backspace cancels. Unsaved-close prompt: S saves and closes, D discards and closes, Esc/Cancel stays."),
 ];
 static CONFIRM_KEYS: &[HelpKey] = &[
     k("Enter / Y", "Confirm action"),
     k("Esc / N", "Cancel action"),
+    k("S / D", "Close prompt: save / discard"),
     k("?", "Open this help"),
 ];
 
@@ -1942,7 +1957,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::HelpScreen => HelpTopic {
             title: "MANUAL / KEY REFERENCE",
             tagline: "Full-screen cheat sheet for LoomTrak",
-            summary: "The MANUAL tab keeps the complete keyboard, mouse, effect and engine reference on one page. For task-specific guidance, press F1 anywhere for the visual contextual help.",
+            summary: "Click MANUAL inside the F1 help overlay to keep the complete keyboard, mouse, effect and engine reference on one page without leaving your editor.",
             blocks: HELP_BLOCKS,
             items: HELP_ITEMS,
             keys: HELP_KEYS,
@@ -2243,7 +2258,7 @@ fn draw_footer(
 ) {
     let mut left = x + 12;
     let back_w = 86;
-    if back && state.detail_item.is_some() {
+    if back && (state.detail_item.is_some() || state.full_manual) {
         f.button(left, fy, back_w, 18, "BACK [Esc]", WHITE, 0x000066, true);
         spot(spots, left, fy, back_w, 18, Action::ContextHelpBack);
         left += back_w + 6;
@@ -2261,7 +2276,7 @@ fn draw_footer(
     f.button(right, fy, close_w, 18, "CLOSE [F1]", WHITE, 0x000066, false);
     spot(spots, right, fy, close_w, 18, Action::ContextHelpClose);
 
-    if app.dialog.is_none() {
+    if app.dialog.is_none() && !state.full_manual {
         let manual_w = 76;
         right -= 6 + manual_w;
         f.button(right, fy, manual_w, 18, "MANUAL", WHITE, 0x000066, false);
@@ -2500,6 +2515,58 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
     darken(f, 0.44);
     let x = (SCREEN_W as i32 - MODAL_W) / 2;
     let y = (SCREEN_H as i32 - MODAL_H) / 2;
+    if state.full_manual {
+        f.fill(x + 3, y + 3, MODAL_W, MODAL_H, BLACK);
+        f.fill(x, y, MODAL_W, MODAL_H, PANEL_BG);
+        f.rect(x, y, MODAL_W, MODAL_H, WHITE);
+        f.fill(x + 1, y + 1, MODAL_W - 2, 15, PANEL_HEAD);
+        f.text(x + 8, y + 4, "? FULL MANUAL - KEYS, MOUSE & REFERENCE", YELLOW);
+        let nav = state.nav_label();
+        f.text(
+            x + MODAL_W - 10 - nav.chars().count() as i32 * 8,
+            y + 4,
+            &nav,
+            LCYAN,
+        );
+        f.hline(x + 1, y + 16, MODAL_W - 2, PANEL_LINE);
+        // Two framed quick-reference panes with a mid divider so sections
+        // are effortless to scan at a glance.
+        let pane_y = y + 21;
+        let pane_h = MODAL_H - 59;
+        let left_w = 442;
+        let right_x = x + 10 + left_w + 8;
+        let right_w = MODAL_W - 10 - left_w - 18;
+        f.fill(x + 10, pane_y, left_w, pane_h, 0x000818);
+        f.rect(x + 10, pane_y, left_w, pane_h, PANEL_LINE_DIM);
+        f.fill(right_x, pane_y, right_w, pane_h, 0x000818);
+        f.rect(right_x, pane_y, right_w, pane_h, PANEL_LINE_DIM);
+        let mid_y = y + 296;
+        f.hline(x + 16, mid_y, left_w - 12, PANEL_LINE_DIM);
+        f.hline(right_x + 6, mid_y, right_w - 12, PANEL_LINE_DIM);
+        super::render::help::draw_help_columns(
+            f,
+            x + 18,
+            y + 26,
+            450,
+            52,
+            9,
+            9,
+            y + 301,
+        );
+        let fy = y + MODAL_H - 28;
+        f.hline(x + 1, fy - 6, MODAL_W - 2, PANEL_LINE_DIM);
+        draw_footer(
+            f,
+            app,
+            state,
+            x,
+            fy,
+            spots,
+            "Esc/BACK returns to topic help; F1 closes overlay",
+            true,
+        );
+        return;
+    }
     if let Some(item_idx) = state.detail_item {
         draw_detail(f, app, state, item_idx, x, y, spots);
         return;

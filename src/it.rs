@@ -470,7 +470,9 @@ fn read_new_envelope(e: &[u8]) -> ItEnvelope {
 }
 
 fn read_it_instrument(data: &[u8], off: usize, old_format: bool) -> Result<ItInstrument> {
-    let h = rd_slice(data, off, 554, "instrument header")?;
+    // IT 2.00-2.13 instrument headers are 550 bytes (0x1D4 + 82); IT 2.14+ adds
+    // 4 trailing bytes (554 total). Accept 550 bytes when reaching EOF.
+    let h = rd_slice(data, off, 550, "instrument header")?;
     if &h[0..4] != b"IMPI" {
         return format_err(format!("bad IT instrument signature at offset {off}"));
     }
@@ -895,29 +897,82 @@ pub fn parse_it_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
     let smp_ptrs = read_ptrs(smp_num, "sample pointers")?;
     let pat_ptrs = read_ptrs(pat_num, "pattern pointers")?;
 
-    // ---- Samples ----------------------------------------------------------
-    let mut samples = Vec::with_capacity(smp_num);
-    for &p in &smp_ptrs {
-        samples.push(if p == 0 {
-            ItSample::default()
-        } else {
-            read_it_sample(data, p, &mut notes)?
-        });
-    }
-
-    // ---- Instruments --------------------------------------------------------
+    // ---- Instruments & referenced samples ----------------------------------
+    // Only decode samples that can actually survive MAX_INSTRUMENTS (128) and
+    // MAX_SAMPLES_PER_INSTRUMENT (16) truncation, avoiding OOM bombs on files
+    // that declare up to 4000 long/compressed samples.
     let mut instruments: Vec<(Instrument, bool)> = Vec::new();
+    let mut decoded_samples: Vec<Option<ItSample>> = vec![None; smp_num];
+    let ensure_sample = |idx: usize,
+                         decoded: &mut [Option<ItSample>],
+                         notes: &mut ImportNotes|
+     -> Result<()> {
+        if idx < decoded.len() && decoded[idx].is_none() {
+            let p = smp_ptrs[idx];
+            decoded[idx] = Some(if p == 0 {
+                ItSample::default()
+            } else {
+                read_it_sample(data, p, notes)?
+            });
+        }
+        Ok(())
+    };
     if use_instruments {
-        for &p in &ins_ptrs {
+        if ins_num > MAX_INSTRUMENTS {
+            notes.add("instruments beyond 128 were dropped");
+        }
+        let mut parsed_ins: Vec<Option<ItInstrument>> =
+            Vec::with_capacity(ins_num.min(MAX_INSTRUMENTS));
+        let mut needed: Vec<bool> = vec![false; smp_num];
+        for &p in ins_ptrs.iter().take(MAX_INSTRUMENTS) {
             if p == 0 {
-                instruments.push((Instrument::default(), false));
+                parsed_ins.push(None);
                 continue;
             }
             let it_ins = read_it_instrument(data, p, cmwt < 0x200)?;
-            instruments.push(convert_instrument(&it_ins, &samples, &mut notes));
+            let mut per_ins_seen = Vec::with_capacity(MAX_SAMPLES_PER_INSTRUMENT);
+            for &(_, smp_1) in &it_ins.keyboard {
+                if smp_1 == 0 {
+                    continue;
+                }
+                let sidx = (smp_1 - 1) as usize;
+                if sidx >= smp_num {
+                    continue;
+                }
+                if !per_ins_seen.contains(&sidx) {
+                    if per_ins_seen.len() >= MAX_SAMPLES_PER_INSTRUMENT {
+                        continue;
+                    }
+                    per_ins_seen.push(sidx);
+                    needed[sidx] = true;
+                }
+            }
+            parsed_ins.push(Some(it_ins));
+        }
+        for (idx, is_needed) in needed.iter().enumerate() {
+            if *is_needed {
+                ensure_sample(idx, &mut decoded_samples, &mut notes)?;
+            }
+        }
+        let samples: Vec<ItSample> = decoded_samples
+            .into_iter()
+            .map(|s| s.unwrap_or_default())
+            .collect();
+        for it_ins in parsed_ins {
+            match it_ins {
+                None => instruments.push((Instrument::default(), false)),
+                Some(it_ins) => {
+                    instruments.push(convert_instrument(&it_ins, &samples, &mut notes))
+                }
+            }
         }
     } else {
-        for s in &samples {
+        if smp_num > MAX_INSTRUMENTS {
+            notes.add("instruments beyond 128 were dropped");
+        }
+        for idx in 0..smp_num.min(MAX_INSTRUMENTS) {
+            ensure_sample(idx, &mut decoded_samples, &mut notes)?;
+            let s = decoded_samples[idx].as_ref().expect("just decoded");
             let mut ins = Instrument {
                 name: s.name.clone(),
                 ..Instrument::default()
@@ -929,10 +984,6 @@ pub fn parse_it_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
             }
             instruments.push((ins, s.pan.is_some()));
         }
-    }
-    if instruments.len() > MAX_INSTRUMENTS {
-        notes.add("instruments beyond 128 were dropped");
-        instruments.truncate(MAX_INSTRUMENTS);
     }
 
     // ---- Orders -------------------------------------------------------------

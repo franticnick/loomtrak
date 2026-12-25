@@ -584,8 +584,8 @@ pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
     }
 
     // ---- Encode patterns -------------------------------------------------
-    let mut pattern_bytes_out: Vec<u8> =
-        Vec::with_capacity(used_patterns.len() * 64 * channels_used * 4);
+    // M.K. always stores exactly 4 channels per row; pad <4-channel modules.
+    let mut pattern_bytes_out: Vec<u8> = Vec::with_capacity(used_patterns.len() * 64 * 4 * 4);
     for &old_p in &used_patterns {
         let mut last_ins: [Option<u8>; 4] = [None; 4];
         let pat_opt = module.patterns.get(old_p);
@@ -711,7 +711,7 @@ pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
                         0xC0..=0xCF => {
                             if !has_fx {
                                 out_eff = 0x08;
-                                out_param = (cell.volume & 0x0F) << 4;
+                                out_param = (cell.volume & 0x0F) * 17;
                                 vol_used = true;
                             } else {
                                 warn(&mut report, "Volume-column panning was dropped where an effect column was already in use.");
@@ -782,6 +782,9 @@ pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
                 let b2 = ((out_smp & 0x0F) << 4) | (out_eff & 0x0F);
                 let b3 = out_param;
                 pattern_bytes_out.extend_from_slice(&[b0, b1, b2, b3]);
+            }
+            for _ in channels_used..4 {
+                pattern_bytes_out.extend_from_slice(&[0u8; 4]);
             }
         }
     }
@@ -1194,5 +1197,37 @@ mod tests {
         assert_eq!(channels_from_signature(b"16CN"), Some(16));
         assert_eq!(channels_from_signature(b"FLT4"), Some(4));
         assert_eq!(channels_from_signature(b"XXXX"), None);
+    }
+
+    #[test]
+    fn write_mod_pads_sub_four_channel_modules_to_four_channels() {
+        let mut m = Module::new(2);
+        m.channels = 2;
+        m.orders = vec![0];
+        m.patterns = vec![Pattern::new(64, 2)];
+        m.patterns[0].set(
+            1,
+            1,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        m.instruments[0].samples.push(Sample {
+            data: vec![0.25; 64],
+            volume: 64,
+            bits: 8,
+            ..Sample::default()
+        });
+        let (bytes, _report) = write_mod(&m).unwrap();
+        assert_eq!(&bytes[1080..1084], b"M.K.");
+        assert_eq!(bytes.len(), 1084 + 64 * 4 * 4 + 64);
+        let parsed = parse_mod(&bytes).unwrap();
+        assert_eq!(parsed.channels, 4);
+        let c = parsed.patterns[0].get(1, 1, 4);
+        assert_eq!(c.note, 49);
+        assert_eq!(c.instrument, 1);
     }
 }

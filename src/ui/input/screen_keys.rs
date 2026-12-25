@@ -1,0 +1,504 @@
+//! Instrument, sample, orders, jam, tutorial, arranger, and GRID key handlers.
+
+use super::*;
+
+impl App {
+    pub(super) fn handle_instrument_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        if ctrl {
+            return;
+        }
+        // Sidebar group-header shortcuts are scoped to the Instrument screen so
+        // selecting a group header cannot hijack Pattern/Sample/GRID keys.
+        if let Some(_gi) = self.selected_instrument_group {
+            match key {
+                Key::Enter | Key::Space => {
+                    self.execute_action(Action::InstrumentGroupToggleSelected);
+                    return;
+                }
+                Key::Delete | Key::Backspace => {
+                    self.execute_action(Action::InstrumentGroupRemoveSelected);
+                    return;
+                }
+                Key::R if !shift => {
+                    self.execute_action(Action::InstrumentGroupRenameSelected);
+                    return;
+                }
+                Key::Up
+                | Key::Down
+                | Key::Left
+                | Key::Right
+                | Key::PageUp
+                | Key::PageDown
+                | Key::Home
+                | Key::End
+                | Key::Tab => {
+                    self.selected_instrument_group = None;
+                }
+                _ => {}
+            }
+        }
+        if self.selected_field.is_some() {
+            match key {
+                Key::Enter | Key::Escape => {
+                    self.num_edit = None;
+                    self.selected_field = None;
+                }
+                Key::Backspace => self.num_field_backspace(),
+                Key::Tab => {
+                    self.num_edit = None;
+                    self.selected_field = None;
+                    self.env_edit = match self.env_edit {
+                        EnvKind::Vol => EnvKind::Pan,
+                        EnvKind::Pan => EnvKind::Vol,
+                    };
+                    self.env_point_sel = None;
+                }
+                Key::Delete => {
+                    self.delete_selected_env_point();
+                }
+                _ => {
+                    if let Some(c) = key_to_char(key, false) {
+                        if c.is_ascii_hexdigit() || c == '-' {
+                            self.num_field_input(c.to_ascii_uppercase());
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if key == Key::Space {
+            self.toggle_sample_preview();
+            return;
+        }
+        // Piano keys preview the selected instrument; envelope shortcuts use Shift
+        // because plain S/V/E (and others) are musical keys.
+        if shift {
+            if let Some(c) = key_letter(key) {
+                let handled = match c {
+                    'V' => {
+                        self.env_edit = EnvKind::Vol;
+                        self.env_point_sel = None;
+                        true
+                    }
+                    'P' => {
+                        self.env_edit = EnvKind::Pan;
+                        self.env_point_sel = None;
+                        true
+                    }
+                    'E' => {
+                        self.env_toggle_flag(self.env_edit, EnvelopeFlag::On as u8);
+                        true
+                    }
+                    'S' => {
+                        self.env_toggle_flag(self.env_edit, EnvelopeFlag::Sustain as u8);
+                        true
+                    }
+                    'L' => {
+                        self.env_toggle_flag(self.env_edit, EnvelopeFlag::Loop as u8);
+                        true
+                    }
+                    _ => false,
+                };
+                if handled {
+                    return;
+                }
+            }
+        }
+        if self.preview_piano_key(key) {
+            return;
+        }
+        match key {
+            Key::Tab => {
+                self.env_edit = match self.env_edit {
+                    EnvKind::Vol => EnvKind::Pan,
+                    EnvKind::Pan => EnvKind::Vol,
+                };
+                self.env_point_sel = None;
+            }
+            Key::Delete => {
+                if self.env_point_sel.is_some() {
+                    self.delete_selected_env_point();
+                } else {
+                    self.request_remove_instrument();
+                }
+            }
+            Key::Backspace => self.delete_selected_env_point(),
+            _ => {}
+        }
+    }
+
+    pub fn delete_selected_env_point(&mut self) {
+        let Some(idx) = self.env_point_sel else {
+            return;
+        };
+        let ins_idx = (self.selected_instrument - 1) as usize;
+        let __engine_arc = Arc::clone(&self.engine);
+        let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+        let can_remove = eng
+            .module
+            .instruments
+            .get(ins_idx)
+            .map(|ins| {
+                let env = match self.env_edit {
+                    EnvKind::Vol => &ins.vol_env,
+                    EnvKind::Pan => &ins.pan_env,
+                };
+                env.points.len() > 2 && idx < env.points.len()
+            })
+            .unwrap_or(false);
+        let before = if can_remove {
+            Some(eng.module.clone())
+        } else {
+            None
+        };
+        if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
+            let env = match self.env_edit {
+                EnvKind::Vol => &mut ins.vol_env,
+                EnvKind::Pan => &mut ins.pan_env,
+            };
+            if can_remove {
+                env.points.remove(idx);
+                let last = env.points.len().saturating_sub(1) as u8;
+                env.sustain = env.sustain.min(last);
+                env.loop_start = env.loop_start.min(last);
+                env.loop_end = env.loop_end.clamp(env.loop_start, last);
+                eng.module.modified = true;
+            }
+        }
+        drop(eng);
+        if let Some(before) = before {
+            self.record_module_undo_labeled(before, "delete envelope point");
+        }
+        self.env_point_sel = None;
+    }
+
+    // ---- Sample editor keys -------------------------------------------------
+
+    pub(super) fn handle_sample_key(&mut self, key: Key, _shift: bool, ctrl: bool) {
+        if ctrl {
+            return;
+        }
+        if self.selected_field.is_some() {
+            match key {
+                Key::Enter | Key::Escape => {
+                    self.num_edit = None;
+                    self.selected_field = None;
+                }
+                Key::Backspace => self.num_field_backspace(),
+                Key::Tab => {
+                    self.num_edit = None;
+                    self.selected_field = None;
+                    self.execute_action(Action::SampleNext);
+                }
+                _ => {
+                    if let Some(c) = key_to_char(key, false) {
+                        if c.is_ascii_hexdigit() || c == '-' {
+                            self.num_field_input(c.to_ascii_uppercase());
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if key == Key::Space {
+            self.toggle_sample_preview();
+            return;
+        }
+        if self.preview_sample_piano_key(key) {
+            return;
+        }
+        match key {
+            Key::Left => self.execute_action(Action::SamplePrev),
+            Key::Right => self.execute_action(Action::SampleNext),
+            Key::Tab => self.execute_action(Action::SampleNext),
+            Key::Delete | Key::Backspace => self.wave_sel = None,
+            _ => {}
+        }
+    }
+
+    // ---- Orders screen keys -------------------------------------------------
+
+    pub(super) fn handle_orders_key(&mut self, key: Key, _shift: bool, ctrl: bool) {
+        let order_len = self.lock().module.orders.len().max(1);
+        match key {
+            Key::Up => {
+                if ctrl {
+                    self.move_order(-1);
+                } else if self.selected_order > 0 {
+                    self.select_order(self.selected_order - 1);
+                } else {
+                    self.select_order(order_len - 1);
+                }
+            }
+            Key::Down => {
+                if ctrl {
+                    self.move_order(1);
+                } else {
+                    self.select_order((self.selected_order + 1) % order_len);
+                }
+            }
+            Key::PageUp => {
+                self.select_order(self.selected_order.saturating_sub(ORDERS_VISIBLE));
+            }
+            Key::PageDown => {
+                self.select_order((self.selected_order + ORDERS_VISIBLE).min(order_len - 1));
+            }
+            Key::Home => self.select_order(0),
+            Key::End => self.select_order(order_len - 1),
+            Key::Left => self.change_order_pattern(-1),
+            Key::Right => self.change_order_pattern(1),
+            Key::Insert => self.add_order(),
+            Key::Delete => self.remove_order(),
+            Key::Space => {
+                if self.lock().playing {
+                    self.execute_action(Action::Stop);
+                } else {
+                    self.execute_action(Action::PlaySong);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ---- Live Jam keys ------------------------------------------------------
+
+    pub(super) fn handle_jam_key(&mut self, key: Key, _shift: bool, ctrl: bool) {
+        if ctrl {
+            return;
+        }
+        let order_len = self.lock().module.orders.len().max(1);
+        match key {
+            Key::Space => {
+                let playing_jam = {
+                    let a = Arc::clone(&self.engine);
+                    let eng = a.lock().unwrap_or_else(|p| p.into_inner());
+                    eng.playing && eng.mode == PlayMode::Jam
+                };
+                if playing_jam {
+                    self.execute_action(Action::Stop);
+                } else {
+                    self.execute_action(Action::JamPlaySelected);
+                }
+                return;
+            }
+            Key::Enter => {
+                let o = self.selected_order;
+                self.execute_action(Action::JamLaunch(o));
+                return;
+            }
+            Key::Up | Key::Down => {
+                if self.lock().playing && self.follow_playback {
+                    self.follow_playback = false;
+                    self.set_status(FOLLOW_PAUSED_HINT);
+                }
+                let next = if key == Key::Up {
+                    if self.selected_order > 0 {
+                        self.selected_order - 1
+                    } else {
+                        order_len - 1
+                    }
+                } else {
+                    (self.selected_order + 1) % order_len
+                };
+                self.select_order(next);
+                let pages = self.jam_page_count(order_len);
+                self.jam_page = (self.selected_order / JAM_PER_PAGE).min(pages - 1);
+                return;
+            }
+            Key::Left => {
+                self.execute_action(Action::JamPagePrev);
+                return;
+            }
+            Key::Right => {
+                self.execute_action(Action::JamPageNext);
+                return;
+            }
+            _ => {}
+        }
+        if let Some(semi) = piano_key_semitone(key) {
+            let raw = 1 + self.octave as i32 * 12 + semi;
+            if raw <= 96 {
+                self.jam_preview_note(raw as u8);
+            }
+        }
+    }
+
+    // ---- Dialog keys --------------------------------------------------------
+
+    pub(super) fn handle_tutorial_key(&mut self, key: Key) {
+        let total = tutorial::step_count();
+        if total == 0 {
+            return;
+        }
+        match key {
+            Key::Left | Key::Up | Key::PageUp => self.execute_action(Action::TutorialPrev),
+            Key::Right | Key::Down | Key::PageDown | Key::Space | Key::Enter => {
+                self.execute_action(Action::TutorialNext)
+            }
+            Key::Home => self.tutorial_step = 0,
+            Key::End => self.tutorial_step = total - 1,
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_arranger_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        let (len, channels) = {
+            let eng = self.lock();
+            (eng.module.orders.len().max(1), eng.module.channels.max(1))
+        };
+        if ctrl {
+            match key {
+                Key::Up => self.execute_action(Action::OrderMoveUp),
+                Key::Down => self.execute_action(Action::OrderMoveDown),
+                Key::Delete => self.execute_action(Action::OrderRemove),
+                _ => {}
+            }
+            return;
+        }
+        match key {
+            Key::Up => self.select_arranger_slot(self.selected_order.saturating_sub(1)),
+            Key::Down => self.select_arranger_slot((self.selected_order + 1).min(len - 1)),
+            Key::PageUp => {
+                self.select_arranger_slot(self.selected_order.saturating_sub(ARR_VISIBLE))
+            }
+            Key::PageDown => {
+                self.select_arranger_slot((self.selected_order + ARR_VISIBLE).min(len - 1))
+            }
+            Key::Home => self.select_arranger_slot(0),
+            Key::End => self.select_arranger_slot(len - 1),
+            Key::Left | Key::Tab if shift => {
+                self.cursor_channel = if self.cursor_channel == 0 {
+                    channels - 1
+                } else {
+                    self.cursor_channel - 1
+                };
+                self.ensure_cursor_visible();
+            }
+            Key::Right | Key::Tab => {
+                self.cursor_channel = (self.cursor_channel + 1) % channels;
+                self.ensure_cursor_visible();
+            }
+            Key::Enter => self.open_lane_picker(),
+            Key::Delete | Key::Backspace => self.arranger_clear_lane(),
+            Key::O => self.arranger_off_lane(),
+            Key::U => self.arranger_materialize_slot(),
+            Key::Insert => self.execute_action(Action::OrderAdd),
+            _ => {}
+        }
+    }
+
+    pub(super) fn handle_grid_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        if ctrl {
+            return;
+        }
+        let show_setup = {
+            let eng = self.lock();
+            self.grid_setup_visible(&eng.module)
+        };
+        if show_setup {
+            match key {
+                Key::Left => self.grid_target_step(-1),
+                Key::Right => self.grid_target_step(1),
+                Key::Home => self.grid_target_auto(),
+                _ => {}
+            }
+            return;
+        }
+        // Root-note latch: the next piano key sets the selected column's
+        // default note; [ ] change the octave; Esc cancels globally.
+        if self.grid_note_latch {
+            if let Some(semi) = piano_key_semitone(key) {
+                let raw = 1 + self.octave as i32 * 12 + semi;
+                if raw <= 96 {
+                    self.grid_apply_root_note(raw as u8);
+                } else {
+                    self.set_status("Note above B-7 - lower the octave with [ ]");
+                }
+                return;
+            }
+            match key {
+                Key::LeftBracket => {
+                    self.octave = self.octave.saturating_sub(1);
+                    self.set_status(format!("GRID root note octave {}", self.octave));
+                    return;
+                }
+                Key::RightBracket => {
+                    self.octave = (self.octave + 1).min(7);
+                    self.set_status(format!("GRID root note octave {}", self.octave));
+                    return;
+                }
+                _ => {
+                    self.grid_note_latch = false;
+                }
+            }
+        }
+        let delta = match key {
+            Key::Up => Some((-1, 0)),
+            Key::Down => Some((1, 0)),
+            Key::Left => Some((0, -1)),
+            Key::Right => Some((0, 1)),
+            _ => None,
+        };
+        if let Some((dr, dc)) = delta {
+            if shift {
+                if self.grid_sel.is_none() {
+                    let (col, row) = (self.grid_col, self.grid_row);
+                    self.grid_sel = Some(GridSelection {
+                        anchor_col: col,
+                        anchor_row: row,
+                        col,
+                        row,
+                    });
+                }
+                self.grid_move_selection(dr, dc);
+                if let Some(sel) = self.grid_sel.as_mut() {
+                    sel.col = self.grid_col;
+                    sel.row = self.grid_row;
+                }
+            } else {
+                self.grid_sel = None;
+                self.grid_move_selection(dr, dc);
+            }
+            return;
+        }
+        // Piano keys write real notes into the cursor step.
+        if let Some(semi) = piano_key_semitone(key) {
+            let raw = 1 + self.octave as i32 * 12 + semi;
+            if raw > 96 {
+                self.set_status("Note above B-7 - lower the octave with [ ]");
+                return;
+            }
+            self.grid_set_step_note(raw as u8);
+            return;
+        }
+        match key {
+            Key::Enter if shift => {
+                self.open_grid_fx_assist();
+            }
+            Key::Enter => {
+                let (col, row) = (self.grid_col, self.grid_row);
+                self.grid_toggle_step(col, row);
+            }
+            Key::Minus | Key::NumPadMinus => self.grid_adjust_velocity(-1),
+            Key::Equal | Key::NumPadPlus => self.grid_adjust_velocity(1),
+            Key::LeftBracket => {
+                self.octave = self.octave.saturating_sub(1);
+                self.set_status(format!("GRID note octave {}", self.octave));
+            }
+            Key::RightBracket => {
+                self.octave = (self.octave + 1).min(7);
+                self.set_status(format!("GRID note octave {}", self.octave));
+            }
+            Key::F => self.grid_flip_selection(),
+            Key::O => self.grid_invert_selection(),
+            Key::I => self.grid_open_picker(self.grid_col),
+            Key::Insert => self.grid_append_column(),
+            Key::Delete | Key::Backspace => self.grid_remove_last_column(),
+            Key::PageUp => self.grid_page_step(-1),
+            Key::PageDown => self.grid_page_step(1),
+            Key::Tab => self.grid_cycle_grid(if shift { -1 } else { 1 }),
+            _ => {}
+        }
+    }
+
+}

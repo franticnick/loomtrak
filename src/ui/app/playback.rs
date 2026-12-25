@@ -212,6 +212,8 @@ impl App {
     }
 
     pub fn select_order(&mut self, order: usize) {
+        self.pattern_edit = None;
+        self.close_pattern_menu();
         let len = self.lock().module.orders.len();
         if len == 0 {
             self.selected_order = 0;
@@ -642,7 +644,7 @@ impl App {
             eng.toggle_pause()
         };
         match result {
-            Some(true) => self.set_status("Paused - press P or PAUSE button to resume"),
+            Some(true) => self.set_status("Paused - press Space to resume (or P / PAUSE)"),
             Some(false) => self.set_status("Resumed"),
             None => self.set_status("Nothing is playing"),
         }

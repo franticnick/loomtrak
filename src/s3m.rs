@@ -321,8 +321,10 @@ pub(crate) fn convert_effect(
             } else {
                 (param >> 4) as u32 * 10 + (param & 0x0F) as u32
             };
-            if row > 63 {
-                notes.add("pattern break to a row beyond 63 became a break to row 0");
+            if row > 99 {
+                notes.add("pattern break to a row beyond 99 became a break to row 0");
+            } else if row > 63 {
+                notes.add("pattern break targets a row past 63 (stored as BCD)");
             }
             FxOut::fx(FX_PATTERN_BREAK, row_to_bcd(row))
         }
@@ -836,39 +838,39 @@ fn parse_s3m_instrument(
             total = plane;
         }
         let bytes = rd_slice(data, ptr, total, "sample data")?;
-        let decode = |b: &[u8]| -> Vec<f32> {
-            if sixteen {
-                b.chunks_exact(2)
-                    .map(|c| {
-                        let mut v = u16::from_le_bytes([c[0], c[1]]);
-                        if !signed {
-                            v ^= 0x8000;
-                        }
-                        v as i16 as f32 / 32768.0
-                    })
-                    .collect()
-            } else {
-                b.iter()
-                    .map(|&v| {
-                        let v = if signed { v } else { v ^ 0x80 };
-                        v as i8 as f32 / 128.0
-                    })
-                    .collect()
-            }
-        };
-        let left = decode(&bytes[..plane]);
-        sample.data = if stereo {
-            notes.add("stereo samples were mixed down to mono");
-            mixdown(left, &decode(&bytes[plane..]))
-        } else {
-            left
-        };
-        if sample.data.len() > MAX_SAMPLE_FRAMES {
+        if length > MAX_SAMPLE_FRAMES {
             notes.add("samples longer than 131070 frames were truncated");
         }
-        if flags & 1 != 0 && loop_end > loop_begin && loop_begin < length {
+        let keep_frames = length.min(MAX_SAMPLE_FRAMES);
+        let keep_plane = keep_frames * bps;
+        let decode_sample = |c: &[u8]| -> f32 {
+            if sixteen {
+                let mut v = u16::from_le_bytes([c[0], c[1]]);
+                if !signed {
+                    v ^= 0x8000;
+                }
+                v as i16 as f32 / 32768.0
+            } else {
+                let v = if signed { c[0] } else { c[0] ^ 0x80 };
+                v as i8 as f32 / 128.0
+            }
+        };
+        let mut pcm = Vec::with_capacity(keep_frames);
+        let left_bytes = &bytes[..keep_plane];
+        for chunk in left_bytes.chunks_exact(bps) {
+            pcm.push(decode_sample(chunk));
+        }
+        if stereo {
+            notes.add("stereo samples were mixed down to mono");
+            let right_bytes = &bytes[plane..plane + keep_plane];
+            for (dst, chunk) in pcm.iter_mut().zip(right_bytes.chunks_exact(bps)) {
+                *dst = (*dst + decode_sample(chunk)) * 0.5;
+            }
+        }
+        sample.data = pcm;
+        if flags & 1 != 0 && loop_end > loop_begin && loop_begin < keep_frames {
             sample.loop_start = loop_begin as u32;
-            sample.loop_length = (loop_end.min(length) - loop_begin) as u32;
+            sample.loop_length = (loop_end.min(keep_frames) - loop_begin) as u32;
             sample.loop_type = LoopType::Forward;
         }
     }
@@ -1044,7 +1046,7 @@ pub fn parse_s3m_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
     } else {
         init_speed as u16
     };
-    module.bpm = if init_tempo < 33 {
+    module.bpm = if init_tempo < 32 {
         125
     } else {
         init_tempo as u16

@@ -56,17 +56,28 @@ fn file_uri_to_path(line: &[u8]) -> Option<PathBuf> {
     } else {
         format!("//{host}/{path}")
     };
-    let decoded = percent_decode(raw.as_bytes());
-    let mut path = String::from_utf8_lossy(&decoded).into_owned();
-    if path.is_empty() {
+    let mut decoded = percent_decode(raw.as_bytes());
+    if decoded.is_empty() {
         return None;
     }
     // Windows file URIs arrive as `/C:/dir/file.wav`; strip the URI slash.
-    let b = path.as_bytes();
-    if b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
-        path.remove(0);
+    if decoded.len() >= 3
+        && decoded[0] == b'/'
+        && decoded[1].is_ascii_alphabetic()
+        && decoded[2] == b':'
+    {
+        decoded.remove(0);
     }
-    Some(PathBuf::from(path))
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        Some(PathBuf::from(OsStr::from_bytes(&decoded)))
+    }
+    #[cfg(not(unix))]
+    {
+        Some(PathBuf::from(String::from_utf8_lossy(&decoded).into_owned()))
+    }
 }
 
 fn percent_decode(input: &[u8]) -> Vec<u8> {
@@ -166,10 +177,14 @@ mod platform {
     impl Drop for X11Drop {
         fn drop(&mut self) {
             unsafe {
+                if !self.display.is_null() && self.parent != 0 && self.atoms.proxy != 0 {
+                    (self.lib.XDeleteProperty)(self.display, self.parent, self.atoms.proxy);
+                }
                 if self.overlay != 0 {
                     (self.lib.XDestroyWindow)(self.display, self.overlay);
                 }
                 if !self.display.is_null() {
+                    (self.lib.XFlush)(self.display);
                     (self.lib.XCloseDisplay)(self.display);
                 }
             }
@@ -255,11 +270,22 @@ mod platform {
                 );
                 (lib.XMapWindow)(display, overlay);
                 // GTK/Qt drop-target discovery ignores InputOnly children, so
-                // point the top-level window at our overlay as its XDND proxy.
+                // point both the top-level window and the overlay itself at our
+                // overlay as its XDND proxy (required by XDND v3+).
                 let proxy: xlib::Window = overlay;
                 (lib.XChangeProperty)(
                     display,
                     parent,
+                    atoms.proxy,
+                    xlib::XA_ATOM,
+                    32,
+                    xlib::PropModeReplace,
+                    &proxy as *const xlib::Window as *const c_uchar,
+                    1,
+                );
+                (lib.XChangeProperty)(
+                    display,
+                    overlay,
                     atoms.proxy,
                     xlib::XA_ATOM,
                     32,
@@ -364,13 +390,9 @@ mod platform {
             if cm.message_type == self.atoms.enter {
                 let source = cm.data.get_long(0) as xlib::Window;
                 let version = ((cm.data.get_long(1) as c_ulong >> 24) & 0xff) as c_int;
-                if version > 5 {
-                    self.source = 0;
-                    return;
-                }
                 self.source = source;
                 self.target = cm.window;
-                self.version = version.max(1);
+                self.version = version.clamp(1, 5);
             } else if cm.message_type == self.atoms.position {
                 let source = cm.data.get_long(0) as xlib::Window;
                 if source != self.source {
@@ -443,34 +465,48 @@ mod platform {
             }
             let mut success = false;
             if ev.property != 0 {
-                let mut actual_type: xlib::Atom = 0;
-                let mut actual_format: c_int = 0;
-                let mut nitems: c_ulong = 0;
-                let mut bytes_after: c_ulong = 0;
-                let mut prop: *mut c_uchar = std::ptr::null_mut();
-                let status = (self.lib.XGetWindowProperty)(
-                    self.display,
-                    self.overlay,
-                    ev.property,
-                    0,
-                    1_048_576,
-                    xlib::False,
-                    xlib::AnyPropertyType as xlib::Atom,
-                    &mut actual_type,
-                    &mut actual_format,
-                    &mut nitems,
-                    &mut bytes_after,
-                    &mut prop,
-                );
-                if status == 0 && !prop.is_null() {
+                let mut all_bytes = Vec::new();
+                let mut offset: c_long = 0;
+                loop {
+                    let mut actual_type: xlib::Atom = 0;
+                    let mut actual_format: c_int = 0;
+                    let mut nitems: c_ulong = 0;
+                    let mut bytes_after: c_ulong = 0;
+                    let mut prop: *mut c_uchar = std::ptr::null_mut();
+                    let status = (self.lib.XGetWindowProperty)(
+                        self.display,
+                        self.overlay,
+                        ev.property,
+                        offset,
+                        16_384,
+                        xlib::False,
+                        xlib::AnyPropertyType as xlib::Atom,
+                        &mut actual_type,
+                        &mut actual_format,
+                        &mut nitems,
+                        &mut bytes_after,
+                        &mut prop,
+                    );
+                    if status != 0 || prop.is_null() {
+                        break;
+                    }
                     if actual_format == 8 && nitems > 0 {
                         let bytes = std::slice::from_raw_parts(prop, nitems as usize);
-                        for path in parse_text_uri_list(bytes) {
-                            push_dropped(path);
-                        }
-                        success = true;
+                        all_bytes.extend_from_slice(bytes);
+                        offset += (nitems as c_long + 3) / 4;
                     }
+                    let done = bytes_after == 0 || nitems == 0 || actual_format != 8;
                     (self.lib.XFree)(prop as *mut c_void);
+                    if done {
+                        break;
+                    }
+                }
+                if !all_bytes.is_empty() {
+                    let paths = parse_text_uri_list(&all_bytes);
+                    success = !paths.is_empty();
+                    for path in paths {
+                        push_dropped(path);
+                    }
                 }
                 (self.lib.XDeleteProperty)(self.display, self.overlay, ev.property);
                 (self.lib.XFlush)(self.display);
@@ -552,19 +588,26 @@ mod platform {
                 if hwnd.is_null() {
                     return Self::default();
                 }
-                let old = winuser::SetWindowLongPtrW(
-                    hwnd,
-                    winuser::GWLP_WNDPROC,
-                    drop_wnd_proc as *const () as usize as LONG_PTR,
-                );
+                let old = winuser::GetWindowLongPtrW(hwnd, winuser::GWLP_WNDPROC);
                 if old == 0 {
                     return Self::default();
                 }
                 OLD_PROC.store(old, Ordering::SeqCst);
+                let prev = winuser::SetWindowLongPtrW(
+                    hwnd,
+                    winuser::GWLP_WNDPROC,
+                    drop_wnd_proc as *const () as usize as LONG_PTR,
+                );
+                if prev == 0 {
+                    return Self::default();
+                }
+                if prev != old {
+                    OLD_PROC.store(prev, Ordering::SeqCst);
+                }
                 shellapi::DragAcceptFiles(hwnd, winapi::shared::minwindef::TRUE);
                 Self {
                     hwnd,
-                    old_proc: old,
+                    old_proc: prev,
                     installed: true,
                 }
             }
@@ -577,7 +620,11 @@ mod platform {
         fn drop(&mut self) {
             if self.installed && self.old_proc != 0 {
                 unsafe {
-                    winuser::SetWindowLongPtrW(self.hwnd, winuser::GWLP_WNDPROC, self.old_proc);
+                    let current = winuser::GetWindowLongPtrW(self.hwnd, winuser::GWLP_WNDPROC);
+                    let ours = drop_wnd_proc as *const () as usize as LONG_PTR;
+                    if current == ours {
+                        winuser::SetWindowLongPtrW(self.hwnd, winuser::GWLP_WNDPROC, self.old_proc);
+                    }
                     shellapi::DragAcceptFiles(self.hwnd, 0);
                 }
             }

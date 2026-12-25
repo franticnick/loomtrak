@@ -17,12 +17,16 @@ impl App {
     }
 
     pub fn select_arranger_slot(&mut self, slot: usize) {
+        self.pattern_edit = None;
+        self.close_pattern_menu();
         let len = self.lock().module.orders.len().max(1);
         self.selected_order = slot.min(len - 1);
         self.ensure_arranger_visible();
     }
 
     pub fn select_arranger_cell(&mut self, slot: usize, ch: usize) {
+        self.pattern_edit = None;
+        self.close_pattern_menu();
         let (len, channels) = {
             let eng = self.lock();
             (eng.module.orders.len().max(1), eng.module.channels.max(1))

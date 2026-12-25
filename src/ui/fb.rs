@@ -1,6 +1,9 @@
 //! Software framebuffer, VGA-style palette and 8x8 bitmap text rendering.
 
-use font8x8::{UnicodeFonts, BASIC_FONTS, BLOCK_FONTS, BOX_FONTS};
+use font8x8::{
+    UnicodeFonts, BASIC_FONTS, BLOCK_FONTS, BOX_FONTS, GREEK_FONTS, HIRAGANA_FONTS, LATIN_FONTS,
+    MISC_FONTS,
+};
 
 pub const SCREEN_W: usize = 960;
 pub const SCREEN_H: usize = 540;
@@ -170,6 +173,69 @@ impl Frame {
         }
     }
 
+    fn extra_glyph(ch: char) -> Option<[u8; 8]> {
+        // Common Latin Extended-A characters (with composed diacritic over the
+        // matching ASCII base glyph) plus frequent UI/music symbols.
+        let (base, accent): (char, u8) = match ch {
+            'č' | 'ć' => ('c', b'v'),
+            'Č' | 'Ć' => ('C', b'v'),
+            'š' | 'ś' => ('s', b'v'),
+            'Š' | 'Ś' => ('S', b'v'),
+            'ž' | 'ź' => ('z', b'v'),
+            'Ž' | 'Ź' => ('Z', b'v'),
+            'ż' => ('z', b'.'),
+            'Ż' => ('Z', b'.'),
+            'ř' => ('r', b'v'),
+            'Ř' => ('R', b'v'),
+            'ě' => ('e', b'v'),
+            'Ě' => ('E', b'v'),
+            'ń' => ('n', b'\''),
+            'Ń' => ('N', b'\''),
+            'ů' => ('u', b'o'),
+            'Ů' => ('U', b'o'),
+            'đ' => ('d', b'-'),
+            'Đ' => ('D', b'-'),
+            'ł' => ('l', b'-'),
+            'Ł' => ('L', b'-'),
+            '←' => return Some([0x00, 0x08, 0x04, 0x7E, 0x04, 0x08, 0x00, 0x00]),
+            '→' => return Some([0x00, 0x10, 0x20, 0x7E, 0x20, 0x10, 0x00, 0x00]),
+            '↑' => return Some([0x08, 0x1C, 0x2A, 0x08, 0x08, 0x08, 0x08, 0x00]),
+            '↓' => return Some([0x08, 0x08, 0x08, 0x08, 0x2A, 0x1C, 0x08, 0x00]),
+            '•' => return Some([0x00, 0x00, 0x18, 0x3C, 0x3C, 0x18, 0x00, 0x00]),
+            '…' => return Some([0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x00]),
+            '–' => return Some([0x00, 0x00, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x00]),
+            '—' => return Some([0x00, 0x00, 0x00, 0x7E, 0x00, 0x00, 0x00, 0x00]),
+            '♪' => return Some([0x18, 0x28, 0x48, 0x08, 0x0E, 0x0F, 0x06, 0x00]),
+            '♫' => return Some([0x7E, 0x42, 0x42, 0x42, 0x46, 0x67, 0x02, 0x00]),
+            _ => return None,
+        };
+        let mut g = BASIC_FONTS.get(base)?;
+        match accent {
+            b'v' => {
+                // Place a compact caron/acute mark at the top without colliding
+                // with uppercase stems.
+                g[0] |= 0x22;
+                g[1] |= 0x1C;
+            }
+            b'\'' => {
+                g[0] |= 0x18;
+                g[1] |= 0x0C;
+            }
+            b'.' => {
+                g[0] |= 0x18;
+            }
+            b'o' => {
+                g[0] |= 0x18;
+                g[1] |= 0x24;
+            }
+            b'-' => {
+                g[3] |= 0x3E;
+            }
+            _ => {}
+        }
+        Some(g)
+    }
+
     fn lookup_glyph(ch: char) -> [u8; 8] {
         if let Some(g) = BASIC_FONTS.get(ch) {
             return g;
@@ -178,6 +244,21 @@ impl Frame {
             return g;
         }
         if let Some(g) = BLOCK_FONTS.get(ch) {
+            return g;
+        }
+        if let Some(g) = LATIN_FONTS.get(ch) {
+            return g;
+        }
+        if let Some(g) = Self::extra_glyph(ch) {
+            return g;
+        }
+        if let Some(g) = GREEK_FONTS.get(ch) {
+            return g;
+        }
+        if let Some(g) = MISC_FONTS.get(ch) {
+            return g;
+        }
+        if let Some(g) = HIRAGANA_FONTS.get(ch) {
             return g;
         }
         if let Some(g) = BASIC_FONTS.get('?') {
@@ -215,10 +296,10 @@ impl Frame {
     pub fn text_bg(&mut self, x: i32, y: i32, s: &str, fg: u32, bg: Option<u32>) -> i32 {
         let mut cx = x;
         for ch in s.chars() {
-            if cx >= SCREEN_W as i32 {
+            if cx >= self.clip.2 {
                 break;
             }
-            if cx + 8 > 0 {
+            if cx + 8 > self.clip.0 {
                 self.glyph(cx, y, ch, fg, bg, 1);
             }
             cx += 8;
@@ -425,4 +506,19 @@ pub fn draw_play_icon(f: &mut Frame, x: i32, y: i32, c: u32) {
 
 pub fn draw_stop_icon(f: &mut Frame, x: i32, y: i32, c: u32) {
     f.fill(x, y, 6, 6, c);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unicode_fallback_renders_latin_and_symbols_without_question_mark() {
+        let q = Frame::lookup_glyph('?');
+        for ch in ['é', 'ö', 'ñ', 'ß', 'č', 'š', 'ž', 'ł', '←', '→', '♪'] {
+            let g = Frame::lookup_glyph(ch);
+            assert_ne!(g, q, "expected bitmap glyph for {ch:?}, got '?' fallback");
+            assert!(g.iter().any(|&r| r != 0), "blank glyph for {ch:?}");
+        }
+    }
 }

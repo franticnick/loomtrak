@@ -264,7 +264,11 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 let header_slot = app
                     .selected_order
                     .min(module.orders.len().saturating_sub(1));
-                let lane_ref = module.lane_ref(header_slot, ch);
+                let lane_ref = if app.pattern_edit.is_some() {
+                    LaneRef::Primary
+                } else {
+                    module.lane_ref(header_slot, ch)
+                };
                 if !matches!(lane_ref, LaneRef::Primary) {
                     let (label, col) = match lane_ref {
                         LaneRef::Off => ("OFF".to_string(), LRED),
@@ -711,7 +715,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         PAT_VISIBLE_ROWS,
         app.scroll_row,
     );
-    draw_pattern_selection_frame(f, app, module, spots);
+    draw_pattern_selection_frame(f, app, module, view_top, row_px, spots);
     draw_pattern_toolbar(f, app, spots);
     draw_pattern_channel_bar(f, app, module);
 }
@@ -722,9 +726,11 @@ fn draw_pattern_selection_frame(
     f: &mut Frame,
     app: &App,
     module: &Module,
+    view_top: i32,
+    row_px: i32,
     spots: &mut Vec<Hotspot>,
 ) {
-    let Some(frame) = app.pattern_selection_frame(module) else {
+    let Some(frame) = app.pattern_selection_frame_at(module, view_top, row_px) else {
         return;
     };
     let armed = app.pattern_sel_loop;
@@ -948,5 +954,147 @@ fn draw_chord_type_menu(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {
         }
         f.text_lim(rx + 14, ry + 3, name, fg, ((rw - 18) / 8) as usize);
         spot(spots, rx, ry, rw, rh, Action::ChordTypeSelect(idx));
+    }
+}
+
+/// Header pattern selector drop-down: lists every pattern in the module with
+/// row/event counts and order usage. Selecting a referenced pattern switches
+/// to an order using it; unreferenced patterns open for direct editing.
+pub(super) fn draw_pattern_menu(
+    f: &mut Frame,
+    app: &App,
+    module: &Module,
+    spots: &mut Vec<Hotspot>,
+) {
+    if !app.pattern_menu_open {
+        return;
+    }
+    let (x, y, w, h) = pattern_menu_rect();
+    f.fill(x + 2, y + 2, w, h, 0x000004);
+    f.fill(x, y, w, h, 0x00081A);
+    f.rect(x, y, w, h, YELLOW);
+    f.fill(x + 1, y + 1, w - 2, PATTERN_MENU_HEADER_H - 1, PANEL_HEAD);
+    f.text(x + 6, y + 3, "PATTERNS", YELLOW);
+    let total = module.patterns.len();
+    let visible = PATTERN_MENU_VISIBLE;
+    let scroll = app.pattern_menu_scroll.min(total.saturating_sub(visible));
+    let current = app.current_pattern_index(module);
+    let selected = app
+        .pattern_menu_hover
+        .unwrap_or(current)
+        .min(total.saturating_sub(1));
+    if total > 0 {
+        let count = format!("{:02X}/{:02X}", selected, total);
+        let cx = x + w - 6 - count.chars().count() as i32 * 8;
+        f.text(cx, y + 3, &count, LBLUE);
+    }
+    for vis in 0..visible {
+        let idx = scroll + vis;
+        if idx >= total {
+            break;
+        }
+        let (rx, ry, rw, rh) = pattern_menu_item_rect(vis);
+        let hovered = app.pattern_menu_hover == Some(idx);
+        let is_current = idx == current;
+        let marked = app.pattern_menu_marks.contains(&idx);
+        let bg = if hovered {
+            0x1B4076
+        } else if is_current {
+            0x1B2A55
+        } else if vis % 2 == 0 {
+            0x0E1C33
+        } else {
+            0x0A1628
+        };
+        f.fill(rx, ry, rw, rh, bg);
+        if hovered || is_current {
+            f.rect(rx, ry, rw, rh, if hovered { WHITE } else { YELLOW });
+        }
+        f.text(
+            rx + 3,
+            ry + 2,
+            if marked { "[x]" } else { "[ ]" },
+            if marked { LCYAN } else { DGRAY },
+        );
+        let pc = pattern_color(idx);
+        let (rows, events) = module
+            .pattern_at(idx)
+            .map(|p| (p.rows, p.cells.iter().filter(|c| !c.is_empty()).count()))
+            .unwrap_or((0, 0));
+        let used: Vec<usize> = module
+            .orders
+            .iter()
+            .enumerate()
+            .filter_map(|(oi, &p)| (p as usize == idx).then_some(oi))
+            .collect();
+        let usage = if used.is_empty() {
+            "unused".to_string()
+        } else {
+            let mut s = String::from("ORD ");
+            for (i, &oi) in used.iter().take(3).enumerate() {
+                if i > 0 {
+                    s.push(',');
+                }
+                s.push_str(&format!("{:02X}", oi));
+            }
+            if used.len() > 3 {
+                s.push('+');
+            }
+            s
+        };
+        let marker = if is_current { "*" } else { " " };
+        let label = format!(
+            "{}P{:02X} {:>3}r {:>5}ev  {}",
+            marker, idx, rows, events, usage
+        );
+        let fg = if hovered {
+            YELLOW
+        } else if is_current {
+            WHITE
+        } else if marked {
+            LCYAN
+        } else {
+            pc
+        };
+        f.text_lim(rx + 30, ry + 2, &label, fg, ((rw - 34) / 8) as usize);
+        spot(spots, rx, ry, rw, rh, Action::PatternSelect(idx));
+    }
+    if total > visible {
+        f.scrollbar_v(
+            x + w - 8,
+            y + PATTERN_MENU_HEADER_H,
+            7,
+            visible as i32 * PATTERN_MENU_ROW_H,
+            total,
+            visible,
+            scroll,
+        );
+    }
+    let (nx, ny, nw, nh) = pattern_menu_new_btn_rect();
+    f.button(nx, ny, nw, nh, "+ NEW", LGRAY, 0x000066, false);
+    spot(spots, nx, ny, nw, nh, Action::PatternMenuNew);
+    let (dx, dy, dw, dh) = pattern_menu_delete_btn_rect();
+    let marked_count = app.pattern_menu_marks.len();
+    let can_delete = marked_count > 0 || app.pattern_menu_hover.is_some();
+    let del_label = if marked_count > 0 {
+        format!("DELETE {}", marked_count)
+    } else {
+        "DELETE".to_string()
+    };
+    f.button(
+        dx,
+        dy,
+        dw,
+        dh,
+        &del_label,
+        if can_delete { LGRAY } else { DGRAY },
+        0x000066,
+        false,
+    );
+    spot(spots, dx, dy, dw, dh, Action::PatternMenuDelete);
+    let hint = "Space=mark";
+    let hx = nx + nw + 4;
+    if hx + hint.chars().count() as i32 * 8 < dx - 2 {
+        f.text(hx, ny + 4, hint, 0x4C6C8C);
     }
 }

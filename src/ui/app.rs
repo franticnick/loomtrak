@@ -339,6 +339,14 @@ pub enum Action {
     CycleCopyScope,
     ToggleChordMode,
     CycleChordType,
+    /// Open/close the header pattern selector drop-down menu.
+    PatternMenu,
+    /// Choose pattern index `idx` from the pattern selector menu.
+    PatternSelect(usize),
+    /// Add a new pattern from the selector menu.
+    PatternMenuNew,
+    /// Delete the marked/highlighted patterns from the selector menu.
+    PatternMenuDelete,
     /// Open/close the Pattern chord-type drop-up menu.
     ChordTypeMenu,
     /// Choose chord type index `idx` (into `CHORD_TYPES`) from the drop-up menu.
@@ -540,6 +548,12 @@ pub enum Action {
     WavExportCancel,
     ConfirmYes,
     ConfirmNo,
+    /// Unsaved-close prompt: save, then exit.
+    CloseSave,
+    /// Unsaved-close prompt: discard changes and exit.
+    CloseDiscard,
+    /// Unsaved-close prompt: keep the app open.
+    CloseCancel,
     DropImportGrouped,
     DropImportSeparate,
     DropImportCancel,
@@ -702,6 +716,12 @@ pub enum Dialog {
         title: String,
         message: String,
         action: ConfirmAction,
+    },
+    /// Window-close prompt when the module has unsaved edits: Save & Close,
+    /// Don't Save, or Cancel. Cancel restores the dialog that was open when
+    /// the close was requested.
+    CloseConfirm {
+        previous: Option<Box<Dialog>>,
     },
     /// Multi-file drop prompt: import each file separately or group the new
     /// instruments together. `errors` carries path/validation errors gathered
@@ -995,11 +1015,19 @@ pub(crate) fn module_memory_cost(module: &Module) -> usize {
         bytes += arr
             .slots
             .iter()
-            .map(|s| 24 + s.len() * std::mem::size_of::<LaneRef>())
+            .map(|s| 24 + s.capacity() * std::mem::size_of::<LaneRef>())
             .sum::<usize>();
     }
     for pat in &module.patterns {
-        bytes += std::mem::size_of::<Pattern>() + pat.cells.len() * std::mem::size_of::<Cell>();
+        bytes += std::mem::size_of::<Pattern>() + pat.cells.capacity() * std::mem::size_of::<Cell>();
+    }
+    bytes += module.channel_groups.capacity() * std::mem::size_of::<ChannelGroup>();
+    bytes += module.instrument_groups.capacity() * std::mem::size_of::<InstrumentGroup>();
+    for g in &module.grids {
+        bytes += std::mem::size_of::<GridDevice>()
+            + g.name.len()
+            + g.columns.capacity()
+            + g.notes.capacity();
     }
     for ins in &module.instruments {
         bytes += std::mem::size_of::<Instrument>() + ins.name.len();
@@ -1008,7 +1036,7 @@ pub(crate) fn module_memory_cost(module: &Module) -> usize {
         for smp in &ins.samples {
             bytes += std::mem::size_of::<Sample>()
                 + smp.name.len()
-                + smp.data.len() * std::mem::size_of::<f32>();
+                + smp.data.capacity() * std::mem::size_of::<f32>();
         }
     }
     bytes
@@ -1255,6 +1283,8 @@ pub struct App {
     pub dialog: Option<Dialog>,
     pub hotspots: Vec<Hotspot>,
     pub quit: bool,
+    /// Set while a close-save flow is waiting on the Save/Overwrite dialog.
+    pub pending_quit_after_save: bool,
     /// Ctrl modifier sampled for the current mouse event (multi-select clicks).
     pub mouse_ctrl: bool,
     /// True when the most recent click focused the sidebar INSTRUMENTS list.
@@ -1270,8 +1300,8 @@ pub struct App {
     // Pattern editor
     pub cursor_row: usize,
     pub cursor_channel: usize,
-    /// Character position inside a 10-character cell payload:
-    /// 0=note, 1..2=instrument, 3..5=volume, 6..8=effect command/param hi/lo.
+    /// Column position inside a pattern cell (0..=7):
+    /// 0=note, 1..=2=instrument, 3..=4=volume, 5..=7=effect command/param hi/lo.
     pub cursor_pos: usize,
     pub scroll_row: usize,
     /// Sub-row pixel offset (0..PAT_ROW_H-1) for smooth follow scrolling.
@@ -1295,6 +1325,15 @@ pub struct App {
     /// Pattern chord-type drop-up menu state.
     pub chord_type_menu_open: bool,
     pub chord_type_menu_hover: Option<usize>,
+    /// Direct pattern-editing target when chosen in the header pattern picker
+    /// and not referenced by any order (None = selected order's pattern).
+    pub pattern_edit: Option<usize>,
+    /// Header Pattern selector drop-down state.
+    pub pattern_menu_open: bool,
+    pub pattern_menu_hover: Option<usize>,
+    pub pattern_menu_scroll: usize,
+    /// Pattern indices marked for batch deletion in the picker menu.
+    pub pattern_menu_marks: Vec<usize>,
     /// Remember the last Pattern Tools selection.
     pub last_pattern_tool: usize,
     /// Remember the last Sound Lab preset selection.
@@ -1493,6 +1532,18 @@ pub struct App {
     /// Start time of the top-bar title marquee animation (reset when a new
     /// module is loaded so long titles start scrolling from the beginning).
     pub title_scroll_epoch: Instant,
+    /// When true, present the 960x540 framebuffer using crisp nearest-neighbor
+    /// integer scaling inside themed letterbox borders instead of stretching.
+    pub integer_scale: bool,
+    /// When true, suppress non-essential decorative animations (e.g. scrolling
+    /// song-title marquee).
+    pub reduced_motion: bool,
+    /// Set by `run_gui` when `minifb::InputCallback::add_char` supplies
+    /// layout-aware Unicode text characters for dialogs.
+    pub text_callback_active: bool,
+    /// Short contextual hint for the hotspot currently under the mouse cursor,
+    /// displayed in the status bar when no fresh status message is showing.
+    pub hover_hint: Option<String>,
 
     /// Last order-row click (order index, timestamp) for double-click jumps.
     last_order_click: Option<(usize, Instant)>,
@@ -1530,6 +1581,7 @@ impl App {
             dialog: None,
             hotspots: Vec::new(),
             quit: false,
+            pending_quit_after_save: false,
             mouse_ctrl: false,
             instrument_list_focus: false,
             theme: Theme::ClassicVga,
@@ -1551,6 +1603,11 @@ impl App {
             chord_type: 0,
             chord_type_menu_open: false,
             chord_type_menu_hover: None,
+            pattern_edit: None,
+            pattern_menu_open: false,
+            pattern_menu_hover: None,
+            pattern_menu_scroll: 0,
+            pattern_menu_marks: Vec::new(),
             last_pattern_tool: 0,
             last_sound_lab_preset: 0,
             live_record: false,
@@ -1662,6 +1719,10 @@ impl App {
             deck_spectrum: false,
             song_folder_nav: None,
             title_scroll_epoch: Instant::now(),
+            integer_scale: false,
+            reduced_motion: false,
+            text_callback_active: false,
+            hover_hint: None,
             last_order_click: None,
             last_instrument_group_click: None,
             last_instrument_click: None,
@@ -1679,6 +1740,89 @@ impl App {
 
     pub fn set_status(&mut self, msg: impl Into<String>) {
         self.status = Some((msg.into(), Instant::now()));
+    }
+
+    pub fn undo_label(&self) -> Option<&'static str> {
+        self.undo.last().map(|e| e.label)
+    }
+
+    pub fn redo_label(&self) -> Option<&'static str> {
+        self.redo.last().map(|e| e.label)
+    }
+
+    /// Concise status-bar hint for a UI hotspot under the pointer.
+    pub fn hotspot_hint(&self, action: &Action) -> Option<String> {
+        let s = match action {
+            Action::PlaySong => {
+                if self.screen == Screen::Grid {
+                    "Play current GRID page/channels (F5); F6 plays full pattern"
+                } else if self.screen == Screen::Pattern && self.pattern_sel_loop {
+                    "Loop selected pattern block (F5)"
+                } else {
+                    "Play song from start (F5)"
+                }
+            }
+            Action::PlayPattern => {
+                if self.screen == Screen::Grid {
+                    "Play full current pattern incl. GRID (F6)"
+                } else {
+                    "Loop current pattern (F6)"
+                }
+            }
+            Action::Stop => "Stop playback (F8); Shift+F8 = Panic / All Notes Off",
+            Action::PauseResume => "Pause or resume playback (P)",
+            Action::ToggleRecord => "Arm live note recording while playing (Ctrl+R)",
+            Action::ToggleLinear => "Toggle XM linear vs Amiga period pitch engine",
+            Action::SongList => "Open song actions & folder song list",
+            Action::SongPrev => "Previous song in folder (Ctrl+PgUp)",
+            Action::SongNext => "Next song in folder (Ctrl+PgDn)",
+            Action::SongInfo => "Song info, duration & import notes (I)",
+            Action::ThemeMenu => "Choose colour theme (Ctrl+Shift+T cycles)",
+            Action::OpenContextHelp => "Contextual help for this screen (F1)",
+            Action::Undo => {
+                return Some(match self.undo_label() {
+                    Some(lbl) => format!("Undo: {lbl} (Ctrl+Z)"),
+                    None => "Nothing to undo (Ctrl+Z)".to_string(),
+                });
+            }
+            Action::Redo => {
+                return Some(match self.redo_label() {
+                    Some(lbl) => format!("Redo: {lbl} (Ctrl+Y)"),
+                    None => "Nothing to redo (Ctrl+Y)".to_string(),
+                });
+            }
+            Action::PatternMenu => "Pick pattern (detached), New, or Delete",
+            Action::ToggleEditMode => "Toggle pattern edit mode (Ctrl+Space)",
+            Action::TogglePatternWrap => "Toggle cursor wrap to next channel at end",
+            Action::CycleCopyScope => "Cycle copy/paste field scope (Ctrl+Shift+F)",
+            Action::ToggleChordMode => "Toggle chord entry mode (Ctrl+H)",
+            Action::ChordTypeMenu => "Select chord type (Ctrl+Shift+H cycles)",
+            Action::OpenPatternTools => "Pattern transform tools (Ctrl+P)",
+            Action::OpenSoundLab => "Sound Lab generator / SID editor (Ctrl+Shift+D)",
+            Action::OpenAudioMonitor => "Audio monitor, limiter & DSP load",
+            Action::GridColumnAdd => "Append a channel column to GRID (Ins)",
+            Action::GridColumnRemove => "Remove last GRID column (Del); Ctrl+Del removes selected",
+            Action::GridColumnPick(_) => "Change instrument for selected GRID column (I)",
+            Action::GridNotePickerOpen => "Pick paint note & scale/key",
+            Action::GridFxOpen => "Open FX Assist for selected GRID step",
+            Action::GridColumnRoot => "Latch root-note editing for selected column",
+            Action::GridSetupOpen => "Add another GRID instrument from group or kit",
+            Action::InstrumentAddNew => "Add instrument, import WAV/FLAC/MP3, or drum kit",
+            Action::RemoveInstrument => "Remove/clear selected instrument (undoable)",
+            Action::InstrumentSelect(_) => "Click=preview  2x=edit  Drag=reorder/regroup  Ctrl+Enter from grid",
+            Action::Tab(Screen::Pattern) => "Pattern editor (F2)",
+            Action::Tab(Screen::Instrument) => "Instrument & layers editor (F3)",
+            Action::Tab(Screen::Grid) => "GRID step sequencer (F4 / Ctrl+Shift+B)",
+            Action::Tab(Screen::Orders) => "Order list (F12)",
+            Action::Tab(Screen::Arranger) => "Song Arranger lane matrix (Ctrl+Shift+M)",
+            Action::Tab(Screen::Jam) => "Live Jam clip launcher (Ctrl+J)",
+            Action::Tab(Screen::Visualizer) => "Scopes & spectrum analyzer (Ctrl+K)",
+            Action::Tab(Screen::Help) => "Full manual & shortcut reference",
+            Action::Tab(Screen::Tutorial) => "Guided tutorial (Ctrl+T)",
+            Action::DeckScopeToggle => "Toggle deck oscilloscope / spectrum view",
+            _ => return None,
+        };
+        Some(s.to_string())
     }
 
     /// Apply a built-in theme preset and persist it when configured.
@@ -1720,6 +1864,11 @@ impl App {
         let engine = Arc::clone(&self.engine);
         let eng = engine.lock().unwrap_or_else(|p| p.into_inner());
         self.vis.update(&eng);
+    }
+
+    /// Advance the spectrum analyzer from a lock-free shadow [`Engine`].
+    pub fn update_visuals_from(&mut self, eng: &Engine) {
+        self.vis.update(eng);
     }
 
     /// Topic for F1 / `?` based on the active dialog, or the active screen.
@@ -1813,6 +1962,11 @@ impl App {
         let __engine_arc = Arc::clone(&self.engine);
         let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
         let ch = eng.module.channels.max(1);
+        if let Some(idx) = self.pattern_edit {
+            if idx >= eng.module.patterns.len() {
+                self.pattern_edit = None;
+            }
+        }
         if let Some(idx) = self.selected_group {
             if idx >= eng.module.channel_groups.len() {
                 self.selected_group = None;
@@ -1832,10 +1986,7 @@ impl App {
         if self.cursor_channel >= ch {
             self.cursor_channel = ch - 1;
         }
-        let pat_idx = eng.module.pattern_for_order(
-            self.selected_order
-                .min(eng.module.orders.len().saturating_sub(1)),
-        );
+        let pat_idx = self.current_pattern_index(&eng.module);
         let rows = eng.module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(64);
         if self.cursor_row >= rows {
             self.cursor_row = rows.saturating_sub(1);
@@ -1993,6 +2144,11 @@ impl App {
     }
 
     pub fn current_pattern_index(&self, module: &Module) -> usize {
+        if let Some(idx) = self.pattern_edit {
+            if idx < module.patterns.len() {
+                return idx;
+            }
+        }
         module.pattern_for_order(
             self.selected_order
                 .min(module.orders.len().saturating_sub(1)),
@@ -2009,6 +2165,22 @@ impl App {
     /// pattern block selection, clipped to the shown rows/channels. Returns
     /// `None` when there is no selection or it is scrolled out of view.
     pub fn pattern_selection_frame(&self, module: &Module) -> Option<PatternSelectionFrame> {
+        self.pattern_selection_frame_at(
+            module,
+            self.pattern_view_top_row(),
+            self.pattern_scroll_offset(),
+        )
+    }
+
+    /// Like [`pattern_selection_frame`](Self::pattern_selection_frame), using
+    /// an explicit `(view_top, row_px)` origin so rendering stays exact with
+    /// the rows drawn in the same frame during smooth follow playback.
+    pub fn pattern_selection_frame_at(
+        &self,
+        module: &Module,
+        view_top: i32,
+        row_px: i32,
+    ) -> Option<PatternSelectionFrame> {
         if self.screen != Screen::Pattern {
             return None;
         }
@@ -2045,8 +2217,6 @@ impl App {
         let (slot_min, slot_max) = (slot_min?, slot_max?);
         let grid_top = PAT_ROWS_Y;
         let grid_bottom = PAT_ROWS_Y + PAT_VISIBLE_ROWS as i32 * PAT_ROW_H;
-        let view_top = self.pattern_view_top_row();
-        let row_px = self.pattern_scroll_offset();
         let raw_y0 = PAT_ROWS_Y + (r0 as i32 - view_top) * PAT_ROW_H - row_px;
         let raw_y1 = PAT_ROWS_Y + (r1 as i32 + 1 - view_top) * PAT_ROW_H - row_px;
         let y0 = raw_y0.max(grid_top);
@@ -2173,7 +2343,18 @@ pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
                 line.push_str(word);
             } else {
                 lines.push(std::mem::take(&mut line));
-                line.push_str(word);
+                if word.chars().count() > width {
+                    let mut chunk = String::new();
+                    for ch in word.chars() {
+                        chunk.push(ch);
+                        if chunk.chars().count() >= width {
+                            lines.push(std::mem::take(&mut chunk));
+                        }
+                    }
+                    line = chunk;
+                } else {
+                    line.push_str(word);
+                }
             }
         }
         lines.push(line);

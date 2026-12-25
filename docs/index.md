@@ -27,7 +27,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v0.9.9</span>
+<span class="lt-pill">v1.0.0</span>
 </div>
 
 </div>
@@ -150,15 +150,15 @@ discoverable.
 
     [:octicons-arrow-right-24: Mixer & engine](USER_GUIDE.md#9-mixer-engine-and-song-info)
 
--   :material-palette:{ .lg .middle } __Eight colour themes (`Ctrl+Shift+T`)__
+-   :material-palette:{ .lg .middle } __Nine colour themes (`Ctrl+Shift+T`)__
 
     ---
 
     Click the top-bar **THEME** button for a dropdown, press **`Ctrl+Shift+T`**
     to cycle, or use `--theme NAME`: Classic VGA (default), Green/Amber
-    Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal and Lagoon.
-    Interactive choices persist for the next launch; the default stays
-    pixel-identical.
+    Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal, Lagoon and
+    **High Contrast**. Interactive choices persist for the next launch; the
+    default stays pixel-identical.
 
     [:octicons-arrow-right-24: Colour themes](REFERENCE.md#colour-themes)
 
@@ -191,8 +191,8 @@ discoverable.
     guide that follows your active tab: annotated screen map, numbered legend
     and shortcuts. Click any map pin or guide row (or press `1`–`9`) for a
     deeper detail page with how-to steps, related areas and Arranger/To Pat
-    guidance. The MANUAL tab holds the full cheat sheet, and **LoomTrak
-    Academy** teaches in 10 lessons.
+    guidance. Click **MANUAL** inside `F1` for the full cheat sheet without
+    leaving your editor, and **LoomTrak Academy** teaches in 10 lessons.
 
     [:octicons-arrow-right-24: Help & tutorial](HELP_AND_TUTORIAL.md)
 
@@ -241,7 +241,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | 3 | Press **`Ctrl+T`** for the 10-lesson **LoomTrak Academy** tour. |
 | 4 | Press **`F1`** (or top-bar **`? F1`**) for visual help on the current screen, or **`?`** in any dialog. |
 | 5 | Press **`F2`**, **`Ctrl+Space`** for EDIT, then **`Enter`** on a cell for **FX Assist**. |
-| 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the eight colour palettes. |
+| 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the nine colour palettes (including **High Contrast**). |
 | 7 | **`F10`** saves XM, **`F11`** exports WAV, **`Ctrl+Shift+S`** saves `.loomtrak`, **`Ctrl+M`** exports MOD — or click the song title for **Open/New/Save/Save As/Project/Export** actions and the folder picker. |
 
 ---
@@ -253,7 +253,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | [User Guide](USER_GUIDE.md) | Step-by-step workflow from first launch to composing, arranging, jamming, mixing and exporting, with recipes and key tables. |
 | [MIDI & Launchkey Mini MK3](MIDI_AND_LAUNCHKEY.md) | Every MIDI message, preview/step/live-record rule, sustain and chord behavior, Launchkey buttons, pads, LED colors, knobs (including Shift mappings), Sound Lab audition and troubleshooting. |
 | [Reference](REFERENCE.md) | Complete keybindings, contextual help, 40 effects (38 XM + SID automation), MOD support/export details, WAV/streaming behavior, CLI and testing coverage. |
-| [Help & Tutorial](HELP_AND_TUTORIAL.md) | How `F1` / dialog `?` contextual help works, the MANUAL reference screen, and all 10 LoomTrak Academy lessons. |
+| [Help & Tutorial](HELP_AND_TUTORIAL.md) | How `F1` / dialog `?` contextual help works, the in-overlay `MANUAL` reference view, and all 10 LoomTrak Academy lessons. |
 | [Building & CLI](BUILDING_AND_CLI.md) | Dependencies, build commands, GUI options, every CLI command, headless screenshots, testing and publishing docs. |
 | [Project & License](PROJECT_AND_LICENSE.md) | MIT license, Terms of Use, third-party notices, dependencies and contributing links. |
 
@@ -284,9 +284,9 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
 | **GRID setup** — start-channel target, instrument groups and default drum kits | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker and FX Assist |
 
-**Eight built-in colour themes** — top row: Classic VGA, Green Phosphor, Amber
-Phosphor, Cobalt; bottom row: Royal Blue, Graphite Orange, Steel Teal,
-Lagoon:
+**Nine built-in colour themes** — top row: Classic VGA, Green Phosphor, Amber
+Phosphor; middle row: Cobalt, Royal Blue, Graphite Orange; bottom row: Steel
+Teal, Lagoon, **High Contrast** (`--theme high-contrast`, colorblind-safe):
 
 ![LoomTrak colour theme presets](assets/screenshots/themes.png)
 

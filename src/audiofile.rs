@@ -64,9 +64,14 @@ pub fn id3v2_len(data: &[u8]) -> usize {
     if data.len() < 10 || !data.starts_with(b"ID3") {
         return 0;
     }
+    // Validate major version (2..=4), revision != 0xFF, and synchsafe size MSBs.
+    if !(2..=4).contains(&data[3]) || data[4] == 0xFF || data[6..10].iter().any(|&b| b & 0x80 != 0)
+    {
+        return 0;
+    }
     let size = data[6..10]
         .iter()
-        .fold(0usize, |v, &b| (v << 7) | usize::from(b & 0x7f));
+        .fold(0usize, |v, &b| (v << 7) | usize::from(b));
     let footer = if data[5] & 0x10 != 0 { 10 } else { 0 };
     10usize.saturating_add(size).saturating_add(footer)
 }
@@ -114,6 +119,8 @@ fn load_mp3_file(path: &Path) -> Result<AudioData> {
                     }
                     if channels == 0 {
                         channels = audio.channels as u16;
+                    } else if channels != audio.channels as u16 {
+                        return format_err("MP3 channel count changed mid-stream");
                     }
                     for frame in audio.pcm.chunks_exact(ch) {
                         if out.len() >= MAX_SAMPLE_FRAMES {
@@ -125,7 +132,7 @@ fn load_mp3_file(path: &Path) -> Result<AudioData> {
                         } else {
                             frame[0]
                         };
-                        out.push(s.clamp(-1.0, 1.0));
+                        out.push(if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 });
                     }
                     if full {
                         break;

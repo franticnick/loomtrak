@@ -93,10 +93,12 @@ loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
 | `--screenshot FILE.ppm` | Render the initial screen (or open dialog) to a binary PPM and exit; needs no display |
 | `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `grid`, `jam`, `help`, `tutorial`, `vis` |
 | `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio`, `notes`, `help` |
-| `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
+| `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`, `high-contrast`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
 | `--mute-audio` | Do not open an audio device (testing/headless) |
 | `--no-midi` | Do not connect MIDI input ports |
 | `--scale 1\|2` | Initial window scale: `1` = 960×540, `2` = 1920×1080 (default 2; default **1 on Linux ARM64**); the window is freely resizable with aspect-fit scaling |
+| `--integer-scale` | Snap framebuffer scaling to whole integers with themed letterboxing borders (toggle anytime with `Ctrl+Shift+L`) |
+| `--reduced-motion` | Disable title marquee and smooth decorative motion |
 | `--help`, `-h` | Print CLI help (depending on argument position; see `loomtrak --help`) |
 
 Examples:
@@ -142,6 +144,8 @@ Render a module/project to a **16-bit stereo WAV** using the offline engine.
 - Plays from order 0 row 0 through the song; stops when playback would leave
   the last order, or at `--duration` for looping songs (`Bxx` jumps).
 - The last 5 ms are faded to avoid end clicks.
+- Streams 16-bit PCM directly to disk via `WavStreamWriter` (computing peak and
+  RMS on the fly instead of buffering the whole song in RAM).
 - Prints rendered duration, frame count, peak and RMS.
 - CLI rendering uses the module data directly with default mixer settings
   (unity master/channel gain, no mute/solo). GUI `F11` export captures your
@@ -219,18 +223,22 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
   on ARM64, pass `--scale 2` for FullHD.
 - **File formats:** XM 1.04 load/save, ProTracker MOD load and 4-channel export,
   S3M/IT conversion, C64 PSID (SID) import via the built-in 6502 player,
-  native `.loomtrak` projects (XM data + arranger matrix), WAV/MP3/FLAC audio
-  import and WAV render. Details and limits are in the [Reference](REFERENCE.md).
+  native `.loomtrak` v2 projects (length-prefixed chunks, `SIDR` presence
+  bitmask, atomic writes; v1 files remain readable), WAV/MP3/FLAC audio import
+  and streaming WAV render. Details and limits are in the [Reference](REFERENCE.md).
 
 ---
 
 ## Testing
 
 ```bash
-cargo test               # 302 tests: 166 library unit + 136 UI integration
+cargo test --locked      # 316 tests: 175 library unit + 141 UI integration
 cargo test --release
 cargo build --release
 ```
+
+CI runs `cargo test --locked` on Linux, macOS and Windows on every push and
+pull request to `main` (`.github/workflows/ci.yml`).
 
 The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT/SID import (synthetic S3M/IT plus PSID player capture and export of `tests/Monty_on_the_Run.sid`;
 modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
@@ -316,7 +324,7 @@ for f in "$OUT"/*.ppm; do convert "$f" -colors 256 -strip "PNG8:$OUT/$(basename 
 Theme previews can be rendered with `--theme NAME --screen pattern` (for
 example `./target/release/loomtrak --theme amber-phosphor --screenshot
 amber.ppm --screen pattern`). `assets/screenshots/themes.png` is a 4×2
-contact sheet of the eight presets in `--theme` order.
+contact sheet of all nine presets in `--theme` order (3×3 grid with labels).
 
 Live and custom states (`playing.png`, `audio-monitor.png`, `wav-export.png`,
 `groups.png`, `grid-editor.png`, `add-instrument.png`, and the populated

@@ -4,6 +4,57 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.0.0 — 2026-12-25
+
+First **1.0.0** milestone release — major stability, audio/DSP, format safety,
+lock-free rendering, workflow UX, documentation and CI overhaul.
+
+- **Lock-free UI/audio decoupling:** wait-free SPSC triple buffers
+  (`src/engine/telemetry.rs`) for `AudioSnapshot` and gated `VisTap` frames so
+  rendering and theme LUT remapping never hold `Mutex<Engine>`.
+- **Native `.loomtrak` v2 container & atomic saves:** length-prefixed
+  `[tag:4][len:u32][payload]` chunks with `SIDR` presence bitmask, checked
+  arithmetic, atomic temp+rename writes (with Windows backup/rollback) and full
+  v1 read compatibility.
+- **Audio, DSP & engine fixes:** fixed backwards `fade_tail()` in SID and Sound
+  Lab synths; band-limited DC-free Fourier `WAVE_PULSE`; `SID_CHIPS` ordering;
+  SID `sr_override` on `note_off()`, `retrigger()` gate edge & `frame_accum`,
+  PWM step capping; O(1) sliding-min `LookaheadLimiter` with `NaN`/`Inf`
+  sanitization; split `EAx`/`EBx` fine vol slide memory; `3xx`/`5xx`/`EDx`/
+  `7xy`/`Txy`/pattern-loop/VU fixes; MIDI `Ignore::Sysex` preserving real-time
+  transport bytes; larger RT scratch buffer (16384 floats).
+- **Safer format loaders & streaming export:** capped eager sample decoding in
+  XM/S3M/IT (with IT2.14/2.15 stream skip, S3M in-place stereo mixdown, and
+  XM ADPCM skip); strict WAV `fmt ` & `WAVE_FORMAT_EXTENSIBLE` GUID checks and
+  RIFF overflow guards; ID3v2/MP3 validation; MOD 4-ch padding & volume-column
+  panning; SID 6502 BCD/ANC/ARR & `$D420..=$D7FF` fixes; `Cell` SID overrides
+  migrated from sentinel `u16` to `Option<u8>`; streaming `WavStreamWriter` for
+  CLI `loomtrak render`; macOS pass-through `LoomTrakDropView` and hardened
+  Windows/X11 drag-and-drop.
+- **Retro-preserving display, accessibility & Unicode:** added **High Contrast**
+  theme (`--theme high-contrast`, now **9** presets), `--integer-scale` /
+  `Ctrl+Shift+L` whole-integer framebuffer scaling with themed borders,
+  `--reduced-motion`, OS layout-aware text input via `minifb::InputCallback`,
+  and bitmap fallback glyphs for Latin Extended-A, Greek, Hiragana and symbols.
+- **Workflow, UI & help polish:** removed the standalone `MANUAL` tab and moved
+  the framed two-pane quick-reference manual directly inside **`? F1`**; added
+  `Shift+F8` (Panic / All Notes Off), `Ctrl+Shift+U` (clone/make unique
+  pattern), `Ctrl+Enter` (jump to cursor instrument), GRID `Ctrl+Delete` /
+  `Ctrl+Shift+Left/Right` column ops, dynamic `PLAY`/`GRID`/`SEL` label,
+  `PAT XX*` detached indicator, sidebar generator colour dots, status-bar hover
+  hints, undo/redo labels, and XM save-lossiness warning. Fixed pressing
+  **`Space`** on GRID after pausing a song on Pattern to start the GRID preview
+  instead of resuming the paused song.
+- **Architecture & CI:** split monolithic `engine.rs`, `synth.rs`, `grid_ops.rs`,
+  `input.rs` and `dialogs.rs` into focused directory modules; turned all 64
+  Sound Lab presets into a single-source-of-truth `PRESET_TABLE`; added
+  `.github/workflows/ci.yml` (`cargo test --locked` on Linux, macOS, Windows)
+  and added `s3m`/`it`/`sid` macOS `CFBundleDocumentTypes` in `release.yml`.
+- **Docs & screenshots:** updated CLI help, README, User Guide, Reference,
+  Help & Tutorial, MIDI guide, and in-app Academy tutorial; regenerated all
+  **26** documentation screenshots including a new 3×3 `themes.png` covering all
+  9 presets. Suite: **316 tests (175 library + 141 UI)**.
+
 ## v0.9.9 — 2026-12-25
 
 - **GRID transport, palette and FX fixes:** **Space** now toggles play/pause

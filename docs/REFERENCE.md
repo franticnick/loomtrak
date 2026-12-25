@@ -6,7 +6,7 @@ details, test coverage and known differences from the original trackers.
 - New here? Start with the [docs home](index.md) and [Quick start](BUILDING_AND_CLI.md#quick-start).
 - Prefer a guided walkthrough? Read the [User Guide](USER_GUIDE.md) or press
   **`Ctrl+T`** inside the app for the 10-lesson **LoomTrak Academy** tutorial.
-- Press **`F1`** (or **`?`** in any dialog) for the visual contextual help overlay; the **`MANUAL`** tab is the full key reference.
+- Press **`F1`** (or **`?`** in any dialog) for the visual contextual help overlay; click **`MANUAL`** inside `F1` for the full key reference.
 - Using a MIDI keyboard or Launchkey Mini MK3? The dedicated
   [MIDI & Launchkey guide](MIDI_AND_LAUNCHKEY.md) explains every message,
   pad layout, LED color, knob mapping and troubleshooting step.
@@ -53,11 +53,13 @@ GUI options (mainly for testing and documentation):
 --screen NAME            pattern | instrument | sample | orders | arranger | grid | jam | help | tutorial | vis
 --dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
 --theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
-                         royal-blue | graphite-orange | steel-teal | lagoon
+                         royal-blue | graphite-orange | steel-teal | lagoon | high-contrast
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
                          (default 2; default 1 on Linux ARM64; freely resizable)
+--integer-scale          Snap framebuffer scaling to whole integers with themed borders
+--reduced-motion         Disable title marquee and smooth decorative motion
 ```
 
 Examples:
@@ -104,7 +106,7 @@ MOD export prints conversion notes to stderr (CLI) or shows a summary dialog
 
 ## Controls
 
-Press **F1** inside the app for the visual contextual help overlay on the current screen or dialog; the **MANUAL** tab opens this full reference. Every dialog header also has a **`?`** button.
+Press **F1** inside the app for the visual contextual help overlay on the current screen or dialog; click **MANUAL** inside `F1` to open the full cheat sheet without leaving your editor. Every dialog header also has a **`?`** button.
 
 ### Global
 
@@ -118,12 +120,17 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `P` or `Pause`, or top-bar `PAUSE`/`RESUME` | Pause / resume playback in place (position, row, tick, envelopes and sample offsets freeze; audio goes silent until resumed) |
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
 | Click the song title in the top bar | Open the **Song / Songs in Folder** dialog (also for unsaved songs): **OPEN...** (`O`), **IMPORT SID...** (`D`, `.sid` file browser), **NEW SONG** (`N`), **SAVE** (`S`), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`), **PAT WAV** (`T`), plus the sorted folder song list (`.xm`, `.mod`, `.s3m`, `.it`, `.sid`, `.loomtrak`; click a row or press Enter to load; unsaved songs still list the last folder; same auto-play/unsaved rules); **INFO**/`I` opens Song Info |
-| `Ctrl+Shift+T` | Cycle the colour theme preset; the top-bar **THEME** button before `? F1` opens a dropdown of all eight presets (`Up`/`Down` + `Enter`, `Esc`/outside closes); status bar shows the name |
+| `Shift+F8` | Panic / All Notes Off (silences all playing voices and previews immediately) |
+| `Ctrl+Shift+L` | Toggle integer pixel scaling vs. FIT stretching |
+| `Ctrl+Shift+U` | Clone / make the current pattern unique and point the current order at it |
+| `Ctrl+Enter` | Jump to the instrument number under the cursor (Pattern and GRID) |
+| `Ctrl+Shift+T` | Cycle the colour theme preset; the top-bar **THEME** button before `? F1` opens a dropdown of all nine presets (`Up`/`Down` + `Enter`, `Esc`/outside closes); status bar shows the name |
 | `F9` / `F10` / `F11` | Open module / Save module as XM / Export song to WAV; while a Save/Export file dialog is open, `F9` or **Load Song** switches it to Open mode in place |
 | `Ctrl+Shift+W` or top-bar `PAT WAV` | Export only the current pattern to WAV once |
 | `Ctrl+Shift+R` or top-bar `RESCAN` | Close and reopen all MIDI inputs (re-applies Launchkey DAW setup) |
 | `Ctrl+M` | Export as ProTracker MOD |
 | `Ctrl+O` / `Ctrl+S` / `Ctrl+N` | Open / Quick save / New module |
+| Window close button | With unsaved edits, shows an **Unsaved changes** prompt: **SAVE & CLOSE** (`S`/`Enter`; in-place for native `.xm`/`.loomtrak` paths, otherwise opens the Save dialog and exits after a successful save), **DON'T SAVE** (`D`), or **CANCEL** (`Esc`; restores any prior dialog). Cancelling or failing a save keeps the app open; a clean song exits immediately |
 | `Ctrl+I` | Import an audio sample (WAV/MP3/FLAC) into the current instrument |
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / Redo any module edit (pattern, instrument, sample, arranger, orders, song settings); visible UNDO/REDO buttons live in the sidebar Inspector and Pattern toolbar |
 | `Ctrl+F` | Toggle pattern-view follow during playback |
@@ -267,7 +274,7 @@ FX Assist, instruments/samples, Orders/Arranger, Live Jam/mixer, files/
 projects/export, and the dual engine. Move with `Left`/`Right` (or
 `Enter`/`Space`/`Home`/`End`), press the **OPEN …** button to jump to the
 editor a lesson describes, and `Ctrl+T` returns to the same lesson when you
-come back. The MANUAL tab and contextual help topics also mention `Ctrl+T`.
+come back. The in-overlay **MANUAL** view and contextual help topics also mention `Ctrl+T`.
 
 For a printable/readable walkthrough with workflow recipes (first edit in 60
 seconds, making a variation, arranger layering, FX Assist columns, Live Jam
@@ -276,7 +283,7 @@ auditioning, exporting safely, and a full key reference), see
 
 ![Guided tutorial](../assets/screenshots/tutorial.png)
 
-### Contextual help (`F1`, `?` buttons, `MANUAL`)
+### Contextual help (`F1`, `?` buttons, in-overlay `MANUAL`)
 
 Press **`F1`** on any main screen, click the top-bar **`? F1`** button, or
 press **`F1`** / click the **`?`** button in the top-right of any dialog to open
@@ -304,8 +311,9 @@ the visual context help overlay. It stays on top of the current screen/dialog
 - **Closing** — `F1` closes from map or detail; `Esc` closes from the topic map
   and steps back from detail; `CLOSE [F1]` works from any page. Return state is
   unchanged and MIDI/Launchkey input is ignored while help is open.
-- **Footer actions** — over a screen only: **MANUAL** opens the full-screen
-  cheat-sheet (`MANUAL` tab) and **TOUR** opens LoomTrak Academy (`Ctrl+T`).
+- **Footer actions** — over a screen only: **MANUAL** switches the overlay
+  to the full cheat sheet without changing your tab or cursor (`Esc`/`BACK`
+  returns to the topic map), and **TOUR** opens LoomTrak Academy (`Ctrl+T`).
   Over a dialog, **TAB HELP** switches to the underlying tab's help without
   closing the dialog, and **CLOSE [F1]** returns to the dialog.
 
@@ -386,6 +394,7 @@ applies to subsequently triggered notes and pattern effects.
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode / cycle chord type |
 | `Insert` | Insert a blank row at the cursor in the current channel (EDIT mode; shifts down) |
 | `Shift+Delete` | Delete the cursor row in the current channel (EDIT mode; shifts up) |
+| `PAT xx v` header button | Open the pattern picker drop-down listing all patterns with row/event counts and order usage (`Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` + `Enter`, wheel, click, `Esc` closes). Referenced patterns select an order using them; unreferenced patterns edit directly (`F6` / `PAT WAV` target the chosen pattern; leaving Pattern restores the selected order's pattern). `Space` or `Shift+click` ticks `[x]` marks; `Delete`/`Backspace` or the footer `DELETE N` button removes marked patterns (or the highlighted pattern when none are marked), refusing any pattern used by an order or MATRIX lane; `+ NEW` appends a fresh pattern + order. New and delete are undoable with `Ctrl+Z` |
 | Arrow keys | Move row and cell cursor; Left/Right walks every digit |
 | Click a pattern cell (stopped or paused) | Audition that channel's note through the pattern engine with the cell's volume column, effect/parameter, envelopes, auto-vibrato and mixer levels; only that channel is audible, the row is held (no retrigger/advance) and the preview auto-stops after about 1.3s. Missing instrument numbers inherit the channel's last instrument above the row (or the selected sidebar instrument); tone portamento glides from the previous note. Clicking an empty/effect-only cell stops it; switching tabs or starting playback stops it. During active playback a click only selects (never interrupts) |
 | Mouse drag in grid | Select a rectangular block (press, drag across rows/channels, release; drag above/below edges to auto-scroll; `Shift+click` extends) |
@@ -846,6 +855,8 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | Column header (`CHxx-II`) / `PICK` / `I` | Open the default-instrument picker for that column |
 | `+ COL` / `Insert` | Extend the GRID by one column/channel on the right (existing channel attached, or one trailing channel added); uses the active palette paint color when set, and clears stale selection/clipboard/drag state |
 | `- LAST` / `Delete` / `Backspace` | Detach the last (rightmost) column; the channel and its data stay (removing the final column removes the GRID instrument) |
+| `Ctrl+Delete` | Remove (detach) the currently selected GRID column |
+| `Ctrl+Shift+Left/Right` | Reorder the selected GRID column left or right |
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
 | Horizontal scroll / `Shift`+wheel | Scroll columns when the active GRID has more than ten columns |
 | `NEW PAT` | Create a new empty pattern + order and edit it in GRID |
@@ -1197,7 +1208,7 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 
 ## Colour themes
 
-LoomTrak ships eight built-in palette presets. The default **Classic VGA**
+LoomTrak ships nine built-in palette presets. The default **Classic VGA**
 bypasses remapping entirely, so its pixels, screenshots and golden hashes are
 unchanged. The other eight presets apply a fast 5-bit colour-LUT remap to the
 rendered frame while preserving relative brightness and keeping functional
@@ -1213,9 +1224,10 @@ accents (EDIT yellow/amber, REC red, limiter/VU colours) distinguishable.
 | Graphite Orange | `graphite-orange` | Dark slate/grey with orange highlights (aliases `graphite`, `orange`) |
 | Steel Teal | `steel-teal` | Slate-blue panels with cyan/green accents (aliases `steel`, `teal`) |
 | Lagoon | `lagoon` | Teal-blue panels with aqua/green highlights (aliases `aqua`) |
+| High Contrast | `high-contrast` | High-contrast colorblind-safe palette (aliases `hc`, `contrast`, `accessible`) |
 
 - Click the top-bar **THEME** button just before `? F1` to open a dropdown
-  listing all eight presets below the button (current preset marked `*`, hover
+  listing all nine presets below the button (current preset marked `*`, hover
   highlight, click or `Up`/`Down` + `Enter` selects, `Esc` or clicking outside
   closes). `Ctrl+Shift+T` still cycles presets quickly from any screen; the
   status bar shows the new preset name. Interactive changes are
@@ -1233,8 +1245,8 @@ accents (EDIT yellow/amber, REC red, limiter/VU colours) distinguishable.
 
 ![LoomTrak colour theme presets](../assets/screenshots/themes.png)
 
-*Eight presets — top row: Classic VGA, Green Phosphor, Amber Phosphor, Cobalt;
-bottom row: Royal Blue, Graphite Orange, Steel Teal, Lagoon.*
+*Nine presets (3×3 grid) — top row: Classic VGA, Green Phosphor, Amber Phosphor;
+middle row: Cobalt, Royal Blue, Graphite Orange; bottom row: Steel Teal, Lagoon, High Contrast.*
 
 ## Supported effects
 
@@ -1575,7 +1587,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 302 tests: 166 library unit + 136 UI integration
+cargo test                 # 316 tests: 175 library unit + 141 UI integration
 cargo build --release
 ```
 
@@ -1596,7 +1608,7 @@ engine toggle, channel pager, transport, dialogs, save/open/overwrite, WAV and
 MOD import/export, sample operations, envelope/sample-map mouse editing, Live
 Jam clip launch/queue/paging/scale lock and scale dropdown, sidebar instrument list/mixer interactions, master/per-channel mixer volume scaling and fader drag/reset controls, Launchkey Shift+knob mixer mapping, export mixer snapshot, contextual help topics/maps/text-fit checks and F1/dialog `?`/topic navigation/underlying-state preservation, clicked-tab F1 targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching,
 FX Assist catalog/parameter mapping/BCD rows/slider dragging/keyboard flow and
-apply/undo including GRID context, Apply Next, and non-destructive draft preview, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME dropdown and `Ctrl+Shift+T` shortcut, deterministic distinct rendering for all eight presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
+apply/undo including GRID context, Apply Next, and non-destructive draft preview, Guided Tutorial navigation/targets/lesson memory, Song Info metadata and author/tracker editing, S3M import-notes dialog (NOTES button, scrolling, wheel, close, help), colour theme preset parsing/aliases/cycling/mapping, top-bar THEME dropdown and `Ctrl+Shift+T` shortcut, deterministic distinct rendering for all nine presets with Classic VGA unchanged, channel group create/select/collapse/expand/rename/un-group/undo, collapsed-channel edit blocking, lane scrolling and `.loomtrak` v2 persistence with XM group stripping, pause/resume freezing and resume state, golden-pixel hashes for stable screens/dialogs and deterministic offline-audio RMS/peak smoke check, interactive scrollbars (click/drag/wheel across files, orders, pattern rows and lane picker), Song Arranger lane resolution, per-channel engine playback,
 slot insert/copy/remove/canonicalization, `.loomtrak` project round-trips,
 flattening/dedupe/pattern-limit errors, lane picker/To Pat UI flow and project
 shortcuts, background WAV export progress/cancellation and streaming header

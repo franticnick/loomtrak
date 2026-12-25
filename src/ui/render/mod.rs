@@ -16,7 +16,7 @@ use super::visualizer;
 mod arranger;
 mod dialogs;
 mod grid;
-mod help;
+pub mod help;
 mod instrument;
 mod jam;
 mod orders;
@@ -40,42 +40,61 @@ use top::*;
 pub fn render(app: &App, eng: &Engine) -> (Frame, Vec<Hotspot>) {
     let mut f = Frame::new();
     let mut spots: Vec<Hotspot> = Vec::new();
-    draw_top_bar(&mut f, app, eng, &mut spots);
-    draw_deck(&mut f, app, eng, &mut spots);
-    draw_tabs(&mut f, app, eng, &mut spots);
+    render_into(app, eng, &mut f, &mut spots);
+    (f, spots)
+}
+
+/// Render all widgets into caller-owned buffers **without** running the full-frame
+/// theme LUT pass, so callers can drop the `Engine` mutex before remapping
+/// all 518,400 pixels.
+pub fn render_scene_into(app: &App, eng: &Engine, f: &mut Frame, spots: &mut Vec<Hotspot>) {
+    f.reset_clip();
+    f.clear(BLACK);
+    spots.clear();
+    draw_top_bar(f, app, eng, spots);
+    draw_deck(f, app, eng, spots);
+    draw_tabs(f, app, eng, spots);
     match app.screen {
-        Screen::Pattern => draw_pattern(&mut f, app, eng, &mut spots),
+        Screen::Pattern => draw_pattern(f, app, eng, spots),
         Screen::Instrument => {
-            draw_instrument(&mut f, app, eng, &mut spots);
-            draw_instrument_bottom(&mut f, app, eng, &mut spots);
+            draw_instrument(f, app, eng, spots);
+            draw_instrument_bottom(f, app, eng, spots);
         }
         Screen::Sample => {
-            draw_sample(&mut f, app, eng, &mut spots);
-            draw_sample_stats(&mut f, app, eng);
+            draw_sample(f, app, eng, spots);
+            draw_sample_stats(f, app, eng);
         }
-        Screen::Orders => draw_orders(&mut f, app, eng, &mut spots),
-        Screen::Arranger => draw_arranger(&mut f, app, eng, &mut spots),
-        Screen::Grid => draw_grid(&mut f, app, eng, &mut spots),
-        Screen::Jam => draw_jam(&mut f, app, eng, &mut spots),
-        Screen::Help => draw_help(&mut f),
-        Screen::Tutorial => draw_tutorial(&mut f, app, &mut spots),
-        Screen::Visualizer => visualizer::draw(&mut f, app, eng, &mut spots),
+        Screen::Orders => draw_orders(f, app, eng, spots),
+        Screen::Arranger => draw_arranger(f, app, eng, spots),
+        Screen::Grid => draw_grid(f, app, eng, spots),
+        Screen::Jam => draw_jam(f, app, eng, spots),
+        Screen::Help => draw_help(f),
+        Screen::Tutorial => draw_tutorial(f, app, spots),
+        Screen::Visualizer => visualizer::draw(f, app, eng, spots),
     }
-    draw_sidebar(&mut f, app, eng, &mut spots);
-    draw_status(&mut f, app, eng);
+    draw_sidebar(f, app, eng, spots);
+    draw_status(f, app, eng);
     if app.theme_menu_open && app.dialog.is_none() && app.context_help.is_none() {
-        draw_theme_menu(&mut f, app, &mut spots);
+        draw_theme_menu(f, app, spots);
+    }
+    if app.pattern_menu_open && app.dialog.is_none() && app.context_help.is_none() {
+        draw_pattern_menu(f, app, &eng.module, spots);
     }
     if let Some(dialog) = &app.dialog {
         spots.clear();
-        draw_modal(&mut f, app, eng, dialog, &mut spots);
+        draw_modal(f, app, eng, dialog, spots);
     }
     if let Some(help) = &app.context_help {
         spots.clear();
-        context_help::draw(&mut f, app, help, &mut spots);
+        context_help::draw(f, app, help, spots);
     }
+}
+
+/// Render into caller-owned buffers so the main loop avoids allocating a fresh
+/// 960x540 framebuffer and hotspot vector on every frame.
+pub fn render_into(app: &App, eng: &Engine, f: &mut Frame, spots: &mut Vec<Hotspot>) {
+    render_scene_into(app, eng, f, spots);
     app.theme.apply_frame(&mut f.px);
-    (f, spots)
 }
 
 fn hex(v: u32, digits: usize) -> String {

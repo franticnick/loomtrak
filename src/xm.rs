@@ -212,7 +212,8 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
             continue;
         }
         let pat_header_len = r.u32()? as usize;
-        if pat_header_len < 8 {
+        let min_pat_header = if version < 0x0103 { 8 } else { 9 };
+        if pat_header_len < min_pat_header {
             return format_err(format!(
                 "pattern {p_idx} has invalid header length {pat_header_len}"
             ));
@@ -242,6 +243,30 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
         unpack_pattern(packed, &mut pattern, channels);
         patterns.push(pattern);
     }
+    // Skip any excess patterns beyond MAX_PATTERNS so instruments still line up.
+    for _ in num_patterns..(num_patterns_raw as usize) {
+        if r.remaining() < 8 {
+            break;
+        }
+        let pat_header_len = r.u32()? as usize;
+        let min_pat_header = if version < 0x0103 { 8 } else { 9 };
+        if pat_header_len < min_pat_header {
+            break;
+        }
+        let _pack_type = r.u8()?;
+        let packed_size = if version < 0x0103 {
+            let _rows = r.u8()?;
+            r.u16()? as usize
+        } else {
+            let _rows = r.u16()?;
+            r.u16()? as usize
+        };
+        let consumed = if version < 0x0103 { 8 } else { 9 };
+        if pat_header_len > consumed {
+            r.skip(pat_header_len - consumed);
+        }
+        r.skip(packed_size);
+    }
     if patterns.is_empty() {
         patterns.push(Pattern::new(DEFAULT_ROWS, channels));
     }
@@ -254,11 +279,11 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
         }
         let start = r.pos;
         let raw_size = r.u32()?;
-        let header_size = if raw_size == 0 {
-            XM_INSTRUMENT_HEADER_SIZE
-        } else {
-            raw_size
-        } as usize;
+        if raw_size == 0 {
+            instruments.push(Instrument::default());
+            continue;
+        }
+        let header_size = raw_size as usize;
         if header_size < 4 {
             return format_err(format!(
                 "instrument {} has invalid header size {header_size}",
@@ -324,10 +349,10 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
         // Sample headers are read relative to the true end of the declared header.
         let mut sample_metas: Vec<SampleMeta> = Vec::new();
         if header_size >= 33 && hdr.len() >= 33 {
-            // Note: if a malformed file declared fewer header bytes than we consumed above,
-            // we still keep the cursor at start+header_size per spec.
+            // Sample headers are read relative to the true end of the declared header.
             r.seek(start.saturating_add(header_size).min(data.len()));
             let count = num_samples.min(64);
+            let sample_header_size = sample_header_size.max(40);
             for _ in 0..count {
                 if r.remaining() < 40 {
                     break;
@@ -348,13 +373,14 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
                 let compressed = reserved == 0xAD;
                 let frame_div = if sixteen { 2 } else { 1 };
                 let stored_bytes = raw_len.min(XM_MAX_SAMPLE_BYTES);
-                let sample_header_size = sample_header_size.max(40);
+                let skip_after = raw_len.saturating_sub(stored_bytes);
                 if sample_header_size > 40 {
                     r.skip(sample_header_size - 40);
                 }
                 sample_metas.push(SampleMeta {
                     name: sname,
                     stored_bytes,
+                    skip_after,
                     loop_start: raw_loop_start / frame_div,
                     loop_len: raw_loop_len / frame_div,
                     volume: vol,
@@ -368,16 +394,23 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
                 });
                 let _ = raw_loop_len;
             }
+            if num_samples > count {
+                r.skip((num_samples - count).saturating_mul(sample_header_size));
+            }
 
             // Sample data blocks follow all sample headers of this instrument.
             let mut retained: Vec<Sample> = Vec::new();
             for (j, meta) in sample_metas.iter().enumerate() {
                 let bytes = if meta.compressed {
-                    // ADPCM XMs are not part of the base FT2 format; skip conservatively.
+                    // ADPCM XMs are not part of the base FT2 format; advance past the block.
+                    r.skip(meta.stored_bytes);
                     &[][..]
                 } else {
                     r.take_available(meta.stored_bytes)
                 };
+                if meta.skip_after > 0 {
+                    r.skip(meta.skip_after);
+                }
                 if j >= MAX_SAMPLES_PER_INSTRUMENT {
                     continue;
                 }
@@ -395,7 +428,9 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
                     generator: None,
                 };
                 if !meta.stereo && !meta.compressed {
-                    let data = decode_sample_data(bytes, meta.sixteen);
+                    let frame_bytes = if meta.sixteen { 2 } else { 1 };
+                    let decode_bytes = bytes.len().min(MAX_SAMPLE_FRAMES * frame_bytes);
+                    let data = decode_sample_data(&bytes[..decode_bytes], meta.sixteen);
                     let frames = data.len();
                     sample.data = data;
                     let has_loop = meta.flags & 0x03 != 0;
@@ -461,6 +496,7 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
 struct SampleMeta {
     name: String,
     stored_bytes: usize,
+    skip_after: usize,
     loop_start: usize,
     loop_len: usize,
     volume: u8,
@@ -690,18 +726,12 @@ fn write_instrument(out: &mut Vec<u8>, ins: &Instrument) -> Result<()> {
         let sixteen = s.bits != 8;
         let mul = if sixteen { 2usize } else { 1usize };
         let len_bytes = (frames * mul).min(u32::MAX as usize) as u32;
+        let ls = s.loop_start.min(frames as u32);
+        let ll = s.loop_length.min((frames as u32).saturating_sub(ls));
         let (loop_start, loop_len, loop_flags) = match s.loop_type {
             LoopType::None => (0u32, 0u32, 0u8),
-            LoopType::Forward => (
-                s.loop_start.min(frames as u32) * mul as u32,
-                s.loop_length.min(frames as u32) * mul as u32,
-                0x01u8,
-            ),
-            LoopType::PingPong => (
-                s.loop_start.min(frames as u32) * mul as u32,
-                s.loop_length.min(frames as u32) * mul as u32,
-                0x03u8,
-            ),
+            LoopType::Forward => (ls * mul as u32, ll * mul as u32, 0x01u8),
+            LoopType::PingPong => (ls * mul as u32, ll * mul as u32, 0x03u8),
         };
         let flags = loop_flags | if sixteen { 0x10 } else { 0x00 };
         let mut sh = [0u8; 40];

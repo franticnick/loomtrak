@@ -276,7 +276,7 @@ jobs:
                 <key>CFBundleTypeName</key><string>Tracker Module</string>
                 <key>CFBundleTypeRole</key><string>Editor</string>
                 <key>CFBundleTypeExtensions</key>
-                <array><string>xm</string><string>mod</string><string>loomtrak</string></array>
+                <array><string>xm</string><string>mod</string><string>s3m</string><string>it</string><string>sid</string><string>loomtrak</string></array>
               </dict>
             </array>
           </dict>

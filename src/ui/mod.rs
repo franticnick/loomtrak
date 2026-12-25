@@ -20,7 +20,23 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Scale, ScaleMode, Window, WindowOptions};
+use minifb::{
+    InputCallback, Key, KeyRepeat, MouseButton, MouseMode, Scale, ScaleMode, Window, WindowOptions,
+};
+
+struct TextInputQueue(Arc<Mutex<Vec<char>>>);
+
+impl InputCallback for TextInputQueue {
+    fn add_char(&mut self, uni_char: u32) {
+        if let Some(ch) = char::from_u32(uni_char) {
+            if let Ok(mut q) = self.0.lock() {
+                if q.len() < 256 {
+                    q.push(ch);
+                }
+            }
+        }
+    }
+}
 
 use crate::audio;
 use crate::engine::Engine;
@@ -38,6 +54,8 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let mut module_path: Option<PathBuf> = None;
     let mut dialog_override: Option<String> = None;
     let mut theme_override: Option<theme::Theme> = None;
+    let mut integer_scale = false;
+    let mut reduced_motion = false;
     // ARM64 Linux (e.g. Raspberry Pi OS) defaults to the 960x540 window to
     // reduce software-scaling load; pass --scale 2 on a FullHD display.
     let mut initial_scale = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
@@ -66,6 +84,8 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             }
             "--mute-audio" => mute_audio = true,
             "--no-midi" => mute_midi = true,
+            "--integer-scale" => integer_scale = true,
+            "--reduced-motion" => reduced_motion = true,
             "--scale" => {
                 i += 1;
                 if i >= args.len() {
@@ -107,7 +127,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 })?);
             }
             "--help" | "-h" => {
-                println!("usage: loomtrak [--screenshot FILE.ppm] [--screen NAME] [--dialog NAME] [--theme NAME] [--mute-audio] [--no-midi] [--scale 1|2] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.loomtrak]");
+                println!("usage: loomtrak [--screenshot FILE.ppm] [--screen NAME] [--dialog NAME] [--theme NAME] [--mute-audio] [--no-midi] [--scale 1|2] [--integer-scale] [--reduced-motion] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]");
                 return Ok(());
             }
             other if other.starts_with('-') => {
@@ -173,6 +193,8 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         module_path.as_deref(),
     );
     app.import_notes = startup_import_notes;
+    app.integer_scale = integer_scale;
+    app.reduced_motion = reduced_motion;
     if let Some(theme) = theme_override {
         app.theme = theme;
     }
@@ -301,21 +323,10 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
 
     // minifb uses the initial window name as the Wayland app_id; use the
     // desktop-file basename there and set the full title immediately after.
-    let mut window = Window::new(
-        "loomtrak",
-        SCREEN_W,
-        SCREEN_H,
-        WindowOptions {
-            resize: true,
-            scale: initial_scale,
-            scale_mode: ScaleMode::AspectRatioStretch,
-            ..WindowOptions::default()
-        },
-    )
-    .map_err(|e| format!("failed to open window: {e}"))?;
-    window.set_title("LoomTrak - dual-engine retro tracker");
-    apply_window_icon(&mut window);
-    window.set_target_fps(60);
+    let mut window = open_main_window(SCREEN_W, SCREEN_H, initial_scale)?;
+    let text_queue: Arc<Mutex<Vec<char>>> = Arc::new(Mutex::new(Vec::new()));
+    window.set_input_callback(Box::new(TextInputQueue(Arc::clone(&text_queue))));
+    app.text_callback_active = true;
     let mut external_drop = external_drop::ExternalDrop::new(&window);
 
     // MIDI keyboard input: connect all available input ports automatically.
@@ -351,10 +362,46 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
 
     let mut last_clock = Instant::now();
     let mut clock_carry = 0.0f64;
+    let mut frame = Frame::new();
+    let mut scaled_buf: Vec<u32> = Vec::new();
+    let mut spots_buf: Vec<app::Hotspot> = Vec::with_capacity(256);
+    let mut silent_buf: Vec<f32> = Vec::with_capacity(8192);
+    // Dedicated UI-owned shadow engine: live audio telemetry arrives wait-free
+    // via triple buffer so `update_visuals_from`, `render_scene_into`, and
+    // `theme.apply_frame` never hold `Mutex<Engine>`.
+    let (mut render_eng, mut telemetry_rx) = {
+        let eng = app.lock();
+        (eng.make_render_shadow(), eng.take_telemetry_consumer())
+    };
+    let mut prev_left_down = false;
+    let mut prev_right_down = false;
+    let mut midi_rescan_handled = false;
 
-    while window.is_open() && !app.quit {
+    while !app.quit {
+        // minifb has no vetoable close callback, so a window-close request
+        // flips `is_open()` to false. When the song has unsaved edits, handle
+        // the request as a modal prompt and recreate the window so the prompt
+        // is visible (the closed native window cannot be reused).
+        if !window.is_open() {
+            if !app.handle_window_close_request() {
+                break;
+            }
+            let (px, py) = window.get_position();
+            let (ww, wh) = window.get_size();
+            let mut new_window = if ww > 0 && wh > 0 {
+                open_main_window(ww, wh, Scale::X1)?
+            } else {
+                open_main_window(SCREEN_W, SCREEN_H, initial_scale)?
+            };
+            new_window.set_position(px, py);
+            new_window.set_input_callback(Box::new(TextInputQueue(Arc::clone(&text_queue))));
+            let new_drop = external_drop::ExternalDrop::new(&new_window);
+            external_drop = new_drop;
+            window = new_window;
+        }
         let dropped = external_drop.poll(&window);
-        if !dropped.is_empty() {
+        let had_drop = !dropped.is_empty();
+        if had_drop {
             app.handle_dropped_files(dropped);
         }
         let keys = window.get_keys_pressed(KeyRepeat::No);
@@ -365,13 +412,22 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         let (raw_x, raw_y) = window
             .get_unscaled_mouse_pos(MouseMode::Pass)
             .unwrap_or((-1.0, -1.0));
-        let (mx, my) = window_mouse_to_logical(ww, wh, raw_x, raw_y);
+        let (mx, my) = window_mouse_to_logical_mode(ww, wh, raw_x, raw_y, app.integer_scale);
         let down = window.get_mouse_down(MouseButton::Left);
         let right_down = window.get_mouse_down(MouseButton::Right);
         let scroll = window.get_scroll_wheel();
+        let was_exporting = app.wav_export.is_some();
 
+        let text_chars: Vec<char> = text_queue
+            .lock()
+            .map(|mut q| std::mem::take(&mut *q))
+            .unwrap_or_default();
+        let had_text = !text_chars.is_empty();
+        if had_text && !ctrl {
+            app.handle_text_chars(&text_chars);
+        }
         app.handle_keys(&keys, shift, ctrl);
-        app.poll_midi(&midi_rx);
+        let had_midi = app.poll_midi(&midi_rx);
         app.update_preview_hold(&held);
         app.update_fx_preview();
         app.update_pattern_preview();
@@ -380,8 +436,25 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.handle_mouse_right(mx, my, right_down);
         app.update_playback_follow();
         app.poll_wav_export();
+        let export_finished = was_exporting && app.wav_export.is_none();
+        let ui_mutated = had_drop
+            || had_midi
+            || had_text
+            || !keys.is_empty()
+            || !held.is_empty()
+            || down
+            || prev_left_down
+            || right_down
+            || prev_right_down
+            || scroll.is_some()
+            || export_finished
+            || midi_rescan_handled;
+        prev_left_down = down;
+        prev_right_down = right_down;
+        midi_rescan_handled = false;
         if app.midi_rescan_requested {
             app.midi_rescan_requested = false;
+            midi_rescan_handled = true;
             if mute_midi {
                 app.set_status("MIDI is disabled (--no-midi)");
             } else {
@@ -438,10 +511,13 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 let frames = clock_carry.floor() as usize;
                 clock_carry -= frames as f64;
                 if frames > 0 {
-                    let mut buf = vec![0.0f32; frames * 2];
+                    let need = frames * 2;
+                    if silent_buf.len() < need {
+                        silent_buf.resize(need, 0.0);
+                    }
                     let mut eng = app.lock();
                     let started = Instant::now();
-                    eng.render(&mut buf);
+                    eng.render(&mut silent_buf[..need]);
                     eng.note_render_time(started.elapsed(), frames);
                 }
             } else {
@@ -451,18 +527,63 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             }
         }
 
-        app.update_visuals();
-        let (frame, spots) = {
-            let eng = app.lock();
-            render::render(&app, &eng)
-        };
-        app.hotspots = spots;
+        if ui_mutated {
+            // Brief snapshot sync only on frames where UI input could have
+            // altered `eng.module` or transport; released before rendering.
+            let mut eng = app.lock();
+            eng.publish_telemetry();
+            render_eng.module = eng.module.clone();
+        }
+        if let Some(rx) = telemetry_rx.as_mut() {
+            rx.set_vis_wanted(app.screen == Screen::Visualizer || app.deck_spectrum);
+            rx.apply_to(&mut render_eng);
+        }
+        app.update_visuals_from(&render_eng);
+        render::render_scene_into(&app, &render_eng, &mut frame, &mut spots_buf);
+        // Apply the full-screen 518,400-pixel theme remap lock-free.
+        app.theme.apply_frame(&mut frame.px);
+        std::mem::swap(&mut app.hotspots, &mut spots_buf);
 
-        window
-            .update_with_buffer(&frame.px, SCREEN_W, SCREEN_H)
-            .map_err(|e| format!("failed to present frame: {e}"))?;
+        if app.integer_scale && ww >= SCREEN_W && wh >= SCREEN_H {
+            scale_frame_integer(
+                &frame.px,
+                &mut scaled_buf,
+                ww,
+                wh,
+                app.theme.bg_color(),
+            );
+            window
+                .update_with_buffer(&scaled_buf, ww, wh)
+                .map_err(|e| format!("failed to present frame: {e}"))?;
+        } else {
+            window
+                .update_with_buffer(&frame.px, SCREEN_W, SCREEN_H)
+                .map_err(|e| format!("failed to present frame: {e}"))?;
+        }
     }
     Ok(())
+}
+
+/// Create the main window with LoomTrak's title, icon and frame rate. `width`
+/// and `height` are the logical buffer size before `scale`; closing and
+/// recreating a window passes the previous pixel size with `Scale::X1`.
+fn open_main_window(width: usize, height: usize, scale: Scale) -> Result<Window, String> {
+    let mut window = Window::new(
+        "loomtrak",
+        width,
+        height,
+        WindowOptions {
+            resize: true,
+            scale,
+            scale_mode: ScaleMode::AspectRatioStretch,
+            ..WindowOptions::default()
+        },
+    )
+    .map_err(|e| format!("failed to open window: {e}"))?;
+    window.set_title("LoomTrak - dual-engine retro tracker");
+    apply_window_icon(&mut window);
+    window.set_target_fps(60);
+    Ok(window)
 }
 
 /// Install the LoomTrak icon on the native window where the backend allows it.
@@ -556,6 +677,52 @@ fn write_ppm(path: &PathBuf, frame: &Frame) -> Result<(), String> {
     Ok(())
 }
 
+/// Upscale the logical 960x540 framebuffer using crisp nearest-neighbor
+/// integer magnification inside themed letterbox borders. Returns
+/// `(scale, off_x, off_y)`.
+pub fn scale_frame_integer(
+    src: &[u32],
+    dst: &mut Vec<u32>,
+    win_w: usize,
+    win_h: usize,
+    bg: u32,
+) -> (usize, usize, usize) {
+    let k = (win_w / SCREEN_W).min(win_h / SCREEN_H).max(1);
+    let content_w = SCREEN_W * k;
+    let content_h = SCREEN_H * k;
+    let off_x = (win_w.saturating_sub(content_w)) / 2;
+    let off_y = (win_h.saturating_sub(content_h)) / 2;
+    let total = win_w.saturating_mul(win_h);
+    if dst.len() != total {
+        dst.resize(total, bg);
+    }
+    dst.fill(bg);
+    if k == 1 {
+        for sy in 0..SCREEN_H.min(win_h.saturating_sub(off_y)) {
+            let srow = sy * SCREEN_W;
+            let drow = (off_y + sy) * win_w + off_x;
+            let copy_w = SCREEN_W.min(win_w.saturating_sub(off_x));
+            dst[drow..drow + copy_w].copy_from_slice(&src[srow..srow + copy_w]);
+        }
+        return (1, off_x, off_y);
+    }
+    for sy in 0..SCREEN_H {
+        let srow = sy * SCREEN_W;
+        let dy0 = off_y + sy * k;
+        let first_dst = dy0 * win_w + off_x;
+        for sx in 0..SCREEN_W {
+            let px = src[srow + sx];
+            let dx = first_dst + sx * k;
+            dst[dx..dx + k].fill(px);
+        }
+        for r in 1..k {
+            let dst_row = (dy0 + r) * win_w + off_x;
+            dst.copy_within(first_dst..first_dst + content_w, dst_row);
+        }
+    }
+    (k, off_x, off_y)
+}
+
 /// Map raw window pixel coordinates into the logical 960x540 canvas, matching
 /// minifb's `ScaleMode::AspectRatioStretch` letterbox geometry.
 pub fn window_mouse_to_logical(
@@ -564,10 +731,26 @@ pub fn window_mouse_to_logical(
     mouse_x: f32,
     mouse_y: f32,
 ) -> (i32, i32) {
+    window_mouse_to_logical_mode(win_w, win_h, mouse_x, mouse_y, false)
+}
+
+/// Like [`window_mouse_to_logical`], optionally matching integer nearest-neighbor
+/// letterboxing when `integer_scale` is enabled.
+pub fn window_mouse_to_logical_mode(
+    win_w: usize,
+    win_h: usize,
+    mouse_x: f32,
+    mouse_y: f32,
+    integer_scale: bool,
+) -> (i32, i32) {
     if win_w == 0 || win_h == 0 || !mouse_x.is_finite() || !mouse_y.is_finite() {
         return (-1, -1);
     }
-    let scale = (win_w as f32 / SCREEN_W as f32).min(win_h as f32 / SCREEN_H as f32);
+    let scale = if integer_scale && win_w >= SCREEN_W && win_h >= SCREEN_H {
+        (win_w / SCREEN_W).min(win_h / SCREEN_H).max(1) as f32
+    } else {
+        (win_w as f32 / SCREEN_W as f32).min(win_h as f32 / SCREEN_H as f32)
+    };
     if !scale.is_finite() || scale <= 0.0 {
         return (-1, -1);
     }
@@ -613,5 +796,32 @@ mod tests {
         assert_eq!(window_mouse_to_logical(960, 540, 639.0, 539.0), (639, 539));
         // Degenerate size.
         assert_eq!(window_mouse_to_logical(0, 0, 1.0, 1.0), (-1, -1));
+    }
+
+    #[test]
+    fn integer_scaling_centers_crisp_buffer_and_matches_mouse_mapping() {
+        let mut src = vec![0x000011u32; SCREEN_W * SCREEN_H];
+        src[0] = 0xFF00AA;
+        src[SCREEN_W * SCREEN_H - 1] = 0x00FF55;
+        let mut dst = Vec::new();
+        // 2560x1440 -> integer 2x (1920x1080) centered at (320, 180).
+        let (k, off_x, off_y) = scale_frame_integer(&src, &mut dst, 2560, 1440, 0x123456);
+        assert_eq!((k, off_x, off_y), (2, 320, 180));
+        assert_eq!(dst[0], 0x123456); // border uses themed bg
+        assert_eq!(dst[180 * 2560 + 320], 0xFF00AA);
+        assert_eq!(dst[181 * 2560 + 321], 0xFF00AA);
+        assert_eq!(dst[(180 + 1079) * 2560 + (320 + 1919)], 0x00FF55);
+        assert_eq!(
+            window_mouse_to_logical_mode(2560, 1440, 319.0, 180.0, true),
+            (-1, -1)
+        );
+        assert_eq!(
+            window_mouse_to_logical_mode(2560, 1440, 320.0, 180.0, true),
+            (0, 0)
+        );
+        assert_eq!(
+            window_mouse_to_logical_mode(2560, 1440, 320.0 + 1919.0, 180.0 + 1079.0, true),
+            (959, 539)
+        );
     }
 }

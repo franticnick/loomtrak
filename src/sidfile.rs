@@ -208,12 +208,11 @@ impl C64Player {
             sentinel = cand;
             break;
         }
-        if sentinel == 0 {
-            sentinel = 0xFFEF;
+        // Store RTS only if a free RAM address was actually found (avoid
+        // overwriting player code/data on full 64 KB images).
+        if sentinel != 0 {
+            ram[sentinel as usize] = 0x60;
         }
-        // Some players use the play address or tune tables as sentinel-safe
-        // landing pads; store RTS there just in case execution reaches it.
-        ram[sentinel as usize] = 0x60;
         let _ = play_addr;
         let mut ram_hash = 0u64;
         for (addr, &b) in ram.iter().enumerate() {
@@ -240,8 +239,8 @@ impl C64Player {
     fn read(&mut self, addr: u16) -> u8 {
         match addr {
             0xD012 => ((self.raster_cycle / 63) % 312) as u8,
-            0xD400..=0xD7FF => {
-                let off = ((addr - 0xD400) & 0x1F) as usize;
+            0xD400..=0xD41F => {
+                let off = (addr - 0xD400) as usize;
                 match off {
                     0x1B => {
                         // OSC3/random read: simple deterministic LFSR byte.
@@ -254,19 +253,23 @@ impl C64Player {
                     _ => 0,
                 }
             }
+            // Multi-SID chips ($D420..=$D7FF) are not emulated; avoid aliasing
+            // them onto SID #1.
+            0xD420..=0xD7FF => 0,
             _ => self.ram[addr as usize],
         }
     }
 
     fn write(&mut self, addr: u16, val: u8) {
         match addr {
-            0xD400..=0xD7FF => {
-                let off = ((addr - 0xD400) & 0x1F) as usize;
+            0xD400..=0xD41F => {
+                let off = (addr - 0xD400) as usize;
                 if off < 25 {
                     self.sid[off] = val;
                     self.write_count = self.write_count.wrapping_add(1);
                 }
             }
+            0xD420..=0xD7FF => {}
             _ => {
                 let slot = &mut self.ram[addr as usize];
                 if *slot != val {
@@ -413,7 +416,8 @@ impl C64Player {
                 lo += 6;
             }
             let mut hi = (self.a >> 4) as u16 + (val >> 4) as u16 + (lo >> 4);
-            let overflow = (!(self.a ^ val) & (self.a ^ (hi as u8))) & 0x80 != 0;
+            let res_hi = (hi as u8) << 4;
+            let overflow = (!(self.a ^ val) & (self.a ^ res_hi)) & 0x80 != 0;
             if hi > 9 {
                 hi += 6;
             }
@@ -1149,8 +1153,8 @@ impl C64Player {
             0x0B | 0x2B => {
                 let v = self.fetch();
                 self.a &= v;
-                self.set_flag(FLAG_C, self.p & FLAG_N != 0 || self.a == 0);
                 self.set_nz(self.a);
+                self.set_flag(FLAG_C, self.a & 0x80 != 0);
                 extra += 2;
             }
             0x4B => {
@@ -1163,6 +1167,10 @@ impl C64Player {
                 let v = self.fetch();
                 self.a &= v;
                 self.a = self.ror(self.a);
+                let b6 = (self.a >> 6) & 1;
+                let b5 = (self.a >> 5) & 1;
+                self.set_flag(FLAG_C, b6 != 0);
+                self.set_flag(FLAG_V, (b6 ^ b5) != 0);
                 extra += 2;
             }
             0xCB => {
@@ -1345,7 +1353,12 @@ pub fn capture_psid(data: &[u8], tune: Option<usize>) -> Result<SidCapture> {
     player.a = tune as u8;
     player.x = if header.model_8580 { 1 } else { 0 };
     player.y = 0;
-    player.call(header.init_addr, 2_000_000)?;
+    let init_addr = if header.init_addr == 0 {
+        header.load_addr
+    } else {
+        header.init_addr
+    };
+    player.call(init_addr, 2_000_000)?;
     // A few players only set up on the first play call; capture from frame 0.
     // The generous ceiling covers long C64 tunes (Monty on the Run is 5:51);
     // most tracks stop much earlier when a loop is detected.
@@ -1438,12 +1451,13 @@ pub fn capture_psid(data: &[u8], tune: Option<usize>) -> Result<SidCapture> {
         }
         seen_sig.entry(sig).or_insert(fr);
     }
+    let player_requests_6581 = !header.model_8580;
     Ok(SidCapture {
         header,
         tune,
         hz,
         frames,
-        player_requests_6581: true,
+        player_requests_6581,
     })
 }
 
@@ -1456,10 +1470,12 @@ pub fn import_sid(data: &[u8], tune: Option<usize>) -> Result<(Module, Vec<Strin
 fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
     let mut notes = Vec::new();
     if cap.header.songs > 1 {
+        let is_start = cap.tune + 1 == cap.header.start_song as usize;
         notes.push(format!(
-            "SID has {} subtunes; imported tune {} (the PSID start song).",
+            "SID has {} subtunes; imported tune {}{}.",
             cap.header.songs,
-            cap.tune + 1
+            cap.tune + 1,
+            if is_start { " (the PSID start song)" } else { "" }
         ));
     }
     notes.push(
@@ -1581,6 +1597,10 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
             };
             let ins_num = if let Some(&id) = patch_ids.get(&key) {
                 id
+            } else if patches.len() >= MAX_INSTRUMENTS {
+                // Clamp gracefully instead of panicking when a SID produces >128
+                // distinct patch combinations.
+                MAX_INSTRUMENTS as u8
             } else {
                 let id = (patches.len() + 1) as u8;
                 let mut patch = SidPatch {
@@ -1649,6 +1669,10 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
                         if start_note {
                             cell.instrument = ins_num;
                         }
+                        if st.ins != Some(ins_num) {
+                            st.pw_override = None;
+                            st.z_override = None;
+                        }
                         st.note = Some(note);
                         st.gate = true;
                         st.ins = Some(ins_num);
@@ -1681,7 +1705,7 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
             let pw_changed = want_pw && effective_pw != pw_pct;
             let want_cutoff = fmode != 0;
             let cutoff_param = ((cutoff_reg + 4) / 8).min(254) as u8;
-            let effective_cut = st.z_override.unwrap_or((patch.cutoff / 8).min(254) as u8);
+            let effective_cut = st.z_override.unwrap_or(((patch.cutoff + 4) / 8).min(254) as u8);
             let cutoff_changed = want_cutoff && effective_cut != cutoff_param;
 
             if cutoff_changed {
@@ -1705,12 +1729,12 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
             // Preserve ADSR register writes too: SID players often change ADSR
             // mid-note (e.g. clearing sustain/release after gate-off to choke
             // drum tails). Store raw bytes + 1 so 0 means "no automation".
-            cell.sid_ad = regs[b + 5] as u16 + 1;
-            cell.sid_sr = regs[b + 6] as u16 + 1;
+            cell.sid_ad = Some(regs[b + 5]);
+            cell.sid_sr = Some(regs[b + 6]);
             // Preserve waveform/sync/ring/test bits too (gate is represented
             // by notes/key-off). Players change waveforms mid-note and during
             // release tails, not only at note-on.
-            cell.sid_ctrl = (control & 0xFE) as u16 + 1;
+            cell.sid_ctrl = Some(control & 0xFE);
             // Always preserve the cyclic ring/sync source oscillator frequency
             // (1<-3, 2<-1, 3<-2): players toggle sync/ring mid-note, and the
             // source oscillator phase affects the resulting timbre.
@@ -2153,7 +2177,11 @@ mod tests {
         );
         let orig_cell = module.patterns[0].get(0, 0, module.channels);
         let round_cell = round.patterns[0].get(0, 0, round.channels);
-        assert!(orig_cell.sid_ctrl != 0 && orig_cell.sid_ad != 0 && orig_cell.sid_sr != 0);
+        assert!(
+            orig_cell.sid_ctrl.is_some()
+                && orig_cell.sid_ad.is_some()
+                && orig_cell.sid_sr.is_some()
+        );
         assert_eq!(round_cell.sid_ctrl, orig_cell.sid_ctrl);
         assert_eq!(round_cell.sid_ad, orig_cell.sid_ad);
         assert_eq!(round_cell.sid_sr, orig_cell.sid_sr);
@@ -2234,21 +2262,21 @@ mod tests {
         let p = &module.patterns[0];
         let r0 = p.get(0, 0, 3);
         assert!(r0.note > 0 && r0.instrument == 1);
-        assert_eq!(r0.sid_ctrl - 1, 0x40); // captured waveform bits, gate excluded
-        assert_eq!(r0.sid_ad - 1, 0x09);
-        assert_eq!(r0.sid_sr - 1, 0x70);
+        assert_eq!(r0.sid_ctrl, Some(0x40)); // captured waveform bits, gate excluded
+        assert_eq!(r0.sid_ad, Some(0x09));
+        assert_eq!(r0.sid_sr, Some(0x70));
         // Mid-note waveform change must not emit a new instrument/note event
         // (that would retrigger ADSR); only the hidden control byte changes.
         let r1 = p.get(1, 0, 3);
         assert_eq!(r1.note, 0);
         assert_eq!(r1.instrument, 0);
-        assert_eq!(r1.sid_ctrl - 1, 0x80);
+        assert_eq!(r1.sid_ctrl, Some(0x80));
         let r2 = p.get(2, 0, 3);
         assert_eq!(r2.note, NOTE_OFF);
-        assert_eq!(r2.sid_ctrl - 1, 0x80);
+        assert_eq!(r2.sid_ctrl, Some(0x80));
         let r3 = p.get(3, 0, 3);
-        assert_eq!(r3.sid_ad, 1, "captured AD=00 preserved as a real zero");
-        assert_eq!(r3.sid_sr, 1, "captured SR=00 preserved as a real zero");
+        assert_eq!(r3.sid_ad, Some(0), "captured AD=00 preserved as a real zero");
+        assert_eq!(r3.sid_sr, Some(0), "captured SR=00 preserved as a real zero");
     }
 
     #[test]
@@ -2260,14 +2288,14 @@ mod tests {
         // its first note; zero registers/control must remain explicit.
         let r0 = module.patterns[0].get(0, 1, 3);
         assert_eq!(r0.sid_freq, 0);
-        assert_eq!(r0.sid_ctrl - 1, 0x42); // PULSE + SYNC, gate excluded
+        assert_eq!(r0.sid_ctrl, Some(0x42)); // PULSE + SYNC, gate excluded
         assert_eq!(r0.sid_mod_freq, 44888);
         let note = module.patterns[0].get(6, 1, 3);
         assert!(note.note > 0 && note.instrument > 0);
         // Release row switches to noise and must not retrigger.
         let rel = module.patterns[0].get(7, 1, 3);
         assert_eq!(rel.note, NOTE_OFF);
-        assert_eq!(rel.sid_ctrl - 1, 0x80);
+        assert_eq!(rel.sid_ctrl, Some(0x80));
     }
 
     #[test]

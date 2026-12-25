@@ -10,12 +10,17 @@ impl App {
     }
 
     pub(super) fn trim_undo_history(&mut self) {
-        while self.undo.len() > Self::UNDO_MAX_ENTRIES {
-            self.undo.remove(0);
+        Self::trim_stack(&mut self.undo);
+        Self::trim_stack(&mut self.redo);
+    }
+
+    fn trim_stack(stack: &mut Vec<UndoEntry>) {
+        while stack.len() > Self::UNDO_MAX_ENTRIES {
+            stack.remove(0);
         }
-        let mut total: usize = self.undo.iter().map(UndoEntry::memory_cost).sum();
-        while self.undo.len() > 1 && total > Self::UNDO_MAX_BYTES {
-            let removed = self.undo.remove(0);
+        let mut total: usize = stack.iter().map(UndoEntry::memory_cost).sum();
+        while stack.len() > 1 && total > Self::UNDO_MAX_BYTES {
+            let removed = stack.remove(0);
             total = total.saturating_sub(removed.memory_cost());
         }
     }
@@ -69,21 +74,21 @@ impl App {
             eng.stop();
         }
         // Keep the current file path (saving is not an undoable edit), and mark
-        // the restored content as unsaved.
+        // the restored content as unsaved. Swap in place to avoid cloning the
+        // entire module while `snap` is still live.
         let path = eng.module.path.clone();
-        let current = ModuleSnapshot::new(eng.module.clone());
         let mut restored = *snap.module;
         restored.path = path;
         restored.modified = true;
+        let current = std::mem::replace(&mut eng.module, restored);
         let transport_ok = !eng.transport_playing()
-            || (eng.song_pos < restored.orders.len()
-                && eng.pattern_index < restored.patterns.len());
-        eng.module = restored;
+            || (eng.song_pos < eng.module.orders.len()
+                && eng.pattern_index < eng.module.patterns.len());
         if eng.transport_playing() && !transport_ok {
             eng.stop();
         }
         drop(eng);
-        UndoKind::Module(current)
+        UndoKind::Module(ModuleSnapshot::new(current))
     }
 
     pub fn do_undo(&mut self) {
@@ -96,17 +101,22 @@ impl App {
             UndoKind::Pattern(snap) => {
                 let __engine_arc = Arc::clone(&self.engine);
                 let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-                if let Some(current) = eng.module.patterns.get(snap.pattern_idx).cloned() {
-                    self.redo.push(UndoEntry {
-                        label,
-                        kind: UndoKind::Pattern(PatternSnapshot {
-                            pattern_idx: snap.pattern_idx,
-                            pattern: current,
-                        }),
-                    });
-                    eng.module.patterns[snap.pattern_idx] = snap.pattern;
-                    eng.module.modified = true;
-                }
+                let Some(current) = eng.module.patterns.get(snap.pattern_idx).cloned() else {
+                    drop(eng);
+                    self.set_status("Undo skipped (pattern no longer exists)");
+                    self.clamp_all();
+                    return;
+                };
+                self.redo.push(UndoEntry {
+                    label,
+                    kind: UndoKind::Pattern(PatternSnapshot {
+                        pattern_idx: snap.pattern_idx,
+                        pattern: current,
+                    }),
+                });
+                self.trim_undo_history();
+                eng.module.patterns[snap.pattern_idx] = snap.pattern;
+                eng.module.modified = true;
                 drop(eng);
             }
             UndoKind::Module(snap) => {
@@ -115,16 +125,30 @@ impl App {
                     label,
                     kind: redo_kind,
                 });
-                self.env_point_sel = None;
-                self.wave_sel = None;
-                self.num_edit = None;
-                self.selected_field = None;
-                self.num_edit_undo_pushed = false;
-                self.drag = DragState::None;
+                self.trim_undo_history();
+                self.clear_module_transient_state();
             }
         }
         self.set_status(format!("Undo: {label}"));
         self.clamp_all();
+    }
+
+    fn clear_module_transient_state(&mut self) {
+        self.env_point_sel = None;
+        self.wave_sel = None;
+        self.num_edit = None;
+        self.selected_field = None;
+        self.num_edit_undo_pushed = false;
+        self.drag = DragState::None;
+        self.drag_undo_pushed = false;
+        self.map_drag_before = None;
+        self.grid_paint_before = None;
+        self.grid_paint_drag = false;
+        self.grid_palette_popup = None;
+        self.grid_note_picker = None;
+        self.pattern_edit = None;
+        self.pattern_menu_marks.clear();
+        self.selected_group = None;
     }
 
     pub fn do_redo(&mut self) {
@@ -137,18 +161,22 @@ impl App {
             UndoKind::Pattern(snap) => {
                 let __engine_arc = Arc::clone(&self.engine);
                 let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-                if let Some(current) = eng.module.patterns.get(snap.pattern_idx).cloned() {
-                    self.undo.push(UndoEntry {
-                        label,
-                        kind: UndoKind::Pattern(PatternSnapshot {
-                            pattern_idx: snap.pattern_idx,
-                            pattern: current,
-                        }),
-                    });
-                    self.trim_undo_history();
-                    eng.module.patterns[snap.pattern_idx] = snap.pattern;
-                    eng.module.modified = true;
-                }
+                let Some(current) = eng.module.patterns.get(snap.pattern_idx).cloned() else {
+                    drop(eng);
+                    self.set_status("Redo skipped (pattern no longer exists)");
+                    self.clamp_all();
+                    return;
+                };
+                self.undo.push(UndoEntry {
+                    label,
+                    kind: UndoKind::Pattern(PatternSnapshot {
+                        pattern_idx: snap.pattern_idx,
+                        pattern: current,
+                    }),
+                });
+                self.trim_undo_history();
+                eng.module.patterns[snap.pattern_idx] = snap.pattern;
+                eng.module.modified = true;
                 drop(eng);
             }
             UndoKind::Module(snap) => {
@@ -158,12 +186,7 @@ impl App {
                     kind: undo_kind,
                 });
                 self.trim_undo_history();
-                self.env_point_sel = None;
-                self.wave_sel = None;
-                self.num_edit = None;
-                self.selected_field = None;
-                self.num_edit_undo_pushed = false;
-                self.drag = DragState::None;
+                self.clear_module_transient_state();
             }
         }
         self.set_status(format!("Redo: {label}"));

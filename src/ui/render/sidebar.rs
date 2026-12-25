@@ -327,6 +327,39 @@ fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &m
                     DGRAY
                 };
                 f.text(ox + 5, ry, &txt, col);
+                // Compact color dot marking live generator / SID instruments
+                // (plain audio samples leave the gap blank).
+                let badge_col = if ins.sid.is_some()
+                    || ins
+                        .samples
+                        .iter()
+                        .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Sid))
+                {
+                    Some(LMAGENTA)
+                } else if ins
+                    .samples
+                    .iter()
+                    .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Synth))
+                {
+                    Some(LCYAN)
+                } else if ins
+                    .samples
+                    .iter()
+                    .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Drum))
+                {
+                    Some(0xFF8833)
+                } else if ins
+                    .samples
+                    .iter()
+                    .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Fx))
+                {
+                    Some(YELLOW)
+                } else {
+                    None
+                };
+                if let Some(bc) = badge_col {
+                    f.fill(row_x + row_w - 28, ry + 2, 3, 4, bc);
+                }
                 spot(spots, row_x, ry, row_w, rh, Action::InstrumentSelect(idx));
             }
         }

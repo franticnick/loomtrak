@@ -29,6 +29,11 @@ impl App {
                         self.stop_grid_preview_if_active();
                     }
                 }
+                self.pattern_menu_open = false;
+                self.pattern_menu_hover = None;
+                if s != Screen::Pattern {
+                    self.pattern_edit = None;
+                }
                 self.screen = s;
                 self.num_edit = None;
                 self.selected_field = None;
@@ -66,6 +71,10 @@ impl App {
                     self.sync_jam_page_to_focus();
                 }
             }
+            Action::PatternMenu => self.toggle_pattern_menu(),
+            Action::PatternSelect(idx) => self.select_pattern_for_edit(idx),
+            Action::PatternMenuNew => self.pattern_menu_new_pattern(),
+            Action::PatternMenuDelete => self.pattern_menu_delete(),
             Action::ThemeCycle => self.cycle_theme(),
             Action::ThemeMenu => self.theme_menu_toggle(),
             Action::ThemeSelect(idx) => self.theme_select(idx),
@@ -145,6 +154,9 @@ impl App {
                 if self.screen == Screen::Pattern && self.pattern_sel.is_none() {
                     self.pattern_sel_loop = false;
                 }
+                self.pattern_edit = None;
+                self.pattern_menu_open = false;
+                self.pattern_menu_hover = None;
                 self.stop_preview_if_active();
                 self.clear_live_record_state();
                 self.follow_playback = true;
@@ -168,10 +180,7 @@ impl App {
                     let __engine_arc = Arc::clone(&self.engine);
                     let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
                     eng.stop();
-                    let pat = eng.module.pattern_for_order(
-                        self.selected_order
-                            .min(eng.module.orders.len().saturating_sub(1)),
-                    );
+                    let pat = self.current_pattern_index(&eng.module);
                     eng.play_pattern(pat, 0);
                     pat
                 };
@@ -180,6 +189,9 @@ impl App {
             Action::PlaySelection => self.play_selection_preview(),
             Action::ToggleSelectionLoop => self.toggle_pattern_selection_loop(),
             Action::PlayFromCursor => {
+                self.pattern_edit = None;
+                self.pattern_menu_open = false;
+                self.pattern_menu_hover = None;
                 self.stop_preview_if_active();
                 self.clear_live_record_state();
                 self.follow_playback = true;
@@ -317,10 +329,15 @@ impl App {
             Action::ContextHelpNext => self.cycle_context_help(1),
             Action::ContextHelpClose => self.close_context_help(),
             Action::ContextHelpFull => {
-                self.context_help = None;
-                self.dialog = None;
-                self.screen = Screen::Help;
-                self.set_status("Manual - press F1 or ? for contextual help on any screen");
+                if let Some(state) = self.context_help.as_mut() {
+                    state.detail_item = None;
+                    state.full_manual = true;
+                } else {
+                    self.open_context_help();
+                    if let Some(state) = self.context_help.as_mut() {
+                        state.full_manual = true;
+                    }
+                }
             }
             Action::ContextHelpTour => {
                 self.context_help = None;
@@ -769,8 +786,12 @@ impl App {
             Action::ConfirmYes => self.confirm_yes(),
             Action::ConfirmNo => {
                 self.dialog = None;
+                self.pending_quit_after_save = false;
                 self.set_status("Cancelled");
             }
+            Action::CloseSave => self.close_save_and_quit(),
+            Action::CloseDiscard => self.close_discard_and_quit(),
+            Action::CloseCancel => self.close_cancel(),
             Action::DropImportGrouped => self.resolve_drop_import(true),
             Action::DropImportSeparate => self.resolve_drop_import(false),
             Action::DropImportCancel => {

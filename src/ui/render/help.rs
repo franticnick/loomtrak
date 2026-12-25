@@ -3,27 +3,42 @@
 use super::*;
 
 pub(super) fn draw_help(f: &mut Frame) {
+    draw_help_columns(f, 8, 148, 320, 39, 9, 8, 388);
+}
+
+/// Shared two-column cheat-sheet renderer used by both the `--screen help`
+/// view and the full manual view inside the `? F1` contextual help overlay.
+pub(crate) fn draw_help_columns(
+    f: &mut Frame,
+    ox: i32,
+    oy: i32,
+    col_gap: i32,
+    max_chars: usize,
+    left_row_h: i32,
+    right_row_h: i32,
+    more_y: i32,
+) {
     let left: [(&str, u32); 26] = [
         ("GLOBAL KEYS", YELLOW),
         ("F1   Context help for this screen", LGRAY),
         ("F2 Pattern  F3 Instr/Layers", LGRAY),
         ("Space/F5 Play  F6 Pattern  F7 Cursor", LGRAY),
-        ("F8 Stop  F12 Orders  Ctrl+J Live Jam", LGRAY),
+        ("F8 Stop  Shift+F8 Panic  F12 Orders", LGRAY),
         ("F9 Open F10 Save F11 WAV Ctrl+T Tour", LGRAY),
-        ("Ctrl+Shift+T Theme  Ctrl+M MOD export", LGRAY),
+        ("Ctrl+Shift+T Theme  Ctrl+Shift+L Scale", LGRAY),
         ("Ctrl+O Open  Ctrl+S Save  Ctrl+N New", LGRAY),
         ("Ctrl+Shift+D Sound Lab  Ctrl+I Audio", LGRAY),
         ("Ctrl+Z/Y Undo/Redo  Ctrl+F Follow", LGRAY),
-        ("Ctrl+PgUp/Dn Song  Ctrl+Up/Dn Inst", LGRAY),
+        ("Ctrl+PgUp/Dn Song  Ctrl+J Live Jam", LGRAY),
         ("I Info  P Pause/Resume  Esc Stop", LGRAY),
         ("", BLACK),
         ("MOUSE", YELLOW),
         ("Title click=song actions + folder.", LGRAY),
-        ("Pattern: drag block -> Loop?+F5 preview.", LGRAY),
-        ("Channel header: click selects, Shift mutes.", LGRAY),
+        ("Pattern: drag block -> Loop?+F5 play.", LGRAY),
+        ("Ch hdr: click select, Shift+click mute.", LGRAY),
         ("Deck ORDER: lane matrix; left click +P,", LGRAY),
         ("right click -P; wheel selects orders.", LGRAY),
-        ("Orders: click select, dbl-click play/jump.", LGRAY),
+        ("Orders: click=sel, dbl-click=play/jump.", LGRAY),
         ("Jam: click=queue, Shift+click=launch.", LGRAY),
         ("", BLACK),
         ("ENGINE & EXPORT", YELLOW),
@@ -63,19 +78,19 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("EFFECT LETTERS (e.g. 047, 448, F06)", YELLOW),
         ("0-9 A-D F H K L P R T X  Y/Z=SID", LGRAY),
     ];
-    let mut y = 148;
+    let mut y = oy;
     for (s, c) in left {
         if !s.is_empty() {
-            f.text(8, y, s, c);
+            f.text_lim(ox, y, s, c, max_chars);
         }
-        y += 9;
+        y += left_row_h;
     }
-    let mut y = 148;
+    let mut y = oy;
     for (s, c) in right {
         if !s.is_empty() {
-            f.text_lim(328, y, s, c, 39);
+            f.text_lim(ox + col_gap, y, s, c, max_chars);
         }
-        y += 8;
+        y += right_row_h;
     }
 
     let left_more: [(&str, u32); 15] = [
@@ -87,12 +102,12 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("MSTR = master; click value resets 100%.", LGRAY),
         ("", BLACK),
         ("PATTERN BLOCK TIPS", YELLOW),
-        ("Selections span visible channels.", LGRAY),
-        ("Paste repeats block from cursor.", LGRAY),
-        ("Ctrl+E interpolates between edges.", LGRAY),
-        ("Transpose clamps notes to range.", LGRAY),
+        ("Ctrl+Shift+U clones current pattern.", LGRAY),
+        ("Ctrl+Enter jumps to note's instrument.", LGRAY),
+        ("GRID: Ctrl+Del / Ctrl+Shift+L/R cols.", LGRAY),
+        ("Ctrl+Shift+L toggles integer scaling.", LGRAY),
         ("Undo/redo covers block operations.", LGRAY),
-        ("Enter opens FX Assist; Y/Z=SID PW/cutoff.", LGRAY),
+        ("Enter opens FX Assist; Y/Z=SID PW/cut.", LGRAY),
         ("", BLACK),
     ];
     let right_more: [(&str, u32); 16] = [
@@ -111,21 +126,21 @@ pub(super) fn draw_help(f: &mut Frame) {
         ("FILES & CLI", YELLOW),
         ("Enter confirm; Backspace parent; Tab.", LGRAY),
         ("CLI: render/info/export-mod/demo.", LGRAY),
-        ("Ctrl+Shift+M Matrix  Ctrl+Shift+S Project", LGRAY),
+        ("Ctrl+Shift+M Matrix  +S Save .loomtrak", LGRAY),
     ];
-    let mut y = 388;
+    let mut y = more_y;
     for (s, c) in left_more {
         if !s.is_empty() {
-            f.text_lim(8, y, s, c, 39);
+            f.text_lim(ox, y, s, c, max_chars);
         }
-        y += 9;
+        y += left_row_h;
     }
-    let mut y = 388;
+    let mut y = more_y;
     for (s, c) in right_more {
         if !s.is_empty() {
-            f.text_lim(328, y, s, c, 39);
+            f.text_lim(ox + col_gap, y, s, c, max_chars);
         }
-        y += 8;
+        y += right_row_h;
     }
 }
 

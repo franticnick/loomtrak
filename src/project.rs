@@ -20,7 +20,10 @@ use crate::model::*;
 use crate::xm;
 
 const MAGIC: &[u8; 16] = b"LOOMTRAK-PROJECT";
-const VERSION: u32 = 1;
+const VERSION_V1: u32 = 1;
+const VERSION: u32 = 2;
+
+static PROJECT_TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn is_project_data(data: &[u8]) -> bool {
     data.len() >= MAGIC.len() && &data[..MAGIC.len()] == MAGIC
@@ -30,30 +33,43 @@ fn push_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+fn push_chunk(out: &mut Vec<u8>, tag: &[u8; 4], payload: &[u8]) -> Result<()> {
+    let len = u32::try_from(payload.len())
+        .map_err(|_| crate::error::Ft2Error::Format("LoomTrak project chunk too large".into()))?;
+    out.extend_from_slice(tag);
+    push_u32(out, len);
+    out.extend_from_slice(payload);
+    Ok(())
+}
+
 fn read_u32(data: &[u8], pos: &mut usize) -> Result<u32> {
-    if *pos + 4 > data.len() {
-        return format_err("truncated LoomTrak project");
-    }
-    let v = u32::from_le_bytes(data[*pos..*pos + 4].try_into().unwrap());
-    *pos += 4;
+    let end = pos
+        .checked_add(4)
+        .filter(|&e| e <= data.len())
+        .ok_or_else(|| crate::error::Ft2Error::Format("truncated LoomTrak project".into()))?;
+    let v = u32::from_le_bytes(data[*pos..end].try_into().unwrap());
+    *pos = end;
     Ok(v)
 }
 
 fn read_u16(data: &[u8], pos: &mut usize) -> Result<u16> {
-    if *pos + 2 > data.len() {
-        return format_err("truncated LoomTrak project");
-    }
-    let v = u16::from_le_bytes(data[*pos..*pos + 2].try_into().unwrap());
-    *pos += 2;
+    let end = pos
+        .checked_add(2)
+        .filter(|&e| e <= data.len())
+        .ok_or_else(|| crate::error::Ft2Error::Format("truncated LoomTrak project".into()))?;
+    let v = u16::from_le_bytes(data[*pos..end].try_into().unwrap());
+    *pos = end;
     Ok(v)
 }
 
 pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
     let xm_bytes = xm::write_xm(module)?;
+    let xm_len = u32::try_from(xm_bytes.len())
+        .map_err(|_| crate::error::Ft2Error::Format("LoomTrak project XM image too large".into()))?;
     let mut out = Vec::with_capacity(64 + xm_bytes.len());
     out.extend_from_slice(MAGIC);
     push_u32(&mut out, VERSION);
-    push_u32(&mut out, xm_bytes.len() as u32);
+    push_u32(&mut out, xm_len);
     match &module.arranger {
         Some(arr) if module.has_arranger_overrides() => {
             out.push(1);
@@ -83,100 +99,99 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         _ => out.push(0),
     }
     out.extend_from_slice(&xm_bytes);
-    // Optional trailing metadata chunk; older readers ignore trailing bytes.
+    // Version 2 wraps every trailing metadata chunk as [tag:4][len:u32][payload]
+    // so chunks never conflict regardless of ordering and unknown future chunks
+    // can be skipped cleanly.
     if !module.channel_groups.is_empty() {
-        out.extend_from_slice(b"GRPS");
-        push_u32(&mut out, module.channel_groups.len() as u32);
+        let mut chunk = Vec::new();
+        push_u32(&mut chunk, module.channel_groups.len() as u32);
         for g in &module.channel_groups {
             let name = g.name.as_bytes();
-            push_u32(&mut out, name.len() as u32);
-            out.extend_from_slice(name);
-            push_u32(&mut out, g.start as u32);
-            push_u32(&mut out, g.count as u32);
-            out.push(u8::from(g.collapsed));
+            push_u32(&mut chunk, name.len() as u32);
+            chunk.extend_from_slice(name);
+            push_u32(&mut chunk, g.start as u32);
+            push_u32(&mut chunk, g.count as u32);
+            chunk.push(u8::from(g.collapsed));
         }
+        push_chunk(&mut out, b"GRPS", &chunk)?;
     }
     if !module.instrument_groups.is_empty() {
-        out.extend_from_slice(b"IGRP");
-        push_u32(&mut out, module.instrument_groups.len() as u32);
+        let mut chunk = Vec::new();
+        push_u32(&mut chunk, module.instrument_groups.len() as u32);
         for g in &module.instrument_groups {
             let name = g.name.as_bytes();
-            push_u32(&mut out, name.len() as u32);
-            out.extend_from_slice(name);
-            push_u32(&mut out, g.start as u32);
-            push_u32(&mut out, g.count as u32);
-            out.push(u8::from(g.collapsed));
+            push_u32(&mut chunk, name.len() as u32);
+            chunk.extend_from_slice(name);
+            push_u32(&mut chunk, g.start as u32);
+            push_u32(&mut chunk, g.count as u32);
+            chunk.push(u8::from(g.collapsed));
         }
+        push_chunk(&mut out, b"IGRP", &chunk)?;
     }
     if module.grids.len() == 1 {
-        // Keep the original single-GRID trailing chunk for compatibility.
         let grid = &module.grids[0];
-        out.extend_from_slice(b"GRID");
+        let mut chunk = Vec::new();
         let name = grid.name.as_bytes();
-        push_u32(&mut out, name.len() as u32);
-        out.extend_from_slice(name);
-        push_u32(&mut out, grid.base_channel as u32);
-        push_u32(&mut out, grid.columns.len() as u32);
-        out.extend_from_slice(&grid.columns);
-        // Optional per-column root notes and scale/key (appended only when
-        // non-default, so ordinary GRID projects keep the original chunk shape).
+        push_u32(&mut chunk, name.len() as u32);
+        chunk.extend_from_slice(name);
+        push_u32(&mut chunk, grid.base_channel as u32);
+        push_u32(&mut chunk, grid.columns.len() as u32);
+        chunk.extend_from_slice(&grid.columns);
         let non_default_notes = grid.notes.len() == grid.columns.len()
             && grid.notes.iter().any(|&n| n != DEFAULT_GRID_NOTE);
         let non_default_scale = grid.scale_root_pc() != 0 || grid.scale_idx() != 0;
         if non_default_scale {
             for col in 0..grid.columns.len() {
-                out.push(grid.root_note(col));
+                chunk.push(grid.root_note(col));
             }
-            out.push(grid.scale_root_pc());
-            out.push(grid.scale_idx() as u8);
+            chunk.push(grid.scale_root_pc());
+            chunk.push(grid.scale_idx() as u8);
         } else if non_default_notes {
-            out.extend_from_slice(&grid.notes);
+            chunk.extend_from_slice(&grid.notes);
         }
+        push_chunk(&mut out, b"GRID", &chunk)?;
     } else if !module.grids.is_empty() {
-        // Multiple GRID instruments use a self-describing list chunk.
-        out.extend_from_slice(b"GRDS");
-        push_u32(&mut out, module.grids.len() as u32);
+        let mut chunk = Vec::new();
+        push_u32(&mut chunk, module.grids.len() as u32);
         for grid in &module.grids {
             let name = grid.name.as_bytes();
-            push_u32(&mut out, name.len() as u32);
-            out.extend_from_slice(name);
-            push_u32(&mut out, grid.base_channel as u32);
-            push_u32(&mut out, grid.columns.len() as u32);
-            out.extend_from_slice(&grid.columns);
+            push_u32(&mut chunk, name.len() as u32);
+            chunk.extend_from_slice(name);
+            push_u32(&mut chunk, grid.base_channel as u32);
+            push_u32(&mut chunk, grid.columns.len() as u32);
+            chunk.extend_from_slice(&grid.columns);
             for col in 0..grid.columns.len() {
-                out.push(grid.root_note(col));
+                chunk.push(grid.root_note(col));
             }
         }
-        // Optional trailing scale/key bytes (root pitch class + scale index)
-        // for each grid when any GRID uses a non-default scale.
         if module
             .grids
             .iter()
             .any(|g| g.scale_root_pc() != 0 || g.scale_idx() != 0)
         {
             for grid in &module.grids {
-                out.push(grid.scale_root_pc());
-                out.push(grid.scale_idx() as u8);
+                chunk.push(grid.scale_root_pc());
+                chunk.push(grid.scale_idx() as u8);
             }
         }
+        push_chunk(&mut out, b"GRDS", &chunk)?;
     }
     if module.instruments.iter().any(|ins| ins.sid.is_some()) {
-        out.extend_from_slice(b"SIDI");
+        let mut chunk = Vec::new();
         let count = module
             .instruments
             .iter()
             .filter(|ins| ins.sid.is_some())
             .count() as u32;
-        push_u32(&mut out, count);
+        push_u32(&mut chunk, count);
         for (idx, ins) in module.instruments.iter().enumerate() {
             if let Some(patch) = &ins.sid {
-                push_u32(&mut out, idx as u32);
-                crate::sid::encode_patch(patch, &mut out);
+                push_u32(&mut chunk, idx as u32);
+                crate::sid::encode_patch(patch, &mut chunk);
             }
         }
+        push_chunk(&mut out, b"SIDI", &chunk)?;
     }
-    // Binary-stable XM payload cannot carry hidden per-cell SID automation;
-    // append it as a sparse list of (pattern, cell index, freq, pulse) rows.
     let sid_cells: Vec<(u32, u32, u16, u16)> = module
         .patterns
         .iter()
@@ -190,17 +205,16 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         })
         .collect();
     if !sid_cells.is_empty() {
-        out.extend_from_slice(b"SIDA");
-        push_u32(&mut out, sid_cells.len() as u32);
+        let mut chunk = Vec::with_capacity(4 + sid_cells.len() * 12);
+        push_u32(&mut chunk, sid_cells.len() as u32);
         for (pi, ci, freq, pw) in sid_cells {
-            push_u32(&mut out, pi);
-            push_u32(&mut out, ci);
-            out.extend_from_slice(&freq.to_le_bytes());
-            out.extend_from_slice(&pw.to_le_bytes());
+            push_u32(&mut chunk, pi);
+            push_u32(&mut chunk, ci);
+            chunk.extend_from_slice(&freq.to_le_bytes());
+            chunk.extend_from_slice(&pw.to_le_bytes());
         }
+        push_chunk(&mut out, b"SIDA", &chunk)?;
     }
-    // Hidden exact modulator-oscillator frequencies for imported ring/sync
-    // automation, stored separately so older SIDA entries stay compatible.
     let sid_mod_cells: Vec<(u32, u32, u16)> = module
         .patterns
         .iter()
@@ -214,18 +228,19 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         })
         .collect();
     if !sid_mod_cells.is_empty() {
-        out.extend_from_slice(b"SIDM");
-        push_u32(&mut out, sid_mod_cells.len() as u32);
+        let mut chunk = Vec::with_capacity(4 + sid_mod_cells.len() * 10);
+        push_u32(&mut chunk, sid_mod_cells.len() as u32);
         for (pi, ci, freq) in sid_mod_cells {
-            push_u32(&mut out, pi);
-            push_u32(&mut out, ci);
-            out.extend_from_slice(&freq.to_le_bytes());
+            push_u32(&mut chunk, pi);
+            push_u32(&mut chunk, ci);
+            chunk.extend_from_slice(&freq.to_le_bytes());
         }
+        push_chunk(&mut out, b"SIDM", &chunk)?;
     }
-    // Hidden captured ADSR + waveform/control register writes (supports
-    // mid-note envelope/waveform changes and release-tail choking in imported
-    // SID songs).
-    let sid_adsr_cells: Vec<(u32, u32, u8, u8, u8)> = module
+    // Hidden captured ADSR + waveform/control register writes with an explicit
+    // presence bitmask so partial cells (e.g. only ctrl set) keep unset fields
+    // at 0 instead of turning them into explicit register 0x00.
+    let sid_adsr_cells: Vec<(u32, u32, u8, u8, u8, u8)> = module
         .patterns
         .iter()
         .enumerate()
@@ -233,31 +248,37 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             pat.cells
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| c.sid_ad != 0 || c.sid_sr != 0 || c.sid_ctrl != 0)
+                .filter(|(_, c)| {
+                    c.sid_ad.is_some() || c.sid_sr.is_some() || c.sid_ctrl.is_some()
+                })
                 .map(move |(ci, c)| {
+                    let mask = u8::from(c.sid_ad.is_some())
+                        | (u8::from(c.sid_sr.is_some()) << 1)
+                        | (u8::from(c.sid_ctrl.is_some()) << 2);
                     (
                         pi as u32,
                         ci as u32,
-                        c.sid_ad.saturating_sub(1) as u8,
-                        c.sid_sr.saturating_sub(1) as u8,
-                        c.sid_ctrl.saturating_sub(1) as u8,
+                        mask,
+                        c.sid_ad.unwrap_or(0),
+                        c.sid_sr.unwrap_or(0),
+                        c.sid_ctrl.unwrap_or(0),
                     )
                 })
         })
         .collect();
     if !sid_adsr_cells.is_empty() {
-        out.extend_from_slice(b"SIDR");
-        push_u32(&mut out, sid_adsr_cells.len() as u32);
-        for (pi, ci, ad, sr, ctrl) in sid_adsr_cells {
-            push_u32(&mut out, pi);
-            push_u32(&mut out, ci);
-            out.push(ad);
-            out.push(sr);
-            out.push(ctrl);
+        let mut chunk = Vec::with_capacity(4 + sid_adsr_cells.len() * 12);
+        push_u32(&mut chunk, sid_adsr_cells.len() as u32);
+        for (pi, ci, mask, ad, sr, ctrl) in sid_adsr_cells {
+            push_u32(&mut chunk, pi);
+            push_u32(&mut chunk, ci);
+            chunk.push(mask);
+            chunk.push(ad);
+            chunk.push(sr);
+            chunk.push(ctrl);
         }
+        push_chunk(&mut out, b"SIDR", &chunk)?;
     }
-    // Sound Lab recipes let Synth/Drum/FX samples reopen with editable
-    // parameters after saving. Stored by (instrument, sample) index.
     let recipes: Vec<(u32, u32, &crate::synth::SoundParams)> = module
         .instruments
         .iter()
@@ -269,13 +290,14 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         })
         .collect();
     if !recipes.is_empty() {
-        out.extend_from_slice(b"SNDG");
-        push_u32(&mut out, recipes.len() as u32);
+        let mut chunk = Vec::new();
+        push_u32(&mut chunk, recipes.len() as u32);
         for (ii, si, params) in recipes {
-            push_u32(&mut out, ii);
-            push_u32(&mut out, si);
-            crate::synth::encode_sound_params(params, &mut out);
+            push_u32(&mut chunk, ii);
+            push_u32(&mut chunk, si);
+            crate::synth::encode_sound_params(params, &mut chunk);
         }
+        push_chunk(&mut out, b"SNDG", &chunk)?;
     }
     Ok(out)
 }
@@ -327,16 +349,22 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     }
     let mut pos = MAGIC.len();
     let version = read_u32(data, &mut pos)?;
-    if version != VERSION {
+    if version != VERSION && version != VERSION_V1 {
         return format_err(format!(
-            "unsupported LoomTrak project version {version} (expected {VERSION})"
+            "unsupported LoomTrak project version {version} (expected {VERSION_V1} or {VERSION})"
         ));
     }
+    let framed = version >= 2;
     let xm_len = read_u32(data, &mut pos)? as usize;
     if pos >= data.len() {
         return format_err("truncated LoomTrak project metadata");
     }
     let arranger_present = data[pos];
+    if arranger_present > 1 {
+        return format_err(format!(
+            "invalid LoomTrak project arranger flag {arranger_present}"
+        ));
+    }
     pos += 1;
     let mut arranger: Option<Arranger> = None;
     if arranger_present != 0 {
@@ -366,12 +394,13 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
         }
         arranger = Some(Arranger { slots: lanes });
     }
-    if pos + xm_len > data.len() {
-        return format_err("truncated LoomTrak project module data");
-    }
-    let mut module = xm::parse_xm(&data[pos..pos + xm_len])?;
+    let xm_end = pos
+        .checked_add(xm_len)
+        .filter(|&e| e <= data.len())
+        .ok_or_else(|| crate::error::Ft2Error::Format("truncated LoomTrak project module data".into()))?;
+    let mut module = xm::parse_xm(&data[pos..xm_end])?;
     module.arranger = arranger;
-    pos += xm_len;
+    pos = xm_end;
     let mut saw_grps = false;
     let mut saw_igrp = false;
     let mut saw_grid = false;
@@ -382,13 +411,25 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let mut saw_sidr = false;
     let mut saw_sndg = false;
     while pos < data.len() {
-        if pos + 4 > data.len() {
+        if pos.checked_add(4).is_none_or(|e| e > data.len()) {
             return format_err("unexpected trailing bytes in LoomTrak project");
         }
         let tag = &data[pos..pos + 4];
+        pos += 4;
+        let (chunk_data, mut cpos, chunk_end) = if framed {
+            let chunk_len = read_u32(data, &mut pos)? as usize;
+            let end = pos
+                .checked_add(chunk_len)
+                .filter(|&e| e <= data.len())
+                .ok_or_else(|| {
+                    crate::error::Ft2Error::Format("truncated LoomTrak project chunk".into())
+                })?;
+            (&data[..end], pos, end)
+        } else {
+            (data, pos, data.len())
+        };
         if tag == b"GRPS" && !saw_grps {
-            pos += 4;
-            let groups = read_group_records(data, &mut pos, MAX_CHANNEL_GROUPS, "channel")?;
+            let groups = read_group_records(chunk_data, &mut cpos, MAX_CHANNEL_GROUPS, "channel")?;
             module.channel_groups = groups
                 .into_iter()
                 .map(|(name, start, count, collapsed)| ChannelGroup {
@@ -400,8 +441,8 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 .collect();
             saw_grps = true;
         } else if tag == b"IGRP" && !saw_igrp {
-            pos += 4;
-            let groups = read_group_records(data, &mut pos, MAX_INSTRUMENT_GROUPS, "instrument")?;
+            let groups =
+                read_group_records(chunk_data, &mut cpos, MAX_INSTRUMENT_GROUPS, "instrument")?;
             module.instrument_groups = groups
                 .into_iter()
                 .map(|(name, start, count, collapsed)| InstrumentGroup {
@@ -412,17 +453,16 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 })
                 .collect();
             saw_igrp = true;
-        } else if tag == b"GRID" && !saw_grid {
-            pos += 4;
-            let name_len = read_u32(data, &mut pos)? as usize;
-            if name_len > 256 || pos + name_len > data.len() {
+        } else if tag == b"GRID" && !saw_grid && !saw_grds {
+            let name_len = read_u32(chunk_data, &mut cpos)? as usize;
+            if name_len > 256 || cpos.checked_add(name_len).is_none_or(|e| e > chunk_data.len()) {
                 return format_err("invalid LoomTrak project GRID name");
             }
-            let name = String::from_utf8(data[pos..pos + name_len].to_vec())
+            let name = String::from_utf8(chunk_data[cpos..cpos + name_len].to_vec())
                 .map_err(|_| crate::error::Ft2Error::Format("invalid GRID name".into()))?;
-            pos += name_len;
-            let base_channel = read_u32(data, &mut pos)? as usize;
-            let column_count = read_u32(data, &mut pos)? as usize;
+            cpos += name_len;
+            let base_channel = read_u32(chunk_data, &mut cpos)? as usize;
+            let column_count = read_u32(chunk_data, &mut cpos)? as usize;
             if base_channel >= MAX_CHANNELS
                 || column_count == 0
                 || column_count > MAX_CHANNELS
@@ -430,38 +470,35 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             {
                 return format_err("invalid LoomTrak project GRID channels");
             }
-            if pos + column_count > data.len() {
+            if cpos.checked_add(column_count).is_none_or(|e| e > chunk_data.len()) {
                 return format_err("truncated LoomTrak project GRID columns");
             }
             let mut columns = Vec::with_capacity(column_count);
             for _ in 0..column_count {
-                let ins = data[pos];
-                pos += 1;
+                let ins = chunk_data[cpos];
+                cpos += 1;
                 if ins == 0 || ins as usize > MAX_INSTRUMENTS {
                     return format_err("invalid LoomTrak project GRID instrument");
                 }
                 columns.push(ins);
             }
-            // Newer projects append one root note byte per column after the
-            // columns; newer ones may also append two scale/key bytes (root
-            // pitch class + scale index) after the notes.
-            let remaining = data.len() - pos;
+            let remaining = chunk_data.len() - cpos;
             let mut notes = vec![DEFAULT_GRID_NOTE; column_count];
             let mut scale_root = 0u8;
             let mut scale = 0u8;
             if remaining == column_count || remaining == column_count + 2 {
                 for note in &mut notes {
-                    let n = data[pos];
-                    pos += 1;
+                    let n = chunk_data[cpos];
+                    cpos += 1;
                     if !(1..=96).contains(&n) {
                         return format_err("invalid LoomTrak project GRID note");
                     }
                     *note = n;
                 }
                 if remaining == column_count + 2 {
-                    scale_root = data[pos];
-                    scale = data[pos + 1];
-                    pos += 2;
+                    scale_root = chunk_data[cpos];
+                    scale = chunk_data[cpos + 1];
+                    cpos += 2;
                     if scale_root >= 12 || scale as usize >= JAM_SCALES.len() {
                         return format_err("invalid LoomTrak project GRID scale");
                     }
@@ -476,23 +513,22 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 scale,
             });
             saw_grid = true;
-        } else if tag == b"GRDS" && !saw_grds {
-            pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
+        } else if tag == b"GRDS" && !saw_grds && !saw_grid {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
             if count == 0 || count > MAX_CHANNELS {
                 return format_err("invalid LoomTrak project GRID count");
             }
             let mut grids = Vec::with_capacity(count);
             for _ in 0..count {
-                let name_len = read_u32(data, &mut pos)? as usize;
-                if name_len > 256 || pos + name_len > data.len() {
+                let name_len = read_u32(chunk_data, &mut cpos)? as usize;
+                if name_len > 256 || cpos.checked_add(name_len).is_none_or(|e| e > chunk_data.len()) {
                     return format_err("invalid LoomTrak project GRID name");
                 }
-                let name = String::from_utf8(data[pos..pos + name_len].to_vec())
+                let name = String::from_utf8(chunk_data[cpos..cpos + name_len].to_vec())
                     .map_err(|_| crate::error::Ft2Error::Format("invalid GRID name".into()))?;
-                pos += name_len;
-                let base_channel = read_u32(data, &mut pos)? as usize;
-                let column_count = read_u32(data, &mut pos)? as usize;
+                cpos += name_len;
+                let base_channel = read_u32(chunk_data, &mut cpos)? as usize;
+                let column_count = read_u32(chunk_data, &mut cpos)? as usize;
                 if base_channel >= MAX_CHANNELS
                     || column_count == 0
                     || column_count > MAX_CHANNELS
@@ -500,25 +536,25 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 {
                     return format_err("invalid LoomTrak project GRID channels");
                 }
-                if pos + column_count > data.len() {
+                if cpos.checked_add(column_count).is_none_or(|e| e > chunk_data.len()) {
                     return format_err("truncated LoomTrak project GRID columns");
                 }
                 let mut columns = Vec::with_capacity(column_count);
                 for _ in 0..column_count {
-                    let ins = data[pos];
-                    pos += 1;
+                    let ins = chunk_data[cpos];
+                    cpos += 1;
                     if ins == 0 || ins as usize > MAX_INSTRUMENTS {
                         return format_err("invalid LoomTrak project GRID instrument");
                     }
                     columns.push(ins);
                 }
-                if pos + column_count > data.len() {
+                if cpos.checked_add(column_count).is_none_or(|e| e > chunk_data.len()) {
                     return format_err("truncated LoomTrak project GRID notes");
                 }
                 let mut notes = Vec::with_capacity(column_count);
                 for _ in 0..column_count {
-                    let n = data[pos];
-                    pos += 1;
+                    let n = chunk_data[cpos];
+                    cpos += 1;
                     if !(1..=96).contains(&n) {
                         return format_err("invalid LoomTrak project GRID note");
                     }
@@ -533,11 +569,11 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     scale: 0,
                 });
             }
-            if data.len() - pos == count * 2 {
+            if chunk_data.len() - cpos == count * 2 {
                 for grid in &mut grids {
-                    let root = data[pos];
-                    let scale = data[pos + 1];
-                    pos += 2;
+                    let root = chunk_data[cpos];
+                    let scale = chunk_data[cpos + 1];
+                    cpos += 2;
                     if root >= 12 || scale as usize >= JAM_SCALES.len() {
                         return format_err("invalid LoomTrak project GRID scale");
                     }
@@ -548,34 +584,36 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             module.grids = grids;
             saw_grds = true;
         } else if tag == b"SIDI" && !saw_sidi {
-            pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
             if count > MAX_INSTRUMENTS {
                 return format_err("LoomTrak project SID patch count exceeds limit");
             }
             for _ in 0..count {
-                let idx = read_u32(data, &mut pos)? as usize;
+                let idx = read_u32(chunk_data, &mut cpos)? as usize;
                 if idx >= MAX_INSTRUMENTS {
                     return format_err("invalid LoomTrak project SID instrument index");
                 }
-                let patch = crate::sid::decode_patch(data, &mut pos)?;
+                let patch = crate::sid::decode_patch(chunk_data, &mut cpos)?;
                 if let Some(ins) = module.instruments.get_mut(idx) {
                     ins.sid = Some(patch);
                 }
             }
             saw_sidi = true;
         } else if tag == b"SIDA" && !saw_sida {
-            pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
-            if count > 8_000_000 || pos + count.saturating_mul(12) > data.len() {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
+            if count > 8_000_000
+                || cpos
+                    .checked_add(count.saturating_mul(12))
+                    .is_none_or(|e| e > chunk_data.len())
+            {
                 return format_err("invalid LoomTrak project SID cell automation count");
             }
             let mut entries = Vec::with_capacity(count);
             for _ in 0..count {
-                let pi = read_u32(data, &mut pos)? as usize;
-                let ci = read_u32(data, &mut pos)? as usize;
-                let freq = read_u16(data, &mut pos)?;
-                let pw = read_u16(data, &mut pos)?;
+                let pi = read_u32(chunk_data, &mut cpos)? as usize;
+                let ci = read_u32(chunk_data, &mut cpos)? as usize;
+                let freq = read_u16(chunk_data, &mut cpos)?;
+                let pw = read_u16(chunk_data, &mut cpos)?;
                 let valid = module.patterns.get(pi).is_some_and(|p| ci < p.cells.len());
                 if !valid {
                     return format_err("invalid LoomTrak project SID cell automation index");
@@ -590,16 +628,19 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             }
             saw_sida = true;
         } else if tag == b"SIDM" && !saw_sidm {
-            pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
-            if count > 8_000_000 || pos + count.saturating_mul(10) > data.len() {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
+            if count > 8_000_000
+                || cpos
+                    .checked_add(count.saturating_mul(10))
+                    .is_none_or(|e| e > chunk_data.len())
+            {
                 return format_err("invalid LoomTrak project SID modulator automation count");
             }
             let mut entries = Vec::with_capacity(count);
             for _ in 0..count {
-                let pi = read_u32(data, &mut pos)? as usize;
-                let ci = read_u32(data, &mut pos)? as usize;
-                let freq = read_u16(data, &mut pos)?;
+                let pi = read_u32(chunk_data, &mut cpos)? as usize;
+                let ci = read_u32(chunk_data, &mut cpos)? as usize;
+                let freq = read_u16(chunk_data, &mut cpos)?;
                 let valid = module.patterns.get(pi).is_some_and(|p| ci < p.cells.len());
                 if !valid {
                     return format_err("invalid LoomTrak project SID modulator automation index");
@@ -613,43 +654,53 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             }
             saw_sidm = true;
         } else if tag == b"SIDR" && !saw_sidr {
-            pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
-            if count > 8_000_000 || pos + count.saturating_mul(11) > data.len() {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
+            let stride = if framed { 12usize } else { 11usize };
+            if count > 8_000_000
+                || cpos
+                    .checked_add(count.saturating_mul(stride))
+                    .is_none_or(|e| e > chunk_data.len())
+            {
                 return format_err("invalid LoomTrak project SID register automation count");
             }
             let mut entries = Vec::with_capacity(count);
             for _ in 0..count {
-                let pi = read_u32(data, &mut pos)? as usize;
-                let ci = read_u32(data, &mut pos)? as usize;
-                let ad = data[pos];
-                let sr = data[pos + 1];
-                let ctrl = data[pos + 2];
-                pos += 3;
+                let pi = read_u32(chunk_data, &mut cpos)? as usize;
+                let ci = read_u32(chunk_data, &mut cpos)? as usize;
+                let mask = if framed {
+                    let m = chunk_data[cpos];
+                    cpos += 1;
+                    m
+                } else {
+                    0x07
+                };
+                let ad = chunk_data[cpos];
+                let sr = chunk_data[cpos + 1];
+                let ctrl = chunk_data[cpos + 2];
+                cpos += 3;
                 let valid = module.patterns.get(pi).is_some_and(|p| ci < p.cells.len());
                 if !valid {
                     return format_err("invalid LoomTrak project SID register automation index");
                 }
-                entries.push((pi, ci, ad, sr, ctrl));
+                entries.push((pi, ci, mask, ad, sr, ctrl));
             }
-            for (pi, ci, ad, sr, ctrl) in entries {
+            for (pi, ci, mask, ad, sr, ctrl) in entries {
                 if let Some(cell) = module.patterns[pi].cells.get_mut(ci) {
-                    cell.sid_ad = ad as u16 + 1;
-                    cell.sid_sr = sr as u16 + 1;
-                    cell.sid_ctrl = ctrl as u16 + 1;
+                    cell.sid_ad = (mask & 1 != 0).then_some(ad);
+                    cell.sid_sr = (mask & 2 != 0).then_some(sr);
+                    cell.sid_ctrl = (mask & 4 != 0).then_some(ctrl);
                 }
             }
             saw_sidr = true;
         } else if tag == b"SNDG" && !saw_sndg {
-            pos += 4;
-            let count = read_u32(data, &mut pos)? as usize;
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
             if count > MAX_INSTRUMENTS * MAX_SAMPLES_PER_INSTRUMENT {
                 return format_err("LoomTrak project sample recipe count exceeds limit");
             }
             for _ in 0..count {
-                let ii = read_u32(data, &mut pos)? as usize;
-                let si = read_u32(data, &mut pos)? as usize;
-                let params = crate::synth::decode_sound_params(data, &mut pos)?;
+                let ii = read_u32(chunk_data, &mut cpos)? as usize;
+                let si = read_u32(chunk_data, &mut cpos)? as usize;
+                let params = crate::synth::decode_sound_params(chunk_data, &mut cpos)?;
                 let Some(smp) = module
                     .instruments
                     .get_mut(ii)
@@ -660,9 +711,16 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 smp.generator = Some(Box::new(params));
             }
             saw_sndg = true;
+        } else if framed {
+            // Skip unknown forward-compatible chunks cleanly.
+            cpos = chunk_end;
         } else {
             return format_err("unexpected trailing data in LoomTrak project");
         }
+        if framed && cpos != chunk_end {
+            return format_err("LoomTrak project chunk length mismatch");
+        }
+        pos = if framed { chunk_end } else { cpos };
     }
     module.sanitize();
     Ok(module)
@@ -670,8 +728,39 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
 
 pub fn write_project(path: &Path, module: &Module) -> Result<()> {
     let bytes = encode_project(module)?;
-    fs::write(path, bytes)?;
-    Ok(())
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "project.loomtrak".to_string());
+    let n = PROJECT_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = path.with_file_name(format!(".{name}.{}.{n}.part", std::process::id()));
+    fs::write(&temp, bytes)?;
+    match fs::rename(&temp, path) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            let backup = if path.exists() {
+                let bak = temp.with_extension("bak");
+                if fs::rename(path, &bak).is_err() {
+                    let _ = fs::remove_file(&temp);
+                    return Err(first.into());
+                }
+                Some(bak)
+            } else {
+                None
+            };
+            if let Err(e) = fs::rename(&temp, path) {
+                if let Some(bak) = backup {
+                    let _ = fs::rename(&bak, path);
+                }
+                let _ = fs::remove_file(&temp);
+                return Err(e.into());
+            }
+            if let Some(bak) = backup {
+                let _ = fs::remove_file(&bak);
+            }
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -871,19 +960,54 @@ mod tests {
             name: "KIT".into(),
             base_channel: 4,
             columns: vec![1, 2, 3],
-            notes: vec![DEFAULT_GRID_NOTE, 37, DEFAULT_GRID_NOTE],
+            notes: vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE],
             scale_root: 0,
             scale: 0,
         }];
-        let bytes = encode_project(&m).unwrap();
-        // Legacy GRID chunks end right after the column bytes; strip the three
-        // appended root-note bytes to simulate one.
-        let legacy = &bytes[..bytes.len() - 3];
-        let loaded = parse_project(legacy).unwrap();
+        let mut bytes = encode_project(&m).unwrap();
+        // Convert the length-prefixed v2 GRID chunk to a legacy unframed v1
+        // chunk without trailing root notes to verify backward compatibility.
+        bytes[16..20].copy_from_slice(&VERSION_V1.to_le_bytes());
+        let tag_pos = bytes.windows(4).position(|w| w == b"GRID").unwrap();
+        let len_end = tag_pos + 8;
+        let payload = bytes[len_end..].to_vec();
+        bytes.truncate(tag_pos + 4);
+        bytes.extend_from_slice(&payload);
+        let loaded = parse_project(&bytes).unwrap();
         assert_eq!(
             loaded.grids[0].notes,
             vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE]
         );
+    }
+
+    #[test]
+    fn project_v2_roundtrips_grid_notes_scale_and_sid_chunks_together() {
+        let mut m = Module::new(8);
+        m.grids = vec![GridDevice {
+            name: "SYNTH".into(),
+            base_channel: 0,
+            columns: vec![1, 2],
+            notes: vec![40, 52],
+            scale_root: 2,
+            scale: 1,
+        }];
+        let mut cell = m.patterns[0].get(0, 0, 8);
+        // Partial SIDR cell: only sid_ctrl set, sid_ad/sid_sr left as None.
+        cell.sid_ctrl = Some(0x22);
+        m.patterns[0].set(0, 0, 8, cell);
+        let mut params = crate::synth::SoundParams::defaults(crate::synth::SoundModel::Sid);
+        params.sid.waveform = 3;
+        let smp = crate::synth::generate_sound(&params, "SID");
+        m.instruments[0].samples.push(smp);
+
+        let bytes = encode_project(&m).unwrap();
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.grids, m.grids);
+        let rc = loaded.patterns[0].get(0, 0, 8);
+        assert_eq!(rc.sid_ad, None);
+        assert_eq!(rc.sid_sr, None);
+        assert_eq!(rc.sid_ctrl, Some(0x22));
+        assert!(loaded.instruments[0].samples[0].generator.is_some());
     }
 
     #[test]

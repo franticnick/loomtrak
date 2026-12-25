@@ -50,7 +50,7 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
         let size = le_u32(data, pos + 4) as usize;
         let body = pos + 8;
         if id == b"fmt " {
-            if body + 16 > data.len() {
+            if size < 16 || body.saturating_add(16) > data.len() {
                 return format_err("truncated WAV fmt chunk");
             }
             fmt_tag = le_u16(data, body);
@@ -58,10 +58,16 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
             sample_rate = le_u32(data, body + 4);
             block_align = le_u16(data, body + 12);
             bits = le_u16(data, body + 14);
-            // WAVE_FORMAT_EXTENSIBLE: the real format tag lives in the subformat GUID.
-            if fmt_tag == 0xFFFE && size >= 40 && body + 26 <= data.len() {
-                let sub = le_u16(data, body + 24);
-                fmt_tag = sub;
+            // WAVE_FORMAT_EXTENSIBLE: verify the trailing 14 GUID bytes match
+            // KSDATAFORMAT_SUBTYPE_PCM/IEEE_FLOAT before trusting the tag.
+            if fmt_tag == 0xFFFE && size >= 40 && body + 40 <= data.len() {
+                const GUID_TAIL: [u8; 14] = [
+                    0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B,
+                    0x71,
+                ];
+                if data[body + 26..body + 40] == GUID_TAIL {
+                    fmt_tag = le_u16(data, body + 24);
+                }
             }
         } else if id == b"data" {
             data_start = Some(body);
@@ -69,7 +75,7 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
             // Data is normally the last chunk, but keep scanning for safety.
         }
         // Chunks are word-aligned.
-        let advance = size + (size & 1);
+        let advance = size.saturating_add(size & 1);
         pos = body.saturating_add(advance);
         if pos > data.len() {
             break;
@@ -85,13 +91,21 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
     if sample_rate == 0 {
         return format_err("WAV has zero sample rate");
     }
-    if bits == 0 || bits > 32 {
+    if fmt_tag == 3 && bits == 64 {
+        return format_err("64-bit float WAV is not supported");
+    }
+    if bits == 0 || bits > 32 || bits % 8 != 0 {
         return format_err(format!("unsupported WAV bit depth {bits}"));
     }
-    let bytes_per_sample = (bits / 8) as usize;
-    if bytes_per_sample == 0 {
-        return format_err("invalid WAV bit depth");
+    if !matches!(
+        (fmt_tag, bits),
+        (1, 8) | (1, 16) | (1, 24) | (1, 32) | (3, 32)
+    ) {
+        return format_err(format!(
+            "unsupported WAV encoding (format tag {fmt_tag}, {bits} bit); PCM 8/16/24/32 and float32 are supported"
+        ));
     }
+    let bytes_per_sample = (bits / 8) as usize;
     let frame_bytes = bytes_per_sample * channels as usize;
     let _ = block_align;
     let body = &data[data_start..data_start + data_len];
@@ -118,16 +132,15 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
                         / 2147483648.0
                 }
                 (3, 32) => {
-                    f32::from_le_bytes([body[off], body[off + 1], body[off + 2], body[off + 3]])
+                    let v = f32::from_le_bytes([
+                        body[off],
+                        body[off + 1],
+                        body[off + 2],
+                        body[off + 3],
+                    ]);
+                    if v.is_finite() { v } else { 0.0 }
                 }
-                (3, 64) => {
-                    return format_err("64-bit float WAV is not supported");
-                }
-                _ => {
-                    return format_err(format!(
-                        "unsupported WAV encoding (format tag {fmt_tag}, {bits} bit); PCM 8/16/24/32 and float32 are supported"
-                    ));
-                }
+                _ => unreachable!("validated above"),
             };
             sum += s;
         }
@@ -204,7 +217,7 @@ fn pcm16_bytes(samples: &[f32], out: &mut Vec<u8>) {
 
 /// Encode interleaved stereo f32 samples as 16-bit PCM WAV bytes.
 pub fn encode_wav(sample_rate: u32, interleaved_stereo: &[f32]) -> Vec<u8> {
-    let data_len = (interleaved_stereo.len() * 2) as u32;
+    let data_len = (interleaved_stereo.len().saturating_mul(2)).min((u32::MAX - 36) as usize) as u32;
     let mut out = wav_header(sample_rate, data_len);
     out.reserve(data_len as usize);
     let mut scratch = Vec::new();
@@ -273,6 +286,10 @@ pub fn write_wav(path: &Path, sample_rate: u32, interleaved_stereo: &[f32]) -> R
 /// Write a mono 16-bit PCM WAV. Used for exporting Starter Kit samples, which
 /// are mono XM sample data.
 pub fn write_wav_mono(path: &Path, sample_rate: u32, samples: &[f32]) -> Result<()> {
+    let max_bytes = (u32::MAX as usize).saturating_sub(36);
+    if samples.len().saturating_mul(2) > max_bytes {
+        return format_err("WAV export exceeds the 4 GB RIFF size limit");
+    }
     let data_len = (samples.len() * 2) as u32;
     let mut bytes = wav_header_channels(sample_rate, 1, data_len);
     let mut pcm = Vec::new();

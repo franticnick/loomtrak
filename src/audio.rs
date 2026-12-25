@@ -87,7 +87,7 @@ pub fn start_audio(engine: Arc<Mutex<Engine>>) -> Result<AudioOutput, String> {
             let mut last_err = String::new();
             for config in &configs {
                 let eng = Arc::clone(&engine);
-                let mut temp: Vec<f32> = Vec::with_capacity(8192);
+                let mut temp: Vec<f32> = Vec::with_capacity(16384);
                 match device.build_output_stream(
                     config,
                     move |data: &mut [f32], _| {
@@ -110,7 +110,7 @@ pub fn start_audio(engine: Arc<Mutex<Engine>>) -> Result<AudioOutput, String> {
             let mut last_err = String::new();
             for config in &configs {
                 let eng = Arc::clone(&engine);
-                let mut temp: Vec<f32> = Vec::with_capacity(8192);
+                let mut temp: Vec<f32> = Vec::with_capacity(16384);
                 match device.build_output_stream(
                     config,
                     move |data: &mut [i16], _| {
@@ -135,7 +135,7 @@ pub fn start_audio(engine: Arc<Mutex<Engine>>) -> Result<AudioOutput, String> {
             let mut last_err = String::new();
             for config in &configs {
                 let eng = Arc::clone(&engine);
-                let mut temp: Vec<f32> = Vec::with_capacity(8192);
+                let mut temp: Vec<f32> = Vec::with_capacity(16384);
                 match device.build_output_stream(
                     config,
                     move |data: &mut [u16], _| {

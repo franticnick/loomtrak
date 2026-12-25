@@ -121,16 +121,18 @@ pub fn source_instrument_group<'a>(
             .count();
         let name_match = group.name == grid.name;
         let candidate = (name_match, overlap);
-        if candidate.1 == 0 && !candidate.0 {
+        if candidate.1 == 0 {
             continue;
         }
         let better = match best {
             None => true,
-            Some((best_name, best_overlap, _)) => match (candidate.0, best_name) {
-                (true, false) => true,
-                (false, true) => false,
-                _ => candidate.1 > best_overlap,
-            },
+            Some((best_name, best_overlap, _)) => {
+                if candidate.1 != best_overlap {
+                    candidate.1 > best_overlap
+                } else {
+                    candidate.0 && !best_name
+                }
+            }
         };
         if better {
             best = Some((candidate.0, candidate.1, group));

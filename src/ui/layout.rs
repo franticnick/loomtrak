@@ -95,6 +95,79 @@ pub const PAT_TOOLBAR_H: i32 = 10;
 /// Chord-type button in the Pattern toolbar (opens the drop-up menu).
 pub const PAT_CHORD_TYPE_BTN_X: i32 = 322;
 pub const PAT_CHORD_TYPE_BTN_W: i32 = 62;
+/// Pattern selector button in the top tabs row (Pattern screen) and the
+/// drop-down pattern list anchored beneath it.
+pub const PATTERN_MENU_BTN_X: i32 = 86;
+pub const PATTERN_MENU_BTN_Y: i32 = TABS_Y + 1;
+pub const PATTERN_MENU_BTN_W: i32 = 68;
+pub const PATTERN_MENU_BTN_H: i32 = TABS_H - 2;
+pub const PATTERN_MENU_X: i32 = PATTERN_MENU_BTN_X;
+pub const PATTERN_MENU_Y: i32 = CONTENT_Y;
+pub const PATTERN_MENU_W: i32 = 260;
+pub const PATTERN_MENU_HEADER_H: i32 = 14;
+pub const PATTERN_MENU_ROW_H: i32 = 12;
+pub const PATTERN_MENU_VISIBLE: usize = 18;
+pub const PATTERN_MENU_FOOTER_H: i32 = 16;
+
+pub fn pattern_menu_rect() -> (i32, i32, i32, i32) {
+    let h = PATTERN_MENU_HEADER_H
+        + PATTERN_MENU_VISIBLE as i32 * PATTERN_MENU_ROW_H
+        + 2
+        + PATTERN_MENU_FOOTER_H
+        + 2;
+    (PATTERN_MENU_X, PATTERN_MENU_Y, PATTERN_MENU_W, h)
+}
+
+pub fn pattern_menu_footer_y() -> i32 {
+    PATTERN_MENU_Y + PATTERN_MENU_HEADER_H + PATTERN_MENU_VISIBLE as i32 * PATTERN_MENU_ROW_H + 2
+}
+
+pub fn pattern_menu_new_btn_rect() -> (i32, i32, i32, i32) {
+    (
+        PATTERN_MENU_X + 6,
+        pattern_menu_footer_y(),
+        56,
+        PATTERN_MENU_FOOTER_H,
+    )
+}
+
+pub fn pattern_menu_delete_btn_rect() -> (i32, i32, i32, i32) {
+    (
+        PATTERN_MENU_X + PATTERN_MENU_W - 6 - 78,
+        pattern_menu_footer_y(),
+        78,
+        PATTERN_MENU_FOOTER_H,
+    )
+}
+
+pub fn pattern_menu_item_rect(row_in_view: usize) -> (i32, i32, i32, i32) {
+    let (x, y, w, _h) = pattern_menu_rect();
+    (
+        x + 1,
+        y + PATTERN_MENU_HEADER_H + row_in_view as i32 * PATTERN_MENU_ROW_H,
+        w - 2,
+        PATTERN_MENU_ROW_H,
+    )
+}
+
+/// Pattern index under screen point `(mx, my)` for the open pattern menu.
+pub fn pattern_menu_hit(mx: i32, my: i32, total: usize, scroll: usize) -> Option<usize> {
+    let (x, y, w, h) = pattern_menu_rect();
+    if mx < x || mx >= x + w || my < y || my >= y + h {
+        return None;
+    }
+    let rows_y = y + PATTERN_MENU_HEADER_H;
+    if my < rows_y {
+        return None;
+    }
+    let row = ((my - rows_y) / PATTERN_MENU_ROW_H) as usize;
+    if row >= PATTERN_MENU_VISIBLE {
+        return None;
+    }
+    let idx = scroll + row;
+    (idx < total).then_some(idx)
+}
+
 // Pattern chord-type drop-up menu, anchored above the chord-type button.
 pub const PAT_CHORD_MENU_W: i32 = 120;
 pub const PAT_CHORD_MENU_HEADER_H: i32 = 14;

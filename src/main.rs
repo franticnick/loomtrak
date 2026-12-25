@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use loomtrak::demo::build_demo_song;
-use loomtrak::engine::render_module;
+use loomtrak::engine::Engine;
 use loomtrak::model::{describe_module, Module};
-use loomtrak::wav::{write_wav, write_wav_mono};
+use loomtrak::wav::{write_wav_mono, WavStreamWriter};
 use loomtrak::{load_module, load_module_with_notes, save_module};
 
 const HELP: &str = "\
@@ -33,19 +33,22 @@ GUI OPTIONS:
                                           Open a dialog/help overlay immediately (handy with --screenshot)
     --theme NAME                          Palette preset for this launch: classic-vga, green-phosphor,
                                           amber-phosphor, cobalt, royal-blue, graphite-orange,
-                                          steel-teal, lagoon (interactive theme changes are remembered)
+                                          steel-teal, lagoon, high-contrast
+                                          (interactive theme changes are remembered)
     --mute-audio                          Do not open an audio device (useful for testing)
     --no-midi                             Do not connect MIDI input ports
     --scale 1|2                           Initial window scale (default 2; default 1 on ARM64 Linux; freely resizable)
+    --integer-scale                       Snap framebuffer scaling to whole integers with themed borders
+    --reduced-motion                      Disable title marquee and smooth decorative motion
 
 GUI CONTROLS (press F1 for contextual visual help on the current screen/dialog;
-the MANUAL tab has the full reference; every dialog also has a ? help button):
-    F2 Pattern  F3 Inst/Layers  F4 GRID (Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  MANUAL  Ctrl+K VIS
-    F5 Play song   F6 Play pattern   F7 Play from cursor   F8 Stop   P Pause/Resume
+click MANUAL inside F1 for the full reference; every dialog also has a ? help button):
+    F2 Pattern  F3 Inst/Layers  F4 GRID (Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  Ctrl+K VIS
+    F5 Play song   F6 Play pattern   F7 Play from cursor   F8 Stop   Shift+F8 Panic   P Pause/Resume
     F9 Open module   F10 Save XM   F11 Export WAV   Ctrl+M Export MOD
     Ctrl+Shift+W export current pattern WAV   Ctrl+Shift+R rescan MIDI inputs (top bar PAT WAV / RESCAN)
     Ctrl+Shift+T cycles colour themes (or click THEME in the top bar; saved for next launch)
-    Ctrl+F toggles playback follow
+    Ctrl+Shift+L toggles integer scaling (crisp pixels / FIT)   Ctrl+F toggles playback follow
     Ctrl+PgUp/PgDn previous / next song in the current folder
     Click the song title: song actions + folder picker (Open/New/Save/Save As/Project/Export)   I: Song Info
     Orders: double-click while playing to jump (Song), loop (Pattern) or launch (Jam)
@@ -55,7 +58,8 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
     Pattern: Enter opens FX Assist (named effects, sliders, presets), Space=play, Ctrl+Space=edit mode,
              Shift+Arrows or mouse drag=select block (drag edges auto-scroll; click CH header=track),
              Ctrl+C/X/V=copy/cut/paste, Ctrl+A=select all, Ctrl+E=interpolate,
-             Ctrl+Shift+Up/Down=transpose, piano keys enter notes, arrows move the cursor.
+             Ctrl+Shift+Up/Down=transpose, Ctrl+Shift+U=clone/make unique pattern,
+             Ctrl+Enter=jump to cursor instrument, piano keys enter notes, arrows move the cursor.
              PLAY SEL button or right-click in the grid loop-previews the selected rows/channels.
     F3:      LAYERS list click=preview 2x=edit; New=choose Synth/Drum/FX/SID;
              SAMPLE MAP click=cycle, drag=paint, MAP ALL;
@@ -72,10 +76,11 @@ the MANUAL tab has the full reference; every dialog also has a ? help button):
              group or built-in drum kit; occupied channels are overwritten. Columns map
              1:1 to grouped channels and rows run top-to-bottom like Pattern. Headers
              show CHxx-II; click steps, I picks the column instrument, Ins appends a
-             last column, Del removes the last column. F5/PLAY previews only the current
-             GRID page/channels in a loop; F6/PTN (or PLAY PAT) plays the
-             full current pattern with all channels including GRID; F8/STOP ends it.
-             Normal playback from other screens remains unaffected.
+             last column, Del removes the last column, Ctrl+Del removes the selected
+             column, Ctrl+Shift+Left/Right reorders the selected column. F5/PLAY (shows
+             GRID) previews only the current GRID page/channels in a loop; F6/PTN (or
+             PLAY PAT) plays the full current pattern with all channels including GRID;
+             F8/STOP ends it. Normal playback from other screens remains unaffected.
     Instruments sidebar: click a row to preview; drag rows to reorder/regroup between
              groups (drop on a group header to append, ungrouped row to remove);
              + opens Add Instrument (new blank, import WAV as new instrument,
@@ -465,11 +470,53 @@ fn cmd_render(args: &[String]) -> loomtrak::error::Result<ExitCode> {
         m.orders.len(),
         rate
     );
-    let audio = render_module(&m, rate, duration);
-    write_wav(&output, rate, &audio)?;
-    let frames = audio.len() / 2;
-    let peak = audio.iter().fold(0.0f32, |a, b| a.max(b.abs()));
-    let rms = (audio.iter().map(|x| x * x).sum::<f32>() / audio.len().max(1) as f32).sqrt();
+    let mut eng = Engine::new(m, rate);
+    eng.stop_at_end = true;
+    eng.play_song(0, 0);
+    let mut writer = WavStreamWriter::create(&output, rate)?;
+    let max_frames = ((duration.max(0.1)) * rate as f64) as u64;
+    let fade_frames = (rate as usize / 200).max(1);
+    const CHUNK_FRAMES: usize = 1024;
+    let mut pending: Vec<f32> = Vec::with_capacity((CHUNK_FRAMES + fade_frames) * 2);
+    let mut buf = [0.0f32; CHUNK_FRAMES * 2];
+    let mut frames: u64 = 0;
+    let mut peak = 0.0f32;
+    let mut sum_sq = 0.0f64;
+    while eng.playing && frames < max_frames {
+        let want = (max_frames - frames).min(CHUNK_FRAMES as u64) as usize;
+        let slice = &mut buf[..want * 2];
+        eng.render(slice);
+        pending.extend_from_slice(slice);
+        let pend_frames = pending.len() / 2;
+        if pend_frames > fade_frames {
+            let flush = (pend_frames - fade_frames) * 2;
+            for &s in &pending[..flush] {
+                peak = peak.max(s.abs());
+                sum_sq += (s as f64) * (s as f64);
+            }
+            writer.write_interleaved(&pending[..flush])?;
+            pending.drain(..flush);
+        }
+        frames += want as u64;
+    }
+    let pend_frames = pending.len() / 2;
+    let fade = fade_frames.min(pend_frames);
+    for i in 0..fade {
+        let idx = pend_frames - 1 - i;
+        let g = i as f32 / fade as f32;
+        pending[idx * 2] *= g;
+        pending[idx * 2 + 1] *= g;
+    }
+    if !pending.is_empty() {
+        for &s in &pending {
+            peak = peak.max(s.abs());
+            sum_sq += (s as f64) * (s as f64);
+        }
+        writer.write_interleaved(&pending)?;
+    }
+    writer.finish()?;
+    let samples_total = (frames.saturating_mul(2)).max(1) as f64;
+    let rms = (sum_sq / samples_total).sqrt();
     println!(
         "Wrote {} ({:.2}s, {} frames, peak {:.2}, rms {:.3})",
         output.display(),

@@ -8,7 +8,7 @@ This guide explains every supported message, mode, mapping and LED color.
 !!! tip "In-app help"
     Press **`F1`** while a dialog is open (or click **`?`** in its header) for
     visual contextual help. On the main screens, `F1` opens the annotated
-    screen guide. The **`MANUAL`** tab has the complete key reference.
+    screen guide. Click **`MANUAL`** inside `F1` for the complete key reference.
 
 ---
 

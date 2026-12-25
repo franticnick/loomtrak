@@ -179,6 +179,7 @@ impl App {
 
     pub fn file_cancel(&mut self) {
         self.dialog = None;
+        self.pending_quit_after_save = false;
         self.set_status("Cancelled");
     }
 
@@ -331,6 +332,7 @@ impl App {
             false
         };
         if switched {
+            self.pending_quit_after_save = false;
             self.set_status("File dialog: choose a module or project to load");
         }
     }
@@ -617,11 +619,24 @@ impl App {
                 self.grid_setup_mode = false;
                 self.grid_target_channel = None;
                 self.grid_note_latch = false;
+                self.grid_sel = None;
+                self.grid_palette_popup = None;
+                self.grid_note_picker = None;
+                self.grid_paint_drag = false;
+                self.grid_paint_last = None;
+                self.grid_paint_before = None;
+                self.drag = DragState::None;
+                self.drag_undo_pushed = false;
+                self.num_edit_undo_pushed = false;
                 self.selected_order = 0;
                 self.order_scroll = 0;
                 self.deck_order_scroll = 0;
                 self.deck_ch_scroll = 0;
                 self.deck_ch_drag = None;
+                self.pattern_edit = None;
+                self.pattern_menu_open = false;
+                self.pattern_menu_hover = None;
+                self.pattern_menu_scroll = 0;
                 self.side_instr_scroll = 0;
                 self.cursor_row = 0;
                 self.cursor_channel = 0;
@@ -693,8 +708,13 @@ impl App {
                         }
                         self.refresh_song_folder_nav();
                         self.set_status(format!("Saved project {}", path.display()));
+                        if self.pending_quit_after_save {
+                            self.pending_quit_after_save = false;
+                            self.quit = true;
+                        }
                     }
                     Err(e) => {
+                        self.pending_quit_after_save = false;
                         self.dialog = Some(Dialog::Message {
                             title: "Project save failed".into(),
                             lines: wrap_text(&format!("{e}"), 62),
@@ -704,9 +724,31 @@ impl App {
                 }
             }
             FileMode::SaveModule => {
-                let (module, flattened) = {
+                let (module, lossy_note) = {
                     let eng = self.lock();
-                    (eng.module.clone(), eng.module.has_arranger_overrides())
+                    let m = &eng.module;
+                    let mut notes: Vec<&'static str> = Vec::new();
+                    if m.has_arranger_overrides() {
+                        notes.push("arranger flattened");
+                    }
+                    if !m.grids.is_empty() {
+                        notes.push("GRID defs");
+                    }
+                    if !m.channel_groups.is_empty() || !m.instrument_groups.is_empty() {
+                        notes.push("groups");
+                    }
+                    let has_recipes = m.instruments.iter().any(|i| {
+                        i.sid.is_some() || i.samples.iter().any(|s| s.generator.is_some())
+                    });
+                    if has_recipes {
+                        notes.push("Sound Lab/SID baked");
+                    }
+                    let note = if notes.is_empty() {
+                        None
+                    } else {
+                        Some(notes.join(", "))
+                    };
+                    (m.clone(), note)
                 };
                 let result = save_module(&path, &module);
                 if result.is_ok() {
@@ -722,16 +764,21 @@ impl App {
                             }
                         }
                         self.refresh_song_folder_nav();
-                        if flattened {
+                        if let Some(note) = lossy_note {
                             self.set_status(format!(
-                                "Saved {} (arranger flattened to patterns; use Save Project to keep the matrix)",
+                                "Saved {} ({note}; Ctrl+Shift+S for lossless .loomtrak)",
                                 path.display()
                             ));
                         } else {
                             self.set_status(format!("Saved {}", path.display()));
                         }
+                        if self.pending_quit_after_save {
+                            self.pending_quit_after_save = false;
+                            self.quit = true;
+                        }
                     }
                     Err(e) => {
+                        self.pending_quit_after_save = false;
                         self.dialog = Some(Dialog::Message {
                             title: "Save failed".into(),
                             lines: wrap_text(&format!("{e}"), 62),
@@ -824,6 +871,77 @@ impl App {
         } else {
             self.open_file_browser(FileMode::SaveModule);
         }
+    }
+
+    /// Handle the OS window close button. Returns `true` when the window must
+    /// stay alive (the unsaved-changes prompt or a pending save dialog is
+    /// active); returns `false` when the app is allowed to exit.
+    pub fn handle_window_close_request(&mut self) -> bool {
+        if self.pending_quit_after_save
+            && matches!(
+                self.dialog,
+                Some(Dialog::File(_) | Dialog::Confirm { .. } | Dialog::CloseConfirm { .. })
+            )
+        {
+            return true;
+        }
+        if matches!(self.dialog, Some(Dialog::CloseConfirm { .. })) {
+            return true;
+        }
+        if !self.module_modified() {
+            self.quit = true;
+            return false;
+        }
+        self.pending_quit_after_save = false;
+        let previous = self.dialog.take().map(Box::new);
+        self.dialog = Some(Dialog::CloseConfirm { previous });
+        self.set_status("Unsaved changes - save before closing? (S save, D discard, Esc cancel)");
+        true
+    }
+
+    /// Close-prompt Save: save in place when the song already has a native
+    /// path, otherwise open the Save dialog and remember to exit when it
+    /// succeeds. Cancelling or failing the save keeps the app open.
+    pub fn close_save_and_quit(&mut self) {
+        self.dialog = None;
+        self.pending_quit_after_save = true;
+        self.quick_save();
+        if matches!(self.dialog, Some(Dialog::File(_))) {
+            self.set_status("Choose a file name to save and close");
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::Message { .. })) {
+            self.pending_quit_after_save = false;
+            return;
+        }
+        if !self.module_modified() {
+            self.pending_quit_after_save = false;
+            self.quit = true;
+        } else {
+            self.pending_quit_after_save = false;
+        }
+    }
+
+    /// Close-prompt Don't Save: discard edits and exit.
+    pub fn close_discard_and_quit(&mut self) {
+        self.dialog = None;
+        self.pending_quit_after_save = false;
+        self.quit = true;
+    }
+
+    /// Close-prompt Cancel: keep the song and any dialog that was open when
+    /// the close was requested.
+    pub fn close_cancel(&mut self) {
+        let previous = match self.dialog.take() {
+            Some(Dialog::CloseConfirm { previous }) => previous,
+            other => {
+                self.dialog = other;
+                None
+            }
+        };
+        self.dialog = previous.map(|d| *d);
+        self.pending_quit_after_save = false;
+        self.set_status("Close cancelled");
     }
 
     /// Create a new empty song, asking first when the current module has

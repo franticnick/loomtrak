@@ -12,8 +12,8 @@ There are four ways to learn:
   you with an annotated map and numbered guide.
 - **In the app:** press **`Ctrl+T`** for the 10-lesson **LoomTrak Academy**
   guided tour (Left/Right move between lessons; the **OPEN …** button jumps
-  straight to the editor being described). The **`MANUAL`** tab has the
-  compact full-screen key reference.
+  straight to the editor being described). Click **`MANUAL`** inside **`F1`**
+  for the full key reference without leaving your editor.
 - **In this guide:** read the chapters below or jump to the
   [workflow recipes](#workflow-recipes).
 - **Deep reference:** see the [Reference](REFERENCE.md) for complete controls,
@@ -22,6 +22,16 @@ There are four ways to learn:
 - **MIDI & Launchkey:** see the dedicated
   [MIDI Keyboard & Launchkey Mini MK3 guide](MIDI_AND_LAUNCHKEY.md) for every
   message, pad LED color, knob mapping and troubleshooting step.
+
+---
+
+## Your first 5 minutes
+
+1. **Listen:** press **`F5`** (or **`Space`**) to play the built-in *Neon Circuit* demo. Press **`P`** to pause/resume in place and **`F8`** to stop (`Shift+F8` panics all voices/previews off).
+2. **Edit a note:** press **`F2`** (Pattern), **`Ctrl+Space`** to turn on **EDIT** (amber border), move with arrows, and press piano keys (`Z S X D…` / `Q 2 W 3…`). Press **`Ctrl+Enter`** to jump straight to the instrument under the cursor.
+3. **Add an effect without hex:** press **`Enter`** on a row to open **FX Assist**, pick an effect by name or preset, and press **`Enter`** to apply (or **`Shift+Enter`** to step to the next row).
+4. **Build a beat:** press **`F4`** (or **`Ctrl+Shift+B`**) for the **GRID** step sequencer. Pick a drum kit or group, click steps, and press **`Space`** / **`F5`** (the top-bar play button switches label to **`GRID`**) to loop just that page.
+5. **Save safely:** press **`Ctrl+Shift+S`** for a lossless native `.loomtrak` project (keeps arranger lanes, groups, GRID layouts, Sound Lab / SID recipes and embedded audio). Export **`F10`** XM, **`F11`** WAV, or **`Ctrl+M`** MOD when sharing with other trackers (XM save shows a warning if native-only data will be flattened/omitted).
 
 ---
 
@@ -60,7 +70,7 @@ pause/resume, and **`F8`** to stop.
 - **Top bar:** LoomTrak logo, engine badge (`XM-LIN` / `PT-AMI`), song name
   (click the title to open the **Song / Songs in Folder** dialog with new/save/
   save-as/project/export actions and the folder picker; press `I` for Song
-  Info), transport buttons **PLAY**, **PTN**,
+  Info), transport buttons **PLAY** (dynamically reads **`GRID`** on the GRID screen and **`SEL`** when a Pattern selection loop is armed), **PTN**,
   **STOP**, **PAUSE/RESUME**, **REC**, transport state, **`RESCAN`** (reconnect
   MIDI inputs), **`PAT WAV`** (export the current pattern as WAV once) and the
   **`? F1`** button (opens contextual visual help for the current screen).
@@ -82,13 +92,16 @@ pause/resume, and **`F8`** to stop.
     primary; `OFF` enters at the first/last pattern). Edits are undoable.
 - **Tabs:** `F2 PATTERN`, `F3 INST` (instrument + mixed LAYERS + sample child
   editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam),
-  `MANUAL` (full key reference) and `VIS` (Visualizer, `Ctrl+K`). The guided
-  tour is available from `Ctrl+T` and listed on the MANUAL screen.
+  and `VIS` (Visualizer, `Ctrl+K`). The full cheat-sheet **MANUAL** lives inside
+  **`? F1`** (`MANUAL` footer button); the guided tour is on **`Ctrl+T`**.
 - **Main editor (left, 686 px logical):** the active screen.
 - **Persistent right sidebar:**
   - **INSTRUMENTS** — scrollable list of all 128 instrument slots (`01`–`80`
     hex) with each instrument's name (or its first sample name when unnamed)
-    and non-empty sample count. The active instrument is highlighted and marked
+    and non-empty sample count. Live generator / SID instruments show a tiny
+    3×4 colour marker dot: magenta (**SID**), cyan (**Synth**), orange
+    (**Drum**) and yellow (**FX**); plain audio samples stay blank. The active
+    instrument is highlighted and marked
     `>`; click a row or use the wheel to select it, drag the scrollbar or click
     its track to browse. Unused slots show `--`. This is also the fastest way to
     read instrument-name messages and credits embedded in XM/MOD modules (MOD
@@ -119,15 +132,17 @@ pause/resume, and **`F8`** to stop.
   - **INSPECTOR** — engine/playback state, screen context, current cell,
     selection/clipboard, loop/envelope/lane details, quick tips and always-visible
     **UNDO**/**REDO** buttons showing history counts.
-- **Status bar (bottom, full width):** contextual hints, recent status
-  messages and right-side cursor/engine information.
+- **Status bar (bottom, full width):** hover hints for the control under the
+  mouse, recent status messages (including labeled Undo/Redo previews), and
+  right-side cursor/engine information (an amber `PAT XX*` badge indicates a
+  detached pattern edit differing from the current order slot).
 
 **Scrollbars:** every list scrollbar (file browser, Orders list, sidebar
 instrument list, deck order list, Pattern rows, Lane picker) supports clicking
 the track to jump, dragging the thumb, and the mouse wheel over the list.
 Pattern/Arranger channel bars additionally have `<`/`>` arrow buttons.
 
-### Contextual help (`F1`, `?` buttons and `MANUAL`)
+### Contextual help (`F1`, `?` buttons and in-overlay `MANUAL`)
 
 LoomTrak's help is modelled on Bitwig's contextual popups: it explains the
 screen or dialog you are looking at instead of dumping a generic key list.
@@ -158,10 +173,12 @@ screen or dialog you are looking at instead of dumping a generic key list.
   map) and returns to the exact screen or dialog state underneath. Piano/MIDI
   notes and Launchkey shortcuts are ignored while help is open.
 - **Full manual / tour:** on a screen (not over a dialog) the footer also has
-  **`MANUAL`** (opens the full-screen cheat sheet on the `MANUAL` tab) and
+  **`MANUAL`** (switches the overlay to the full static cheat sheet without
+  changing your tab or cursor; `Esc`/`BACK` returns to the topic map) and
   **`TOUR`** (opens LoomTrak Academy).
-- **Coverage:** all 10 screens (Pattern, Instrument, Sample, Orders, Song
-  Arranger, Live Jam, GRID, MANUAL, Tutorial, Visualizer) and File open/save/
+- **Coverage:** all 9 editor/reference screens (Pattern, Instrument, Sample,
+  Orders, Song Arranger, Live Jam, GRID, Tutorial, Visualizer) plus the
+  in-overlay Manual, and File open/save/
   project/WAV/MOD/import, FX Assist, Pattern Tools, Sound Lab, WAV export
   progress, Lane Source picker, GRID instrument picker, Add Instrument chooser,
   Song / Songs in Folder, Song Info, Import Notes, Audio Monitor & Limiter,
@@ -206,6 +223,27 @@ press `Ctrl+F` to re-enable it.
 ---
 
 ## 4. Pattern editor basics (`F2`)
+
+### Choosing a pattern to edit
+
+- The Pattern screen header (tabs row) has a **`PAT xx v`** button. Click it to
+  open a drop-down picker listing every pattern (`P00`, `P01`, …) with row and
+  event counts plus the orders using it.
+- Choose with the mouse, or `Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` + `Enter`;
+  wheel scrolls, `Esc` or clicking outside closes.
+- Choosing a pattern used by an order selects that order and edits it there
+  (orders sharing the pattern edit the same data). Patterns not used by any
+  order open directly for editing; `F6` plays the chosen pattern and `PAT WAV`
+  exports it. Leaving the Pattern screen returns to the selected order's
+  pattern.
+- **`+ NEW`** adds a fresh empty pattern (and a new order for it after the
+  selected order) and opens it for editing; undoable with `Ctrl+Z`.
+- Tick one or more patterns with `Space` on the highlighted row or
+  `Shift+click` (`[x]` marks appear; `Space`/`Shift+click` again unticks), then
+  use **`DELETE N`**, `Delete` or `Backspace` to remove them. With nothing
+  ticked, `DELETE`/`Delete` removes the highlighted pattern. Patterns still
+  referenced by an order or a MATRIX lane are refused (reassign them first);
+  at least one pattern must remain, and deletion is undoable with `Ctrl+Z`.
 
 ### Entering notes
 
@@ -562,6 +600,10 @@ mixer buses.
 - **`Ctrl+Shift+Up/Down`** transposes selected notes ±1 semitone;
   **`Ctrl+Shift+PgUp/PgDn`** transposes ±12. With no selection, the whole
   pattern is transposed; notes are clamped to the valid range.
+- **`Ctrl+Shift+U`** clones / makes the current pattern unique (copies the
+  current pattern into a new slot and points the active order at it).
+- **`Ctrl+Enter`** jumps directly to the instrument number under the cursor
+  (works in both Pattern and GRID).
 - **Global undo/redo** — **`Ctrl+Z`** / **`Ctrl+Y`** (or **`Ctrl+Shift+Z`** to redo) and the **UNDO**/**REDO** buttons in the sidebar Inspector (also on the Pattern toolbar) undo/redo every edit: pattern cells, blocks, tools, live recording, envelopes, sample map, numeric fields, sample operations (normalize/reverse/crop/fade/loop), sample add/delete/duplicate/import/move, instrument new/duplicate, Sound Lab Create/Apply/Add, Starter Kit, orders, arranger lanes/To Pat, song settings, renames and engine toggle. One mouse drag, sample-map paint drag or numeric-field typing session is a single undo step, and the status shows what changed (e.g. `Undo: reverse sample`, `Redo: map all notes`).
 
 ---
@@ -971,7 +1013,9 @@ non-destructive draft audio preview.
 | `Esc` | Clear the GRID selection (stays on GRID; `Esc` again returns to Pattern); closes setup when open |
 | Column header (`CHxx-II`) / **PICK** / `I` | Open the instrument picker for that column (click a slot or press Enter; Esc cancels) |
 | **`+ COL`** / `Insert` | Extend the GRID by one column/channel on the right; the new column uses the active palette paint color (falling back to the selected instrument), existing channel data is kept, and stale selection/clipboard/drag state is cleared |
-| **`- LAST`** / `Delete` / `Backspace` | Detach the **last** (rightmost) column from the GRID; the channel and its data stay (removing the last column removes the GRID instrument) |
+| **`- LAST`** / `Delete` / `Backspace` | Detach the **last** (rightmost) column from the GRID; the channel and its data stay (removing the final column removes the GRID instrument) |
+| **`Ctrl+Delete`** | Remove (detach) the **currently selected** GRID column |
+| **`Ctrl+Shift+Left/Right`** | Reorder the selected GRID column left or right |
 | **`< PAGE`** / **`PAGE >`** / `PgUp`/`PgDn` | Previous / next 16-row bar page (wheel over the grid also pages) |
 | **`NEW PAT`** | Create a new empty pattern + order and switch GRID to it |
 | Arrows | Move the row/column cursor; Left/Right at a GRID edge cross to the adjacent GRID instrument in channel order |
@@ -1250,7 +1294,7 @@ and back. `Ctrl+K` opens the Visualizer from any editor.
 
 ## 8c. Colour themes (`Ctrl+Shift+T` / THEME)
 
-LoomTrak includes eight built-in palette presets:
+LoomTrak includes nine built-in palette presets:
 
 | Preset | `--theme` value | Character |
 |---|---|---|
@@ -1262,9 +1306,10 @@ LoomTrak includes eight built-in palette presets:
 | **Graphite Orange** | `graphite-orange` | Dark slate/grey with orange highlights |
 | **Steel Teal** | `steel-teal` | Slate panels with cyan/green accents |
 | **Lagoon** | `lagoon` | Teal-blue panels with aqua/green highlights |
+| **High Contrast** | `high-contrast` | High-contrast, colorblind-safe accessibility palette |
 
 - Click the top-bar **THEME** button just before **`? F1`** to open a popup
-  listing all eight presets: the current one is marked `*`, hover highlights a
+  listing all nine presets: the current one is marked `*`, hover highlights a
   row, click or `Up`/`Down` + `Enter` selects it, and `Esc`/clicking outside
   closes without changing. **`Ctrl+Shift+T`** still cycles presets quickly from
   any screen; the status bar shows the new theme name.
@@ -1450,6 +1495,12 @@ LoomTrak includes eight built-in palette presets:
   skipped. Mono and stereo are supported; stereo is downmixed to mono and
   decoded audio is capped at the tracker sample limit (131070 frames).
 - **New (`Ctrl+N`):** asks before discarding unsaved changes.
+- **Closing the window:** if the song has unsaved changes, a prompt offers
+  **SAVE & CLOSE** (`S`/`Enter`; saves in place when the song has a native
+  `.xm`/`.loomtrak` path, or opens the Save dialog for untitled/imported
+  songs), **DON'T SAVE** (`D`) or **CANCEL** (`Esc`). The app exits after a
+  successful save, stays open if saving is cancelled or fails, and restores any
+  dialog that was open before Cancel.
 - **Overwrite protection:** saving/exporting over an existing file shows a
   confirmation dialog. `loomtrak` itself never overwrites silently.
 
@@ -1563,7 +1614,31 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+F` | Toggle playback follow |
 | `Ctrl+PgUp`/`Ctrl+PgDn` | Previous / next song in the same folder |
 | `I` | Song Info |
+| `Shift+F8` | Panic / All Notes Off (silences all voices and previews immediately) |
+| `Ctrl+Shift+L` | Toggle integer pixel scaling vs. FIT stretching |
+| `Ctrl+Shift+U` | Clone / make current pattern unique |
+| `Ctrl+Enter` | Jump to the instrument under the cursor (Pattern / GRID) |
+| `Ctrl+Delete` / `Ctrl+Shift+Left/Right` | Remove / reorder selected GRID column (on GRID screen) |
 | `Esc` | Cancel / stop / back to Pattern |
 
+### Format Comparison Matrix
+
+| Format | Open | Save / Export | What is preserved |
+|---|:---:|:---:|---|
+| **`.loomtrak` v2** | Yes (v1 & v2) | Yes (`Ctrl+Shift+S`) | Lossless native project: XM data + Arranger lanes, channel/instrument groups, GRID layouts, Sound Lab / SID recipes, embedded audio (length-prefixed chunks, `SIDR` bitmask, atomic writes) |
+| **`.xm`** | Yes | Yes (`F10`) | Standard FastTracker II 1.04. Saving flattens arranger lanes and drops native recipes/groups (LoomTrak warns before saving) |
+| **`.mod`** | Yes | Yes (`Ctrl+M`) | 4-channel ProTracker 31-sample export (flattens lanes, 8-bit samples, 64 rows/pattern; conversion notes reported) |
+| **`.s3m` / `.it`** | Yes | Converted → XM/project | Scream Tracker 3 / Impulse Tracker (incl. IT2.14/2.15 compression), converted to XM engine on load with import notes |
+| **`.sid` (PSID/RSID)** | Yes | Converted → XM/project | C64 SID voices captured via built-in 6502 player into XM patterns + live SID patches |
+| **`.wav` / `.mp3` / `.flac`** | Import (`Ctrl+I` / drop) | WAV (`F11` / `PAT WAV`) | Mono instrument samples embedded in `.loomtrak`; GUI WAV captures mixer/limiter; CLI `render` streams straight to disk |
+
+### Troubleshooting & display tips
+
+- **Wayland drag-and-drop:** `minifb` exposes XDND on X11. If dragging files onto the window does nothing on your Wayland compositor, start with `WAYLAND_DISPLAY= loomtrak` (forces XWayland) or use `Ctrl+I` / `F9`.
+- **HiDPI / crisp pixel scaling:** pass `--integer-scale` at launch or press `Ctrl+Shift+L` anytime to snap scaling to whole integers with themed borders.
+- **Reduced motion:** pass `--reduced-motion` to disable the title marquee and smooth decorative motion.
+- **Stuck note / runaway preview:** press `Shift+F8` (Panic / All Notes Off).
+- **Non-US keyboard layouts & Unicode text:** text prompts receive OS layout-aware characters via `minifb::InputCallback`, and bitmap text falls back to Latin Extended-A, Greek, Hiragana and symbol glyphs.
+
 For the complete effect table, ProTracker MOD loader/exporter details, limits,
-and architecture, see [Building & CLI](BUILDING_AND_CLI.md), the [Reference](REFERENCE.md), the `MANUAL` tab, or press `F1` for contextual help.
+and architecture, see [Building & CLI](BUILDING_AND_CLI.md), the [Reference](REFERENCE.md), or press `F1` (and click `MANUAL`) for contextual help.

@@ -17,12 +17,12 @@ pub static STEPS: &[TutorialStep] = &[
         body: &[
             "LoomTrak is a dual-engine retro tracker for XM and ProTracker MOD modules. It opens with the built-in Neon Circuit demo so you can hear something immediately.",
             "The top bar holds transport and the XM-LIN / PT-AMI engine badge. The right sidebar keeps the instrument list, Mixer and Inspector visible on every screen; the area below the deck is the active editor.",
-            "This tour takes about five minutes. Move with Left/Right or the buttons below. F1 opens visual context help for whatever is on screen, the MANUAL tab has the full key reference, and Ctrl+T always brings you back here.",
+            "This tour takes about five minutes. Move with Left/Right or the buttons below. F1 opens visual context help for whatever is on screen (click MANUAL inside F1 for the full key sheet), and Ctrl+T always brings you back here.",
         ],
         try_it: &[
             "Press F5 at any time to hear the demo song.",
             "Press I for Song Info; click the song title for song actions and the folder picker.",
-            "Press F1 later for visual help on any screen, or open MANUAL for the full key map.",
+            "Press F1 later for visual help on any screen, or click MANUAL inside F1 for the full key map.",
         ],
         keys: &["Ctrl+T Tutorial", "F1 Help", "F2/F3 Editors"],
         target: Some(Screen::Pattern),
@@ -166,7 +166,7 @@ pub static STEPS: &[TutorialStep] = &[
         body: &[
             "The top-bar badge shows XM-LIN (FastTracker II linear periods) or PT-AMI (ProTracker/Amiga periods). Click it, or use Orders > Engine, to switch. XM files load XM-LIN; MOD files load PT-AMI.",
             "Only the pitch/period math changes: slides, vibrato and tone portamento respond differently because the period table changes. Timing, effects, envelopes, mixer and Jam are identical. Switch while stopped for clean A/B listening.",
-            "You have finished the tour! Press F1 for visual context help on any screen or dialog, open the MANUAL tab for the full key reference, or read docs/USER_GUIDE.md for recipes and deeper explanations. Load your own XM/MOD/S3M/IT/SID with F9 (or click the song title and choose IMPORT SID), or keep experimenting with Neon Circuit.",
+            "You have finished the tour! Press F1 for visual context help on any screen or dialog (click MANUAL inside F1 for the full key sheet), or read docs/USER_GUIDE.md for recipes and deeper explanations. Load your own XM/MOD/S3M/IT/SID with F9 (or click the song title and choose IMPORT SID), or keep experimenting with Neon Circuit.",
         ],
         try_it: &[
             "Click the XM-LIN / PT-AMI badge to compare both engines.",

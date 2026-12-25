@@ -110,11 +110,15 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     f.set_clip(142, TOP_TITLE_Y + 1, TOP_TITLE_W - 4, TOP_TITLE_H - 2);
     let name_w = name.chars().count() as i32 * 8;
     let star_w = if module.modified { 8 } else { 0 };
-    let off = title_scroll_offset(
-        name_w + star_w,
-        200,
-        app.title_scroll_epoch.elapsed().as_secs_f32(),
-    );
+    let off = if app.reduced_motion {
+        0
+    } else {
+        title_scroll_offset(
+            name_w + star_w,
+            200,
+            app.title_scroll_epoch.elapsed().as_secs_f32(),
+        )
+    };
     let tx = 144 - off;
     // Crisp yellow title matches the "Trak" logotype and yellow panel
     // headings; the unsaved * is red so it still stands out.
@@ -141,7 +145,14 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     let transport_playing = eng.transport_playing();
     let song_active = transport_playing && eng.mode == PlayMode::Song && !eng.paused;
     let pat_active = transport_playing && eng.mode == PlayMode::Pattern && !eng.paused;
-    f.button(392, 2, 60, 12, "PLAY", LGRAY, 0x000066, song_active);
+    let play_label = if app.screen == Screen::Grid {
+        "GRID"
+    } else if app.screen == Screen::Pattern && app.pattern_sel_loop {
+        "SEL"
+    } else {
+        "PLAY"
+    };
+    f.button(392, 2, 60, 12, play_label, LGRAY, 0x000066, song_active);
     spot(spots, 392, 2, 60, 12, Action::PlaySong);
     f.button(456, 2, 48, 12, "PTN", LGRAY, 0x000066, pat_active);
     spot(spots, 456, 2, 48, 12, Action::PlayPattern);
@@ -417,6 +428,8 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
     };
     let disp_pat = if eng.playing {
         eng.pattern_index
+    } else if app.screen == Screen::Pattern {
+        app.current_pattern_index(module)
     } else {
         module.pattern_for_order(disp_order)
     };
@@ -693,14 +706,13 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
 pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     f.fill(0, TABS_Y, MAIN_W, TABS_H, 0x000010);
     f.hline(0, TABS_Y + TABS_H - 1, MAIN_W, PANEL_LINE_DIM);
-    let tabs: [(Screen, &str); 8] = [
+    let tabs: [(Screen, &str); 7] = [
         (Screen::Pattern, "F2 PATTERN"),
         (Screen::Instrument, "F3 INST"),
         (Screen::Grid, "F4 GRID"),
         (Screen::Orders, "F12 ORDERS"),
         (Screen::Arranger, "MATRIX"),
         (Screen::Jam, "JAM"),
-        (Screen::Help, "MANUAL"),
         (Screen::Visualizer, "VIS"),
     ];
     let mut x = 2;
@@ -725,6 +737,44 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         );
         spot(spots, x, y, w, h, Action::Tab(scr));
         x += w + 1;
+        if scr == Screen::Pattern {
+            if app.screen == Screen::Pattern {
+                let pat_idx = app.current_pattern_index(&eng.module);
+                let detached = app.pattern_edit.is_some();
+                let label = if detached {
+                    format!("PAT {:02X}*", pat_idx)
+                } else {
+                    format!("PAT {:02X} v", pat_idx)
+                };
+                f.button(
+                    PATTERN_MENU_BTN_X,
+                    PATTERN_MENU_BTN_Y,
+                    PATTERN_MENU_BTN_W,
+                    PATTERN_MENU_BTN_H,
+                    &label,
+                    if app.pattern_menu_open {
+                        YELLOW
+                    } else if detached {
+                        0xFFAA44
+                    } else {
+                        LGRAY
+                    },
+                    if detached { 0x442200 } else { 0x000066 },
+                    app.pattern_menu_open || detached,
+                );
+                spot(
+                    spots,
+                    PATTERN_MENU_BTN_X,
+                    PATTERN_MENU_BTN_Y,
+                    PATTERN_MENU_BTN_W,
+                    PATTERN_MENU_BTN_H,
+                    Action::PatternMenu,
+                );
+            }
+            // Keep the remaining tabs in a fixed position whether or not the
+            // Pattern screen's PAT selector is drawn.
+            x = PATTERN_MENU_BTN_X + PATTERN_MENU_BTN_W + 2;
+        }
     }
     let module = &eng.module;
     let info = match app.screen {
@@ -858,6 +908,8 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
     };
     let (msg, msg_col) = if let Some(m) = app.status_message() {
         (take_chars(m, 58), YELLOW)
+    } else if let Some(h) = app.hover_hint.as_deref() {
+        (take_chars(h, 58), LCYAN)
     } else {
         (default_hint.to_string(), LGRAY)
     };

@@ -76,6 +76,325 @@ impl App {
         }
     }
 
+    fn pattern_menu_scroll_for(selected: usize, total: usize) -> usize {
+        let visible = PATTERN_MENU_VISIBLE;
+        if total <= visible {
+            0
+        } else {
+            selected
+                .saturating_sub(visible / 2)
+                .min(total.saturating_sub(visible))
+        }
+    }
+
+    pub fn close_pattern_menu(&mut self) {
+        self.pattern_menu_open = false;
+        self.pattern_menu_hover = None;
+        self.pattern_menu_marks.clear();
+    }
+
+    pub fn pattern_menu_toggle_mark(&mut self, idx: usize) {
+        let total = self.lock().module.patterns.len();
+        if idx >= total {
+            return;
+        }
+        if let Some(pos) = self.pattern_menu_marks.iter().position(|&m| m == idx) {
+            self.pattern_menu_marks.remove(pos);
+        } else {
+            self.pattern_menu_marks.push(idx);
+            self.pattern_menu_marks.sort_unstable();
+        }
+    }
+
+    /// Add a fresh empty pattern from the picker (same as Orders New: inserts
+    /// an order for it and selects it) and open it for editing.
+    pub fn pattern_menu_new_pattern(&mut self) {
+        let total = self.lock().module.patterns.len();
+        if total >= MAX_PATTERNS {
+            self.set_status("Pattern limit reached (256)");
+            return;
+        }
+        self.pattern_edit = None;
+        self.close_pattern_menu();
+        self.add_new_pattern();
+        let (new_idx, has_order) = {
+            let eng = self.lock();
+            let new_idx = eng.module.patterns.len().saturating_sub(1);
+            let has_order = eng
+                .module
+                .orders
+                .get(self.selected_order)
+                .copied()
+                .is_some_and(|p| p as usize == new_idx);
+            (new_idx, has_order)
+        };
+        if !has_order {
+            self.pattern_edit = Some(new_idx);
+        }
+        self.clamp_all();
+        self.set_status(format!(
+            "Created pattern P{:02X} - editing{}",
+            new_idx,
+            if has_order { "" } else { " (not in an order)" }
+        ));
+    }
+
+    /// Clone the currently edited pattern into a new slot ("Make Unique") and
+    /// replace the active order entry (or switch `pattern_edit` when detached).
+    pub fn clone_current_pattern(&mut self) {
+        let (before, new_idx, detached) = {
+            let mut eng = self.lock();
+            if eng.module.patterns.len() >= MAX_PATTERNS {
+                drop(eng);
+                self.set_status("Pattern limit reached (256)");
+                return;
+            }
+            let src_idx = self.current_pattern_index(&eng.module);
+            let Some(cloned) = eng.module.patterns.get(src_idx).cloned() else {
+                return;
+            };
+            let before = eng.module.clone();
+            let new_idx = eng.module.patterns.len();
+            eng.module.patterns.push(cloned);
+            let detached = self.pattern_edit.is_some();
+            if !detached {
+                if let Some(slot) = eng.module.orders.get_mut(self.selected_order) {
+                    *slot = new_idx as u16;
+                }
+            }
+            eng.module.modified = true;
+            (before, new_idx, detached)
+        };
+        self.record_module_undo_labeled(before, "clone pattern");
+        if detached {
+            self.pattern_edit = Some(new_idx);
+        }
+        self.clamp_all();
+        self.set_status(format!(
+            "Cloned to unique pattern P{:02X}{}",
+            new_idx,
+            if detached { " (detached)" } else { " in current order" }
+        ));
+    }
+
+    /// Jump straight to the Instrument editor for the instrument under the
+    /// cursor in Pattern or GRID (`Ctrl+Enter`).
+    pub fn jump_to_cursor_instrument(&mut self) {
+        let ins = match self.screen {
+            Screen::Pattern => {
+                let eng = self.lock();
+                let pat_idx = self.current_pattern_index(&eng.module);
+                let cell = eng
+                    .module
+                    .pattern_at(pat_idx)
+                    .map(|p| p.get(self.cursor_row, self.cursor_channel, eng.module.channels))
+                    .unwrap_or_default();
+                if cell.instrument > 0 {
+                    Some(cell.instrument)
+                } else {
+                    None
+                }
+            }
+            Screen::Grid => {
+                let eng = self.lock();
+                Self::active_grid_index(&eng.module, self.grid_index)
+                    .and_then(|gi| eng.module.grids[gi].columns.get(self.grid_col).copied())
+            }
+            _ => None,
+        };
+        let Some(ins) = ins.filter(|&i| i >= 1 && i as usize <= MAX_INSTRUMENTS) else {
+            self.set_status("No instrument under cursor");
+            return;
+        };
+        let back = match self.screen {
+            Screen::Grid => "F4 returns to GRID",
+            _ => "F2 returns to Pattern",
+        };
+        self.selected_instrument = ins;
+        self.selected_sample = 0;
+        self.execute_action(Action::Tab(Screen::Instrument));
+        self.set_status(format!("Editing instrument {:02X} ({back})", ins));
+    }
+
+    /// Delete the marked patterns (or the highlighted pattern when none are
+    /// marked). Referenced patterns are refused with a status explanation.
+    pub fn pattern_menu_delete(&mut self) {
+        let targets = if self.pattern_menu_marks.is_empty() {
+            self.pattern_menu_hover.into_iter().collect::<Vec<_>>()
+        } else {
+            self.pattern_menu_marks.clone()
+        };
+        if targets.is_empty() {
+            self.set_status("Select a pattern to delete");
+            return;
+        }
+        if self.lock().playing {
+            self.execute_action(Action::Stop);
+        }
+        self.stop_preview_if_active();
+        let old_hover = self.pattern_menu_hover;
+        let applied = {
+            let mut eng = self.lock();
+            let before = eng.module.clone();
+            match eng.module.delete_patterns(&targets) {
+                Ok(res) => {
+                    eng.stop();
+                    Some((before, res))
+                }
+                Err(msg) => {
+                    drop(eng);
+                    self.set_status(msg);
+                    None
+                }
+            }
+        };
+        let Some((before, res)) = applied else {
+            return;
+        };
+        self.record_module_undo_labeled(before, "delete patterns");
+        if let Some(p) = self.pattern_edit {
+            self.pattern_edit = res.pattern_map.get(p).copied().flatten();
+        }
+        self.clear_live_record_state();
+        self.preview_active = false;
+        self.sample_preview_active = false;
+        self.pattern_preview_active = false;
+        self.preview_note = None;
+        self.midi_preview_owned = false;
+        self.pattern_menu_marks.clear();
+        let new_total = self.lock().module.patterns.len();
+        let new_hover = old_hover
+            .and_then(|h| res.pattern_map.get(h).copied().flatten())
+            .or_else(|| {
+                let eng = self.lock();
+                Some(
+                    self.current_pattern_index(&eng.module)
+                        .min(new_total.saturating_sub(1)),
+                )
+            });
+        self.pattern_menu_hover = new_hover;
+        self.pattern_menu_scroll = Self::pattern_menu_scroll_for(new_hover.unwrap_or(0), new_total);
+        self.clamp_all();
+        let names = res
+            .deleted
+            .iter()
+            .map(|&idx| format!("P{:02X}", idx))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.set_status(format!(
+            "Deleted {} pattern{}: {}",
+            res.deleted.len(),
+            if res.deleted.len() == 1 { "" } else { "s" },
+            names
+        ));
+    }
+
+    pub fn toggle_pattern_menu(&mut self) {
+        if self.screen != Screen::Pattern {
+            return;
+        }
+        if self.pattern_menu_open {
+            self.close_pattern_menu();
+            return;
+        }
+        let (total, current) = {
+            let eng = self.lock();
+            (
+                eng.module.patterns.len(),
+                self.current_pattern_index(&eng.module),
+            )
+        };
+        if total == 0 {
+            self.set_status("No patterns in this module");
+            return;
+        }
+        let idx = current.min(total - 1);
+        self.pattern_menu_marks.clear();
+        self.pattern_menu_open = true;
+        self.pattern_menu_hover = Some(idx);
+        self.pattern_menu_scroll = Self::pattern_menu_scroll_for(idx, total);
+        self.set_status("Picker: Enter select, Space/Shift+click mark, Del delete, Esc");
+    }
+
+    pub fn pattern_menu_move(&mut self, delta: i32) {
+        let (total, current) = {
+            let eng = self.lock();
+            let current = self
+                .pattern_menu_hover
+                .unwrap_or_else(|| self.current_pattern_index(&eng.module));
+            (eng.module.patterns.len(), current)
+        };
+        if total == 0 {
+            self.close_pattern_menu();
+            return;
+        }
+        let next = (current as i32 + delta).clamp(0, total as i32 - 1) as usize;
+        self.pattern_menu_hover = Some(next);
+        self.pattern_menu_scroll = Self::pattern_menu_scroll_for(next, total);
+    }
+
+    pub fn pattern_menu_jump(&mut self, idx: usize) {
+        let total = self.lock().module.patterns.len();
+        if total == 0 {
+            self.close_pattern_menu();
+            return;
+        }
+        let idx = idx.min(total - 1);
+        self.pattern_menu_hover = Some(idx);
+        self.pattern_menu_scroll = Self::pattern_menu_scroll_for(idx, total);
+    }
+
+    pub fn pattern_menu_select_hover(&mut self) {
+        if let Some(idx) = self.pattern_menu_hover {
+            self.select_pattern_for_edit(idx);
+        } else {
+            self.close_pattern_menu();
+        }
+    }
+
+    /// Pick a pattern for editing from the header pattern menu. If an order
+    /// uses it, that order is selected; otherwise the pattern is edited
+    /// directly via `pattern_edit` (and F6 plays it).
+    pub fn select_pattern_for_edit(&mut self, idx: usize) {
+        let info = {
+            let eng = self.lock();
+            let module = &eng.module;
+            if idx >= module.patterns.len() {
+                None
+            } else {
+                let selected = self
+                    .selected_order
+                    .min(module.orders.len().saturating_sub(1));
+                let used_order = module
+                    .orders
+                    .get(selected)
+                    .copied()
+                    .is_some_and(|p| p as usize == idx)
+                    .then_some(selected)
+                    .or_else(|| module.orders.iter().position(|&p| p as usize == idx));
+                Some(used_order)
+            }
+        };
+        let Some(used_order) = info else {
+            self.close_pattern_menu();
+            self.set_status("That pattern does not exist");
+            return;
+        };
+        self.close_pattern_menu();
+        if let Some(slot) = used_order {
+            self.pattern_edit = None;
+            self.select_order(slot);
+            self.set_status(format!("Editing pattern P{:02X} (order {:02X})", idx, slot));
+        } else {
+            self.pattern_edit = Some(idx);
+            self.set_status(format!(
+                "Editing pattern P{:02X} (not used by an order - F6 plays it)",
+                idx
+            ));
+        }
+        self.clamp_all();
+    }
+
     /// Click a sidebar instrument row: single click selects and previews the
     /// instrument; a second click within 400 ms opens the rename prompt
     /// directly from the INSTRUMENTS list (works from every screen).
