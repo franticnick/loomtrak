@@ -136,6 +136,7 @@ impl App {
         eng.stop_raw_preview();
         self.midi_keys_down.clear();
         self.midi_active_note = None;
+        self.acid_knob_drag = None;
     }
 
     pub fn sound_lab_select_preset(&mut self, idx: usize) {
@@ -206,18 +207,41 @@ impl App {
     }
 
     pub fn sound_lab_step(&mut self, param_idx: usize, delta: i32) {
-        if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+        let acid_live = if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
             let param = synth::SoundParam::from_index(param_idx);
             st.step_param(param, delta);
+            (st.model() == synth::SoundModel::Acid && param != synth::SoundParam::AcidWave)
+                .then_some(st.params.acid)
+        } else {
+            None
+        };
+        if let Some(patch) = acid_live {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            eng.update_acid_preview_patch(patch);
+        } else {
+            self.sound_lab_stop_preview();
         }
-        self.sound_lab_stop_preview();
     }
 
     pub fn sound_lab_step_active(&mut self, delta: i32) {
-        if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+        let acid_live = if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+            let is_wave = st
+                .controls()
+                .get(st.active_control)
+                .is_some_and(|c| c.param == synth::SoundParam::AcidWave);
             st.step_active(delta);
+            (st.model() == synth::SoundModel::Acid && !is_wave).then_some(st.params.acid)
+        } else {
+            None
+        };
+        if let Some(patch) = acid_live {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            eng.update_acid_preview_patch(patch);
+        } else {
+            self.sound_lab_stop_preview();
         }
-        self.sound_lab_stop_preview();
     }
 
     pub fn sound_lab_reseed(&mut self) {
@@ -230,6 +254,7 @@ impl App {
     pub fn sound_lab_preview_note(&mut self, note: u8) {
         enum Audition {
             Sid(crate::model::SidPatch),
+            Acid(crate::model::AcidPatch),
             Raw(Sample),
         }
         let audition = {
@@ -240,6 +265,8 @@ impl App {
                 Audition::Raw(st.preview_sample().clone())
             } else if st.model() == synth::SoundModel::Sid {
                 Audition::Sid(st.params.sid)
+            } else if st.model() == synth::SoundModel::Acid {
+                Audition::Acid(st.params.acid)
             } else {
                 Audition::Raw(synth::generate_sound(&st.params, st.preset_name()))
             }
@@ -249,6 +276,9 @@ impl App {
         match audition {
             Audition::Sid(patch) => {
                 eng.preview_sid_patch(patch, note, None);
+            }
+            Audition::Acid(patch) => {
+                eng.preview_acid_patch(patch, note, None);
             }
             Audition::Raw(sample) => {
                 eng.preview_raw_sample(sample, note);

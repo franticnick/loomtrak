@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 /// Transparent stereo-linked lookahead peak limiter.
 ///
 /// The old waveshaping soft limiter started compressing every sample above
@@ -125,4 +124,3 @@ impl LookaheadLimiter {
         )
     }
 }
-

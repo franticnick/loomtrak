@@ -55,6 +55,7 @@ impl App {
             1 => synth::SoundModel::Drum,
             2 => synth::SoundModel::Fx,
             3 => synth::SoundModel::Sid,
+            4 => synth::SoundModel::Acid,
             _ => return,
         };
         let ins_idx = (self.selected_instrument.clamp(1, MAX_INSTRUMENTS as u8) - 1) as usize;

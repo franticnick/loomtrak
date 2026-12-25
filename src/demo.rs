@@ -45,7 +45,7 @@ fn make_kick() -> Sample {
     }
     Sample {
         name: "Kick".into(),
-        data,
+        data: data.into(),
         volume: 64,
         panning: 128,
         bits: 16,
@@ -72,7 +72,7 @@ fn make_snare() -> Sample {
     }
     Sample {
         name: "Snare".into(),
-        data,
+        data: data.into(),
         volume: 60,
         panning: 128,
         bits: 16,
@@ -102,7 +102,7 @@ fn make_hat(open: bool) -> Sample {
         } else {
             "Closed Hat".into()
         },
-        data,
+        data: data.into(),
         volume: if open { 52 } else { 48 },
         panning: 152,
         bits: 16,
@@ -132,7 +132,7 @@ fn make_bass() -> Sample {
     }
     Sample {
         name: "Bass Wave".into(),
-        data,
+        data: data.into(),
         volume: 60,
         panning: 128,
         loop_start: 0,
@@ -157,7 +157,7 @@ fn make_lead() -> Sample {
     }
     Sample {
         name: "Lead Pulse".into(),
-        data,
+        data: data.into(),
         volume: 56,
         panning: 150,
         finetune: 0,
@@ -184,7 +184,7 @@ fn make_arp_wave() -> Sample {
     }
     Sample {
         name: "Pad Wave".into(),
-        data,
+        data: data.into(),
         volume: 52,
         panning: 106,
         loop_start: 0,
@@ -211,7 +211,7 @@ fn make_riser() -> Sample {
     }
     Sample {
         name: "Riser".into(),
-        data,
+        data: data.into(),
         volume: 44,
         panning: 128,
         bits: 16,
@@ -238,7 +238,7 @@ fn make_chime() -> Sample {
     }
     Sample {
         name: "Chime".into(),
-        data,
+        data: data.into(),
         volume: 44,
         panning: 146,
         bits: 16,

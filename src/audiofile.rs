@@ -54,9 +54,10 @@ pub fn load_audio_file(path: &Path) -> Result<AudioData> {
 }
 
 /// Convert decoded audio into a tracker sample, truncated to the maximum
-/// sample length.
+/// sample length. The sample keeps its original pitch: its sample rate is
+/// folded into the relative note and finetune.
 pub fn audio_to_sample(audio: &AudioData, name: &str) -> Sample {
-    wav::sample_from_f32(&audio.samples, name)
+    wav::sample_from_f32_rate(&audio.samples, name, Some(audio.sample_rate))
 }
 
 /// Length in bytes of an ID3v2 tag at the start of `data` (0 when absent).
@@ -132,7 +133,11 @@ fn load_mp3_file(path: &Path) -> Result<AudioData> {
                         } else {
                             frame[0]
                         };
-                        out.push(if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 });
+                        out.push(if s.is_finite() {
+                            s.clamp(-1.0, 1.0)
+                        } else {
+                            0.0
+                        });
                     }
                     if full {
                         break;

@@ -1475,7 +1475,11 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
             "SID has {} subtunes; imported tune {}{}.",
             cap.header.songs,
             cap.tune + 1,
-            if is_start { " (the PSID start song)" } else { "" }
+            if is_start {
+                " (the PSID start song)"
+            } else {
+                ""
+            }
         ));
     }
     notes.push(
@@ -1489,13 +1493,11 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
     // 17,536 frames) exceed 256 patterns at 64 rows. Grow the pattern height
     // instead of cutting the song off at the tracker's 256-pattern limit.
     let mut rows_per_pattern = 64usize;
-    while (rows_total + rows_per_pattern - 1) / rows_per_pattern > MAX_PATTERNS
-        && rows_per_pattern < MAX_ROWS
-    {
+    while rows_total.div_ceil(rows_per_pattern) > MAX_PATTERNS && rows_per_pattern < MAX_ROWS {
         rows_per_pattern *= 2;
     }
     let rows_per_pattern = rows_per_pattern.min(MAX_ROWS);
-    let pattern_count = (rows_total + rows_per_pattern - 1) / rows_per_pattern;
+    let pattern_count = rows_total.div_ceil(rows_per_pattern);
     if pattern_count > MAX_PATTERNS {
         notes.push(format!(
             "SID import capped at {} patterns ({} frames).",
@@ -1705,7 +1707,9 @@ fn convert_capture(cap: &SidCapture) -> Result<(Module, Vec<String>)> {
             let pw_changed = want_pw && effective_pw != pw_pct;
             let want_cutoff = fmode != 0;
             let cutoff_param = ((cutoff_reg + 4) / 8).min(254) as u8;
-            let effective_cut = st.z_override.unwrap_or(((patch.cutoff + 4) / 8).min(254) as u8);
+            let effective_cut = st
+                .z_override
+                .unwrap_or(((patch.cutoff + 4) / 8).min(254) as u8);
             let cutoff_changed = want_cutoff && effective_cut != cutoff_param;
 
             if cutoff_changed {
@@ -2102,7 +2106,7 @@ mod tests {
         let y = module.patterns[0].get(2, 0, module.channels);
         assert_eq!(y.effect, FX_SID_PW);
         assert_eq!(y.param, 25);
-        assert_eq!(module.patterns[0].get(0, 0, module.channels).note > 0, true);
+        assert!(module.patterns[0].get(0, 0, module.channels).note > 0);
     }
 
     #[test]
@@ -2275,8 +2279,16 @@ mod tests {
         assert_eq!(r2.note, NOTE_OFF);
         assert_eq!(r2.sid_ctrl, Some(0x80));
         let r3 = p.get(3, 0, 3);
-        assert_eq!(r3.sid_ad, Some(0), "captured AD=00 preserved as a real zero");
-        assert_eq!(r3.sid_sr, Some(0), "captured SR=00 preserved as a real zero");
+        assert_eq!(
+            r3.sid_ad,
+            Some(0),
+            "captured AD=00 preserved as a real zero"
+        );
+        assert_eq!(
+            r3.sid_sr,
+            Some(0),
+            "captured SR=00 preserved as a real zero"
+        );
     }
 
     #[test]

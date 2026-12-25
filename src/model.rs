@@ -4,7 +4,9 @@
 //! saving is lossless for the features FastTracker II supports. All sample data
 //! is held as mono `f32` in the range [-1.0, 1.0].
 
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 pub const MAX_CHANNELS: usize = 32;
 pub const MAX_PATTERNS: usize = 256;
@@ -399,6 +401,20 @@ pub fn parse_hex_digit(c: char) -> Option<u8> {
     }
 }
 
+/// Sample rate XM's C-4 plays at with relative note 0 and finetune 0.
+pub const BASE_SAMPLE_RATE: u32 = 8363;
+
+/// Convert a sample's playback rate for the middle C (S3M C2Spd, IT C5Speed,
+/// an imported audio file's sample rate) into an XM relative note and finetune
+/// (128 finetune units per semitone), so the sample keeps its original pitch.
+pub fn rate_to_relnote(hz: u32) -> (i8, i8) {
+    let hz = if hz == 0 { BASE_SAMPLE_RATE } else { hz };
+    let semis = 12.0 * (hz as f64 / BASE_SAMPLE_RATE as f64).log2();
+    let rel = semis.round();
+    let fine = ((semis - rel) * 128.0).round().clamp(-128.0, 127.0);
+    (rel.clamp(-96.0, 95.0) as i8, fine as i8)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum LoopType {
     #[default]
@@ -417,11 +433,125 @@ impl LoopType {
     }
 }
 
+/// Mono sample PCM shared between module snapshots (undo history, the UI's
+/// render shadow, offline renders) so cloning a [`Module`] never copies audio
+/// data. Mutating a buffer that is still shared elsewhere copies it first
+/// (copy-on-write), so a snapshot always keeps the audio it was taken with.
+#[derive(Clone, Debug)]
+pub struct Pcm(Arc<[f32]>);
+
+impl Default for Pcm {
+    fn default() -> Self {
+        Pcm(Arc::from(Vec::new().into_boxed_slice()))
+    }
+}
+
+impl Pcm {
+    pub fn from_vec(data: Vec<f32>) -> Self {
+        Pcm(Arc::from(data))
+    }
+
+    /// Heap bytes held by this buffer.
+    pub fn heap_bytes(&self) -> usize {
+        self.0.len() * std::mem::size_of::<f32>()
+    }
+
+    /// True when another module snapshot still shares this buffer.
+    #[inline]
+    pub fn is_shared(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
+
+    #[inline]
+    pub fn strong_count(&self) -> usize {
+        Arc::strong_count(&self.0)
+    }
+
+    /// Identity of the underlying allocation (for shared-memory accounting).
+    #[inline]
+    pub fn ptr_id(&self) -> usize {
+        Arc::as_ptr(&self.0) as *const u8 as usize
+    }
+
+    #[inline]
+    pub fn ptr_eq(&self, other: &Pcm) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Keep the first `len` frames. Rebuilds the buffer, so only use this for
+    /// one-off edits (loading, crop), never per rendered frame.
+    pub fn truncate(&mut self, len: usize) {
+        if len < self.0.len() {
+            *self = self[..len].to_vec().into();
+        }
+    }
+
+    pub fn reverse(&mut self) {
+        Arc::make_mut(&mut self.0).reverse();
+    }
+}
+
+impl<'a> IntoIterator for &'a Pcm {
+    type Item = &'a f32;
+    type IntoIter = std::slice::Iter<'a, f32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Pcm {
+    type Item = &'a mut f32;
+    type IntoIter = std::slice::IterMut<'a, f32>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        (*self).iter_mut()
+    }
+}
+
+impl Deref for Pcm {
+    type Target = [f32];
+
+    #[inline]
+    fn deref(&self) -> &[f32] {
+        &self.0
+    }
+}
+
+impl DerefMut for Pcm {
+    /// Copy-on-write: clones the buffer only while another holder shares it.
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [f32] {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<Vec<f32>> for Pcm {
+    fn from(data: Vec<f32>) -> Self {
+        Pcm::from_vec(data)
+    }
+}
+
+impl FromIterator<f32> for Pcm {
+    fn from_iter<I: IntoIterator<Item = f32>>(iter: I) -> Self {
+        Pcm::from_vec(iter.into_iter().collect())
+    }
+}
+
+impl PartialEq for Pcm {
+    fn eq(&self, other: &Self) -> bool {
+        // Snapshots of the same buffer are equal without a sample compare.
+        Arc::ptr_eq(&self.0, &other.0) || **self == **other
+    }
+}
+
+impl Eq for Pcm {}
+
 #[derive(Clone, Debug)]
 pub struct Sample {
     pub name: String,
-    /// Mono PCM in [-1.0, 1.0].
-    pub data: Vec<f32>,
+    /// Mono PCM in [-1.0, 1.0], shared with module snapshots (see [`Pcm`]).
+    pub data: Pcm,
     /// Default volume 0..=64.
     pub volume: u8,
     /// Finetune -128..=127 (16 units = 1/8 semitone).
@@ -447,7 +577,7 @@ impl Default for Sample {
     fn default() -> Self {
         Sample {
             name: String::new(),
-            data: Vec::new(),
+            data: Pcm::default(),
             volume: 64,
             finetune: 0,
             panning: 128,
@@ -501,7 +631,7 @@ pub enum EnvelopeFlag {
     Loop = 4,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Envelope {
     /// Up to 12 points: (tick, value). Values are 0..=64.
     pub points: Vec<(u16, u16)>,
@@ -509,18 +639,6 @@ pub struct Envelope {
     pub loop_start: u8,
     pub loop_end: u8,
     pub flags: u8,
-}
-
-impl Default for Envelope {
-    fn default() -> Self {
-        Envelope {
-            points: Vec::new(),
-            sustain: 0,
-            loop_start: 0,
-            loop_end: 0,
-            flags: 0,
-        }
-    }
 }
 
 impl Envelope {
@@ -558,7 +676,7 @@ impl Envelope {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Vibrato {
     /// 0 = sine, 1 = square, 2 = ramp up, 3 = ramp down.
     pub kind: u8,
@@ -567,13 +685,55 @@ pub struct Vibrato {
     pub rate: u8,
 }
 
-impl Default for Vibrato {
+/// Voice-level **Loom3** diode-ladder acid bass patch (`.loomtrak` only).
+/// Stored as a `SoundModel::Acid` layer recipe in `Sample::generator`; XM/MOD
+/// exports fall back to the rendered sample PCM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcidPatch {
+    /// 0 = Sawtooth, 1 = Hollow Square.
+    pub waveform: u8,
+    /// Semitone tuning offset (-24..=24).
+    pub tuning: i8,
+    /// Base filter cutoff (0..=100).
+    pub cutoff: u8,
+    /// Diode-ladder filter resonance (0..=100).
+    pub resonance: u8,
+    /// Filter envelope modulation depth (0..=100).
+    pub env_mod: u8,
+    /// Filter envelope decay time (0..=100).
+    pub decay: u8,
+    /// Non-linear accent depth (0..=100).
+    pub accent: u8,
+    /// Soft asymmetric overdrive amount (0..=100).
+    pub drive: u8,
+}
+
+impl Default for AcidPatch {
     fn default() -> Self {
-        Vibrato {
-            kind: 0,
-            sweep: 0,
-            depth: 0,
-            rate: 0,
+        Self {
+            waveform: 0,
+            tuning: 0,
+            cutoff: 32,
+            resonance: 68,
+            env_mod: 65,
+            decay: 38,
+            accent: 65,
+            drive: 25,
+        }
+    }
+}
+
+impl AcidPatch {
+    pub fn clamped(self) -> Self {
+        Self {
+            waveform: self.waveform.min(1),
+            tuning: self.tuning.clamp(-24, 24),
+            cutoff: self.cutoff.min(100),
+            resonance: self.resonance.min(100),
+            env_mod: self.env_mod.min(100),
+            decay: self.decay.min(100),
+            accent: self.accent.min(100),
+            drive: self.drive.min(100),
         }
     }
 }
@@ -1021,6 +1181,101 @@ impl GridDevice {
     }
 }
 
+/// Retro Send/Master FX bus settings stored in `.loomtrak` projects (`MFX1`).
+///
+/// Runs right before the master lookahead limiter so live playback, previews,
+/// and offline WAV export sound identical. Disabled by default so existing
+/// modules remain bit-exact.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MasterFx {
+    pub enabled: bool,
+    // Drive / Bitcrush
+    pub drive_on: bool,
+    /// Asymmetric soft saturation drive (0..=100).
+    pub drive: u8,
+    /// Bit depth quantization (4..=16; 16 = clean).
+    pub bits: u8,
+    /// Sample-rate hold factor (1..=16; 1 = clean).
+    pub crush: u8,
+    /// Post-drive low-pass warmth (0..=100; 100 = bright/open).
+    pub drive_tone: u8,
+    // Stereo Ping-Pong Delay
+    pub delay_on: bool,
+    /// Tempo-sync delay time to module BPM when true.
+    pub delay_sync: bool,
+    /// Beat division index when synced: 0=1/16, 1=1/8D, 2=1/8, 3=1/4, 4=3/8, 5=1/2.
+    pub delay_div: u8,
+    /// Free delay time in milliseconds (40..=1500) when not synced.
+    pub delay_ms: u16,
+    /// Ping-pong feedback (0..=92%).
+    pub delay_fb: u8,
+    /// Tape-style HF damping on feedback loop (0..=100; 100 = bright).
+    pub delay_tone: u8,
+    /// Delay wet mix (0..=100%).
+    pub delay_mix: u8,
+    // Stereo Reverb
+    pub reverb_on: bool,
+    /// Room/hall decay size (0..=100%).
+    pub reverb_size: u8,
+    /// High-frequency absorption damping (0..=100%).
+    pub reverb_damp: u8,
+    /// Pre-delay in milliseconds (0..=80).
+    pub reverb_predelay: u8,
+    /// Reverb wet mix (0..=100%).
+    pub reverb_mix: u8,
+}
+
+impl Default for MasterFx {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            drive_on: false,
+            drive: 25,
+            bits: 16,
+            crush: 1,
+            drive_tone: 82,
+            delay_on: true,
+            delay_sync: true,
+            delay_div: 2, // 1/8
+            delay_ms: 320,
+            delay_fb: 38,
+            delay_tone: 60,
+            delay_mix: 22,
+            reverb_on: true,
+            reverb_size: 58,
+            reverb_damp: 45,
+            reverb_predelay: 14,
+            reverb_mix: 24,
+        }
+    }
+}
+
+impl MasterFx {
+    /// Return a copy with every field clamped to its safe DSP range.
+    pub fn clamped(&self) -> Self {
+        Self {
+            enabled: self.enabled,
+            drive_on: self.drive_on,
+            drive: self.drive.min(100),
+            bits: self.bits.clamp(4, 16),
+            crush: self.crush.clamp(1, 16),
+            drive_tone: self.drive_tone.min(100),
+            delay_on: self.delay_on,
+            delay_sync: self.delay_sync,
+            delay_div: self.delay_div.min(5),
+            delay_ms: self.delay_ms.clamp(40, 1500),
+            delay_fb: self.delay_fb.min(92),
+            delay_tone: self.delay_tone.min(100),
+            delay_mix: self.delay_mix.min(100),
+            reverb_on: self.reverb_on,
+            reverb_size: self.reverb_size.min(100),
+            reverb_damp: self.reverb_damp.min(100),
+            reverb_predelay: self.reverb_predelay.min(80),
+            reverb_mix: self.reverb_mix.min(100),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: String,
@@ -1048,6 +1303,8 @@ pub struct Module {
     pub instrument_groups: Vec<InstrumentGroup>,
     /// Non-destructive GRID step-sequencer instruments (`.loomtrak` only).
     pub grids: Vec<GridDevice>,
+    /// Retro Send/Master FX bus (Drive/Crush + Ping-Pong Delay + Stereo Reverb).
+    pub master_fx: MasterFx,
     pub path: Option<PathBuf>,
     pub modified: bool,
 }
@@ -1081,6 +1338,7 @@ impl Module {
             channel_groups: Vec::new(),
             instrument_groups: Vec::new(),
             grids: Vec::new(),
+            master_fx: MasterFx::default(),
             path: None,
             modified: false,
         }
@@ -1957,9 +2215,13 @@ impl Module {
                 if s.data.len() > MAX_SAMPLE_FRAMES {
                     s.data.truncate(MAX_SAMPLE_FRAMES);
                 }
-                for v in &mut s.data {
-                    if !v.is_finite() {
-                        *v = 0.0;
+                // Only copy-on-write a freshly loaded buffer when it actually
+                // contains a non-finite sample.
+                if s.data.iter().any(|v| !v.is_finite()) {
+                    for v in &mut s.data {
+                        if !v.is_finite() {
+                            *v = 0.0;
+                        }
                     }
                 }
                 if s.loop_type != LoopType::None {
@@ -2308,6 +2570,55 @@ mod tests {
         let noop = m.move_instrument_slot(0, 1, Some(0)).unwrap();
         assert!(!noop.changed);
         assert_eq!(m.instruments[0].name, "A");
+    }
+
+    fn pcm_module() -> Module {
+        let mut m = Module::new(1);
+        m.instruments[0] = Instrument {
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: "tone".into(),
+                data: vec![0.25; 1024].into(),
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+        m
+    }
+
+    #[test]
+    fn pcm_is_shared_by_clones_and_copied_only_on_write() {
+        let m = pcm_module();
+        let mut copy = m.clone();
+        let (a, b) = (
+            &m.instruments[0].samples[0].data,
+            &copy.instruments[0].samples[0].data,
+        );
+        assert!(a.ptr_eq(b), "module clones must share sample buffers");
+        assert!(a.is_shared());
+        assert_eq!(a, b);
+        // Reads never copy.
+        let peak = copy.instruments[0].samples[0]
+            .data
+            .iter()
+            .fold(0.0f32, |p, v| p.max(v.abs()));
+        assert_eq!(peak, 0.25);
+        assert!(a.ptr_eq(&copy.instruments[0].samples[0].data));
+        // The first write through one holder detaches only that holder.
+        let sample = &mut copy.instruments[0].samples[0];
+        sample.data[0] = -1.0;
+        sample.data.reverse();
+        assert!(!a.ptr_eq(&copy.instruments[0].samples[0].data));
+        assert!(!a.is_shared());
+        assert_eq!(a[0], 0.25, "the snapshot keeps the audio it was taken with");
+        assert_eq!(copy.instruments[0].samples[0].data[0], 0.25);
+        assert_eq!(copy.instruments[0].samples[0].data[1023], -1.0);
+        assert_ne!(a, &copy.instruments[0].samples[0].data);
+        // Whole-buffer replacement and truncation also leave others untouched.
+        copy.instruments[0].samples[0].data.truncate(10);
+        assert_eq!(copy.instruments[0].samples[0].data.len(), 10);
+        assert_eq!(a.len(), 1024);
+        assert_eq!(a.heap_bytes(), 1024 * 4);
     }
 
     #[test]

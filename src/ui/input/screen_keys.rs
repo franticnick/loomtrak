@@ -404,6 +404,43 @@ impl App {
             }
             return;
         }
+        let acid_active = {
+            let eng = self.lock();
+            self.grid_acid_view_active(&eng.module)
+        };
+        if acid_active {
+            match key {
+                Key::Left => {
+                    self.grid_row = if self.grid_row == 0 {
+                        crate::grid::GRID_STEPS - 1
+                    } else {
+                        self.grid_row - 1
+                    };
+                }
+                Key::Right => {
+                    self.grid_row = (self.grid_row + 1) % crate::grid::GRID_STEPS;
+                }
+                Key::Up => self.grid_acid_step_note(self.grid_row, if shift { 12 } else { 1 }),
+                Key::Down => self.grid_acid_step_note(self.grid_row, if shift { -12 } else { -1 }),
+                Key::Enter if shift => self.open_grid_fx_assist(),
+                Key::Enter => self.grid_acid_cycle_gate(self.grid_row),
+                Key::Delete | Key::Backspace => self.grid_acid_set_gate_off(self.grid_row),
+                Key::A if shift => self.grid_acid_toggle_accent(self.grid_row),
+                Key::S if shift => self.grid_acid_toggle_slide(self.grid_row),
+                Key::PageUp => self.grid_page_step(-1),
+                Key::PageDown => self.grid_page_step(1),
+                Key::Tab => self.grid_cycle_grid(if shift { -1 } else { 1 }),
+                _ => {
+                    if let Some(semi) = piano_key_semitone(key) {
+                        let raw = 1 + self.octave as i32 * 12 + semi;
+                        if raw <= 96 {
+                            self.grid_acid_set_note(self.grid_row, raw as u8, true);
+                        }
+                    }
+                }
+            }
+            return;
+        }
         // Root-note latch: the next piano key sets the selected column's
         // default note; [ ] change the octave; Esc cancels globally.
         if self.grid_note_latch {
@@ -479,6 +516,8 @@ impl App {
                 let (col, row) = (self.grid_col, self.grid_row);
                 self.grid_toggle_step(col, row);
             }
+            Key::A if shift => self.grid_toggle_selected_accent(),
+            Key::S if shift => self.grid_toggle_selected_slide(),
             Key::Minus | Key::NumPadMinus => self.grid_adjust_velocity(-1),
             Key::Equal | Key::NumPadPlus => self.grid_adjust_velocity(1),
             Key::LeftBracket => {
@@ -500,5 +539,4 @@ impl App {
             _ => {}
         }
     }
-
 }

@@ -3,6 +3,30 @@
 use super::*;
 use crate::ui::input::file_scroll_into_view;
 
+/// Short summary of the song data that only `.loomtrak` projects store and an
+/// XM/MOD export drops (arranger lanes, GRID instruments, groups, Sound
+/// Lab/SID recipes), or `None` when an XM save would keep everything.
+pub(super) fn project_only_data_note(module: &Module) -> Option<String> {
+    let mut notes: Vec<&'static str> = Vec::new();
+    if module.has_arranger_overrides() {
+        notes.push("arranger flattened");
+    }
+    if !module.grids.is_empty() {
+        notes.push("GRID defs");
+    }
+    if !module.channel_groups.is_empty() || !module.instrument_groups.is_empty() {
+        notes.push("groups");
+    }
+    let has_recipes = module
+        .instruments
+        .iter()
+        .any(|i| i.sid.is_some() || i.samples.iter().any(|s| s.generator.is_some()));
+    if has_recipes {
+        notes.push("Sound Lab/SID baked");
+    }
+    (!notes.is_empty()).then(|| notes.join(", "))
+}
+
 impl App {
     pub fn module_display_name(&self) -> String {
         let __engine_arc = Arc::clone(&self.engine);
@@ -96,12 +120,16 @@ impl App {
                     | FileMode::ExportPatternWav
                     | FileMode::ExportMod
             ),
+            location: dir.display().to_string(),
+            location_cursor: 0,
+            location_focus: false,
             error: None,
             marked: Vec::new(),
             anchor: 0,
             group_import: false,
             import_as_new: false,
         };
+        state.location_cursor = state.location_char_len();
         Self::refresh_file_entries(&mut state);
         self.dialog = Some(Dialog::File(state));
     }
@@ -299,6 +327,206 @@ impl App {
         }
     }
 
+    /// Start editing the typed path (Ctrl+L or clicking the DIR line).
+    pub fn file_focus_location(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            let dir = state.dir.display().to_string();
+            state.location_set(dir);
+            state.location_focus = true;
+            state.filename_focus = false;
+            state.error = None;
+        }
+    }
+
+    /// Go to the typed path: a directory becomes the current folder; a file
+    /// is selected (Open/Import) or pre-fills the file name (Save/Export).
+    pub fn file_submit_location(&mut self) {
+        let Some(Dialog::File(state)) = self.dialog.as_ref() else {
+            return;
+        };
+        let raw = state.location.trim().to_string();
+        let base = state.dir.clone();
+        let mode = state.mode;
+        let filename_mode = matches!(
+            mode,
+            FileMode::SaveModule
+                | FileMode::SaveProject
+                | FileMode::ExportWav
+                | FileMode::ExportPatternWav
+                | FileMode::ExportMod
+        );
+        if raw.is_empty() {
+            if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                state.location_focus = false;
+            }
+            return;
+        }
+        let expanded = if let Some(rest) = raw.strip_prefix("~/") {
+            std::env::var_os("HOME")
+                .map(|home| PathBuf::from(home).join(rest))
+                .unwrap_or_else(|| PathBuf::from(&raw))
+        } else if raw == "~" {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(&raw))
+        } else {
+            PathBuf::from(&raw)
+        };
+        let path = if expanded.is_absolute() {
+            expanded
+        } else {
+            base.join(expanded)
+        };
+        if path.is_dir() {
+            self.file_enter_dir(path);
+            if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                state.location_focus = false;
+                state.location_set(state.dir.display().to_string());
+                state.error = None;
+            }
+            return;
+        }
+        if path.is_file() {
+            let parent = path.parent().map(Path::to_path_buf).unwrap_or(base);
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.file_enter_dir(parent);
+            if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                state.location_focus = false;
+                state.error = None;
+                let idx = state
+                    .entries
+                    .iter()
+                    .position(|e| !e.is_dir && e.name == name)
+                    .unwrap_or(0);
+                state.selected = idx;
+                state.location_set(state.dir.display().to_string());
+                if filename_mode || !state.entries.iter().any(|e| !e.is_dir && e.name == name) {
+                    state.set_filename(name);
+                    state.filename_focus = filename_mode;
+                }
+                state.filename_focus = filename_mode && state.filename_focus;
+                file_scroll_into_view(state);
+            }
+            return;
+        }
+        // A file name in an existing folder: Save/Export can use it.
+        let parent = path.parent().map(Path::to_path_buf);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if filename_mode && !name.is_empty() && parent.as_ref().is_some_and(|p| p.is_dir()) {
+            self.file_enter_dir(parent.unwrap());
+            if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                state.location_focus = false;
+                state.set_filename(name);
+                state.filename_focus = true;
+                state.error = None;
+                state.location_set(state.dir.display().to_string());
+            }
+            return;
+        }
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.error = Some(format!("Not found: {}", path.display()));
+        }
+    }
+
+    /// Keyboard/mouse path editing controls for the location field.
+    pub fn file_location_move(&mut self, delta: i32) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.location_move_cursor(delta);
+        }
+    }
+
+    pub fn file_location_home(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.location_cursor = 0;
+        }
+    }
+
+    pub fn file_location_end(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.location_cursor = state.location_char_len();
+        }
+    }
+
+    pub fn file_location_backspace(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.location_backspace();
+            state.error = None;
+        }
+    }
+
+    pub fn file_location_delete(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.location_delete();
+            state.error = None;
+        }
+    }
+
+    pub fn file_location_cancel(&mut self) {
+        if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.location_focus = false;
+            state.error = None;
+            let dir = state.dir.display().to_string();
+            state.location_set(dir);
+        }
+    }
+
+    /// Add the current directory to the bookmarks, or remove it when it is
+    /// already bookmarked (`B` or the panel button).
+    pub fn file_bookmark_toggle(&mut self) {
+        let dir = match self.dialog.as_ref() {
+            Some(Dialog::File(state)) => state.dir.clone(),
+            _ => return,
+        };
+        if let Some(pos) = self.bookmarks.iter().position(|p| p == &dir) {
+            self.bookmarks.remove(pos);
+            self.set_status(format!("Bookmark removed: {}", dir.display()));
+        } else {
+            self.bookmarks.insert(0, dir.clone());
+            self.bookmarks.truncate(FILE_BOOKMARK_ROWS);
+            self.set_status(format!("Bookmarked: {}", dir.display()));
+        }
+        self.save_bookmarks();
+    }
+
+    pub fn file_bookmark_go(&mut self, idx: usize) {
+        let Some(dir) = self.bookmarks.get(idx).cloned() else {
+            return;
+        };
+        if dir.is_dir() {
+            self.file_enter_dir(dir);
+            if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                state.location_focus = false;
+                state.location_set(state.dir.display().to_string());
+                state.error = None;
+            }
+        } else if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+            state.error = Some(format!("Bookmark folder not found: {}", dir.display()));
+        }
+    }
+
+    pub fn file_bookmark_remove(&mut self, idx: usize) {
+        if idx < self.bookmarks.len() {
+            let dir = self.bookmarks.remove(idx);
+            self.set_status(format!("Bookmark removed: {}", dir.display()));
+            self.save_bookmarks();
+        }
+    }
+
+    fn save_bookmarks(&self) {
+        if let Some(path) = &self.settings_path {
+            let bookmarks = self.bookmarks.clone();
+            crate::ui::settings::update(path, |s| {
+                s.bookmarks = bookmarks;
+            });
+        }
+    }
+
     pub fn file_go_parent(&mut self) {
         let parent = match self.dialog.as_ref() {
             Some(Dialog::File(state)) => state.dir.parent().map(|p| p.to_path_buf()),
@@ -320,6 +548,7 @@ impl App {
                 state.filename.clear();
                 state.filename_cursor = 0;
                 state.filename_focus = false;
+                state.location_focus = false;
                 state.selected = 0;
                 state.scroll = 0;
                 state.error = None;
@@ -542,13 +771,24 @@ impl App {
 
     /// Load the previous/next supported module in the current song's folder
     /// (wraps around; asks before discarding unsaved changes).
+    ///
+    /// Navigation continues from the last file that was *attempted*, not the
+    /// last one that loaded: a corrupt or unreadable song is skipped on the
+    /// next step instead of being retried forever.
     pub fn song_step(&mut self, delta: i32) {
-        let Some(path) = self.lock().module.path.clone() else {
+        let current = self.lock().module.path.clone();
+        let Some(base) = self
+            .folder_nav_anchor
+            .clone()
+            .filter(|p| p.is_file())
+            .or(current)
+        else {
             self.set_status("No song file loaded - open a module to browse its folder");
             return;
         };
-        let files = sibling_module_files(&path);
-        let Some(pos) = sibling_module_position(&files, &path) else {
+        let files = sibling_module_files(&base);
+        let Some(pos) = sibling_module_position(&files, &base) else {
+            self.folder_nav_anchor = None;
             self.set_status("Current song file is not in its folder");
             return;
         };
@@ -558,6 +798,7 @@ impl App {
         }
         let n = files.len() as i32;
         let next = (pos as i32 + delta).rem_euclid(n) as usize;
+        self.folder_nav_anchor = Some(files[next].clone());
         let autoplay = {
             let eng = self.lock();
             eng.transport_playing() && !eng.paused
@@ -570,7 +811,23 @@ impl App {
     }
 
     pub(super) fn load_module_from_opts(&mut self, path: &Path, autoplay: bool) {
-        match crate::load_module_with_notes(path) {
+        if self.async_io {
+            self.start_background_module_load(path.to_path_buf(), autoplay);
+            return;
+        }
+        let result = crate::load_module_with_notes(path).map_err(|e| e.to_string());
+        self.apply_module_load(path.to_path_buf(), autoplay, result);
+    }
+
+    /// Install a loaded module (directly, or once a background load finishes).
+    pub(super) fn apply_module_load(
+        &mut self,
+        path: PathBuf,
+        autoplay: bool,
+        result: Result<(Module, Vec<String>), String>,
+    ) {
+        let path = path.as_path();
+        match result {
             Ok((module, import_notes)) => {
                 let name = module.name.clone();
                 let mut resumed = false;
@@ -604,55 +861,15 @@ impl App {
                         self.last_dir = parent.to_path_buf();
                     }
                 }
-                self.undo.clear();
-                self.redo.clear();
-                self.clear_pattern_block();
-                self.pattern_clip = None;
-                self.selected_group = None;
-                self.selected_instrument_group = None;
-                self.instrument_sel = None;
-                self.grid_index = 0;
-                self.grid_row = 0;
-                self.grid_col = 0;
-                self.grid_page = 0;
-                self.grid_col_scroll = 0;
-                self.grid_setup_mode = false;
-                self.grid_target_channel = None;
-                self.grid_note_latch = false;
-                self.grid_sel = None;
-                self.grid_palette_popup = None;
-                self.grid_note_picker = None;
-                self.grid_paint_drag = false;
-                self.grid_paint_last = None;
-                self.grid_paint_before = None;
-                self.drag = DragState::None;
-                self.drag_undo_pushed = false;
-                self.num_edit_undo_pushed = false;
-                self.selected_order = 0;
-                self.order_scroll = 0;
-                self.deck_order_scroll = 0;
-                self.deck_ch_scroll = 0;
-                self.deck_ch_drag = None;
-                self.pattern_edit = None;
-                self.pattern_menu_open = false;
-                self.pattern_menu_hover = None;
-                self.pattern_menu_scroll = 0;
-                self.side_instr_scroll = 0;
-                self.cursor_row = 0;
-                self.cursor_channel = 0;
-                self.cursor_pos = 0;
-                self.scroll_row = 0;
-                self.scroll_channel = 0;
-                self.arr_scroll = 0;
-                self.selected_instrument = 1;
-                self.selected_sample = 0;
-                self.wave_sel = None;
-                self.env_point_sel = None;
-                self.selected_field = None;
-                self.num_edit = None;
+                self.reset_song_edit_state();
                 self.clamp_all();
                 self.refresh_song_folder_nav();
                 self.title_scroll_epoch = Instant::now();
+                // The autosave belonged to the song just left (its unsaved
+                // changes were confirmed away).
+                self.autosave_clear();
+                // Audio files dropped together with this song go into it.
+                let dropped_audio = self.pending_drop_audio.take();
                 if resumed {
                     self.clear_live_record_state();
                     self.follow_playback = true;
@@ -678,15 +895,92 @@ impl App {
                         shown, note_count, folder_suffix
                     ));
                 }
+                if let Some(paths) = dropped_audio {
+                    self.handle_dropped_files(paths);
+                }
             }
             Err(e) => {
+                self.pending_drop_audio = None;
+                let mut lines = wrap_text(&e.to_string(), 62);
+                if self.folder_nav_anchor.is_some() {
+                    lines.push(String::new());
+                    lines.push(
+                        "Ctrl+PgUp/PgDn continue with the previous/next song in the folder.".into(),
+                    );
+                }
                 self.dialog = Some(Dialog::Message {
                     title: "Load failed".into(),
-                    lines: wrap_text(&format!("{e}"), 62),
+                    lines,
                     error: true,
                 });
             }
         }
+    }
+
+    /// Reset every editor state that belongs to the previously loaded song's
+    /// content (cursors, popups, selections, clipboard, undo history). Shared
+    /// by loading a module and starting a new one so the two cannot drift.
+    pub(super) fn reset_song_edit_state(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.clear_pattern_block();
+        self.pattern_clip = None;
+        self.pattern_edit = None;
+        self.pattern_menu_open = false;
+        self.pattern_menu_hover = None;
+        self.pattern_menu_scroll = 0;
+        self.pattern_menu_marks.clear();
+        self.chord_type_menu_open = false;
+        self.chord_type_menu_hover = None;
+        self.selected_group = None;
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
+        self.instrument_drag = None;
+        self.grid_index = 0;
+        self.grid_row = 0;
+        self.grid_col = 0;
+        self.grid_page = 0;
+        self.grid_col_scroll = 0;
+        self.grid_setup_mode = false;
+        self.grid_target_channel = None;
+        self.grid_note_latch = false;
+        self.grid_sel = None;
+        self.grid_clip = None;
+        self.grid_palette_popup = None;
+        self.grid_note_picker = None;
+        self.grid_paint = None;
+        self.grid_paint_note = None;
+        self.grid_paint_drag = false;
+        self.grid_paint_last = None;
+        self.grid_paint_before = None;
+        self.drag = DragState::None;
+        self.drag_undo_pushed = false;
+        self.num_edit_undo_pushed = false;
+        self.map_drag_active = false;
+        self.map_drag_before = None;
+        self.mixer_drag = None;
+        self.scroll_drag = None;
+        self.pat_ch_drag = None;
+        self.fx_drag = None;
+        self.selected_order = 0;
+        self.order_scroll = 0;
+        self.deck_order_scroll = 0;
+        self.deck_ch_scroll = 0;
+        self.deck_ch_drag = None;
+        self.side_instr_scroll = 0;
+        self.cursor_row = 0;
+        self.cursor_channel = 0;
+        self.cursor_pos = 0;
+        self.scroll_row = 0;
+        self.scroll_channel = 0;
+        self.arr_scroll = 0;
+        self.selected_instrument = 1;
+        self.selected_sample = 0;
+        self.wave_sel = None;
+        self.env_point_sel = None;
+        self.selected_field = None;
+        self.num_edit = None;
+        self.folder_nav_anchor = None;
     }
 
     pub fn perform_save(&mut self, path: PathBuf, mode: FileMode) {
@@ -708,10 +1002,7 @@ impl App {
                         }
                         self.refresh_song_folder_nav();
                         self.set_status(format!("Saved project {}", path.display()));
-                        if self.pending_quit_after_save {
-                            self.pending_quit_after_save = false;
-                            self.quit = true;
-                        }
+                        self.finish_close_after_save(false);
                     }
                     Err(e) => {
                         self.pending_quit_after_save = false;
@@ -726,35 +1017,16 @@ impl App {
             FileMode::SaveModule => {
                 let (module, lossy_note) = {
                     let eng = self.lock();
-                    let m = &eng.module;
-                    let mut notes: Vec<&'static str> = Vec::new();
-                    if m.has_arranger_overrides() {
-                        notes.push("arranger flattened");
-                    }
-                    if !m.grids.is_empty() {
-                        notes.push("GRID defs");
-                    }
-                    if !m.channel_groups.is_empty() || !m.instrument_groups.is_empty() {
-                        notes.push("groups");
-                    }
-                    let has_recipes = m.instruments.iter().any(|i| {
-                        i.sid.is_some() || i.samples.iter().any(|s| s.generator.is_some())
-                    });
-                    if has_recipes {
-                        notes.push("Sound Lab/SID baked");
-                    }
-                    let note = if notes.is_empty() {
-                        None
-                    } else {
-                        Some(notes.join(", "))
-                    };
-                    (m.clone(), note)
+                    (eng.module.clone(), project_only_data_note(&eng.module))
                 };
                 let result = save_module(&path, &module);
                 if result.is_ok() {
                     let mut eng = self.lock();
                     eng.module.path = Some(path.clone());
-                    eng.module.modified = false;
+                    // GRID, groups, arranger lanes and Sound Lab/SID recipes
+                    // exist only in .loomtrak projects: after a lossy XM save
+                    // the song still has content that no file holds.
+                    eng.module.modified = lossy_note.is_some();
                 }
                 match result {
                     Ok(()) => {
@@ -764,7 +1036,13 @@ impl App {
                             }
                         }
                         self.refresh_song_folder_nav();
-                        if let Some(note) = lossy_note {
+                        // Saved in full: no autosave needed any more. A lossy
+                        // XM save leaves project-only data unsaved, so its
+                        // autosave stays until a project save.
+                        if lossy_note.is_none() {
+                            self.autosave_clear();
+                        }
+                        if let Some(note) = lossy_note.as_deref() {
                             self.set_status(format!(
                                 "Saved {} ({note}; Ctrl+Shift+S for lossless .loomtrak)",
                                 path.display()
@@ -772,10 +1050,7 @@ impl App {
                         } else {
                             self.set_status(format!("Saved {}", path.display()));
                         }
-                        if self.pending_quit_after_save {
-                            self.pending_quit_after_save = false;
-                            self.quit = true;
-                        }
+                        self.finish_close_after_save(lossy_note.is_some());
                     }
                     Err(e) => {
                         self.pending_quit_after_save = false;
@@ -873,6 +1148,29 @@ impl App {
         }
     }
 
+    /// After a save requested by the unsaved-close prompt: exit once the song
+    /// is fully stored. A lossy XM save leaves `.loomtrak`-only song data
+    /// unsaved, so offer the lossless project save instead of exiting silently
+    /// (Esc in that dialog keeps LoomTrak open).
+    fn finish_close_after_save(&mut self, lossy: bool) {
+        if !self.pending_quit_after_save {
+            return;
+        }
+        if !lossy {
+            self.pending_quit_after_save = false;
+            self.quit = true;
+            return;
+        }
+        self.open_file_browser(FileMode::SaveProject);
+        let note = {
+            let eng = self.lock();
+            project_only_data_note(&eng.module).unwrap_or_else(|| "some song data".to_string())
+        };
+        self.set_status(format!(
+            "XM saved; {note} exist only in .loomtrak projects - save the project to keep them (Esc keeps LoomTrak open)"
+        ));
+    }
+
     /// Handle the OS window close button. Returns `true` when the window must
     /// stay alive (the unsaved-changes prompt or a pending save dialog is
     /// active); returns `false` when the app is allowed to exit.
@@ -906,8 +1204,11 @@ impl App {
         self.dialog = None;
         self.pending_quit_after_save = true;
         self.quick_save();
-        if matches!(self.dialog, Some(Dialog::File(_))) {
-            self.set_status("Choose a file name to save and close");
+        if let Some(Dialog::File(state)) = self.dialog.as_ref() {
+            // A follow-up project save (after a lossy XM) explains itself.
+            if state.mode != FileMode::SaveProject {
+                self.set_status("Choose a file name to save and close");
+            }
             return;
         }
         if matches!(self.dialog, Some(Dialog::Message { .. })) {
@@ -918,7 +1219,9 @@ impl App {
             self.pending_quit_after_save = false;
             self.quit = true;
         } else {
-            self.pending_quit_after_save = false;
+            // quick_save wrote a lossy XM: the remaining unsaved content is
+            // project-only data, which needs a .loomtrak project.
+            self.finish_close_after_save(true);
         }
     }
 
@@ -967,41 +1270,12 @@ impl App {
             eng.stop();
             eng.set_module(module);
         }
-        self.undo.clear();
-        self.redo.clear();
-        self.clear_pattern_block();
-        self.pattern_clip = None;
-        self.selected_group = None;
-        self.selected_instrument_group = None;
-        self.instrument_sel = None;
-        self.grid_index = 0;
-        self.grid_row = 0;
-        self.grid_col = 0;
-        self.grid_page = 0;
-        self.grid_col_scroll = 0;
-        self.grid_setup_mode = false;
-        self.grid_target_channel = None;
-        self.grid_note_latch = false;
-        self.selected_order = 0;
-        self.order_scroll = 0;
-        self.deck_order_scroll = 0;
-        self.deck_ch_scroll = 0;
-        self.deck_ch_drag = None;
-        self.side_instr_scroll = 0;
-        self.cursor_row = 0;
-        self.cursor_channel = 0;
-        self.cursor_pos = 0;
-        self.scroll_row = 0;
-        self.scroll_channel = 0;
-        self.arr_scroll = 0;
-        self.selected_instrument = 1;
-        self.selected_sample = 0;
-        self.wave_sel = None;
-        self.env_point_sel = None;
+        self.reset_song_edit_state();
         self.screen = Screen::Pattern;
         self.song_folder_nav = None;
         self.title_scroll_epoch = Instant::now();
         self.import_notes.clear();
+        self.autosave_clear();
         self.set_status("New empty 4-channel module");
     }
 

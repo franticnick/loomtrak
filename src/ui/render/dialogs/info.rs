@@ -2,9 +2,14 @@
 
 use super::*;
 
-pub(in crate::ui::render) fn draw_audio_monitor_modal(f: &mut Frame, eng: &Engine, spots: &mut Vec<Hotspot>) {
+pub(in crate::ui::render) fn draw_audio_monitor_modal(
+    f: &mut Frame,
+    app: &App,
+    eng: &Engine,
+    spots: &mut Vec<Hotspot>,
+) {
     let w = 600;
-    let h = 300;
+    let h = 372;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
     modal_frame(f, spots, x, y, w, h, "AUDIO MONITOR & LIMITER");
@@ -159,6 +164,104 @@ pub(in crate::ui::render) fn draw_audio_monitor_modal(f: &mut Frame, eng: &Engin
     spot(spots, x + 208, y + 196, 124, 16, Action::AudioResetCounters);
     f.text(x + 342, y + 200, "explicit - no auto-gain", 0x557799);
 
+    // ---- Output device --------------------------------------------------
+    f.text(x + 14, y + 226, "OUTPUT", LBLUE);
+    f.hline(x + 70, y + 230, w - 84, PANEL_LINE_DIM);
+    f.text(x + 14, y + 240, "DEVICE", DGRAY);
+    f.text_lim(
+        x + 100,
+        y + 240,
+        &app.audio_label,
+        if app.audio.is_live() { LGREEN } else { LRED },
+        46,
+    );
+    f.button(
+        x + w - 124,
+        y + 234,
+        110,
+        16,
+        "DEVICE [D]",
+        WHITE,
+        0x000044,
+        false,
+    );
+    spot(
+        spots,
+        x + w - 124,
+        y + 234,
+        110,
+        16,
+        Action::OpenAudioDevices,
+    );
+
+    // ---- Output buffer --------------------------------------------------
+    f.text(x + 14, y + 261, "BUFFER", DGRAY);
+    let pref = app.audio.buffer_preference();
+    for (i, opt) in crate::audio::BUFFER_OPTIONS.iter().enumerate() {
+        let bx = x + 100 + i as i32 * 48;
+        let label = match opt {
+            Some(frames) => format!("{frames}"),
+            None => "AUTO".to_string(),
+        };
+        f.button(bx, y + 256, 44, 16, &label, WHITE, 0x000044, pref == *opt);
+        spot(
+            spots,
+            bx,
+            y + 256,
+            44,
+            16,
+            Action::AudioSetBuffer(opt.unwrap_or(0)),
+        );
+    }
+    let running = match app.audio.effective_buffer() {
+        Some(frames) => format!("now {frames} frames"),
+        None if app.audio.is_live() => "now device default".to_string(),
+        None => "no stream".to_string(),
+    };
+    f.text_lim(x + 348, y + 261, &running, DGRAY, 30);
+
+    // Live-recorded MIDI notes are moved back by the output latency plus
+    // this offset, so notes played by ear land where they were heard.
+    f.text(x + 14, y + 277, "REC OFFSET", DGRAY);
+    f.button(x + 100, y + 272, 40, 16, "-5", WHITE, 0x000044, false);
+    spot(
+        spots,
+        x + 100,
+        y + 272,
+        40,
+        16,
+        Action::AudioRecordOffset(-5),
+    );
+    f.button(x + 144, y + 272, 40, 16, "+5", WHITE, 0x000044, false);
+    spot(
+        spots,
+        x + 144,
+        y + 272,
+        40,
+        16,
+        Action::AudioRecordOffset(5),
+    );
+    f.button(x + 188, y + 272, 44, 16, "0", WHITE, 0x000044, false);
+    spot(
+        spots,
+        x + 188,
+        y + 272,
+        44,
+        16,
+        Action::AudioRecordOffsetReset,
+    );
+    f.text_lim(
+        x + 240,
+        y + 277,
+        &app.midi_record_offset_label(),
+        if app.midi_record_offset_ms == 0 {
+            DGRAY
+        } else {
+            LGRAY
+        },
+        44,
+    );
+
     // ---- Advice + notes -------------------------------------------------
     let (warning, warn_col) = if eng.hard_clip_frames > 0 {
         (
@@ -183,28 +286,29 @@ pub(in crate::ui::render) fn draw_audio_monitor_modal(f: &mut Frame, eng: &Engin
     } else {
         ("Headroom looks healthy - no clipping detected.", LGREEN)
     };
-    f.text_lim(x + 14, y + 224, warning, warn_col, 71);
+    f.text_lim(x + 14, y + 298, warning, warn_col, 71);
 
     f.text_lim(
         x + 14,
-        y + 244,
+        y + 318,
         "DSP: engine render / buffer. PEAK: held pre-limiter, 8x/s refresh.",
         0x557799,
         71,
     );
     f.text_lim(
         x + 14,
-        y + 254,
+        y + 328,
         "L: limiter-limited frames. C: hard-clipped frames when limiter is OFF.",
         0x557799,
         71,
     );
 
-    f.text(
+    f.text_lim(
         x + 14,
-        y + 276,
-        "L toggle  Left/Right ceiling  M mstr -5%  R reset",
+        y + 350,
+        "L lim  <> ceil  M mstr  R reset  D dev  B buf  -/+ offset",
         0x446688,
+        ((w - 14 - 92) / 8) as usize,
     );
     f.button(
         x + w - 88,
@@ -472,7 +576,167 @@ pub(in crate::ui::render) fn draw_import_notes_modal(
     );
 }
 
-pub(in crate::ui::render) fn draw_song_list_modal(f: &mut Frame, state: &SongListState, spots: &mut Vec<Hotspot>) {
+/// Rows of the output device picker.
+const AUDIO_DEVICES_VISIBLE: usize = 8;
+const AUDIO_DEVICE_ROW_H: i32 = 14;
+
+pub(in crate::ui::render) fn draw_audio_devices_modal(
+    f: &mut Frame,
+    app: &App,
+    state: &AudioDevicesState,
+    spots: &mut Vec<Hotspot>,
+) {
+    let w = 540;
+    let list_h = AUDIO_DEVICES_VISIBLE as i32 * AUDIO_DEVICE_ROW_H;
+    let h = 42 + list_h + 64;
+    let x = (SCREEN_W as i32 - w) / 2;
+    let y = (SCREEN_H as i32 - h) / 2;
+    modal_frame(f, spots, x, y, w, h, "AUDIO OUTPUT DEVICE");
+
+    // What is running now: device, rate, channels, format and buffer.
+    let status = match app.audio.info() {
+        Some(info) => {
+            let buffer = info
+                .buffer_frames
+                .map_or_else(String::new, |frames| format!("  {frames} frames"));
+            format!(
+                "{} @ {} Hz  {} ch  {:?}{buffer}",
+                info.device_name, info.sample_rate, info.channels, info.format
+            )
+        }
+        None => app.audio_label.clone(),
+    };
+    f.text_lim(
+        x + 14,
+        y + 22,
+        &status,
+        if app.audio.is_live() { LGREEN } else { YELLOW },
+        ((w - 28) / 8) as usize,
+    );
+
+    // Row 0 is the system default; the others are the host's devices.
+    let rows = state.devices.len() + 1;
+    let lx = x + 14;
+    let ly = y + 40;
+    let lw = w - 28;
+    f.fill(lx, ly, lw, list_h, 0x000008);
+    f.rect(lx, ly, lw, list_h, PANEL_LINE_DIM);
+    let scroll = visible_scroll_offset(state.scroll, state.selected, rows, AUDIO_DEVICES_VISIBLE);
+    let current = app.audio.device();
+    for i in 0..AUDIO_DEVICES_VISIBLE {
+        let idx = scroll + i;
+        if idx >= rows {
+            break;
+        }
+        let ry = ly + 1 + i as i32 * AUDIO_DEVICE_ROW_H;
+        let name = if idx == 0 {
+            "System default"
+        } else {
+            state.devices[idx - 1].name.as_str()
+        };
+        let active = match current {
+            None => idx == 0,
+            Some(name) => idx > 0 && state.devices[idx - 1].name == name,
+        };
+        let selected = state.selected == idx;
+        f.fill(
+            lx + 1,
+            ry,
+            lw - 2,
+            AUDIO_DEVICE_ROW_H - 1,
+            if selected { 0x1B4076 } else { 0x000818 },
+        );
+        if active {
+            f.text(lx + 5, ry + 3, "*", YELLOW);
+        }
+        f.text_lim(
+            lx + 17,
+            ry + 3,
+            name,
+            if selected {
+                YELLOW
+            } else if active {
+                LCYAN
+            } else {
+                LGRAY
+            },
+            ((lw - 24) / 8) as usize,
+        );
+        spot(
+            spots,
+            lx,
+            ry,
+            lw - 2,
+            AUDIO_DEVICE_ROW_H,
+            Action::AudioDeviceSelect(idx),
+        );
+    }
+    if rows > AUDIO_DEVICES_VISIBLE {
+        let track = list_h - 2;
+        let thumb = ((track * AUDIO_DEVICES_VISIBLE as i32) / rows as i32).max(8);
+        let max_scroll = (rows - AUDIO_DEVICES_VISIBLE) as i32;
+        let thumb_y = ly + 1 + (track - thumb) * scroll as i32 / max_scroll;
+        f.fill(lx + lw - 6, thumb_y, 4, thumb, PANEL_LINE);
+    }
+
+    let failed = state.message.starts_with("Could not");
+    f.text_lim(
+        x + 14,
+        ly + list_h + 8,
+        &state.message,
+        if failed { LRED } else { LGRAY },
+        ((w - 28) / 8) as usize,
+    );
+
+    f.text(
+        x + 14,
+        y + h - 22,
+        "Enter use  Up/Down  R rescan  Esc back",
+        0x6688AA,
+    );
+    f.button(
+        x + w - 186,
+        y + h - 28,
+        88,
+        16,
+        "RESCAN",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(
+        spots,
+        x + w - 186,
+        y + h - 28,
+        88,
+        16,
+        Action::AudioDeviceRescan,
+    );
+    f.button(
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        "CLOSE",
+        WHITE,
+        0x000066,
+        false,
+    );
+    spot(
+        spots,
+        x + w - 92,
+        y + h - 28,
+        80,
+        16,
+        Action::AudioDevicesClose,
+    );
+}
+
+pub(in crate::ui::render) fn draw_song_list_modal(
+    f: &mut Frame,
+    state: &SongListState,
+    spots: &mut Vec<Hotspot>,
+) {
     let w = 520;
     let h = 350;
     let x = (SCREEN_W as i32 - w) / 2;
@@ -618,4 +882,3 @@ pub(in crate::ui::render) fn draw_song_list_modal(f: &mut Frame, state: &SongLis
     );
     spot(spots, x + w - 92, y + h - 28, 80, 16, Action::SongListClose);
 }
-

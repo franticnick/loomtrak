@@ -235,6 +235,10 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         let x = PAT_GUTTER + slot as i32 * PAT_CELL_W;
         match lane {
             PatternLane::Channel(ch) => {
+                let grid_badge = crate::grid::grid_index_at_channel(module, ch).map(|gidx| {
+                    let is_acid = crate::grid::grid_is_acid(module, &module.grids[gidx]);
+                    (gidx, is_acid)
+                });
                 if let Some(gi) = module.channel_group_at(ch) {
                     if module.channel_groups.get(gi).is_some_and(|g| !g.collapsed) {
                         let accent = group_accent(gi);
@@ -253,6 +257,16 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                             mix_rgb(accent, BLACK, 0.25),
                         );
                     }
+                } else if let Some((_gidx, is_acid)) = grid_badge {
+                    let accent = if is_acid { 0xFF8833 } else { LCYAN };
+                    f.fill(
+                        x,
+                        PAT_HEADER_Y,
+                        PAT_CELL_W - 2,
+                        PAT_HEADER_H - 1,
+                        mix_rgb(0x00002A, accent, 0.22),
+                    );
+                    f.fill(x, PAT_HEADER_Y, 2, PAT_HEADER_H - 1, accent);
                 }
                 let active = ch == app.cursor_channel;
                 f.text(
@@ -269,15 +283,43 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 } else {
                     module.lane_ref(header_slot, ch)
                 };
+                if let Some((gidx, is_acid)) = grid_badge {
+                    let accent = if is_acid { 0xFF8833 } else { LCYAN };
+                    let bg = if is_acid { 0x331600 } else { 0x062834 };
+                    let tag = if is_acid { "L3" } else { "GR" };
+                    let bx = x + 37;
+                    f.fill(bx, PAT_HEADER_Y, 18, PAT_HEADER_H - 1, bg);
+                    f.rect(bx, PAT_HEADER_Y, 18, PAT_HEADER_H - 1, accent);
+                    f.text(bx + 1, PAT_HEADER_Y + 1, tag, accent);
+                    spot(
+                        spots,
+                        bx,
+                        PAT_HEADER_Y,
+                        18,
+                        PAT_HEADER_H - 1,
+                        Action::GridOpenAt(gidx),
+                    );
+                }
+                let compact_vu = grid_badge.is_some();
                 if !matches!(lane_ref, LaneRef::Primary) {
                     let (label, col) = match lane_ref {
                         LaneRef::Off => ("OFF".to_string(), LRED),
                         LaneRef::Pattern(p) => (format!("P{:02X}", p), YELLOW),
                         LaneRef::Primary => (String::new(), LGRAY),
                     };
-                    f.text(x + 44, PAT_HEADER_Y + 1, &label, col);
+                    f.text(
+                        x + if compact_vu { 56 } else { 44 },
+                        PAT_HEADER_Y + 1,
+                        &label,
+                        col,
+                    );
                 } else if eng.mute.get(ch).copied().unwrap_or(false) {
-                    f.text(x + 44, PAT_HEADER_Y + 1, "MUTE", RED);
+                    f.text(
+                        x + if compact_vu { 57 } else { 44 },
+                        PAT_HEADER_Y + 1,
+                        if compact_vu { "MT" } else { "MUTE" },
+                        RED,
+                    );
                 } else {
                     let level = if eng.playing {
                         eng.vu_l[ch].max(eng.vu_r[ch])
@@ -297,12 +339,16 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                         } else {
                             0x224466
                         };
-                        f.text(
-                            x + 40 + j * 7,
-                            PAT_HEADER_Y + 1,
-                            if on { "█" } else { "░" },
-                            c,
-                        );
+                        if compact_vu {
+                            f.fill(x + 58 + j * 4, PAT_HEADER_Y + 2, 3, PAT_HEADER_H - 4, c);
+                        } else {
+                            f.text(
+                                x + 40 + j * 7,
+                                PAT_HEADER_Y + 1,
+                                if on { "█" } else { "░" },
+                                c,
+                            );
+                        }
                     }
                 }
             }
@@ -346,12 +392,19 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                     if group.collapsed { ">" } else { "v" },
                     arrow_col,
                 );
+                let group_grid =
+                    crate::grid::overlapping_grid(module, group.start, group.count, None).map(
+                        |gidx| {
+                            let is_acid = crate::grid::grid_is_acid(module, &module.grids[gidx]);
+                            (gidx, is_acid)
+                        },
+                    );
                 f.text_lim(
                     x + 12,
                     PAT_HEADER_Y + 1,
                     &group.name,
                     if selected { YELLOW } else { WHITE },
-                    8,
+                    if group_grid.is_some() { 6 } else { 8 },
                 );
                 spot(
                     spots,
@@ -369,6 +422,23 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                     PAT_HEADER_H,
                     Action::GroupToggle(gi),
                 );
+                if let Some((gidx, is_acid)) = group_grid {
+                    let accent = if is_acid { 0xFF8833 } else { LCYAN };
+                    let bg = if is_acid { 0x331600 } else { 0x062834 };
+                    let tag = if is_acid { "L3" } else { "GR" };
+                    let bx = x + PAT_CELL_W - 21;
+                    f.fill(bx, PAT_HEADER_Y, 18, PAT_HEADER_H - 1, bg);
+                    f.rect(bx, PAT_HEADER_Y, 18, PAT_HEADER_H - 1, accent);
+                    f.text(bx + 1, PAT_HEADER_Y + 1, tag, accent);
+                    spot(
+                        spots,
+                        bx,
+                        PAT_HEADER_Y,
+                        18,
+                        PAT_HEADER_H - 1,
+                        Action::GridOpenAt(gidx),
+                    );
+                }
             }
         }
     }

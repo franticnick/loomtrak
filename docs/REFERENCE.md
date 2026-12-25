@@ -610,16 +610,20 @@ plus a pre-filled `starter.xm`. `DIR` defaults to `starter-kit`.
 
 ### Sound Lab (instrument designer)
 
-Open with `Ctrl+Shift+D`, **New** in the F3 LAYERS panel (choosing Synth/Drum/FX/SID),
-double-clicking a generated/SID layer, or **Add Instrument → New Instrument in
-Sound Lab** (`L`). The modal
-is context-aware:
+![Sound Lab with Loom3 rotary-knob faceplate](../assets/screenshots/soundlab.png)
+
+Open with `Ctrl+Shift+D`, **New** in the F3 LAYERS panel (choosing Synth/Drum/FX/SID/LOOM3),
+double-clicking a generated/SID/Loom3 layer, or **Add Instrument → New Instrument in
+Sound Lab** (`L`). All five engines render retro pixel-art **rotary-knob faceplates**
+(vertical drag or mouse wheel on any knob; `Tab` / `Left` / `Right` / `-` / `+` also
+adjust). The modal is context-aware:
 
 - **New instrument (`NEW INSTRUMENT → Ixx`)** on an empty/starter path:
-  engine tabs `SYNTH | DRUM | FX | SID` load an `INIT` draft; the browser
-  shows only presets for the selected tab (Synth 14, Drum 14, FX 12, SID 24;
-  20 visible rows, wheel and scrollbar scroll). Clicking a preset (or `Up`/`Down`
-  within the active bank) selects and immediately previews it. `Enter` /
+  engine tabs `SYNTH | DRUM | FX | SID | LOOM3` load an `INIT` draft; the browser
+  shows only presets for the selected tab (Synth 14, Drum 14, FX 12, SID 24,
+  Loom3 6; 70 total, 20 visible rows, wheel and scrollbar scroll). Clicking a
+  preset (or `Up`/`Down` within the active bank) selects and immediately previews
+  it; Loom3 updates the live preview patch continuously as knobs turn. `Enter` /
   **CREATE INSTRUMENT Ixx** allocates the free slot, selects it and closes the
   dialog (one undo step).
 - **Edit SID (`EDIT Ixx / SID`)**: selecting a live ChipTune/SID instrument and
@@ -814,6 +818,10 @@ headless screenshots/tests.
 
 ![GRID editor screen](../assets/screenshots/grid-editor.png)
 
+![LOOM3 ACID horizontal 16-step sequencer](../assets/screenshots/loom3-acid.png)
+
+![Pattern view with clickable L3 and GR GRID badges](../assets/screenshots/pattern-grid-badges.png)
+
 GRID is a non-destructive step-sequencer view over ordinary pattern channels.
 One GRID instrument maps one column per channel over a contiguous channel span;
 multiple GRID instruments may coexist over non-overlapping spans. Attaching
@@ -824,6 +832,11 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | `GRID CHANNELS` `<`/`>` / `Left`/`Right` (setup) | Choose the target start channel; `AUTO` / `Home` resets to append after the last channel |
 | Click setup group | Create one GRID instrument from that sidebar instrument group at the target start channel (group members become columns; nothing is cleared) |
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/GRID instrument |
+| Click **LOOM3 ACID** (setup) | Create a fresh **Loom3 Classic** instrument (`C-3`, C Minor) + standalone 1-channel GRID opening straight into horizontal 16-step `LOOM3 ACID` view |
+| Click `L3`/`GR` badge in Pattern | Jump directly to `F4 GRID` for that standalone channel or grouped GRID (available on group headers and member channels) |
+| **ACID** / **STEP** toggle (editor) | Switch a Loom3 GRID between horizontal 16-step `LOOM3 ACID` mode (6 live knobs, `NOTE`/`OCT`/`GATE`/`ACC`/`SLD`/`CUT`-`RES` bars, `RAND`/`MUT`/`< >`/`-1`/`+1`/`-O`/`+O`/`CLR`) and vertical column view |
+| **`PLAY L3`** / **`PLAY`** button | Toggle looping preview of just the active GRID page (mirrors `Space` / `F5`), placed right before **`PLAY PAT`** |
+| `Shift+A` / `Shift+S` (Loom3) | Toggle accent (`vol 0x50`) / slide (`vol 0xF1` or `300` when combined with accent) on the active step; unaccented hits use `vol 0x40` and velocity level `7` caps at `0x47` |
 | Click setup grid / **BACK TO GRID** / `Esc` | Return to an existing GRID instrument; setup lists existing GRIDs as clickable tabs |
 | Editor `<`/`>` / `Tab`/`Shift+Tab` | Switch active GRID instrument in channel order (`+ GRID` reopens setup) |
 | Right-click on GRID | Open the floating SOUND PALETTE popup near the pointer (right-click again, `Esc`, or clicking outside closes it) |
@@ -1070,6 +1083,23 @@ auto-gain), or reset both counters. Session settings apply to live playback;
 offline WAV export uses the default limiter ceiling.
 
 ![Audio Monitor & Limiter](../assets/screenshots/audio-monitor.png)
+
+### Master FX Rack (`FX` button on sidebar `MSTR` strip)
+
+![Master FX Rack](../assets/screenshots/master-fx.png)
+
+Retro Send/Master FX bus placed immediately before the lookahead peak limiter
+(zero audio-thread allocations, bypassed by default for bit-exact passthrough,
+persisted in `.loomtrak` trailing chunk `MFX1`, and applied identically to live
+playback, previews, and offline WAV export). Delay and reverb tails ring out
+naturally after stopping.
+
+| Module | Controls |
+|---|---|
+| **Global** | `FX: ON/OFF` bypass, 6 presets (`OFF`, `TAPE WARM`, `DUB ECHO`, `DARK HALL`, `CRUNCH BUS`, `ACID SPACE`), `Space` play/pause, `Esc` close |
+| **Drive / Crush** | `ON/OFF`, `DRIVE` (`0–100%`), `BITS` (`4–16 b`), `CRUSH` (`1–16x` sample-rate hold), `TONE` (`0–100%` LP warmth) |
+| **Ping-Pong Delay** | `ON/OFF`, `SYNC`/`FREE` toggle, `TIME` (`1/16`, `1/8D`, `1/8`, `1/4`, `3/8`, `1/2` or `40–1500 ms`), `FEEDBK` (`0–92%`), `TONE` (HF damping), `MIX` |
+| **Stereo Reverb** | `ON/OFF`, `SIZE` (`0–100%`), `DAMP` (`0–100%`), `PREDLY` (`0–80 ms`), `MIX` (`0–100%`) |
 
 ### Song Arranger / Pattern Matrix (`MATRIX` / `Ctrl+Shift+M`)
 
@@ -1587,7 +1617,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 316 tests: 175 library unit + 141 UI integration
+cargo test                 # 350 tests: 201 library unit + 150 UI integration
 cargo build --release
 ```
 

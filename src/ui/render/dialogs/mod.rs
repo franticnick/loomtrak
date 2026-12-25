@@ -49,16 +49,22 @@ pub(super) fn draw_modal(
         Dialog::StarterLayerPicker(state) => draw_starter_layer_modal(f, app, eng, state, spots),
         Dialog::SongInfo => draw_song_info_modal(f, app, eng, spots),
         Dialog::ImportNotes(state) => draw_import_notes_modal(f, state, spots),
-        Dialog::AudioMonitor => draw_audio_monitor_modal(f, eng, spots),
+        Dialog::AudioMonitor => draw_audio_monitor_modal(f, app, eng, spots),
+        Dialog::AudioDevices(state) => draw_audio_devices_modal(f, app, state, spots),
+        Dialog::MasterFx => master_fx::draw_master_fx_modal(f, app, eng, spots),
     }
 }
-
 
 mod basic;
 mod file_browser;
 mod fx_assist_modal;
 mod info;
+mod master_fx;
 mod sound_lab;
+pub(in crate::ui) use master_fx::{
+    master_fx_knob_at, master_fx_knob_value, set_master_fx_knob_value, MASTER_FX_KNOBS,
+};
+pub(in crate::ui::render) use sound_lab::draw_rotary_knob;
 
 use basic::*;
 use file_browser::*;
@@ -268,7 +274,7 @@ pub(super) fn draw_grid_picker_modal(
 
 pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>) {
     let w = 420;
-    let h = 188;
+    let h = 212;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
     modal_frame(f, spots, x, y, w, h, "NEW LAYER - CHOOSE SOURCE TYPE");
@@ -280,7 +286,7 @@ pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
         "Create a new sound layer inside the selected instrument:",
         LGRAY,
     );
-    let options: [(&str, &str, Action); 4] = [
+    let options: [(&str, &str, Action); 5] = [
         (
             "SYNTH   - oscillator / pitch envelope / filter (1)",
             "1",
@@ -300,6 +306,11 @@ pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
             "SID     - live MOS 6581/8580 ChipTune voice (4)",
             "4",
             Action::NewLayerTypeChoose(3),
+        ),
+        (
+            "LOOM3   - live diode-ladder acid bass voice (5)",
+            "5",
+            Action::NewLayerTypeChoose(4),
         ),
     ];
     let mut by = y + 40;
@@ -961,4 +972,3 @@ pub(super) fn draw_pattern_tools_modal(
         0x88AACC,
     );
 }
-

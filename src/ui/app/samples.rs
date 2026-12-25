@@ -205,41 +205,39 @@ impl App {
             return;
         };
         if let Some(state) = self.num_edit.as_mut() {
-            if state.field == field {
-                if state.pop() {
-                    let text = state.as_string();
-                    let value = if field.is_signed_decimal() || field.is_decimal() {
-                        if text == "-" || text.is_empty() {
-                            0
-                        } else {
-                            text.parse::<i32>().unwrap_or(0)
-                        }
-                    } else if text.is_empty() {
+            if state.field == field && state.pop() {
+                let text = state.as_string();
+                let value = if field.is_signed_decimal() || field.is_decimal() {
+                    if text == "-" || text.is_empty() {
                         0
                     } else {
-                        i32::from_str_radix(&text, 16).unwrap_or(0)
-                    };
-                    let value = if field == NumField::SmpFinetune {
-                        value as u8 as i8 as i32
-                    } else {
-                        value
-                    };
-                    let __engine_arc = Arc::clone(&self.engine);
-                    let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-                    let old = self.num_field_value(&eng, field);
-                    let before = if !self.num_edit_undo_pushed {
-                        Some(eng.module.clone())
-                    } else {
-                        None
-                    };
-                    self.set_num_field(&mut eng, field, value);
-                    let changed = self.num_field_value(&eng, field) != old;
-                    drop(eng);
-                    if changed {
-                        self.num_edit_undo_pushed = true;
-                        if let Some(before) = before {
-                            self.record_module_undo_labeled(before, field.label());
-                        }
+                        text.parse::<i32>().unwrap_or(0)
+                    }
+                } else if text.is_empty() {
+                    0
+                } else {
+                    i32::from_str_radix(&text, 16).unwrap_or(0)
+                };
+                let value = if field == NumField::SmpFinetune {
+                    value as u8 as i8 as i32
+                } else {
+                    value
+                };
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                let old = self.num_field_value(&eng, field);
+                let before = if !self.num_edit_undo_pushed {
+                    Some(eng.module.clone())
+                } else {
+                    None
+                };
+                self.set_num_field(&mut eng, field, value);
+                let changed = self.num_field_value(&eng, field) != old;
+                drop(eng);
+                if changed {
+                    self.num_edit_undo_pushed = true;
+                    if let Some(before) = before {
+                        self.record_module_undo_labeled(before, field.label());
                     }
                 }
             }
@@ -382,7 +380,7 @@ impl App {
                 if let Some((a, b)) = sel {
                     let (a, b) = (a.min(len), b.min(len));
                     if b > a + 1 {
-                        smp.data = smp.data[a..b].to_vec();
+                        smp.data = smp.data[a..b].to_vec().into();
                         let new_len = smp.data.len() as u32;
                         if smp.loop_type != LoopType::None && smp.loop_length > 0 {
                             let ls = smp.loop_start;
@@ -504,7 +502,7 @@ impl App {
         }
     }
 
-    fn decode_audio_import_paths(
+    pub(super) fn decode_audio_import_paths(
         paths: &[PathBuf],
     ) -> (Vec<(PathBuf, String, Sample)>, Vec<String>) {
         let mut loaded = Vec::new();
@@ -725,10 +723,28 @@ impl App {
     /// as new instruments. Each file is decoded and copied into the module as
     /// a normal sample (embedded in the project/XM on save), so the project
     /// stays self-contained.
+    ///
+    /// A dropped song (XM, MOD, S3M, IT, SID or .loomtrak) opens like File >
+    /// Open: unsaved changes prompt first, music keeps playing, and audio
+    /// files dropped in the same gesture are imported into the new song.
     pub fn handle_dropped_files(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }
+        let mut songs: Vec<PathBuf> = Vec::new();
+        let paths: Vec<PathBuf> = paths
+            .into_iter()
+            .filter(|path| {
+                let is_song = path.is_file()
+                    && path
+                        .file_name()
+                        .is_some_and(|name| is_module_filename(&name.to_string_lossy()));
+                if is_song {
+                    songs.push(path.clone());
+                }
+                !is_song
+            })
+            .collect();
         let mut audio_paths: Vec<PathBuf> = Vec::new();
         let mut errors: Vec<String> = Vec::new();
         for path in paths {
@@ -763,6 +779,27 @@ impl App {
                     path.display()
                 ));
             }
+        }
+        if let Some(song) = songs.first().cloned() {
+            for other in &songs[1..] {
+                errors.push(format!(
+                    "{}: drop one song at a time to open it",
+                    other.display()
+                ));
+            }
+            // When unsaved changes prompt first, the audio files stay out of
+            // the request so they cannot land in the song about to be left.
+            let queue_audio = !audio_paths.is_empty() && !self.lock().module.modified;
+            if queue_audio {
+                self.pending_drop_audio = Some(std::mem::take(&mut audio_paths));
+            }
+            let autoplay = {
+                let eng = self.lock();
+                eng.transport_playing() && !eng.paused
+            };
+            self.confirm_or_open_module_opts(song, autoplay);
+            self.show_drop_report(&[], errors);
+            return;
         }
         if audio_paths.is_empty() {
             self.show_drop_report(&[], errors);
@@ -803,11 +840,28 @@ impl App {
         if paths.is_empty() {
             return;
         }
+        if self.async_io {
+            self.start_background_audio_import(paths, group, extra_errors);
+            return;
+        }
+        let (loaded, errors) = Self::decode_audio_import_paths(&paths);
+        self.apply_audio_import(paths, group, extra_errors, loaded, errors);
+    }
+
+    /// Put decoded audio files into new instruments (directly, or once a
+    /// background decode finishes).
+    pub(super) fn apply_audio_import(
+        &mut self,
+        paths: Vec<PathBuf>,
+        group: bool,
+        extra_errors: Vec<String>,
+        loaded: Vec<(PathBuf, String, Sample)>,
+        mut errors: Vec<String>,
+    ) {
         let desired_group = Self::import_group_desired_name(&paths);
         let last_dir = paths
             .last()
             .and_then(|p| p.parent().map(|p| p.to_path_buf()));
-        let (loaded, mut errors) = Self::decode_audio_import_paths(&paths);
         errors.extend(extra_errors);
         if loaded.is_empty() {
             let mut lines = Vec::new();
@@ -1257,7 +1311,7 @@ impl App {
         let ins_idx = (self.selected_instrument - 1) as usize;
         let sample = Sample {
             name: "New Sample".into(),
-            data: vec![0.0; 256],
+            data: vec![0.0; 256].into(),
             volume: 64,
             finetune: 0,
             panning: 128,

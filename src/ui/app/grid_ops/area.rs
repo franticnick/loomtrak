@@ -147,7 +147,8 @@ impl App {
                 if total_cols == 0 {
                     return None;
                 }
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
                 let page_start = page * crate::grid::GRID_STEPS;
@@ -665,14 +666,15 @@ impl App {
         self.clear_live_record_state();
         let info = {
             let eng = self.lock();
-            Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
+            Self::active_grid_index(&eng.module, self.grid_index).map(|grid_idx| {
                 let grid = &eng.module.grids[grid_idx];
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
                 let start = page * crate::grid::GRID_STEPS;
                 let end = (start + crate::grid::GRID_STEPS).min(rows);
-                Some((
+                (
                     pat_idx,
                     pages,
                     page,
@@ -681,7 +683,7 @@ impl App {
                     grid.base_channel,
                     grid.end_channel(),
                     grid.name.clone(),
-                ))
+                )
             })
         };
         let Some((pat_idx, pages, page, start, end, base, end_ch, name)) = info else {

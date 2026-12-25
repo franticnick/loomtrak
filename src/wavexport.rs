@@ -401,7 +401,7 @@ mod tests {
         m.instruments[0] = Instrument {
             sample_map: [0; 96],
             samples: vec![Sample {
-                data: vec![0.2; 200],
+                data: vec![0.2; 200].into(),
                 volume: 64,
                 loop_start: 0,
                 loop_length: 200,
@@ -470,7 +470,7 @@ mod tests {
         m.instruments[0] = Instrument {
             sample_map: [0; 96],
             samples: vec![Sample {
-                data: vec![0.25; 400],
+                data: vec![0.25; 400].into(),
                 volume: 64,
                 loop_start: 0,
                 loop_length: 400,

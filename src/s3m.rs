@@ -79,18 +79,9 @@ pub(crate) fn rd_slice<'a>(d: &'a [u8], off: usize, len: usize, what: &str) -> R
     d.get(off..end).ok_or_else(|| eof(what, off))
 }
 
-/// Decode a fixed-size, NUL-padded DOS name into printable ASCII.
+/// Decode a fixed-size, NUL-padded DOS name (code page 437) to text.
 pub(crate) fn decode_name(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    let mut s = String::new();
-    for &b in &bytes[..end] {
-        if (0x20..=0x7E).contains(&b) {
-            s.push(b as char);
-        } else {
-            s.push(' ');
-        }
-    }
-    s.trim_end().to_string()
+    crate::text::decode_name(bytes, crate::text::NameCharset::Cp437)
 }
 
 // ---------------------------------------------------------------------------
@@ -125,16 +116,7 @@ impl ImportNotes {
 // Shared sample helpers
 // ---------------------------------------------------------------------------
 
-/// Convert a sample's playback rate for the middle C (S3M C2Spd / IT C5Speed)
-/// into an XM relative note and finetune (128 finetune units per semitone).
-/// XM's C-4 with relative note 0 and finetune 0 plays at 8363 Hz.
-pub(crate) fn rate_to_relnote(hz: u32) -> (i8, i8) {
-    let hz = if hz == 0 { 8363 } else { hz };
-    let semis = 12.0 * (hz as f64 / 8363.0).log2();
-    let rel = semis.round();
-    let fine = ((semis - rel) * 128.0).round().clamp(-128.0, 127.0);
-    (rel.clamp(-96.0, 95.0) as i8, fine as i8)
-}
+pub(crate) use crate::model::rate_to_relnote;
 
 /// Average left/right planes of a non-interleaved stereo sample into mono.
 pub(crate) fn mixdown(left: Vec<f32>, right: &[f32]) -> Vec<f32> {
@@ -867,7 +849,7 @@ fn parse_s3m_instrument(
                 *dst = (*dst + decode_sample(chunk)) * 0.5;
             }
         }
-        sample.data = pcm;
+        sample.data = pcm.into();
         if flags & 1 != 0 && loop_end > loop_begin && loop_begin < keep_frames {
             sample.loop_start = loop_begin as u32;
             sample.loop_length = (loop_end.min(keep_frames) - loop_begin) as u32;

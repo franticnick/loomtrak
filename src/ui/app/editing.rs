@@ -173,7 +173,11 @@ impl App {
         self.set_status(format!(
             "Cloned to unique pattern P{:02X}{}",
             new_idx,
-            if detached { " (detached)" } else { " in current order" }
+            if detached {
+                " (detached)"
+            } else {
+                " in current order"
+            }
         ));
     }
 
@@ -1541,7 +1545,36 @@ impl App {
     /// Write a live-recorded note (or chord spread across channels) on the
     /// cursor channel at the playing row.
     pub fn record_live_note(&mut self, note: u8, source: LiveNoteSource) {
-        let Some((pat_idx, row)) = self.playing_position() else {
+        self.record_live_note_at(note, source, None);
+    }
+
+    /// Time by which a recorded note is moved back: the user's record offset
+    /// plus an estimate of the audio output latency, so a note played by ear
+    /// lands on the row that was heard rather than a little late.
+    pub fn midi_record_lead(&self) -> f64 {
+        // Right after a buffer is rendered the playhead is a whole buffer
+        // ahead of what is heard, and a quarter buffer just before the next
+        // one; five eighths of the buffer is the middle of that range.
+        let output = match self.audio.info() {
+            Some(info) => {
+                f64::from(info.buffer_frames.unwrap_or(1024)) * 0.625 / f64::from(info.sample_rate)
+            }
+            None => 0.0,
+        };
+        output + f64::from(self.midi_record_offset_ms) / 1000.0
+    }
+
+    /// Pattern row for something played at `at` (None = now): the playhead
+    /// moved back by the time since then and by the record lead.
+    fn recording_position(&self, at: Option<Instant>) -> Option<(usize, usize)> {
+        let seconds = at.map_or(0.0, |pressed| pressed.elapsed().as_secs_f64());
+        self.lock()
+            .row_seconds_ago(seconds + self.midi_record_lead())
+    }
+
+    /// `record_live_note` for a note the input thread delivered at `at`.
+    pub fn record_live_note_at(&mut self, note: u8, source: LiveNoteSource, at: Option<Instant>) {
+        let Some((pat_idx, row)) = self.recording_position(at) else {
             return;
         };
         let notes = if self.chord_mode {
@@ -1627,11 +1660,17 @@ impl App {
     /// when it was the last held note on its channel range, writes note-offs at
     /// the current release row (unless that row already holds another note).
     pub fn release_live_recorded(&mut self, source: LiveNoteSource) {
+        self.release_live_recorded_at(source, None);
+    }
+
+    /// `release_live_recorded` for a release the input thread delivered at
+    /// `at`.
+    pub fn release_live_recorded_at(&mut self, source: LiveNoteSource, at: Option<Instant>) {
         let Some(pos) = self.live_recorded.iter().position(|n| n.source == source) else {
             return;
         };
         let entry = self.live_recorded.remove(pos);
-        let Some((pat_idx, row)) = self.playing_position() else {
+        let Some((pat_idx, row)) = self.recording_position(at) else {
             return;
         };
         if pat_idx != entry.pattern_idx || row <= entry.row {

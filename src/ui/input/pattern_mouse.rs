@@ -65,6 +65,18 @@ impl App {
                         lanes.get(self.scroll_channel + slot).copied()
                     {
                         if ch < channels {
+                            let slot_x = PAT_GUTTER + slot as i32 * PAT_CELL_W;
+                            let grid_jump = {
+                                let eng = self.lock();
+                                (slot_x + 37..slot_x + 55)
+                                    .contains(&x)
+                                    .then(|| crate::grid::grid_index_at_channel(&eng.module, ch))
+                                    .flatten()
+                            };
+                            if let Some(gidx) = grid_jump {
+                                self.execute_action(Action::GridOpenAt(gidx));
+                                return;
+                            }
                             self.selected_group = None;
                             self.cursor_channel = ch;
                             self.ensure_cursor_visible();
@@ -100,8 +112,7 @@ impl App {
         if clicked {
             // Row-number gutter: click or drag the hexadecimal row labels to
             // select whole lines across every channel.
-            let in_row_gutter = x >= 0
-                && x < PAT_GUTTER
+            let in_row_gutter = (0..PAT_GUTTER).contains(&x)
                 && y >= PAT_ROWS_Y
                 && y < PAT_ROWS_Y + PAT_ROW_H * PAT_VISIBLE_ROWS as i32;
             if in_row_gutter {
@@ -328,5 +339,4 @@ impl App {
             }
         }
     }
-
 }

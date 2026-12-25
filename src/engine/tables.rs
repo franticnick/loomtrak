@@ -147,4 +147,3 @@ pub(super) fn eval_envelope(env: &Envelope, st: &mut EnvEval, key_off: bool) -> 
     }
     value.clamp(0, 64)
 }
-

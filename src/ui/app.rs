@@ -1,6 +1,7 @@
 //! Application state, editing operations, file workflows and action dispatch.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,10 +28,12 @@ use super::visualizer::VisState;
 
 mod actions;
 mod arranger;
+mod autosave;
+mod background;
 mod editing;
 mod files;
 mod fx_assist_ops;
-mod grid_ops;
+pub(super) mod grid_ops;
 mod groups;
 mod instrument_groups;
 mod layers;
@@ -257,8 +260,44 @@ pub enum Action {
     GridCreateGroup(usize),
     /// Create a built-in kit + GRID instrument from `drumsynth::KITS[idx]`.
     GridCreateKit(usize),
+    /// Create a fresh Loom3 Classic instrument + 1-channel acid GRID.
+    GridCreateLoom3Acid,
+    /// Toggle between horizontal `ACID` and vertical `STEP` views.
+    GridToggleAcidView,
+    /// Play/stop preview of only the active GRID page.
+    GridPreviewToggle,
+    /// Toggle Loom3 waveform (`SAW`/`SQUARE`) in acid GRID mode.
+    GridAcidWaveToggle,
+    /// Step Loom3 tuning offset by `delta` semitones in acid GRID mode.
+    GridAcidTuneStep(i32),
+    /// Generate a scale-aware 16-step acid bassline on the active page.
+    GridAcidRand,
+    /// Lightly mutate the active 16-step acid page.
+    GridAcidMutate,
+    /// Rotate the active 16-step acid page left/right by `delta`.
+    GridAcidRotate(isize),
+    /// Transpose lit notes on the active 16-step acid page by `semis`.
+    GridAcidTranspose(i32),
+    /// Clear all 16 steps on the active acid page.
+    GridAcidClearPage,
+    /// Toggle the acid lock lane between `CUT` (`Zxx`) and `RES` (`Yxx`).
+    GridAcidLockModeToggle,
+    /// Toggle accent on acid step `step` (or selected vertical GRID cell).
+    GridAcidToggleAccent(usize),
+    /// Toggle slide on acid step `step` (or selected vertical GRID cell).
+    GridAcidToggleSlide(usize),
+    /// Cycle octave (`-1 / 0 / +1`) on acid step `step`.
+    GridAcidCycleOctave(usize),
+    /// Cycle gate (`HIT / TIE / OFF`) on acid step `step`.
+    GridAcidCycleGate(usize),
+    /// Toggle accent on the selected cell of the vertical GRID view.
+    GridStepToggleAccent,
+    /// Toggle slide on the selected cell of the vertical GRID view.
+    GridStepToggleSlide,
     /// Switch the active GRID instrument to index `idx`.
     GridSelect(usize),
+    /// Jump from Pattern view to `F4 GRID` with GRID instrument `idx` active.
+    GridOpenAt(usize),
     /// Switch to the previous GRID instrument in channel order.
     GridPrev,
     /// Switch to the next GRID instrument in channel order.
@@ -357,6 +396,29 @@ pub enum Action {
     AudioToggleLimiter,
     AudioSetCeiling(usize),
     AudioResetCounters,
+    /// Open the output device picker from the Audio Monitor (D).
+    OpenAudioDevices,
+    /// Open the retro rotary-knob Master FX Rack modal.
+    OpenMasterFx,
+    /// Close the Master FX Rack modal.
+    MasterFxClose,
+    /// Toggle master FX bus enabled/bypassed.
+    MasterFxToggle,
+    /// Toggle one Master FX stage (0=Drive, 1=Delay, 2=Reverb).
+    MasterFxStageToggle(usize),
+    /// Toggle tempo-sync vs free ms on Ping-Pong Delay.
+    MasterFxDelaySyncToggle,
+    /// Apply a built-in Master FX preset by index.
+    MasterFxPreset(usize),
+    /// Switch audio output to a picker row (0 = system default).
+    AudioDeviceSelect(usize),
+    AudioDeviceRescan,
+    AudioDevicesClose,
+    /// Change the MIDI record offset by a number of milliseconds.
+    AudioRecordOffset(i32),
+    AudioRecordOffsetReset,
+    /// Set the output buffer size in frames (0 = automatic).
+    AudioSetBuffer(u32),
     AudioLowerMaster,
     AudioClose,
     SoundLabSelectPreset(usize),
@@ -491,6 +553,14 @@ pub enum Action {
     FileCancel,
     FileFocusFilename,
     FileFocusList,
+    /// Edit the typed path in the file browser (Ctrl+L or click DIR).
+    FileFocusLocation,
+    /// Add/remove the current directory in the file browser bookmarks.
+    FileBookmarkToggle,
+    /// Go to a bookmark directory.
+    FileBookmarkGo(usize),
+    /// Remove one bookmark.
+    FileBookmarkRemove(usize),
     /// Switch a Save/Export file dialog to loading a module/project in place.
     FileSwitchLoad,
     FxAssistSelect(usize),
@@ -607,6 +677,10 @@ pub struct FileState {
     /// Character index (not byte offset) of the text cursor in `filename`.
     pub filename_cursor: usize,
     pub filename_focus: bool,
+    /// Typed path (`Ctrl+L` or clicking the DIR line) being edited.
+    pub location: String,
+    pub location_cursor: usize,
+    pub location_focus: bool,
     pub error: Option<String>,
     /// Import-sample multi-selection flags parallel to `entries`.
     pub marked: Vec<bool>,
@@ -656,6 +730,48 @@ impl FileState {
         self.filename_cursor = cur + 1;
     }
 
+    pub fn location_char_len(&self) -> usize {
+        self.location.chars().count()
+    }
+
+    pub fn location_set(&mut self, value: String) {
+        self.location = value;
+        self.location_cursor = self.location_char_len();
+    }
+
+    pub fn location_move_cursor(&mut self, delta: i32) {
+        let len = self.location_char_len();
+        let cur = self.location_cursor.min(len) as i32;
+        self.location_cursor = (cur + delta).clamp(0, len as i32) as usize;
+    }
+
+    pub fn location_insert(&mut self, c: char) {
+        let mut chars: Vec<char> = self.location.chars().collect();
+        let cur = self.location_cursor.min(chars.len());
+        chars.insert(cur, c);
+        self.location = chars.into_iter().collect();
+        self.location_cursor = cur + 1;
+    }
+
+    pub fn location_backspace(&mut self) {
+        let mut chars: Vec<char> = self.location.chars().collect();
+        let cur = self.location_cursor.min(chars.len());
+        if cur > 0 {
+            chars.remove(cur - 1);
+            self.location = chars.into_iter().collect();
+            self.location_cursor = cur - 1;
+        }
+    }
+
+    pub fn location_delete(&mut self) {
+        let mut chars: Vec<char> = self.location.chars().collect();
+        let cur = self.location_cursor.min(chars.len());
+        if cur < chars.len() {
+            chars.remove(cur);
+            self.location = chars.into_iter().collect();
+        }
+    }
+
     pub fn filename_backspace(&mut self) {
         let mut chars: Vec<char> = self.filename.chars().collect();
         let cur = self.filename_cursor.min(chars.len());
@@ -685,6 +801,21 @@ impl FileState {
     }
 }
 
+/// A module load running on a worker thread.
+pub struct PendingModuleLoad {
+    pub path: PathBuf,
+    pub autoplay: bool,
+    pub rx: Receiver<Result<(Module, Vec<String>), String>>,
+}
+
+/// Multi/single audio file import being decoded on a worker thread.
+pub struct PendingAudioImport {
+    pub paths: Vec<PathBuf>,
+    pub group: bool,
+    pub extra_errors: Vec<String>,
+    pub rx: Receiver<(Vec<(PathBuf, String, Sample)>, Vec<String>)>,
+}
+
 #[derive(Clone, Debug)]
 pub enum ConfirmAction {
     /// Open another module; `autoplay` keeps playback going (folder browsing).
@@ -697,6 +828,8 @@ pub enum ConfirmAction {
         path: PathBuf,
         mode: FileMode,
     },
+    /// Restore the autosave left by a session that did not end cleanly.
+    RecoverAutosave,
 }
 
 #[derive(Clone, Debug)]
@@ -770,6 +903,10 @@ pub enum Dialog {
     /// Live audio diagnostics (DSP load, peak, limiter/clip counters) and
     /// anti-clipping protection settings.
     AudioMonitor,
+    /// Output device picker opened from the Audio Monitor.
+    AudioDevices(AudioDevicesState),
+    /// Retro rotary-knob Master FX Rack modal (Drive/Crush + Delay + Reverb).
+    MasterFx,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -783,6 +920,17 @@ pub struct LanePickerState {
     pub ch: usize,
     pub selected: usize,
     pub scroll: usize,
+}
+
+/// Output device picker (Audio Monitor, `D`). Row 0 of the list is always the
+/// system default; the following rows are the host's other devices.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioDevicesState {
+    pub devices: Vec<crate::audio::OutputDevice>,
+    pub selected: usize,
+    pub scroll: usize,
+    /// Outcome of the last switch attempt, shown under the list.
+    pub message: String,
 }
 
 #[derive(Clone, Debug)]
@@ -1005,8 +1153,10 @@ pub struct PatternSnapshot {
     pub pattern: Pattern,
 }
 
-/// Approximate heap footprint of a full-module undo snapshot. Used only to
-/// bound undo memory for large modules; exact accounting is not needed.
+/// Approximate private heap footprint of a full-module undo snapshot:
+/// everything except sample PCM, which snapshots share with each other and
+/// with the live module (see `App::trim_undo_history`). Used only to bound
+/// undo memory for large modules; exact accounting is not needed.
 pub(crate) fn module_memory_cost(module: &Module) -> usize {
     let mut bytes = std::mem::size_of::<Module>() * 2;
     bytes += module.name.len() + module.tracker.len();
@@ -1019,7 +1169,8 @@ pub(crate) fn module_memory_cost(module: &Module) -> usize {
             .sum::<usize>();
     }
     for pat in &module.patterns {
-        bytes += std::mem::size_of::<Pattern>() + pat.cells.capacity() * std::mem::size_of::<Cell>();
+        bytes +=
+            std::mem::size_of::<Pattern>() + pat.cells.capacity() * std::mem::size_of::<Cell>();
     }
     bytes += module.channel_groups.capacity() * std::mem::size_of::<ChannelGroup>();
     bytes += module.instrument_groups.capacity() * std::mem::size_of::<InstrumentGroup>();
@@ -1033,11 +1184,8 @@ pub(crate) fn module_memory_cost(module: &Module) -> usize {
         bytes += std::mem::size_of::<Instrument>() + ins.name.len();
         bytes += (ins.vol_env.points.capacity() + ins.pan_env.points.capacity())
             * std::mem::size_of::<(u16, u16)>();
-        for smp in &ins.samples {
-            bytes += std::mem::size_of::<Sample>()
-                + smp.name.len()
-                + smp.data.capacity() * std::mem::size_of::<f32>();
-        }
+        bytes += ins.samples.len() * std::mem::size_of::<Sample>();
+        bytes += ins.samples.iter().map(|smp| smp.name.len()).sum::<usize>();
     }
     bytes
 }
@@ -1055,6 +1203,17 @@ impl ModuleSnapshot {
         Self {
             module: Box::new(module),
             bytes,
+        }
+    }
+
+    /// Visit every non-empty sample buffer of the snapshot.
+    fn for_each_pcm(&self, mut f: impl FnMut(&Pcm)) {
+        for ins in &self.module.instruments {
+            for smp in &ins.samples {
+                if !smp.data.is_empty() {
+                    f(&smp.data);
+                }
+            }
         }
     }
 }
@@ -1293,6 +1452,8 @@ pub struct App {
     pub theme: Theme,
     /// When set, theme changes are saved to this per-user preference file.
     pub theme_config_path: Option<PathBuf>,
+    /// Per-user settings file (audio device, window size, last folder...).
+    pub settings_path: Option<PathBuf>,
     /// Top-bar theme dropdown state.
     pub theme_menu_open: bool,
     pub theme_menu_hover: Option<usize>,
@@ -1417,6 +1578,21 @@ pub struct App {
     pub grid_paint_drag: bool,
     pub grid_paint_last: Option<(usize, usize)>,
     pub grid_paint_before: Option<(usize, Pattern)>,
+    /// Optional per-grid override forcing horizontal `ACID` (`true`) or
+    /// vertical `STEP` (`false`) view.
+    pub grid_acid_view_override: Option<(usize, bool)>,
+    /// Acid lock lane mode: `false` = cutoff (`Zxx`), `true` = resonance (`Yxx`).
+    pub grid_acid_lock_mode: bool,
+    /// Active vertical drag on an inline `LOOM3 ACID` rotary knob:
+    /// `(param_idx, start_y, start_val, undo_before)`.
+    pub grid_acid_knob_drag: Option<(usize, i32, i32, Option<Module>)>,
+    /// Active vertical drag on a `LOOM3 ACID` note cell:
+    /// `(step, start_y, start_note, undo_before)`.
+    pub grid_acid_note_drag: Option<(usize, i32, u8, Option<Pattern>)>,
+    /// Active drag across the 16 `CUT`/`RES` lock bars with pre-drag undo snapshot.
+    pub grid_acid_lock_before: Option<(usize, Pattern)>,
+    /// Rolling seed for `RAND` / `MUT` acid line generators.
+    pub grid_acid_seed: u32,
     /// First channel shown in the sidebar mixer panel (page of 10).
     pub ch_page: usize,
 
@@ -1438,6 +1614,10 @@ pub struct App {
     pub deck_ch_drag: Option<i32>,
     pub fx_assist_last_def: Option<usize>,
     pub fx_drag: Option<usize>,
+    /// Active vertical drag on a Loom3 rotary knob: `(control_idx, start_y, start_val)`.
+    pub acid_knob_drag: Option<(usize, i32, i32)>,
+    /// Active vertical drag on a Master FX Rack knob: `(knob_idx, start_y, start_val, undo_before)`.
+    pub master_fx_knob_drag: Option<(usize, i32, i32, Option<Module>)>,
     /// FX Assist audition: auto-preview on changes, active loop state and the
     /// auto-stop deadline for short previews.
     pub fx_assist_auto_preview: bool,
@@ -1513,6 +1693,31 @@ pub struct App {
     pub last_dir: PathBuf,
     pub audio_ok: bool,
     pub audio_label: String,
+    /// Owns the output stream; polled every frame to notice a lost device.
+    pub audio: crate::audio::Audio,
+    /// Signed extra shift applied to live-recorded MIDI notes in
+    /// milliseconds: positive moves them earlier, negative later. The
+    /// output latency is compensated on top of it.
+    pub midi_record_offset_ms: i32,
+    /// Audio files dropped together with a song; imported once it has loaded.
+    pub pending_drop_audio: Option<Vec<PathBuf>>,
+    /// File-browser bookmarks (persisted in the settings file).
+    pub bookmarks: Vec<PathBuf>,
+    /// Decode module loads and audio imports on worker threads (interactive
+    /// runs). Off in tests and headless runs, where results are synchronous.
+    pub async_io: bool,
+    pending_load: Option<PendingModuleLoad>,
+    pending_audio_import: Option<PendingAudioImport>,
+    /// Autosave of unsaved work for crash recovery (`None` in screenshots
+    /// and tests until one is set).
+    pub autosave_path: Option<PathBuf>,
+    /// Edit serial of the module as last successfully autosaved; module edits bump it.
+    autosave_serial: u64,
+    /// Edit serial of the in-flight background autosave, committed only on `Ok(())`.
+    autosave_pending_serial: Option<u64>,
+    autosave_due: Instant,
+    autosave_write: Option<std::thread::JoinHandle<Result<(), String>>>,
+    autosave_clear_when_done: bool,
 
     /// Contextual help overlay (F1 / dialog `?`); sits above dialog and screen.
     pub context_help: Option<ContextHelpState>,
@@ -1528,6 +1733,10 @@ pub struct App {
     /// Position of the loaded song among supported modules in its folder
     /// (0-based index, total count) for prev/next folder navigation.
     pub song_folder_nav: Option<(usize, usize)>,
+    /// File most recently targeted by folder navigation (Ctrl+PgUp/PgDn).
+    /// Stays set when that file fails to load so the next step moves on from
+    /// it instead of retrying the same unreadable song forever.
+    pub folder_nav_anchor: Option<PathBuf>,
 
     /// Start time of the top-bar title marquee animation (reset when a new
     /// module is loaded so long titles start scrolling from the beginning).
@@ -1576,6 +1785,7 @@ impl App {
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("."));
         let mut app = App {
+            audio: crate::audio::Audio::muted(Arc::clone(&engine)),
             engine,
             screen: Screen::Pattern,
             dialog: None,
@@ -1586,6 +1796,7 @@ impl App {
             instrument_list_focus: false,
             theme: Theme::ClassicVga,
             theme_config_path: None,
+            settings_path: None,
             theme_menu_open: false,
             theme_menu_hover: None,
             cursor_row: 0,
@@ -1656,6 +1867,12 @@ impl App {
             grid_paint_drag: false,
             grid_paint_last: None,
             grid_paint_before: None,
+            grid_acid_view_override: None,
+            grid_acid_lock_mode: false,
+            grid_acid_knob_drag: None,
+            grid_acid_note_drag: None,
+            grid_acid_lock_before: None,
+            grid_acid_seed: 1,
             ch_page: 0,
             env_edit: EnvKind::Vol,
             env_point_sel: None,
@@ -1669,6 +1886,8 @@ impl App {
             deck_ch_drag: None,
             fx_assist_last_def: None,
             fx_drag: None,
+            acid_knob_drag: None,
+            master_fx_knob_drag: None,
             fx_assist_auto_preview: true,
             fx_assist_preview_active: false,
             fx_assist_preview_loop: false,
@@ -1714,10 +1933,23 @@ impl App {
             last_dir,
             audio_ok,
             audio_label,
+            midi_record_offset_ms: 0,
+            pending_drop_audio: None,
+            bookmarks: Vec::new(),
+            async_io: false,
+            pending_load: None,
+            pending_audio_import: None,
+            autosave_path: None,
+            autosave_serial: 0,
+            autosave_pending_serial: None,
+            autosave_due: Instant::now(),
+            autosave_write: None,
+            autosave_clear_when_done: false,
             screenshot_path: None,
             vis: VisState::new(),
             deck_spectrum: false,
             song_folder_nav: None,
+            folder_nav_anchor: None,
             title_scroll_epoch: Instant::now(),
             integer_scale: false,
             reduced_motion: false,
@@ -1800,6 +2032,18 @@ impl App {
             Action::OpenPatternTools => "Pattern transform tools (Ctrl+P)",
             Action::OpenSoundLab => "Sound Lab generator / SID editor (Ctrl+Shift+D)",
             Action::OpenAudioMonitor => "Audio monitor, limiter & DSP load",
+            Action::OpenAudioDevices => "Choose the audio output device (D)",
+            Action::OpenMasterFx => "Open Master FX Rack (Drive/Crush, Delay, Reverb)",
+            Action::MasterFxToggle => "Enable or bypass the Master FX bus",
+            Action::MasterFxStageToggle(_) => "Toggle this FX stage on or off",
+            Action::MasterFxDelaySyncToggle => "Toggle tempo-synced vs free ms delay time",
+            Action::MasterFxPreset(_) => "Load this Master FX preset",
+            Action::AudioDeviceSelect(_) => "Use this audio output device",
+            Action::AudioDeviceRescan => "Look for audio devices again (R)",
+            Action::AudioDevicesClose => "Close the device picker (Esc)",
+            Action::AudioRecordOffset(_) => "MIDI record offset (- / +, 0 resets)",
+            Action::AudioRecordOffsetReset => "Reset the MIDI record offset (0)",
+            Action::AudioSetBuffer(_) => "Set audio buffer size (AUTO/512/1024/2048/4096)",
             Action::GridColumnAdd => "Append a channel column to GRID (Ins)",
             Action::GridColumnRemove => "Remove last GRID column (Del); Ctrl+Del removes selected",
             Action::GridColumnPick(_) => "Change instrument for selected GRID column (I)",
@@ -1807,9 +2051,25 @@ impl App {
             Action::GridFxOpen => "Open FX Assist for selected GRID step",
             Action::GridColumnRoot => "Latch root-note editing for selected column",
             Action::GridSetupOpen => "Add another GRID instrument from group or kit",
+            Action::GridOpenAt(_) => "Click to open this channel in GRID editor (F4)",
+            Action::GridCreateLoom3Acid => "Create a Loom3 Classic bassline + 16-step acid GRID",
+            Action::GridToggleAcidView => "Switch between horizontal ACID and vertical STEP views",
+            Action::GridPreviewToggle => "Play/stop just this GRID page (Space / F5)",
+            Action::GridAcidRand => "Generate a scale-aware 16-step acid line",
+            Action::GridAcidMutate => "Mutate a few steps while keeping the groove",
+            Action::GridAcidRotate(_) => "Rotate all 16 steps left or right",
+            Action::GridAcidTranspose(_) => "Transpose lit acid notes",
+            Action::GridAcidClearPage => "Clear all 16 steps on this page",
+            Action::GridAcidLockModeToggle => {
+                "Switch lock bar lane between CUT (Zxx) and RES (Yxx)"
+            }
+            Action::GridStepToggleAccent => "Toggle Loom3 accent on selected step (Shift+A)",
+            Action::GridStepToggleSlide => "Toggle Loom3 slide on selected step (Shift+S)",
             Action::InstrumentAddNew => "Add instrument, import WAV/FLAC/MP3, or drum kit",
             Action::RemoveInstrument => "Remove/clear selected instrument (undoable)",
-            Action::InstrumentSelect(_) => "Click=preview  2x=edit  Drag=reorder/regroup  Ctrl+Enter from grid",
+            Action::InstrumentSelect(_) => {
+                "Click=preview  2x=edit  Drag=reorder/regroup  Ctrl+Enter from grid"
+            }
             Action::Tab(Screen::Pattern) => "Pattern editor (F2)",
             Action::Tab(Screen::Instrument) => "Instrument & layers editor (F3)",
             Action::Tab(Screen::Grid) => "GRID step sequencer (F4 / Ctrl+Shift+B)",
@@ -2247,7 +2507,8 @@ impl App {
     // ---- Pattern editing ---------------------------------------------------
 
     pub const UNDO_MAX_ENTRIES: usize = 100;
-    /// Approximate memory budget for stored module snapshots (64 MiB).
+    /// Approximate memory budget for the undo/redo history (64 MiB). Sample
+    /// PCM shared with the live module or other snapshots is not counted.
     pub const UNDO_MAX_BYTES: usize = 64 * 1024 * 1024;
 
     // ---- Edit step, live record and line operations ------------------------
@@ -2365,9 +2626,12 @@ pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// Create the default startup module (the built-in demo).
+/// Embedded default startup demo ("Midnight Acid", showcasing Loom3 & Master FX).
+const STARTUP_DEMO_BYTES: &[u8] = include_bytes!("../../demos/midnight_acid.loomtrak");
+
+/// Create the default startup module ("Midnight Acid").
 pub fn startup_module() -> Module {
-    build_demo_song()
+    crate::project::parse_project(STARTUP_DEMO_BYTES).unwrap_or_else(|_| build_demo_song())
 }
 
 /// Filename extensions LoomTrak can open (also used for folder navigation).

@@ -525,8 +525,7 @@ fn hsl_to_rgb(h: f32, s: f32, l: f32) -> u32 {
     (to_u8(r1) << 16) | (to_u8(g1) << 8) | to_u8(b1)
 }
 
-static LUTS: [OnceLock<Vec<u32>>; ALL_THEMES.len()] =
-    [const { OnceLock::new() }; ALL_THEMES.len()];
+static LUTS: [OnceLock<Vec<u32>>; ALL_THEMES.len()] = [const { OnceLock::new() }; ALL_THEMES.len()];
 
 fn lut_for(theme: Theme) -> &'static [u32] {
     LUTS[theme.index()].get_or_init(|| {

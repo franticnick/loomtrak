@@ -369,7 +369,7 @@ fn xm_sample(s: &ItSample, gain: f32, fallback_pan: Option<u8>) -> Sample {
     let mut out = Sample {
         name: s.name.clone(),
         data: if (gain - 1.0).abs() < 1e-6 {
-            s.data.clone()
+            s.data.clone().into()
         } else {
             s.data.iter().map(|v| v * gain).collect()
         },
@@ -903,20 +903,18 @@ pub fn parse_it_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
     // that declare up to 4000 long/compressed samples.
     let mut instruments: Vec<(Instrument, bool)> = Vec::new();
     let mut decoded_samples: Vec<Option<ItSample>> = vec![None; smp_num];
-    let ensure_sample = |idx: usize,
-                         decoded: &mut [Option<ItSample>],
-                         notes: &mut ImportNotes|
-     -> Result<()> {
-        if idx < decoded.len() && decoded[idx].is_none() {
-            let p = smp_ptrs[idx];
-            decoded[idx] = Some(if p == 0 {
-                ItSample::default()
-            } else {
-                read_it_sample(data, p, notes)?
-            });
-        }
-        Ok(())
-    };
+    let ensure_sample =
+        |idx: usize, decoded: &mut [Option<ItSample>], notes: &mut ImportNotes| -> Result<()> {
+            if idx < decoded.len() && decoded[idx].is_none() {
+                let p = smp_ptrs[idx];
+                decoded[idx] = Some(if p == 0 {
+                    ItSample::default()
+                } else {
+                    read_it_sample(data, p, notes)?
+                });
+            }
+            Ok(())
+        };
     if use_instruments {
         if ins_num > MAX_INSTRUMENTS {
             notes.add("instruments beyond 128 were dropped");
@@ -961,9 +959,7 @@ pub fn parse_it_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
         for it_ins in parsed_ins {
             match it_ins {
                 None => instruments.push((Instrument::default(), false)),
-                Some(it_ins) => {
-                    instruments.push(convert_instrument(&it_ins, &samples, &mut notes))
-                }
+                Some(it_ins) => instruments.push(convert_instrument(&it_ins, &samples, &mut notes)),
             }
         }
     } else {

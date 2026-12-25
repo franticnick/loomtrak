@@ -55,7 +55,9 @@ pub const SIDEBAR_MASTER_VAL_W: i32 = 32;
 pub const SIDEBAR_MASTER_INC_X: i32 = SIDEBAR_MIX_OX + 88;
 pub const SIDEBAR_MASTER_STEP_W: i32 = 14;
 pub const SIDEBAR_MASTER_BAR_X: i32 = SIDEBAR_MIX_OX + 106;
-pub const SIDEBAR_MASTER_BAR_W: i32 = 160;
+pub const SIDEBAR_MASTER_BAR_W: i32 = 132;
+pub const SIDEBAR_MASTER_FX_X: i32 = SIDEBAR_MASTER_BAR_X + SIDEBAR_MASTER_BAR_W + 4;
+pub const SIDEBAR_MASTER_FX_W: i32 = 24;
 pub const SIDEBAR_INSPECTOR_Y: i32 = 380;
 pub const SIDEBAR_INSPECTOR_H: i32 = 142;
 
@@ -316,12 +318,69 @@ pub const GRID_CELL_H: i32 = 14;
 // GRID editor tool-row buttons (NOTE/SCALE picker and FX Assist).
 pub const GRID_NOTE_BTN_X: i32 = 430;
 pub const GRID_NOTE_BTN_Y: i32 = 172;
-pub const GRID_NOTE_BTN_W: i32 = 120;
+pub const GRID_NOTE_BTN_W: i32 = 100;
 pub const GRID_NOTE_BTN_H: i32 = 14;
-pub const GRID_FX_BTN_X: i32 = 554;
+pub const GRID_FX_BTN_X: i32 = 533;
 pub const GRID_FX_BTN_Y: i32 = 172;
-pub const GRID_FX_BTN_W: i32 = 40;
+pub const GRID_FX_BTN_W: i32 = 24;
 pub const GRID_FX_BTN_H: i32 = 14;
+
+// Horizontal 16-step LOOM3 ACID GRID view geometry (inside GRID_PANEL 670x348).
+pub const ACID_KNOB_COUNT: usize = 6;
+pub const ACID_KNOB_X0: i32 = 76;
+pub const ACID_KNOB_PITCH: i32 = 107;
+pub const ACID_KNOB_Y: i32 = 228;
+pub const ACID_KNOB_R: i32 = 16;
+
+pub const ACID_LABEL_X: i32 = 16;
+pub const ACID_STEP_X: i32 = 76;
+pub const ACID_STEP_W: i32 = 35;
+pub const ACID_STEP_PITCH: i32 = 37;
+
+pub const ACID_HDR_Y: i32 = 278;
+pub const ACID_HDR_H: i32 = 14;
+pub const ACID_NOTE_Y: i32 = 295;
+pub const ACID_NOTE_H: i32 = 28;
+pub const ACID_OCT_Y: i32 = 326;
+pub const ACID_OCT_H: i32 = 20;
+pub const ACID_GATE_Y: i32 = 349;
+pub const ACID_GATE_H: i32 = 22;
+pub const ACID_ACC_Y: i32 = 374;
+pub const ACID_ACC_H: i32 = 22;
+pub const ACID_SLD_Y: i32 = 399;
+pub const ACID_SLD_H: i32 = 22;
+pub const ACID_LOCK_Y: i32 = 424;
+pub const ACID_LOCK_H: i32 = 56;
+
+/// Center X coordinate of inline LOOM3 ACID knob `idx` (0..6).
+pub const fn acid_knob_cx(idx: usize) -> i32 {
+    ACID_KNOB_X0 + idx as i32 * ACID_KNOB_PITCH
+}
+
+/// Hit-test inline LOOM3 ACID rotary knobs.
+pub fn acid_grid_knob_at(mx: i32, my: i32) -> Option<usize> {
+    let hit_r = ACID_KNOB_R + 10;
+    for idx in 0..ACID_KNOB_COUNT {
+        let cx = acid_knob_cx(idx);
+        let dx = mx - cx;
+        let dy = my - ACID_KNOB_Y;
+        if dx * dx + dy * dy <= hit_r * hit_r {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+/// Hit-test which of the 16 horizontal step columns contains `mx`.
+pub fn acid_step_at_x(mx: i32) -> Option<usize> {
+    if !(ACID_STEP_X..ACID_STEP_X + 16 * ACID_STEP_PITCH).contains(&mx) {
+        return None;
+    }
+    let rel = mx - ACID_STEP_X;
+    let step = (rel / ACID_STEP_PITCH) as usize;
+    let within = rel % ACID_STEP_PITCH;
+    (step < 16 && within < ACID_STEP_W).then_some(step)
+}
 
 // GRID note & scale picker popup geometry.
 pub const GRID_NOTE_POPUP_W: i32 = 320;
@@ -686,6 +745,8 @@ pub const LANE_PICKER_VISIBLE: usize = 12;
 pub const LANE_PICKER_ROW_H: i32 = 16;
 /// Folder song picker (opened from the top-bar song title).
 pub const SONG_LIST_VISIBLE: usize = 12;
+/// Rows of the Audio Monitor's output device picker.
+pub const AUDIO_DEVICES_VISIBLE: usize = 8;
 pub const SONG_LIST_ROW_H: i32 = 18;
 /// Import notes dialog (S3M/IT/SID conversion notes).
 pub const IMPORT_NOTES_WRAP: usize = 74;
@@ -746,7 +807,11 @@ pub const SIDEBAR_INSTRUMENTS_SCROLL_H: i32 =
     SIDEBAR_INSTRUMENTS_VISIBLE as i32 * SIDEBAR_INSTRUMENTS_ROW_H;
 
 // File browser modal (720x400 centered) inner list scrollbar.
-pub const FILE_SCROLL_X: i32 = 820;
+/// File browser: list is narrowed to make room for the bookmarks panel.
+pub const FILE_BOOKMARK_X: i32 = 660;
+pub const FILE_BOOKMARK_W: i32 = 170;
+pub const FILE_BOOKMARK_ROWS: usize = 12;
+pub const FILE_SCROLL_X: i32 = 650;
 pub const FILE_SCROLL_Y: i32 = 107;
 pub const FILE_SCROLL_W: i32 = 7;
 pub const FILE_SCROLL_H: i32 = 278;

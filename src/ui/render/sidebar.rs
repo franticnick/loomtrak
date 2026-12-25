@@ -330,29 +330,35 @@ fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &m
                 // Compact color dot marking live generator / SID instruments
                 // (plain audio samples leave the gap blank).
                 let badge_col = if ins.sid.is_some()
-                    || ins
-                        .samples
-                        .iter()
-                        .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Sid))
-                {
+                    || ins.samples.iter().any(|s| {
+                        s.generator
+                            .as_deref()
+                            .is_some_and(|p| p.model == crate::synth::SoundModel::Sid)
+                    }) {
                     Some(LMAGENTA)
-                } else if ins
-                    .samples
-                    .iter()
-                    .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Synth))
-                {
+                } else if ins.samples.iter().any(|s| {
+                    s.generator
+                        .as_deref()
+                        .is_some_and(|p| p.model == crate::synth::SoundModel::Acid)
+                }) {
+                    Some(LGREEN)
+                } else if ins.samples.iter().any(|s| {
+                    s.generator
+                        .as_deref()
+                        .is_some_and(|p| p.model == crate::synth::SoundModel::Synth)
+                }) {
                     Some(LCYAN)
-                } else if ins
-                    .samples
-                    .iter()
-                    .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Drum))
-                {
+                } else if ins.samples.iter().any(|s| {
+                    s.generator
+                        .as_deref()
+                        .is_some_and(|p| p.model == crate::synth::SoundModel::Drum)
+                }) {
                     Some(0xFF8833)
-                } else if ins
-                    .samples
-                    .iter()
-                    .any(|s| s.generator.as_deref().is_some_and(|p| p.model == crate::synth::SoundModel::Fx))
-                {
+                } else if ins.samples.iter().any(|s| {
+                    s.generator
+                        .as_deref()
+                        .is_some_and(|p| p.model == crate::synth::SoundModel::Fx)
+                }) {
                     Some(YELLOW)
                 } else {
                     None
@@ -633,6 +639,25 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         SIDEBAR_MASTER_BAR_W,
         master,
         MAX_MASTER_VOLUME,
+    );
+    let mfx_on = eng.module.master_fx.enabled;
+    f.button(
+        SIDEBAR_MASTER_FX_X,
+        SIDEBAR_MASTER_Y,
+        SIDEBAR_MASTER_FX_W,
+        SIDEBAR_MASTER_H,
+        "FX",
+        if mfx_on { 0xFF8833 } else { LGRAY },
+        if mfx_on { 0x381600 } else { 0x000044 },
+        mfx_on,
+    );
+    spot(
+        spots,
+        SIDEBAR_MASTER_FX_X,
+        SIDEBAR_MASTER_Y,
+        SIDEBAR_MASTER_FX_W,
+        SIDEBAR_MASTER_H,
+        Action::OpenMasterFx,
     );
 
     // ---- Inspector ------------------------------------------------------
@@ -1027,7 +1052,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     for (i, line) in info.iter().take(5).enumerate() {
         f.text_lim(ix, iy + 24 + i as i32 * 10, line, LCYAN, text_chars);
     }
-    f.hline(ix, iy + 70, ow - 12, PANEL_LINE_DIM);
+    f.hline(ix, iy + 74, ow - 12, PANEL_LINE_DIM);
     for (i, line) in tips.iter().take(5).enumerate() {
         f.text_lim(ix, iy + 77 + i as i32 * 10, line, 0x446688, text_chars);
     }

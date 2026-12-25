@@ -81,7 +81,12 @@ impl App {
     /// Palette popup mouse handling: hover audits swatches, a left click picks
     /// the hovered instrument and closes the popup, and a click outside closes
     /// it without painting the underlying grid. Returns true when consumed.
-    pub(super) fn handle_grid_palette_popup_mouse(&mut self, x: i32, y: i32, clicked: bool) -> bool {
+    pub(super) fn handle_grid_palette_popup_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        clicked: bool,
+    ) -> bool {
         if self.grid_palette_popup.is_none() {
             return false;
         }
@@ -129,7 +134,17 @@ impl App {
         {
             self.grid_drag_active = false;
             self.grid_drag_moved = false;
+            self.grid_acid_knob_drag = None;
+            self.grid_acid_note_drag = None;
+            self.grid_acid_lock_before = None;
             return false;
+        }
+        let acid_active = {
+            let eng = self.lock();
+            self.grid_acid_view_active(&eng.module)
+        };
+        if acid_active {
+            return self.handle_grid_acid_mouse(x, y, down, clicked, released);
         }
         if self.grid_drag_active {
             if down {
@@ -253,4 +268,188 @@ impl App {
         true
     }
 
+    /// Mouse handling for the horizontal 16-step `LOOM3 ACID` GRID view:
+    /// vertical drag on inline rotary knobs and NOTE cells, drag-painting on
+    /// the `CUT`/`RES` lock bar lane; single clicks on buttons fall through to
+    /// normal hotspot dispatch.
+    fn handle_grid_acid_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) -> bool {
+        if let Some((idx, start_y, start_val, before)) = self.grid_acid_knob_drag.take() {
+            if down {
+                if let Some(&param) = crate::ui::app::grid_ops::ACID_GRID_KNOBS.get(idx) {
+                    let delta = ((start_y - y) as f32 * (100.0 / 110.0)).round() as i32;
+                    let next = (start_val + delta).clamp(0, 100);
+                    self.grid_acid_apply_param(param, next);
+                    self.set_status(format!(
+                        "LOOM3 {}: {}%",
+                        crate::ui::app::grid_ops::ACID_GRID_KNOB_LABELS[idx],
+                        next
+                    ));
+                }
+                self.grid_acid_knob_drag = Some((idx, start_y, start_val, before));
+                return true;
+            }
+            if let Some(before) = before {
+                let changed = {
+                    let eng = self.lock();
+                    Self::active_grid_index(&eng.module, self.grid_index).is_some_and(|gi| {
+                        self.grid_acid_column(&eng.module).is_some_and(|col| {
+                            let ins = eng.module.grids[gi].columns[col];
+                            let after_p = crate::grid::acid_instrument_patch(&eng.module, ins)
+                                .map(|(_, p)| p);
+                            let before_p =
+                                crate::grid::acid_instrument_patch(&before, ins).map(|(_, p)| p);
+                            after_p != before_p
+                        })
+                    })
+                };
+                if changed {
+                    self.record_module_undo_labeled(before, "LOOM3 knob");
+                }
+            }
+            return released;
+        }
+
+        if let Some((step, start_y, start_note, before)) = self.grid_acid_note_drag.take() {
+            if down {
+                let delta = (start_y - y) / 6;
+                let target = (start_note as i32 + delta).clamp(1, 96) as u8;
+                self.grid_acid_set_note(step, target, false);
+                self.grid_acid_note_drag = Some((step, start_y, start_note, before));
+                return true;
+            }
+            if let Some(before) = before {
+                let pat_idx = self.current_pattern_index(&self.lock().module);
+                let changed = self
+                    .lock()
+                    .module
+                    .patterns
+                    .get(pat_idx)
+                    .is_some_and(|p| p != &before);
+                if changed {
+                    self.push_undo_labeled(pat_idx, &before, "acid note");
+                }
+            }
+            return released;
+        }
+
+        if let Some((pat_idx, before)) = self.grid_acid_lock_before.take() {
+            if down {
+                if let Some(step) = acid_step_at_x(x) {
+                    let rel = (ACID_LOCK_Y + ACID_LOCK_H - 3 - y).clamp(0, ACID_LOCK_H - 14);
+                    let val = ((rel * 100) / (ACID_LOCK_H - 14)).clamp(0, 100) as u8;
+                    self.grid_acid_set_lock(step, Some(val), false);
+                }
+                self.grid_acid_lock_before = Some((pat_idx, before));
+                return true;
+            }
+            let changed = self
+                .lock()
+                .module
+                .patterns
+                .get(pat_idx)
+                .is_some_and(|p| p != &before);
+            if changed {
+                self.push_undo_labeled(pat_idx, &before, "acid lock");
+            }
+            return released;
+        }
+
+        if !clicked {
+            return false;
+        }
+
+        // 1. Live rotary knobs.
+        if let Some(idx) = acid_grid_knob_at(x, y) {
+            if let Some(&param) = crate::ui::app::grid_ops::ACID_GRID_KNOBS.get(idx) {
+                let (before, cur_val) = {
+                    let eng = self.lock();
+                    let cur_val = Self::active_grid_index(&eng.module, self.grid_index)
+                        .and_then(|gi| {
+                            let col = self.grid_acid_column(&eng.module)?;
+                            let ins = eng.module.grids[gi].columns[col];
+                            let (_, patch) = crate::grid::acid_instrument_patch(&eng.module, ins)?;
+                            let val = match param {
+                                crate::synth::SoundParam::AcidCutoff => patch.cutoff,
+                                crate::synth::SoundParam::AcidResonance => patch.resonance,
+                                crate::synth::SoundParam::AcidEnvMod => patch.env_mod,
+                                crate::synth::SoundParam::AcidDecay => patch.decay,
+                                crate::synth::SoundParam::AcidAccent => patch.accent,
+                                crate::synth::SoundParam::AcidDrive => patch.drive,
+                                _ => 0,
+                            };
+                            Some(val as i32)
+                        })
+                        .unwrap_or(0);
+                    (eng.module.clone(), cur_val)
+                };
+                self.grid_acid_knob_drag = Some((idx, y, cur_val, Some(before)));
+                return true;
+            }
+        }
+
+        // 2. NOTE cell vertical drag.
+        if (ACID_NOTE_Y..ACID_NOTE_Y + ACID_NOTE_H).contains(&y) {
+            if let Some(step) = acid_step_at_x(x) {
+                let (pat_idx, before, start_note) = {
+                    let eng = self.lock();
+                    let pat_idx = self.current_pattern_index(&eng.module);
+                    let before = eng.module.patterns.get(pat_idx).cloned();
+                    let start_note = Self::active_grid_index(&eng.module, self.grid_index)
+                        .and_then(|gi| {
+                            let col = self.grid_acid_column(&eng.module)?;
+                            let rows = eng.module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(64);
+                            let page = self.grid_page.min(crate::grid::page_count(rows) - 1);
+                            let s = crate::grid::read_acid_step(
+                                &eng.module,
+                                gi,
+                                pat_idx,
+                                col,
+                                page,
+                                step,
+                            );
+                            Some(if s.gate == crate::grid::AcidGate::Hit {
+                                s.note
+                            } else {
+                                eng.module.grids[gi].root_note(col)
+                            })
+                        })
+                        .unwrap_or(crate::grid::ACID_DEFAULT_NOTE);
+                    (pat_idx, before, start_note)
+                };
+                self.grid_row = step;
+                self.grid_acid_set_note(step, start_note, false);
+                let _ = pat_idx;
+                self.grid_acid_note_drag = Some((step, y, start_note, before));
+                return true;
+            }
+        }
+
+        // 3. CUT / RES lock bar drag.
+        if (ACID_LOCK_Y..ACID_LOCK_Y + ACID_LOCK_H).contains(&y) {
+            if let Some(step) = acid_step_at_x(x) {
+                let (pat_idx, before) = {
+                    let eng = self.lock();
+                    let pat_idx = self.current_pattern_index(&eng.module);
+                    (pat_idx, eng.module.patterns.get(pat_idx).cloned())
+                };
+                let rel = (ACID_LOCK_Y + ACID_LOCK_H - 3 - y).clamp(0, ACID_LOCK_H - 14);
+                let val = ((rel * 100) / (ACID_LOCK_H - 14)).clamp(0, 100) as u8;
+                self.grid_row = step;
+                self.grid_acid_set_lock(step, Some(val), false);
+                if let Some(before) = before {
+                    self.grid_acid_lock_before = Some((pat_idx, before));
+                }
+                return true;
+            }
+        }
+
+        false
+    }
 }

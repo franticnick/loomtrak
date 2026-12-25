@@ -35,6 +35,14 @@ impl App {
                     self.grid_close_note_picker();
                 } else if self.grid_palette_popup.is_some() {
                     self.grid_close_palette_popup();
+                } else if self.grid_acid_view_active(&self.lock().module) {
+                    if let Some(step) = acid_step_at_x(x) {
+                        if (ACID_GATE_Y..ACID_GATE_Y + ACID_GATE_H).contains(&y) {
+                            self.grid_acid_set_gate_off(step);
+                        } else if (ACID_LOCK_Y..ACID_LOCK_Y + ACID_LOCK_H).contains(&y) {
+                            self.grid_acid_set_lock(step, None, true);
+                        }
+                    }
                 } else {
                     self.grid_open_palette_popup(x, y);
                 }
@@ -89,10 +97,9 @@ impl App {
             self.pattern_row_drag = false;
         }
         if clicked && self.dialog.is_none() && self.context_help.is_none() {
-            self.instrument_list_focus = x >= SIDEBAR_X
-                && x < SIDEBAR_X + SIDEBAR_W
-                && y >= SIDEBAR_INSTRUMENTS_Y
-                && y < SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H;
+            self.instrument_list_focus = (SIDEBAR_X..SIDEBAR_X + SIDEBAR_W).contains(&x)
+                && (SIDEBAR_INSTRUMENTS_Y..SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H)
+                    .contains(&y);
         }
 
         if self.dialog.is_none()
@@ -248,11 +255,12 @@ impl App {
             return;
         }
 
-        if self.dialog.is_none() && self.screen == Screen::Grid {
-            if self.handle_grid_mouse(x, y, down, clicked, released, shift) {
-                self.mouse_prev_down = down;
-                return;
-            }
+        if self.dialog.is_none()
+            && self.screen == Screen::Grid
+            && self.handle_grid_mouse(x, y, down, clicked, released, shift)
+        {
+            self.mouse_prev_down = down;
+            return;
         }
 
         if self.handle_scrollbar_mouse(x, y, down, clicked, released) {
@@ -264,6 +272,16 @@ impl App {
             self.mixer_drag = None;
             if matches!(self.dialog, Some(Dialog::FxAssist(_))) {
                 self.handle_fx_assist_mouse(x, y, down, clicked, released);
+                self.mouse_prev_down = down;
+                return;
+            }
+            if matches!(self.dialog, Some(Dialog::SoundLab(_))) {
+                self.handle_sound_lab_mouse(x, y, down, clicked, released);
+                self.mouse_prev_down = down;
+                return;
+            }
+            if matches!(self.dialog, Some(Dialog::MasterFx)) {
+                self.handle_master_fx_mouse(x, y, down, clicked, released);
                 self.mouse_prev_down = down;
                 return;
             }
@@ -413,10 +431,8 @@ impl App {
         if down {
             if self.deck_ch_drag.is_none()
                 && clicked
-                && x >= DECK_ORDER_HSCROLL_X
-                && x < DECK_ORDER_HSCROLL_X + DECK_ORDER_HSCROLL_W
-                && y >= DECK_ORDER_HSCROLL_Y
-                && y < DECK_ORDER_HSCROLL_Y + DECK_ORDER_HSCROLL_H
+                && (DECK_ORDER_HSCROLL_X..DECK_ORDER_HSCROLL_X + DECK_ORDER_HSCROLL_W).contains(&x)
+                && (DECK_ORDER_HSCROLL_Y..DECK_ORDER_HSCROLL_Y + DECK_ORDER_HSCROLL_H).contains(&y)
             {
                 if max_scroll > 0 {
                     let offset = self.deck_ch_scroll.min(max_scroll);
@@ -609,6 +625,135 @@ impl App {
         }
         if released {
             self.fx_drag = None;
+        }
+    }
+
+    /// Handle mouse clicks and vertical drags on Sound Lab's rotary knobs
+    /// across all 5 engines, falling back to normal hotspot buttons otherwise.
+    pub(super) fn handle_sound_lab_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) {
+        let ctx = match self.dialog.as_ref() {
+            Some(Dialog::SoundLab(st)) if !st.target.is_audio() => {
+                Some((st.model(), st.params.looped))
+            }
+            _ => None,
+        };
+        if clicked {
+            if let Some((model, looped)) = ctx {
+                if let Some(ctrl_idx) = crate::ui::sound_lab::sound_lab_knob_at(model, looped, x, y)
+                {
+                    let start_val = match self.dialog.as_mut() {
+                        Some(Dialog::SoundLab(st)) => {
+                            st.active_control = ctrl_idx;
+                            st.controls()
+                                .get(ctrl_idx)
+                                .map(|c| st.params.get_param(c.param))
+                                .unwrap_or(0)
+                        }
+                        _ => 0,
+                    };
+                    self.acid_knob_drag = Some((ctrl_idx, y, start_val));
+                    return;
+                }
+            }
+            if let Some(action) = self.hotspot_at(x, y) {
+                self.execute_action(action);
+            }
+            return;
+        }
+        if down {
+            if let Some((ctrl_idx, start_y, start_val)) = self.acid_knob_drag {
+                let acid_patch = match self.dialog.as_mut() {
+                    Some(Dialog::SoundLab(st)) => {
+                        if let Some(ctrl) = st.controls().get(ctrl_idx).copied() {
+                            let span = (ctrl.max - ctrl.min).max(1) as f32;
+                            let delta = ((start_y - y) as f32 * (span / 110.0)).round() as i32;
+                            st.params.set_param(ctrl.param, start_val + delta);
+                            st.refresh_preview();
+                        }
+                        (st.model() == crate::synth::SoundModel::Acid).then_some(st.params.acid)
+                    }
+                    _ => None,
+                };
+                if let Some(patch) = acid_patch {
+                    let __engine_arc = Arc::clone(&self.engine);
+                    let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    eng.update_acid_preview_patch(patch);
+                }
+            }
+        }
+        if released {
+            self.acid_knob_drag = None;
+        }
+    }
+
+    pub(super) fn handle_master_fx_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) {
+        if clicked {
+            if let Some(idx) = crate::ui::render::master_fx_knob_at(x, y) {
+                let (before, cur_val) = {
+                    let eng = self.lock();
+                    (
+                        eng.module.clone(),
+                        crate::ui::render::master_fx_knob_value(&eng.module.master_fx, idx),
+                    )
+                };
+                self.master_fx_knob_drag = Some((idx, y, cur_val, Some(before)));
+                return;
+            }
+            if let Some(action) = self.hotspot_at(x, y) {
+                self.execute_action(action);
+            }
+            return;
+        }
+        if down {
+            if let Some((idx, start_y, start_val, before)) = self.master_fx_knob_drag.take() {
+                let k = crate::ui::render::MASTER_FX_KNOBS[idx];
+                let (min, max, sync) = {
+                    let eng = self.lock();
+                    let sync = idx == 4 && eng.module.master_fx.delay_sync;
+                    if sync {
+                        (0, 5, true)
+                    } else {
+                        (k.min, k.max, false)
+                    }
+                };
+                let span = (max - min).max(1) as f32;
+                let px_range = if sync { 72.0 } else { 110.0 };
+                let delta = ((start_y - y) as f32 * (span / px_range)).round() as i32;
+                let next = (start_val + delta).clamp(min, max);
+                {
+                    let mut eng = self.lock();
+                    crate::ui::render::set_master_fx_knob_value(
+                        &mut eng.module.master_fx,
+                        idx,
+                        next,
+                    );
+                    eng.module.modified = true;
+                }
+                self.master_fx_knob_drag = Some((idx, start_y, start_val, before));
+            }
+        }
+        if released {
+            if let Some((_idx, _sy, _sv, Some(before))) = self.master_fx_knob_drag.take() {
+                let changed = self.lock().module.master_fx != before.master_fx;
+                if changed {
+                    self.record_module_undo_labeled(before, "Master FX knob");
+                }
+            }
+            self.master_fx_knob_drag = None;
         }
     }
 
@@ -936,15 +1081,15 @@ impl App {
         } else {
             channels
         };
-        if y >= PAT_SCROLL_Y && y < PAT_SCROLL_Y + PAT_SCROLL_H && x >= 0 && x < MAIN_W {
+        if (PAT_SCROLL_Y..PAT_SCROLL_Y + PAT_SCROLL_H).contains(&y) && (0..MAIN_W).contains(&x) {
             if clicked {
                 self.pat_ch_drag = None;
                 if total > PAT_VISIBLE_CHANNELS {
-                    if x >= PAT_CH_ARROW_L_X && x < PAT_CH_ARROW_L_X + PAT_CH_ARROW_W {
+                    if (PAT_CH_ARROW_L_X..PAT_CH_ARROW_L_X + PAT_CH_ARROW_W).contains(&x) {
                         self.scroll_pattern_channels(-1);
-                    } else if x >= PAT_CH_ARROW_R_X && x < PAT_CH_ARROW_R_X + PAT_CH_ARROW_W {
+                    } else if (PAT_CH_ARROW_R_X..PAT_CH_ARROW_R_X + PAT_CH_ARROW_W).contains(&x) {
                         self.scroll_pattern_channels(1);
-                    } else if x >= PAT_CH_TRACK_X && x < PAT_CH_TRACK_X + PAT_CH_TRACK_W {
+                    } else if (PAT_CH_TRACK_X..PAT_CH_TRACK_X + PAT_CH_TRACK_W).contains(&x) {
                         let (tx, tw) = pat_channel_thumb(self.scroll_channel, total);
                         if x >= tx && x < tx + tw {
                             self.pat_ch_drag = Some(x - tx);
@@ -996,8 +1141,7 @@ impl App {
             return;
         }
         if clicked
-            && x >= 0
-            && x < MAIN_W
+            && (0..MAIN_W).contains(&x)
             && y >= ARR_ROWS_Y
             && y < ARR_ROWS_Y + ARR_VISIBLE as i32 * ARR_ROW_H
         {
@@ -1059,6 +1203,87 @@ impl App {
             return;
         }
         if self.dialog.is_none() && self.screen == Screen::Grid {
+            let acid_active = {
+                let eng = self.lock();
+                self.grid_acid_view_active(&eng.module)
+            };
+            if acid_active && sy != 0.0 {
+                let dir = if sy > 0.0 { 1 } else { -1 };
+                if let Some(idx) = acid_grid_knob_at(x, y) {
+                    if let Some(&param) = crate::ui::app::grid_ops::ACID_GRID_KNOBS.get(idx) {
+                        let (before, cur) = {
+                            let eng = self.lock();
+                            let cur = Self::active_grid_index(&eng.module, self.grid_index)
+                                .and_then(|gi| {
+                                    let col = self.grid_acid_column(&eng.module)?;
+                                    let ins = eng.module.grids[gi].columns[col];
+                                    let (_, patch) =
+                                        crate::grid::acid_instrument_patch(&eng.module, ins)?;
+                                    let val = match param {
+                                        crate::synth::SoundParam::AcidCutoff => patch.cutoff,
+                                        crate::synth::SoundParam::AcidResonance => patch.resonance,
+                                        crate::synth::SoundParam::AcidEnvMod => patch.env_mod,
+                                        crate::synth::SoundParam::AcidDecay => patch.decay,
+                                        crate::synth::SoundParam::AcidAccent => patch.accent,
+                                        crate::synth::SoundParam::AcidDrive => patch.drive,
+                                        _ => 0,
+                                    };
+                                    Some(val as i32)
+                                })
+                                .unwrap_or(0);
+                            (eng.module.clone(), cur)
+                        };
+                        let next = (cur + dir * 2).clamp(0, 100);
+                        if self.grid_acid_apply_param(param, next) {
+                            self.record_module_undo_labeled(before, "LOOM3 knob");
+                            self.set_status(format!(
+                                "LOOM3 {}: {}%",
+                                crate::ui::app::grid_ops::ACID_GRID_KNOB_LABELS[idx],
+                                next
+                            ));
+                        }
+                    }
+                    return;
+                }
+                if let Some(step) = acid_step_at_x(x) {
+                    if (ACID_NOTE_Y..ACID_NOTE_Y + ACID_NOTE_H).contains(&y) {
+                        self.grid_acid_step_note(step, dir);
+                        return;
+                    }
+                    if (ACID_LOCK_Y..ACID_LOCK_Y + ACID_LOCK_H).contains(&y) {
+                        let is_res = self.grid_acid_lock_mode;
+                        let cur = {
+                            let eng = self.lock();
+                            Self::active_grid_index(&eng.module, self.grid_index)
+                                .and_then(|gi| {
+                                    let col = self.grid_acid_column(&eng.module)?;
+                                    let pat = self.current_pattern_index(&eng.module);
+                                    let rows =
+                                        eng.module.pattern_at(pat).map(|p| p.rows).unwrap_or(64);
+                                    let page =
+                                        self.grid_page.min(crate::grid::page_count(rows) - 1);
+                                    let s = crate::grid::read_acid_step(
+                                        &eng.module,
+                                        gi,
+                                        pat,
+                                        col,
+                                        page,
+                                        step,
+                                    );
+                                    if is_res {
+                                        s.lock_res
+                                    } else {
+                                        s.lock_cutoff
+                                    }
+                                })
+                                .unwrap_or(50) as i32
+                        };
+                        let next = (cur + dir * 4).clamp(0, 100) as u8;
+                        self.grid_acid_set_lock(step, Some(next), true);
+                        return;
+                    }
+                }
+            }
             if sx != 0.0 {
                 let dir = if sx > 0.0 { 1 } else { -1 };
                 self.grid_scroll_columns(dir);
@@ -1085,8 +1310,7 @@ impl App {
         }
         if self.dialog.is_none()
             && sx != 0.0
-            && x >= DECK_ORDER_CELL_X
-            && x < DECK_ORDER_CELL_X + DECK_ORDER_GRID_W
+            && (DECK_ORDER_CELL_X..DECK_ORDER_CELL_X + DECK_ORDER_GRID_W).contains(&x)
             && y >= DECK_ORDER_Y
             && y < DECK_ORDER_Y + DECK_ORDER_VISIBLE as i32 * DECK_ORDER_ROW_H
         {
@@ -1124,6 +1348,38 @@ impl App {
             self.song_list_move(delta);
             return;
         }
+        if matches!(self.dialog, Some(Dialog::AudioDevices(_))) {
+            let delta = if sy > 0.0 { -1 } else { 1 };
+            self.audio_devices_move(delta);
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::MasterFx)) {
+            if let Some(idx) = crate::ui::render::master_fx_knob_at(x, y) {
+                let k = crate::ui::render::MASTER_FX_KNOBS[idx];
+                let step_dir = if sy > 0.0 { 1 } else { -1 };
+                let before = {
+                    let mut eng = self.lock();
+                    let before = eng.module.clone();
+                    let cur = crate::ui::render::master_fx_knob_value(&eng.module.master_fx, idx);
+                    let step = if idx == 4 && eng.module.master_fx.delay_sync {
+                        1
+                    } else {
+                        k.step.max(1)
+                    };
+                    crate::ui::render::set_master_fx_knob_value(
+                        &mut eng.module.master_fx,
+                        idx,
+                        cur + step_dir * step,
+                    );
+                    eng.module.modified = true;
+                    before
+                };
+                if self.lock().module.master_fx != before.master_fx {
+                    self.record_module_undo_labeled(before, "Master FX knob");
+                }
+            }
+            return;
+        }
         if matches!(self.dialog, Some(Dialog::GridInstrument(_))) {
             let delta = if sy > 0.0 { -1 } else { 1 };
             self.grid_picker_move(delta);
@@ -1137,6 +1393,37 @@ impl App {
             return;
         }
         if matches!(self.dialog, Some(Dialog::SoundLab(_))) {
+            let ctx = match self.dialog.as_ref() {
+                Some(Dialog::SoundLab(st)) if !st.target.is_audio() => {
+                    Some((st.model(), st.params.looped))
+                }
+                _ => None,
+            };
+            if let Some((model, looped)) = ctx {
+                if let Some(ctrl_idx) = crate::ui::sound_lab::sound_lab_knob_at(model, looped, x, y)
+                {
+                    let acid_patch = match self.dialog.as_mut() {
+                        Some(Dialog::SoundLab(st)) => {
+                            st.active_control = ctrl_idx;
+                            let step = st
+                                .controls()
+                                .get(ctrl_idx)
+                                .map(|c| c.step.max(1))
+                                .unwrap_or(1);
+                            let delta = if sy > 0.0 { step } else { -step };
+                            st.step_active(delta);
+                            (st.model() == crate::synth::SoundModel::Acid).then_some(st.params.acid)
+                        }
+                        _ => None,
+                    };
+                    if let Some(patch) = acid_patch {
+                        let __engine_arc = Arc::clone(&self.engine);
+                        let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                        eng.update_acid_preview_patch(patch);
+                    }
+                    return;
+                }
+            }
             let delta = if sy > 0.0 { -1 } else { 1 };
             if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
                 st.scroll_presets(delta);
@@ -1166,10 +1453,8 @@ impl App {
         }
         // Wheel over the expanded deck order list steps the selected order on
         // every screen.
-        if x >= DECK_ORDER_X
-            && x < DECK_ORDER_X + DECK_ORDER_W
-            && y >= DECK_Y
-            && y < DECK_Y + DECK_H
+        if (DECK_ORDER_X..DECK_ORDER_X + DECK_ORDER_W).contains(&x)
+            && (DECK_Y..DECK_Y + DECK_H).contains(&y)
         {
             let len = self.lock().module.orders.len();
             if len > 0 {
@@ -1183,8 +1468,8 @@ impl App {
             return;
         }
         // Persistent sidebar: orders list steps selection; mixer pages channels.
-        if x >= SIDEBAR_X && y >= SIDEBAR_Y && y < SIDEBAR_Y + SIDEBAR_H {
-            if y >= SIDEBAR_INSTRUMENTS_Y && y < SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H {
+        if x >= SIDEBAR_X && (SIDEBAR_Y..SIDEBAR_Y + SIDEBAR_H).contains(&y) {
+            if (SIDEBAR_INSTRUMENTS_Y..SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H).contains(&y) {
                 let visible = self.lock().module.visible_instruments();
                 if !visible.is_empty() {
                     let cur = (self.selected_instrument.saturating_sub(1) as usize)
@@ -1210,7 +1495,7 @@ impl App {
                 } else {
                     self.set_status("All instruments are collapsed - expand a group header");
                 }
-            } else if y >= SIDEBAR_MIXER_Y && y < SIDEBAR_MIXER_Y + SIDEBAR_MIXER_H {
+            } else if (SIDEBAR_MIXER_Y..SIDEBAR_MIXER_Y + SIDEBAR_MIXER_H).contains(&y) {
                 let channels = self.lock().module.channels.max(1);
                 let pages = channels.div_ceil(SIDEBAR_MIX_CHANNELS).max(1);
                 let new_page = (self.ch_page as i32 + dir).clamp(0, pages as i32 - 1) as usize;
@@ -1237,10 +1522,10 @@ impl App {
                         eng.module.channels,
                     )
                 };
-                if y < PAT_ROWS_Y && x >= 24 && y >= DECK_Y && y < DECK_Y + DECK_H {
+                if y < PAT_ROWS_Y && x >= 24 && (DECK_Y..DECK_Y + DECK_H).contains(&y) {
                     // Over the deck order list: scroll selected order.
                     let len = self.lock().module.orders.len();
-                    if x >= 432 && x < 536 && len > 0 {
+                    if (432..536).contains(&x) && len > 0 {
                         if dir > 0 {
                             self.select_order((self.selected_order + 1).min(len - 1));
                         } else {
@@ -1289,9 +1574,9 @@ impl App {
                     Action::JamPagePrev
                 });
             }
-            Screen::Instrument => {
+            Screen::Instrument
                 // Wheel over the sample list cycles the instrument; elsewhere cycle sample.
-                if x >= 320 {
+                if x >= 320 => {
                     let count = self
                         .lock()
                         .module
@@ -1305,9 +1590,7 @@ impl App {
                         self.select_sample_previewing(n);
                     }
                 }
-            }
             _ => {}
         }
     }
-
 }

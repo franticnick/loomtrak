@@ -400,6 +400,7 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
                     crate::synth::SoundModel::Drum => "DR",
                     crate::synth::SoundModel::Fx => "FX",
                     crate::synth::SoundModel::Sid => "SD",
+                    crate::synth::SoundModel::Acid => "L3",
                 })
                 .unwrap_or("AU");
             let name_col = if selected {
@@ -410,6 +411,12 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
                 .is_some_and(|g| g.model == crate::synth::SoundModel::Sid)
             {
                 LGREEN
+            } else if s
+                .generator
+                .as_deref()
+                .is_some_and(|g| g.model == crate::synth::SoundModel::Acid)
+            {
+                0xFF8833
             } else if s.generator.is_some() {
                 LCYAN
             } else {

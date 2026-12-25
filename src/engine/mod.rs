@@ -6,11 +6,70 @@
 
 use std::collections::VecDeque;
 use std::f32::consts::FRAC_PI_2;
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::acid::{self, AcidVoice};
 use crate::model::*;
 use crate::sid::{self, SidVoice};
+
+/// Source of never-reused serials for [`TrackedModule`].
+static MODULE_EDIT_SERIAL: AtomicU64 = AtomicU64::new(1);
+
+/// The engine's song data behind an edit counter. Every mutable access
+/// (`DerefMut`) stamps a fresh serial that no other module state ever shares,
+/// so the UI's render shadow can tell with one integer compare whether the
+/// module changed since its last sync. That keeps the shadow from re-cloning
+/// the module (and holding `Mutex<Engine>`) on every frame that has input.
+#[derive(Debug)]
+pub struct TrackedModule {
+    module: Module,
+    edit_serial: AtomicU64,
+}
+
+impl From<Module> for TrackedModule {
+    fn from(module: Module) -> Self {
+        TrackedModule {
+            module,
+            edit_serial: AtomicU64::new(MODULE_EDIT_SERIAL.fetch_add(1, Ordering::Relaxed)),
+        }
+    }
+}
+
+impl Deref for TrackedModule {
+    type Target = Module;
+
+    #[inline]
+    fn deref(&self) -> &Module {
+        &self.module
+    }
+}
+
+impl DerefMut for TrackedModule {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut Module {
+        self.edit_serial.store(
+            MODULE_EDIT_SERIAL.fetch_add(1, Ordering::Relaxed),
+            Ordering::Relaxed,
+        );
+        &mut self.module
+    }
+}
+
+impl TrackedModule {
+    /// Serial identifying the current contents: equal serials mean equal
+    /// module state (reads never change it, writes always do).
+    #[inline]
+    pub fn edit_serial(&self) -> u64 {
+        self.edit_serial.load(Ordering::Relaxed)
+    }
+
+    pub fn into_inner(self) -> Module {
+        self.module
+    }
+}
 
 pub const SCOPE_LEN: usize = 512;
 /// Length of the per-channel and stereo visualizer ring buffers (power of two
@@ -42,18 +101,30 @@ const LIMITER_RELEASE_SECS: f32 = 0.08;
 /// Lifetime of a pattern-cell click preview before it releases the transport
 /// (seconds). Matches FX Assist's short auto-preview.
 pub const ROW_PREVIEW_SECONDS: f64 = 1.3;
+/// Length of the fade that follows a hard cut of all voices (stop, end of
+/// song, stopped audition): a few times the limiter's lookahead.
+pub const STOP_FADE_SECS: f32 = 0.006;
 
+/// The fade that takes the last mixed sample to silence after a hard cut.
+#[derive(Clone, Copy)]
+struct StopTail {
+    from: (f32, f32),
+    left: u32,
+    total: u32,
+}
+
+mod effects;
 mod limiter;
+mod mixer;
 mod tables;
 pub mod telemetry;
 mod vis;
-mod effects;
-mod mixer;
 
+use crate::master_fx::MasterFxDsp;
 use limiter::LookaheadLimiter;
 use tables::*;
-use telemetry::{AudioSnapshot, TelemetryProducer};
 pub use telemetry::TelemetryConsumer;
+use telemetry::{AudioSnapshot, TelemetryProducer};
 pub use vis::VisTap;
 
 /// Snapshot of the user mixer state, used to make background WAV exports
@@ -147,7 +218,8 @@ struct Channel {
     retrig_counter: u8,
     tremor_pos: u8,
     tremor_param: u8,
-    pattern_loop_start: u8,
+    /// First row of an E6x pattern loop (patterns hold up to 1024 rows).
+    pattern_loop_start: u16,
     pattern_loop_count: u8,
     sample_offset_mem: u8,
     row_note: u8,
@@ -167,6 +239,13 @@ struct Channel {
     sid_sr: Option<u8>,
     /// Exact captured CONTROL bits (gate excluded; None = use the patch).
     sid_ctrl: Option<u8>,
+    /// Increments on every note-on for a live Loom3 acid voice.
+    acid_retrig: u32,
+    acid_accent: bool,
+    acid_slide: bool,
+    /// Pattern Loom3 automation overrides (Yxx resonance %, Zxx cutoff %).
+    acid_res: Option<u8>,
+    acid_cutoff: Option<u8>,
 }
 
 impl Channel {
@@ -245,6 +324,11 @@ impl Channel {
             sid_ad: None,
             sid_sr: None,
             sid_ctrl: None,
+            acid_retrig: 0,
+            acid_accent: false,
+            acid_slide: false,
+            acid_res: None,
+            acid_cutoff: None,
         }
     }
 }
@@ -290,6 +374,25 @@ fn sample_sid_patch(sample: &Sample) -> Option<SidPatch> {
         .map(|p| p.sid)
 }
 
+/// Return the live Loom3 patch attached to a sample layer, if present.
+fn sample_acid_patch(sample: &Sample) -> Option<AcidPatch> {
+    acid::sample_acid_patch(sample)
+}
+
+struct ChannelAcid {
+    voice: AcidVoice,
+    retrig: u32,
+    last_period: i32,
+    last_linear: bool,
+}
+
+struct AcidPreview {
+    voice: AcidVoice,
+    volume: f32,
+    pan: f32,
+    frames_left: Option<f64>,
+}
+
 struct ChannelSid {
     voice: SidVoice,
     retrig: u32,
@@ -330,7 +433,7 @@ struct RowPreview {
 }
 
 pub struct Engine {
-    pub module: Module,
+    pub module: TrackedModule,
     pub mix_rate: u32,
     pub playing: bool,
     /// Transport is active but frozen in place (see `toggle_pause`).
@@ -383,6 +486,10 @@ pub struct Engine {
     sid_voices: Vec<Option<ChannelSid>>,
     /// Live Sound Lab / keyboard audition of a SID patch.
     sid_preview: Option<SidPreview>,
+    /// Live Loom3 voice instances for channels playing a Loom3 layer.
+    acid_voices: Vec<Option<ChannelAcid>>,
+    /// Live Sound Lab / keyboard audition of a Loom3 patch.
+    acid_preview: Option<AcidPreview>,
     /// FX Assist draft-cell override (non-destructive preview loop).
     fx_preview: Option<FxPreview>,
     /// Click-audition of one pattern cell; holds the row and auto-stops.
@@ -398,6 +505,14 @@ pub struct Engine {
     /// stereo output, written once per mixed frame while playing.
     pub vis: VisTap,
     limiter: LookaheadLimiter,
+    master_fx: MasterFxDsp,
+    /// Last sample pair fed to the output stage, and the fade running after
+    /// voices were cut, so playback does not end with a click.
+    last_bus: (f32, f32),
+    stop_tail: Option<StopTail>,
+    /// Set from telemetry snapshots on the UI's shadow engine so activity
+    /// the snapshot carries (a raw preview) drives idle-frame skipping.
+    activity_hint: bool,
     // Audio diagnostics / protection metrics
     /// Smoothed engine render load (render time / audio buffer duration).
     pub dsp_load: f32,
@@ -446,6 +561,31 @@ impl Engine {
         self.telemetry.as_ref().and_then(|t| t.take_consumer())
     }
 
+    /// Whether the visualizer ring buffers are being watched. Engines
+    /// without telemetry (tests and offline renders) always record them.
+    #[inline]
+    pub(super) fn vis_active(&self) -> bool {
+        match &self.telemetry {
+            Some(producer) => producer.vis_wanted(),
+            None => true,
+        }
+    }
+
+    /// Whether anything can change on screen without user input: an active
+    /// transport, a sounding preview/audition, or the fade after a cut. Used
+    /// by the UI to skip rendering idle frames.
+    pub fn is_animating(&self) -> bool {
+        self.activity_hint
+            || (self.playing && !self.paused)
+            || self.preview.is_some()
+            || self.raw_preview.is_some()
+            || self.sid_preview.is_some()
+            || self.acid_preview.is_some()
+            || self.fx_preview.is_some()
+            || self.row_preview.is_some()
+            || self.stop_tail.is_some()
+    }
+
     /// Publish current live state into the wait-free telemetry buffer.
     #[inline]
     pub fn publish_telemetry(&mut self) {
@@ -481,6 +621,13 @@ impl Engine {
         self.frames_left = s.frames_left;
         self.elapsed_seconds = s.elapsed_seconds;
         self.total_ticks = s.total_ticks;
+        self.activity_hint = s.playing
+            || s.preview.is_some()
+            || s.fx_preview_active
+            || s.row_preview_active
+            || s.sid_preview_active
+            || s.acid_preview_active
+            || s.raw_preview_active;
         self.preview = s.preview;
         self.fx_preview = if s.fx_preview_active {
             Some(FxPreview {
@@ -512,6 +659,18 @@ impl Engine {
         } else {
             self.sid_preview = None;
         }
+        if s.acid_preview_active {
+            if self.acid_preview.is_none() {
+                self.acid_preview = Some(AcidPreview {
+                    voice: AcidVoice::new(AcidPatch::default(), 37, s.mix_rate, true),
+                    volume: 0.0,
+                    pan: 128.0,
+                    frames_left: None,
+                });
+            }
+        } else {
+            self.acid_preview = None;
+        }
         for i in 0..MAX_CHANNELS {
             self.channels[i].active = s.ch_active[i];
             self.channels[i].note = s.ch_note[i];
@@ -538,7 +697,7 @@ impl Engine {
         let bpm = module.bpm.clamp(MIN_BPM, MAX_BPM) as u32;
         let mix_rate = mix_rate.max(8000);
         Engine {
-            module,
+            module: module.into(),
             mix_rate,
             playing: false,
             paused: false,
@@ -578,6 +737,10 @@ impl Engine {
                 .take(INTERNAL_CHANNELS)
                 .collect(),
             sid_preview: None,
+            acid_voices: std::iter::repeat_with(|| None)
+                .take(INTERNAL_CHANNELS)
+                .collect(),
+            acid_preview: None,
             fx_preview: None,
             row_preview: None,
             vu_l: [0.0; MAX_CHANNELS],
@@ -588,6 +751,10 @@ impl Engine {
             scope_pos: 0,
             vis: VisTap::new(),
             limiter: LookaheadLimiter::new(mix_rate),
+            master_fx: MasterFxDsp::new(mix_rate),
+            last_bus: (0.0, 0.0),
+            stop_tail: None,
+            activity_hint: false,
             dsp_load: 0.0,
             meter_peak: 0.0,
             peak_display_db: -120.0,
@@ -603,10 +770,15 @@ impl Engine {
     pub fn set_mix_rate(&mut self, rate: u32) {
         self.mix_rate = rate.max(8000);
         self.limiter.configure(self.mix_rate);
+        self.master_fx.configure(self.mix_rate);
         for v in self.sid_voices.iter_mut() {
             *v = None;
         }
         self.sid_preview = None;
+        for v in self.acid_voices.iter_mut() {
+            *v = None;
+        }
+        self.acid_preview = None;
         for i in 0..self.module.channels {
             self.update_channel(i);
         }
@@ -718,6 +890,8 @@ impl Engine {
     /// peak and counter diagnostics.
     #[inline]
     fn process_output(&mut self, l: f32, r: f32, block_peak: &mut f32) -> (f32, f32) {
+        let bpm = self.module.bpm.max(32);
+        let (l, r) = self.master_fx.process(l, r, &self.module.master_fx, bpm);
         let peak = l.abs().max(r.abs());
         if peak > *block_peak {
             *block_peak = peak;
@@ -765,7 +939,7 @@ impl Engine {
     /// master and channel volumes) is preserved.
     pub fn set_module(&mut self, module: Module) {
         self.stop();
-        self.module = module;
+        self.module = module.into();
         self.speed = self.module.speed.max(1) as u32;
         self.bpm = self.module.bpm.clamp(MIN_BPM, MAX_BPM) as u32;
         self.global_volume = 64;
@@ -815,12 +989,17 @@ impl Engine {
             *v = None;
         }
         self.sid_preview = None;
+        for v in self.acid_voices.iter_mut() {
+            *v = None;
+        }
+        self.acid_preview = None;
         self.vu_l = [0.0; MAX_CHANNELS];
         self.vu_r = [0.0; MAX_CHANNELS];
         self.scope = [0.0; SCOPE_LEN];
         self.scope_pos = 0;
         self.vis.clear();
         self.limiter.reset();
+        self.master_fx.reset();
         self.meter_peak = 0.0;
         self.peak_display_db = -120.0;
         self.audio_display_frames = 0;
@@ -1092,15 +1271,72 @@ impl Engine {
             return None;
         }
         self.paused = !self.paused;
-        self.limiter.reset();
+        if !self.paused || !self.begin_stop_tail() {
+            // Resuming, or nothing was audible: start the output stage clean.
+            self.limiter.reset();
+        }
         Some(self.paused)
+    }
+
+    /// Start the short fade from the last audible output sample. Returns
+    /// whether a fade is running (nothing to fade from silence).
+    fn begin_stop_tail(&mut self) -> bool {
+        let (l, r) = self.last_bus;
+        if l.abs() + r.abs() < 1e-4 {
+            self.stop_tail = None;
+            return false;
+        }
+        let frames = ((self.mix_rate.max(8000) as f32 * STOP_FADE_SECS).round() as u32).max(64);
+        self.stop_tail = Some(StopTail {
+            from: (l, r),
+            left: frames,
+            total: frames,
+        });
+        true
+    }
+
+    /// Next sample of the fade: the cut sample gliding linearly to zero.
+    #[inline]
+    fn stop_tail_sample(&mut self) -> (f32, f32) {
+        let Some(tail) = self.stop_tail else {
+            return (0.0, 0.0);
+        };
+        if tail.left <= 1 {
+            self.stop_tail = None;
+            // The fade carried the limiter's delay line over the cut; with
+            // nothing sounding any more, start it clean for the next sound.
+            if !self.playing
+                && self.preview.is_none()
+                && self.raw_preview.is_none()
+                && self.sid_preview.is_none()
+                && self.acid_preview.is_none()
+            {
+                self.limiter.reset();
+            }
+            return (0.0, 0.0);
+        }
+        let gain = tail.left as f32 / tail.total as f32;
+        self.stop_tail = Some(StopTail {
+            left: tail.left - 1,
+            ..tail
+        });
+        (tail.from.0 * gain, tail.from.1 * gain)
+    }
+
+    /// Whether the fade after a cut is still running.
+    pub fn stop_fade_active(&self) -> bool {
+        self.stop_tail.is_some()
     }
 
     pub fn stop(&mut self) {
         self.playing = false;
         self.finished = false;
         self.paused = false;
-        self.limiter.reset();
+        // Let the sound that is playing fade instead of being cut off; the
+        // limiter keeps its delay line until the fade is over.
+        if !self.begin_stop_tail() {
+            self.limiter.reset();
+        }
         self.queued_jam_order = None;
         self.preview_grid_only = false;
         self.preview_grid_channels = None;
@@ -1130,9 +1366,10 @@ impl Engine {
         self.preview = None;
         self.raw_preview = None;
         self.sid_preview = None;
+        self.acid_preview = None;
         if self.row_preview.is_some() {
             self.stop();
-        } else if !self.playing {
+        } else if !self.playing && !self.begin_stop_tail() {
             self.limiter.reset();
         }
     }
@@ -1189,6 +1426,7 @@ impl Engine {
     pub fn preview_raw_sample(&mut self, sample: Sample, note: u8) {
         self.preview = None;
         self.sid_preview = None;
+        self.acid_preview = None;
         if sample.data.is_empty() || note == 0 || note >= NOTE_OFF {
             self.raw_preview = None;
             return;
@@ -1214,6 +1452,43 @@ impl Engine {
     pub fn stop_raw_preview(&mut self) {
         self.raw_preview = None;
         self.sid_preview = None;
+        self.acid_preview = None;
+        if !self.playing {
+            self.limiter.reset();
+        }
+    }
+
+    /// Preview a live Loom3 patch (Sound Lab / instrument audition).
+    pub fn preview_acid_patch(&mut self, patch: AcidPatch, note: u8, seconds: Option<f64>) -> bool {
+        self.preview = None;
+        self.raw_preview = None;
+        self.sid_preview = None;
+        if note == 0 || note >= NOTE_OFF {
+            self.acid_preview = None;
+            return false;
+        }
+        self.acid_preview = Some(AcidPreview {
+            voice: AcidVoice::new(patch, note, self.mix_rate, true),
+            volume: 0.72,
+            pan: 128.0,
+            frames_left: seconds.map(|s| s.max(0.05) * self.mix_rate as f64),
+        });
+        true
+    }
+
+    pub fn acid_preview_active(&self) -> bool {
+        self.acid_preview.is_some()
+    }
+
+    /// Update the live Loom3 preview voice's parameters without cutting it off.
+    pub fn update_acid_preview_patch(&mut self, patch: AcidPatch) {
+        if let Some(preview) = self.acid_preview.as_mut() {
+            preview.voice.set_patch_live(patch);
+        }
+    }
+
+    pub fn stop_acid_preview(&mut self) {
+        self.acid_preview = None;
         if !self.playing {
             self.limiter.reset();
         }
@@ -1225,6 +1500,7 @@ impl Engine {
     pub fn preview_sid_patch(&mut self, patch: SidPatch, note: u8, seconds: Option<f64>) -> bool {
         self.preview = None;
         self.raw_preview = None;
+        self.acid_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.sid_preview = None;
             return false;
@@ -1323,6 +1599,45 @@ impl Engine {
         ((tick + tick_frac) / speed as f64).clamp(0.0, 1.0) as f32
     }
 
+    /// Pattern position that was playing `seconds_ago` before the latest
+    /// rendered frame: the current row moved back by that much time at the
+    /// current tempo, continuing into the previous order's pattern. Used to
+    /// place live-recorded notes where they were actually played.
+    pub fn row_seconds_ago(&self, seconds_ago: f64) -> Option<(usize, usize)> {
+        if !self.transport_playing() || self.paused {
+            return None;
+        }
+        if seconds_ago.is_nan() || seconds_ago <= 0.0 {
+            return Some((self.pattern_index, self.row));
+        }
+        // A tick lasts 2.5 / bpm seconds and a row is `speed` ticks (swing
+        // only moves time between even and odd rows).
+        let rows_per_second = self.bpm as f64 * 0.4 / self.speed.max(1) as f64;
+        let position =
+            self.row as f64 + f64::from(self.row_progress()) - seconds_ago * rows_per_second;
+        if position >= 0.0 {
+            return Some((self.pattern_index, position.floor() as usize));
+        }
+        // Before the start of this pattern: the end of the previous order's,
+        // or the very first row when the song has just started.
+        let Some(prev_order) = self.song_pos.checked_sub(1) else {
+            return Some((self.pattern_index, 0));
+        };
+        let prev_pattern = self.module.pattern_for_order(prev_order);
+        let Some(rows) = self
+            .module
+            .patterns
+            .get(prev_pattern)
+            .map(|p| p.rows.max(1))
+        else {
+            return Some((self.pattern_index, 0));
+        };
+        let row = (position + rows as f64)
+            .floor()
+            .clamp(0.0, rows as f64 - 1.0);
+        Some((prev_pattern, row as usize))
+    }
+
     fn tick_duration_frames(&self) -> f64 {
         let base = self.mix_rate as f64 * 2.5 / self.bpm.max(1) as f64;
         let s = self.swing.clamp(20, 80) as f64 / 100.0;
@@ -1398,14 +1713,19 @@ impl Engine {
         if let Some(v) = self.sid_voices.get_mut(ch) {
             *v = None;
         }
+        if let Some(v) = self.acid_voices.get_mut(ch) {
+            *v = None;
+        }
     }
 
-    /// Immediately silence all active channel, live SID, and preview voices
+    /// Immediately silence all active channel, live SID/Loom3, and preview voices
     /// without altering the song order or pattern data (All Notes Off / Panic).
     pub fn panic_all_notes_off(&mut self) {
         self.stop_preview();
         self.stop_raw_preview();
         self.stop_sid_preview();
+        self.stop_acid_preview();
+        self.master_fx.reset();
         for ch in 0..INTERNAL_CHANNELS {
             self.stop_channel(ch);
             self.peak_l[ch] = 0.0;
@@ -1415,7 +1735,6 @@ impl Engine {
     }
 
     // ---- Instrument helpers ------------------------------------------------
-
 }
 
 impl Engine {
@@ -1425,6 +1744,7 @@ impl Engine {
         }
         self.raw_preview = None;
         self.sid_preview = None;
+        self.acid_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.preview = None;
             return;
@@ -1450,6 +1770,20 @@ impl Engine {
             });
             return;
         }
+        if let Some(patch) = ins
+            .sample_for_note(note)
+            .and_then(|idx| ins.samples.get(idx))
+            .and_then(sample_acid_patch)
+        {
+            self.preview = None;
+            self.acid_preview = Some(AcidPreview {
+                voice: AcidVoice::new(patch, note, self.mix_rate, true),
+                volume: 0.72,
+                pan: 128.0,
+                frames_left: None,
+            });
+            return;
+        }
         let Some(smp_idx) = ins.sample_for_note(note) else {
             self.preview = None;
             return;
@@ -1464,6 +1798,7 @@ impl Engine {
         }
         self.raw_preview = None;
         self.sid_preview = None;
+        self.acid_preview = None;
         if note == 0 || note >= NOTE_OFF {
             self.preview = None;
             return;
@@ -1477,6 +1812,21 @@ impl Engine {
             self.sid_preview = Some(SidPreview {
                 voice: SidVoice::new(patch, note, self.mix_rate),
                 volume: 0.62,
+                pan: 128.0,
+                frames_left: None,
+            });
+            return;
+        }
+        if let Some(patch) = self
+            .module
+            .instrument(instrument)
+            .and_then(|ins| ins.samples.get(sample_idx))
+            .and_then(sample_acid_patch)
+        {
+            self.preview = None;
+            self.acid_preview = Some(AcidPreview {
+                voice: AcidVoice::new(patch, note, self.mix_rate, true),
+                volume: 0.72,
                 pan: 128.0,
                 frames_left: None,
             });
@@ -1539,7 +1889,6 @@ impl Engine {
     }
 
     // ---- Mixing ------------------------------------------------------------
-
 }
 
 /// Render a module offline to interleaved stereo float samples.
@@ -1574,7 +1923,6 @@ pub fn render_module(module: &Module, sample_rate: u32, max_seconds: f64) -> Vec
     let _ = &mut frames;
     out
 }
-
 
 #[cfg(test)]
 mod tests;

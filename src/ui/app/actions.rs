@@ -93,7 +93,39 @@ impl App {
             Action::InstrumentGroupRenameSelected => self.open_rename_instrument_group(),
             Action::GridCreateGroup(idx) => self.create_grid_from_group(idx),
             Action::GridCreateKit(idx) => self.create_grid_from_kit(idx),
+            Action::GridCreateLoom3Acid => self.create_grid_loom3_acid(),
+            Action::GridToggleAcidView => self.grid_toggle_acid_view(),
+            Action::GridPreviewToggle => {
+                let playing_grid = {
+                    let eng = self.lock();
+                    eng.playing && eng.preview_grid_only
+                };
+                if playing_grid {
+                    self.execute_action(Action::Stop);
+                } else {
+                    self.play_grid_preview();
+                }
+            }
+            Action::GridAcidWaveToggle => self.grid_acid_wave_toggle(),
+            Action::GridAcidTuneStep(delta) => self.grid_acid_tune_step(delta),
+            Action::GridAcidRand => self.grid_acid_rand(),
+            Action::GridAcidMutate => self.grid_acid_mutate(),
+            Action::GridAcidRotate(delta) => self.grid_acid_rotate(delta),
+            Action::GridAcidTranspose(semis) => self.grid_acid_transpose(semis),
+            Action::GridAcidClearPage => self.grid_acid_clear_page(),
+            Action::GridAcidLockModeToggle => self.grid_acid_toggle_lock_mode(),
+            Action::GridAcidToggleAccent(step) => self.grid_acid_toggle_accent(step),
+            Action::GridAcidToggleSlide(step) => self.grid_acid_toggle_slide(step),
+            Action::GridAcidCycleOctave(step) => self.grid_acid_cycle_octave(step),
+            Action::GridAcidCycleGate(step) => self.grid_acid_cycle_gate(step),
+            Action::GridStepToggleAccent => self.grid_toggle_selected_accent(),
+            Action::GridStepToggleSlide => self.grid_toggle_selected_slide(),
             Action::GridSelect(idx) => self.grid_select_grid(idx),
+            Action::GridOpenAt(idx) => {
+                self.stop_preview_if_active();
+                self.screen = Screen::Grid;
+                self.grid_select_grid(idx);
+            }
             Action::GridPrev => self.grid_cycle_grid(-1),
             Action::GridNext => self.grid_cycle_grid(1),
             Action::GridSetupOpen => self.grid_open_setup(),
@@ -164,8 +196,8 @@ impl App {
                     let __engine_arc = Arc::clone(&self.engine);
                     let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
                     eng.stop();
-                    let len = eng.module.orders.len().max(1);
-                    let start = 0.min(len - 1);
+                    let _len = eng.module.orders.len().max(1);
+                    let start = 0;
                     eng.play_song(start, 0);
                     (start, 0)
                 };
@@ -229,6 +261,90 @@ impl App {
             Action::AudioToggleLimiter => self.toggle_audio_limiter(),
             Action::AudioSetCeiling(idx) => self.set_audio_limiter_ceiling(idx),
             Action::AudioResetCounters => self.reset_audio_counters(),
+            Action::OpenAudioDevices => self.open_audio_devices(),
+            Action::OpenMasterFx => {
+                self.master_fx_knob_drag = None;
+                self.dialog = Some(Dialog::MasterFx);
+                self.set_status("Master FX Rack - drag knobs or scroll wheel, Space play/pause");
+            }
+            Action::MasterFxClose => {
+                self.master_fx_knob_drag = None;
+                self.dialog = None;
+            }
+            Action::MasterFxToggle => {
+                let (before, enabled) = {
+                    let mut eng = self.lock();
+                    let before = eng.module.clone();
+                    eng.module.master_fx.enabled = !eng.module.master_fx.enabled;
+                    eng.module.modified = true;
+                    (before, eng.module.master_fx.enabled)
+                };
+                self.record_module_undo_labeled(before, "toggle Master FX");
+                self.set_status(if enabled {
+                    "Master FX ON"
+                } else {
+                    "Master FX bypassed"
+                });
+            }
+            Action::MasterFxStageToggle(stage) => {
+                let (before, label, on) = {
+                    let mut eng = self.lock();
+                    let before = eng.module.clone();
+                    let (label, on) = match stage {
+                        0 => {
+                            eng.module.master_fx.drive_on = !eng.module.master_fx.drive_on;
+                            ("Drive/Crush", eng.module.master_fx.drive_on)
+                        }
+                        1 => {
+                            eng.module.master_fx.delay_on = !eng.module.master_fx.delay_on;
+                            ("Delay", eng.module.master_fx.delay_on)
+                        }
+                        _ => {
+                            eng.module.master_fx.reverb_on = !eng.module.master_fx.reverb_on;
+                            ("Reverb", eng.module.master_fx.reverb_on)
+                        }
+                    };
+                    eng.module.modified = true;
+                    (before, label, on)
+                };
+                self.record_module_undo_labeled(before, "toggle Master FX stage");
+                self.set_status(format!("{label} {}", if on { "ON" } else { "OFF" }));
+            }
+            Action::MasterFxDelaySyncToggle => {
+                let (before, synced) = {
+                    let mut eng = self.lock();
+                    let before = eng.module.clone();
+                    eng.module.master_fx.delay_sync = !eng.module.master_fx.delay_sync;
+                    eng.module.modified = true;
+                    (before, eng.module.master_fx.delay_sync)
+                };
+                self.record_module_undo_labeled(before, "toggle delay sync");
+                self.set_status(if synced {
+                    "Delay time: tempo-synced"
+                } else {
+                    "Delay time: free ms"
+                });
+            }
+            Action::MasterFxPreset(idx) => {
+                let presets = crate::master_fx::master_fx_presets();
+                if let Some((name, preset)) = presets.get(idx) {
+                    let before = {
+                        let mut eng = self.lock();
+                        let before = eng.module.clone();
+                        eng.module.master_fx = preset.clone();
+                        eng.module.modified = true;
+                        before
+                    };
+                    self.record_module_undo_labeled(before, "Master FX preset");
+                    self.set_status(format!("Master FX preset: {name}"));
+                }
+            }
+            Action::AudioDeviceSelect(row) => self.audio_devices_use(row),
+            Action::AudioDeviceRescan => self.audio_devices_rescan(),
+            Action::AudioDevicesClose => self.close_audio_devices(),
+            Action::AudioRecordOffset(delta) => self.adjust_midi_record_offset(delta),
+            Action::AudioRecordOffsetReset => self.reset_midi_record_offset(),
+            Action::AudioSetBuffer(frames) => self.audio_set_buffer((frames > 0).then_some(frames)),
             Action::AudioLowerMaster => self.lower_master_five(),
             Action::AudioClose => {
                 self.dialog = None;
@@ -782,12 +898,28 @@ impl App {
                     state.filename_focus = false;
                 }
             }
+            Action::FileFocusLocation => self.file_focus_location(),
+            Action::FileBookmarkToggle => self.file_bookmark_toggle(),
+            Action::FileBookmarkGo(idx) => self.file_bookmark_go(idx),
+            Action::FileBookmarkRemove(idx) => self.file_bookmark_remove(idx),
             Action::FileSwitchLoad => self.file_switch_to_load(),
             Action::ConfirmYes => self.confirm_yes(),
             Action::ConfirmNo => {
+                let discard_autosave = matches!(
+                    self.dialog,
+                    Some(Dialog::Confirm {
+                        action: ConfirmAction::RecoverAutosave,
+                        ..
+                    })
+                );
                 self.dialog = None;
                 self.pending_quit_after_save = false;
-                self.set_status("Cancelled");
+                if discard_autosave {
+                    self.autosave_clear();
+                    self.set_status("Autosave discarded");
+                } else {
+                    self.set_status("Cancelled");
+                }
             }
             Action::CloseSave => self.close_save_and_quit(),
             Action::CloseDiscard => self.close_discard_and_quit(),
@@ -820,6 +952,7 @@ impl App {
             ConfirmAction::RemoveInstrument => self.remove_selected_instrument(),
             ConfirmAction::LoadStarterKit => self.load_starter_kit(),
             ConfirmAction::SaveOverwrite { path, mode } => self.perform_save(path, mode),
+            ConfirmAction::RecoverAutosave => self.recover_autosave(),
         }
     }
 }

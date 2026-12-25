@@ -8,6 +8,7 @@ use std::path::Path;
 
 use crate::error::{format_err, Ft2Error, Result};
 use crate::model::*;
+use crate::text;
 
 const XM_SIGNATURE: &[u8; 17] = b"Extended Module: ";
 const XM_EOF: u8 = 0x1A;
@@ -91,36 +92,14 @@ fn read_u32(b: &[u8], off: usize) -> u32 {
     }
 }
 
-/// Decode an XM fixed-length text field: stop at NUL, trim trailing spaces,
-/// replace control/non-ASCII bytes with '?'.
+/// Decode an XM fixed-length text field (FT2 writes code page 437): stop at
+/// NUL, trim trailing spaces, keep accented characters readable.
 fn decode_name(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    let mut s = String::with_capacity(end);
-    for &b in &bytes[..end] {
-        if (0x20..=0x7E).contains(&b) {
-            s.push(b as char);
-        } else if b == b'\t' {
-            s.push(' ');
-        } else {
-            s.push('?');
-        }
-    }
-    s.trim_end().to_string()
+    text::decode_name(bytes, text::NameCharset::Cp437)
 }
 
 fn encode_name(s: &str, len: usize, pad: u8) -> Vec<u8> {
-    let mut out = vec![pad; len];
-    for (i, ch) in s.chars().take(len).enumerate() {
-        let b = ch as u32;
-        out[i] = if b < 128 && b >= 0x20 {
-            b as u8
-        } else if b < 128 {
-            b'?'
-        } else {
-            b'?'
-        };
-    }
-    out
+    text::encode_name(s, len, pad, text::NameCharset::Cp437)
 }
 
 fn decode_sample_data(bytes: &[u8], sixteen_bit: bool) -> Vec<f32> {
@@ -144,8 +123,29 @@ fn decode_sample_data(bytes: &[u8], sixteen_bit: bool) -> Vec<f32> {
     }
 }
 
+/// Average the left and right non-interleaved delta-decoded channels of a
+/// ModPlug/OpenMPT stereo XM sample into mono.
+fn mixdown_non_interleaved(left: Vec<f32>, right: &[f32]) -> Vec<f32> {
+    left.into_iter()
+        .zip(right.iter().copied())
+        .map(|(l, r)| (l + r) * 0.5)
+        .collect()
+}
+
 /// Parse an XM file from bytes.
 pub fn parse_xm(data: &[u8]) -> Result<Module> {
+    parse_xm_with_notes(data).map(|(module, _)| module)
+}
+
+/// Parse an XM file, also reporting samples that were mixed down, left out or
+/// truncated (readable from Song Info -> NOTES).
+pub fn parse_xm_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
+    let mut notes: Vec<String> = Vec::new();
+    let module = parse_xm_inner(data, &mut notes)?;
+    Ok((module, notes))
+}
+
+fn parse_xm_inner(data: &[u8], notes: &mut Vec<String>) -> Result<Module> {
     if data.len() < 80 {
         return format_err("file is too small to be an XM module");
     }
@@ -402,8 +402,15 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
             let mut retained: Vec<Sample> = Vec::new();
             for (j, meta) in sample_metas.iter().enumerate() {
                 let bytes = if meta.compressed {
-                    // ADPCM XMs are not part of the base FT2 format; advance past the block.
+                    // ModPlug's ADPCM samples are outside the XM specification;
+                    // advance past the block instead of decoding garbage.
                     r.skip(meta.stored_bytes);
+                    notes.push(format!(
+                        "Instrument {:02X} sample {}: ModPlug ADPCM compression is not supported; sample '{}' left empty",
+                        ins_idx + 1,
+                        j + 1,
+                        meta.name
+                    ));
                     &[][..]
                 } else {
                     r.take_available(meta.stored_bytes)
@@ -412,11 +419,19 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
                     r.skip(meta.skip_after);
                 }
                 if j >= MAX_SAMPLES_PER_INSTRUMENT {
+                    if j == MAX_SAMPLES_PER_INSTRUMENT {
+                        notes.push(format!(
+                            "Instrument {:02X}: {} samples; only the first {} are kept",
+                            ins_idx + 1,
+                            sample_metas.len(),
+                            MAX_SAMPLES_PER_INSTRUMENT
+                        ));
+                    }
                     continue;
                 }
                 let mut sample = Sample {
                     name: meta.name.clone(),
-                    data: Vec::new(),
+                    data: Pcm::default(),
                     volume: meta.volume,
                     finetune: meta.finetune,
                     panning: meta.panning,
@@ -427,17 +442,54 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
                     bits: if meta.sixteen { 16 } else { 8 },
                     generator: None,
                 };
-                if !meta.stereo && !meta.compressed {
-                    let frame_bytes = if meta.sixteen { 2 } else { 1 };
-                    let decode_bytes = bytes.len().min(MAX_SAMPLE_FRAMES * frame_bytes);
-                    let data = decode_sample_data(&bytes[..decode_bytes], meta.sixteen);
+                let frame_bytes = if meta.sixteen { 2 } else { 1 };
+                // Stereo samples (written by ModPlug/OpenMPT, not FT2) store
+                // non-interleaved channels: all left frames delta-encoded,
+                // followed by all right frames delta-encoded separately.
+                let channels = if meta.stereo { 2 } else { 1 };
+                if !meta.compressed {
+                    let data = if meta.stereo {
+                        let pair_bytes = frame_bytes * 2;
+                        let usable = (bytes.len() / pair_bytes) * pair_bytes;
+                        let half = usable / 2;
+                        let max_ch_bytes = MAX_SAMPLE_FRAMES * frame_bytes;
+                        let keep_ch_bytes = half.min(max_ch_bytes);
+                        if keep_ch_bytes < half {
+                            notes.push(format!(
+                                "Instrument {:02X} sample '{}': longer than {} frames; truncated",
+                                ins_idx + 1,
+                                meta.name,
+                                MAX_SAMPLE_FRAMES
+                            ));
+                        }
+                        let left = decode_sample_data(&bytes[..keep_ch_bytes], meta.sixteen);
+                        let right =
+                            decode_sample_data(&bytes[half..half + keep_ch_bytes], meta.sixteen);
+                        notes.push(format!(
+                            "Instrument {:02X} sample '{}': stereo sample mixed to mono",
+                            ins_idx + 1,
+                            meta.name
+                        ));
+                        mixdown_non_interleaved(left, &right)
+                    } else {
+                        let decode_bytes = bytes.len().min(MAX_SAMPLE_FRAMES * frame_bytes);
+                        if decode_bytes < bytes.len() {
+                            notes.push(format!(
+                                "Instrument {:02X} sample '{}': longer than {} frames; truncated",
+                                ins_idx + 1,
+                                meta.name,
+                                MAX_SAMPLE_FRAMES
+                            ));
+                        }
+                        decode_sample_data(&bytes[..decode_bytes], meta.sixteen)
+                    };
                     let frames = data.len();
-                    sample.data = data;
+                    sample.data = data.into();
                     let has_loop = meta.flags & 0x03 != 0;
                     if has_loop && frames > 0 {
                         let ping = meta.flags & 0x02 != 0;
-                        let ls = meta.loop_start.min(frames);
-                        let mut ll = meta.loop_len.min(frames.saturating_sub(ls));
+                        let ls = (meta.loop_start / channels).min(frames);
+                        let mut ll = (meta.loop_len / channels).min(frames.saturating_sub(ls));
                         if ll >= 2 {
                             sample.loop_start = ls as u32;
                             sample.loop_length = ll as u32;
@@ -484,6 +536,7 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
         channel_groups: Vec::new(),
         instrument_groups: Vec::new(),
         grids: Vec::new(),
+        master_fx: crate::model::MasterFx::default(),
         path: None,
         modified: false,
     };
@@ -657,7 +710,7 @@ fn pack_pattern(pattern: &Pattern, channels: usize) -> Result<Vec<u8>> {
 fn write_envelope(buf: &mut [u8], off: usize, env: &Envelope) {
     for i in 0..MAX_ENVELOPE_POINTS {
         let (x, y) = env.points.get(i).copied().unwrap_or((0, 0));
-        let x = x.min(u16::MAX);
+        let x = x;
         let y = y.min(64);
         buf[off + i * 4..off + i * 4 + 2].copy_from_slice(&x.to_le_bytes());
         buf[off + i * 4 + 2..off + i * 4 + 4].copy_from_slice(&y.to_le_bytes());
@@ -847,7 +900,7 @@ pub fn load_xm(path: &Path) -> Result<Module> {
 
 pub fn save_xm(path: &Path, module: &Module) -> Result<()> {
     let data = write_xm(module)?;
-    fs::write(path, data)?;
+    crate::write_file_atomic(path, &data)?;
     Ok(())
 }
 
@@ -994,7 +1047,7 @@ mod tests {
         };
         ins.samples.push(s8.clone());
         s8.name = "second".into();
-        s8.data = vec![0.25; 64];
+        s8.data = vec![0.25; 64].into();
         s8.loop_type = LoopType::None;
         s8.loop_start = 0;
         s8.loop_length = 0;
@@ -1027,5 +1080,179 @@ mod tests {
         assert_eq!(ri.sample_map[47], 0);
         assert_eq!(ri.sample_map[48], 1);
         assert_eq!(ri.sample_map[95], 1);
+    }
+
+    /// Minimal one-channel, one-pattern, one-instrument XM with one sample,
+    /// built by hand so sample header flags can be set freely.
+    fn build_xm_sample_file(
+        song_name: &[u8],
+        sample_flags: u8,
+        reserved: u8,
+        sample_name: &[u8],
+        length: u32,
+        loop_start: u32,
+        loop_len: u32,
+        data: &[u8],
+    ) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(XM_SIGNATURE);
+        let mut name = [b' '; 20];
+        name[..song_name.len()].copy_from_slice(song_name);
+        out.extend_from_slice(&name);
+        out.push(XM_EOF);
+        out.extend_from_slice(&[b' '; 20]);
+        out.extend_from_slice(&XM_VERSION_104.to_le_bytes());
+        out.extend_from_slice(&XM_HEADER_SIZE.to_le_bytes());
+        for v in [1u16, 0, 1, 1, 1, 1, 6, 125] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&[0u8; 256]);
+        out.extend_from_slice(&9u32.to_le_bytes());
+        out.push(0);
+        out.extend_from_slice(&64u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        let mut hdr = vec![0u8; XM_INSTRUMENT_HEADER_SIZE as usize];
+        hdr[0..4].copy_from_slice(&XM_INSTRUMENT_HEADER_SIZE.to_le_bytes());
+        const INS_NAME: &[u8] = b"\x82l\x8Ave Instrument";
+        hdr[4..4 + INS_NAME.len()].copy_from_slice(INS_NAME);
+        hdr[27..29].copy_from_slice(&1u16.to_le_bytes());
+        hdr[29..33].copy_from_slice(&XM_SAMPLE_HEADER_SIZE.to_le_bytes());
+        out.extend_from_slice(&hdr);
+        let mut sh = [0u8; 40];
+        sh[0..4].copy_from_slice(&length.to_le_bytes());
+        sh[4..8].copy_from_slice(&loop_start.to_le_bytes());
+        sh[8..12].copy_from_slice(&loop_len.to_le_bytes());
+        sh[12] = 64;
+        sh[14] = sample_flags;
+        sh[15] = 128;
+        sh[17] = reserved;
+        sh[18..18 + sample_name.len()].copy_from_slice(sample_name);
+        out.extend_from_slice(&sh);
+        out.extend_from_slice(data);
+        for _ in 1..MAX_INSTRUMENTS {
+            out.extend_from_slice(&29u32.to_le_bytes());
+            out.extend_from_slice(&[0u8; 25]);
+        }
+        out
+    }
+
+    /// Delta-encode 16-bit PCM values the way XM stores sample data.
+    fn delta16(values: &[i16]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(values.len() * 2);
+        let mut prev = 0i16;
+        for &v in values {
+            out.extend_from_slice(&v.wrapping_sub(prev).to_le_bytes());
+            prev = v;
+        }
+        out
+    }
+
+    #[test]
+    fn names_use_code_page_437_and_survive_a_round_trip() {
+        let mut m = test_module();
+        m.name = "Élève ünît".into();
+        m.tracker = "FastTracker v2.00".into();
+        m.instruments[0].name = "Bäss Ærger".into();
+        m.instruments[0].samples[0].name = "Snäre δrum".into();
+        let r = parse_xm(&write_xm(&m).unwrap()).unwrap();
+        assert_eq!(r.name, "Élève ünît");
+        assert_eq!(r.instruments[0].name, "Bäss Ærger");
+        assert_eq!(r.instruments[0].samples[0].name, "Snäre δrum");
+
+        // Names read from an FT2 file decode from CP437 instead of '?'.
+        let data = delta16(&[0, 8192, -8192, 0]);
+        let bytes = build_xm_sample_file(
+            b"K\x94rper \x84hm",
+            0x10,
+            0,
+            b"Sample \x82l\x8Ave",
+            data.len() as u32,
+            0,
+            0,
+            &data,
+        );
+        let (m, notes) = parse_xm_with_notes(&bytes).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(m.name, "Körper ähm");
+        assert_eq!(m.instruments[0].name, "élève Instrument");
+        assert_eq!(m.instruments[0].samples[0].name, "Sample élève");
+    }
+
+    #[test]
+    fn stereo_samples_are_mixed_to_mono_with_loop_points_scaled() {
+        // ModPlug/OpenMPT stereo XM stores non-interleaved delta streams:
+        // full left channel followed by full right channel.
+        let left = [0i16, 8192, 16384, 24576, 16384, 8192];
+        let right = [16384i16, 8192, 0, -8192, 0, 8192];
+        let mut data = delta16(&left);
+        data.extend_from_slice(&delta16(&right));
+        // Lengths are stored for the combined stereo stream: 24 bytes, loop
+        // from byte 8 (mixed frame 2) for 16 bytes (4 mixed frames).
+        let bytes = build_xm_sample_file(b"stereo", 0x31, 0, b"L+R", 24, 8, 16, &data);
+        let (m, notes) = parse_xm_with_notes(&bytes).unwrap();
+        let smp = &m.instruments[0].samples[0];
+        assert_eq!(smp.data.len(), 6);
+        for (i, &v) in smp.data.iter().enumerate() {
+            assert!((v - 0.25).abs() < 1e-3, "frame {i}: {v}");
+        }
+        assert_eq!(smp.loop_type, LoopType::Forward);
+        assert_eq!(smp.loop_start, 2);
+        assert_eq!(smp.loop_length, 4);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].contains("stereo sample mixed to mono"),
+            "{notes:?}"
+        );
+        assert!(notes[0].contains("Instrument 01"), "{notes:?}");
+    }
+
+    #[test]
+    fn adpcm_samples_are_reported_instead_of_decoding_garbage() {
+        let bytes = build_xm_sample_file(b"adpcm", 0x10, 0xAD, b"packed", 64, 0, 0, &[0x55; 64]);
+        let (m, notes) = parse_xm_with_notes(&bytes).unwrap();
+        let smp = &m.instruments[0].samples[0];
+        assert!(smp.data.is_empty());
+        assert_eq!(smp.name, "packed");
+        assert_eq!(
+            m.instruments[1].name, "",
+            "later instruments must still line up"
+        );
+        assert_eq!(m.patterns[0].rows, 64);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("ADPCM"), "{notes:?}");
+        // The sample name is preserved for a later manual replacement.
+        assert!(notes[0].contains("'packed'"), "{notes:?}");
+    }
+
+    #[test]
+    fn oversized_samples_are_truncated_and_reported() {
+        let values = vec![0i16; MAX_SAMPLE_FRAMES + 10];
+        let data = delta16(&values);
+        let bytes = build_xm_sample_file(b"long", 0x10, 0, b"long", data.len() as u32, 0, 0, &data);
+        let (m, notes) = parse_xm_with_notes(&bytes).unwrap();
+        assert_eq!(m.instruments[0].samples[0].data.len(), MAX_SAMPLE_FRAMES);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("truncated"), "{notes:?}");
+    }
+
+    #[test]
+    fn saving_replaces_the_file_atomically_and_leaves_no_temp_files() {
+        let dir = std::env::temp_dir().join(format!("loomtrak_atomic_{}_xm", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.xm");
+        std::fs::write(&path, b"old short file").unwrap();
+        save_xm(&path, &test_module()).unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            write_xm(&test_module()).unwrap()
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(leftovers, ["song.xm"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

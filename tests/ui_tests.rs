@@ -1120,7 +1120,7 @@ fn pattern_selection_clipboard_transpose_and_interpolate() {
             render::render(&app, &eng)
         };
         // 0x0D2B55 is the block-selection background colour.
-        assert!(frame.px.iter().any(|&p| p == 0x0D2B55));
+        assert!(frame.px.contains(&0x0D2B55));
     }
     // Select all and clear with Delete; undo restores.
     app.handle_keys(&[Key::A], false, true);
@@ -1671,6 +1671,9 @@ fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
         filename: String::new(),
         filename_cursor: 0,
         filename_focus: false,
+        location: "/tmp".into(),
+        location_cursor: 4,
+        location_focus: false,
         error: None,
         marked: Vec::new(),
         anchor: 0,
@@ -3068,9 +3071,12 @@ fn close_save_saves_native_songs_and_waits_for_untitled_save_dialog() {
     assert!(app.quit);
     assert!(!app.module_modified());
     assert!(project.exists());
-    assert!(matches!(app.dialog, None));
+    assert!(app.dialog.is_none());
 
-    // Existing XM songs save in place too.
+    // Existing XM songs save in place too. The demo song carries Sound Lab
+    // recipes, which only .loomtrak projects keep: the XM is written, the
+    // song stays "unsaved" for that project-only data, and closing continues
+    // with the lossless project save instead of exiting silently.
     let xm = dir.join("close_song.xm");
     let mut m = build_demo_song();
     m.path = Some(xm.clone());
@@ -3078,9 +3084,73 @@ fn close_save_saves_native_songs_and_waits_for_untitled_save_dialog() {
     let mut app = make_app(m);
     assert!(app.handle_window_close_request());
     assert!(click_spot(&mut app, Action::CloseSave));
+    assert!(xm.exists());
+    assert!(!app.quit);
+    assert!(app.pending_quit_after_save);
+    assert!(app.module_modified());
+    assert!(
+        matches!(app.dialog, Some(Dialog::File(ref st)) if st.mode == FileMode::SaveProject),
+        "lossy close-save must offer a .loomtrak project save"
+    );
+    assert!(app
+        .status_message()
+        .is_some_and(|s| s.contains("Ctrl+Shift+S") || s.contains(".loomtrak projects")));
+    // Esc keeps LoomTrak open with the XM saved and nothing marked pending.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(!app.pending_quit_after_save);
+    assert!(!app.quit);
+    assert!(app.module_modified());
+    // Completing the project save exits with everything stored.
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseSave));
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.dir = dir.clone();
+        st.filename = "close_song.loomtrak".into();
+        st.filename_cursor = st.filename.chars().count();
+    } else {
+        panic!("expected save project file dialog");
+    }
+    assert!(click_spot(&mut app, Action::FileConfirm));
+    assert!(app.quit);
+    assert!(!app.pending_quit_after_save);
+    assert!(!app.module_modified());
+    assert!(dir.join("close_song.loomtrak").exists());
+
+    // A plain XM song without project-only data still closes on one save.
+    let plain_xm = dir.join("close_plain.xm");
+    let mut m = Module::new(4);
+    m.instruments[0].name = "PLAIN".into();
+    m.instruments[0].add_sample(Sample {
+        name: "tone".into(),
+        data: vec![0.5; 64].into(),
+        ..Sample::default()
+    });
+    m.path = Some(plain_xm.clone());
+    m.modified = true;
+    let mut app = make_app(m);
+    assert!(app.handle_window_close_request());
+    assert!(click_spot(&mut app, Action::CloseSave));
     assert!(app.quit);
     assert!(!app.module_modified());
-    assert!(xm.exists());
+    assert!(plain_xm.exists());
+    assert!(app.dialog.is_none());
+
+    // Saving such a song as XM by hand clears the unsaved flag...
+    let lossy_xm = dir.join("lossy.xm");
+    let mut m = build_demo_song();
+    m.modified = true;
+    let mut app = make_app(m);
+    app.perform_save(lossy_xm.clone(), FileMode::SaveModule);
+    assert!(lossy_xm.exists());
+    assert!(
+        app.module_modified(),
+        "project-only data must stay unsaved after a lossy XM save"
+    );
+    assert!(app.dialog.is_none());
+    // ...and the window-close prompt still protects it.
+    assert!(app.handle_window_close_request());
+    assert!(matches!(app.dialog, Some(Dialog::CloseConfirm { .. })));
 
     // Untitled songs open the Save dialog and wait; cancelling clears the
     // pending exit so a later normal save cannot quit unexpectedly.
@@ -3100,7 +3170,9 @@ fn close_save_saves_native_songs_and_waits_for_untitled_save_dialog() {
     assert!(!app.quit);
     assert!(app.module_modified());
 
-    // Save through the file dialog commits and then exits.
+    // Save through the file dialog commits and then exits. The untitled demo
+    // song is lossy as XM, so the project save follows; cancelling it keeps
+    // the app open, completing it exits.
     assert!(app.handle_window_close_request());
     assert!(click_spot(&mut app, Action::CloseSave));
     if let Some(Dialog::File(st)) = app.dialog.as_mut() {
@@ -3111,10 +3183,109 @@ fn close_save_saves_native_songs_and_waits_for_untitled_save_dialog() {
         panic!("expected save file dialog");
     }
     assert!(click_spot(&mut app, Action::FileConfirm));
+    assert!(dir.join("quit_untitled.xm").exists());
+    assert!(!app.quit);
+    assert!(app.pending_quit_after_save);
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        assert_eq!(st.mode, FileMode::SaveProject);
+        st.dir = dir.clone();
+        st.filename = "quit_untitled.loomtrak".into();
+        st.filename_cursor = st.filename.chars().count();
+    } else {
+        panic!("expected save project file dialog after the lossy XM save");
+    }
+    assert!(click_spot(&mut app, Action::FileConfirm));
     assert!(app.quit);
     assert!(!app.pending_quit_after_save);
     assert!(!app.module_modified());
-    assert!(dir.join("quit_untitled.xm").exists());
+    assert!(dir.join("quit_untitled.loomtrak").exists());
+}
+
+#[test]
+fn new_module_and_folder_navigation_reset_popups_and_skip_unreadable_songs() {
+    let dir = temp_dir("nav_reset");
+    // Three songs in name order; the middle one is not a loadable module.
+    loomtrak::save_module(&dir.join("a_song.xm"), &build_demo_song()).unwrap();
+    std::fs::write(dir.join("b_broken.xm"), b"not a module at all").unwrap();
+    loomtrak::save_module(&dir.join("c_song.xm"), &build_demo_song()).unwrap();
+
+    // Ctrl+N on a song with an open GRID palette popup and pattern menu.
+    let mut app = make_app(build_demo_song());
+    app.grid_palette_popup = Some(GridPalettePopup {
+        x: 10,
+        y: 10,
+        hover: None,
+    });
+    app.pattern_menu_open = true;
+    app.pattern_menu_marks.push(0);
+    app.num_edit = None;
+    app.selected_field = Some(NumField::SmpVolume);
+    app.push_module_undo("edit");
+    assert!(app.can_undo());
+    app.new_module();
+    assert!(
+        app.grid_palette_popup.is_none(),
+        "Ctrl+N must close the GRID palette popup"
+    );
+    assert!(app.grid_note_picker.is_none());
+    assert!(!app.pattern_menu_open, "Ctrl+N must close the pattern menu");
+    assert!(app.pattern_menu_marks.is_empty());
+    assert!(app.selected_field.is_none());
+    assert!(!app.can_undo());
+    assert!(app.dialog.is_none());
+
+    // Folder navigation must step past a song that fails to load.
+    let mut m = build_demo_song();
+    m.path = Some(dir.join("a_song.xm"));
+    let mut app = make_app(m);
+    app.refresh_song_folder_nav();
+    assert_eq!(app.song_folder_nav, Some((0, 3)));
+    app.song_step(1);
+    // a_song is unmodified, so b_broken is opened directly and fails.
+    assert!(
+        matches!(app.dialog, Some(Dialog::Message { ref title, .. }) if title == "Load failed")
+    );
+    assert_eq!(
+        app.lock().module.path.as_deref(),
+        Some(dir.join("a_song.xm").as_path())
+    );
+    app.dialog = None;
+    // Without the fix this would retry b_broken forever.
+    app.song_step(1);
+    assert!(
+        app.dialog.is_none(),
+        "third song must load after skipping the broken one"
+    );
+    assert_eq!(
+        app.lock().module.path.as_deref(),
+        Some(dir.join("c_song.xm").as_path())
+    );
+    assert!(
+        app.folder_nav_anchor.is_none(),
+        "a successful load clears the navigation anchor"
+    );
+    // Wraps around from the last song to the first.
+    app.song_step(1);
+    assert_eq!(
+        app.lock().module.path.as_deref(),
+        Some(dir.join("a_song.xm").as_path())
+    );
+    // Backwards navigation skips it as well.
+    app.song_step(-1);
+    assert_eq!(
+        app.lock().module.path.as_deref(),
+        Some(dir.join("c_song.xm").as_path())
+    );
+    app.song_step(-1);
+    assert!(
+        matches!(app.dialog, Some(Dialog::Message { ref title, .. }) if title == "Load failed")
+    );
+    app.dialog = None;
+    app.song_step(-1);
+    assert_eq!(
+        app.lock().module.path.as_deref(),
+        Some(dir.join("a_song.xm").as_path())
+    );
 }
 
 #[test]
@@ -4606,7 +4777,7 @@ fn edit_vs_record_modes_are_distinct_and_playback_gates_step_entry() {
             render::render(&app, &eng)
         };
         assert!(
-            frame.px.iter().any(|&p| p == 0xCC8800),
+            frame.px.contains(&0xCC8800),
             "amber edit-mode border expected"
         );
     }
@@ -5091,6 +5262,10 @@ fn sound_lab_creates_new_instrument_edits_recipe_and_adds_layer() {
     app.handle_keys(&[Key::Space], false, false);
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
+    // The preview fades out over a few milliseconds (no click) and is then
+    // exactly silent.
+    let mut buf = vec![0.0f32; 2 * 1024];
+    app.lock().render(&mut buf);
     let mut buf = vec![0.0f32; 2 * 256];
     app.lock().render(&mut buf);
     assert!(
@@ -5379,7 +5554,7 @@ fn instrument_layers_mix_synth_drum_fx_sid_and_audio_editors() {
         let mut eng = audio_app.lock();
         eng.module.instruments[0].samples.push(Sample {
             name: "Audio".into(),
-            data: vec![0.1; 64],
+            data: vec![0.1; 64].into(),
             ..Sample::default()
         });
         eng.module.instruments[0].sample_map = [0; 96];
@@ -5411,7 +5586,7 @@ fn sid_layer_plays_live_in_mixed_instrument_and_legacy_sid_converts() {
     }
     ins.samples.push(Sample {
         name: "Audio".into(),
-        data: vec![0.2; 64],
+        data: vec![0.2; 64].into(),
         loop_type: LoopType::Forward,
         loop_length: 64,
         ..Sample::default()
@@ -5420,7 +5595,7 @@ fn sid_layer_plays_live_in_mixed_instrument_and_legacy_sid_converts() {
     let sid_sample = loomtrak::synth::generate_sound(&params, "SID Layer");
     ins.samples.push(Sample {
         name: "SID Layer".into(),
-        data: Vec::new(),
+        data: Vec::new().into(),
         generator: sid_sample.generator,
         ..Sample::default()
     });
@@ -5510,7 +5685,7 @@ fn sound_lab_audio_sample_is_readonly_with_new_and_add_sample_paths() {
         let mut eng = app.lock();
         eng.module.instruments[0].samples.push(Sample {
             name: "Imported".into(),
-            data: vec![0.25; 128],
+            data: vec![0.25; 128].into(),
             volume: 64,
             finetune: 0,
             panning: 128,
@@ -6490,6 +6665,9 @@ fn every_context_help_topic_renders_and_dialogs_expose_help_button() {
     app.open_audio_monitor();
     check(&mut app, HelpTarget::AudioMonitor);
 
+    app.open_audio_devices();
+    check(&mut app, HelpTarget::AudioDevices);
+
     for (mode, target) in [
         (FileMode::OpenModule, HelpTarget::FileOpen),
         (FileMode::SaveModule, HelpTarget::FileSave),
@@ -6673,12 +6851,12 @@ fn instrument_sample_list_click_previews_sample() {
     let mut m = Module::new(4);
     m.instruments[0].samples.push(Sample {
         name: "One".into(),
-        data: vec![0.15; 128],
+        data: vec![0.15; 128].into(),
         ..Sample::default()
     });
     m.instruments[0].samples.push(Sample {
         name: "Two".into(),
-        data: vec![0.25; 128],
+        data: vec![0.25; 128].into(),
         ..Sample::default()
     });
     let mut app = make_app(m);
@@ -6744,19 +6922,19 @@ fn sidebar_instrument_click_previews_instrument_sample() {
     let mut m = Module::new(4);
     m.instruments[0].samples.push(Sample {
         name: "A".into(),
-        data: vec![0.1; 128],
+        data: vec![0.1; 128].into(),
         ..Sample::default()
     });
     m.instruments[0].samples.push(Sample {
         name: "B".into(),
-        data: vec![0.2; 128],
+        data: vec![0.2; 128].into(),
         ..Sample::default()
     });
     // Map C-4 (note 49) to the second sample; selection should audition it.
     m.instruments[0].sample_map[48] = 1;
     m.instruments[1].samples.push(Sample {
         name: "C".into(),
-        data: vec![0.3; 128],
+        data: vec![0.3; 128].into(),
         ..Sample::default()
     });
     let mut app = make_app(m);
@@ -6783,7 +6961,7 @@ fn sidebar_instrument_double_click_renames_from_any_screen() {
     m.instruments[0].name = "Kick".into();
     m.instruments[0].samples.push(Sample {
         name: "K".into(),
-        data: vec![0.1; 64],
+        data: vec![0.1; 64].into(),
         ..Sample::default()
     });
     let mut app = make_app(m);
@@ -7327,7 +7505,7 @@ fn pattern_click_previews_cell_with_fx_only_when_stopped_or_paused() {
             sample_map: [0; 96],
             samples: vec![Sample {
                 name: "dc".into(),
-                data: vec![0.5; 64],
+                data: vec![0.5; 64].into(),
                 volume: 64,
                 panning: 128,
                 loop_start: 0,
@@ -8221,12 +8399,12 @@ fn smooth_playback_follow_scrolls_grid_between_rows() {
     // gray toward yellow, the white note and yellow instrument digits light
     // up, while an unplayed row's note/instrument text is dimmed 20%.
     // Row-number highlight is 35% softer during active playback.
-    assert!(frame.px.iter().any(|&p| p == 0xA3A355));
-    assert!(frame.px.iter().any(|&p| p == 0xF8EFCB));
-    assert!(frame.px.iter().any(|&p| p == 0xF8EF92));
-    assert!(frame.px.iter().any(|&p| p == 0xCCCCCC));
-    assert!(frame.px.iter().any(|&p| p == 0xCCCC44));
-    assert!(0 < MAIN_W);
+    assert!(frame.px.contains(&0xA3A355));
+    assert!(frame.px.contains(&0xF8EFCB));
+    assert!(frame.px.contains(&0xF8EF92));
+    assert!(frame.px.contains(&0xCCCCCC));
+    assert!(frame.px.contains(&0xCCCC44));
+    const { assert!(0 < MAIN_W) };
     // Advancing another 100 frames increases the smooth pixel offset smoothly.
     let mut b = vec![0.0f32; 2 * 100];
     app.lock().render(&mut b);
@@ -9199,18 +9377,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xf1a025c5820e9d70),
-        ("instrument", 0x1e1f74f0c6c8f8fc),
-        ("sample", 0xc8805dae23fd81b1),
-        ("orders", 0xd8ca13eb32e9a6d2),
-        ("arranger", 0x61423c25c24d09db),
-        ("jam", 0x6d7910f1e1952447),
-        ("help", 0x583c92b5d4bfeeea),
-        ("tutorial", 0x1d5d742ee69360fb),
-        ("visualizer", 0x2bfe5876ab33a3ff),
-        ("dialog_song_info", 0x800c6edf919fa7e2),
-        ("dialog_import_notes", 0x7923_2552_947d_7532),
-        ("context_help_pattern", 0x09d3_3d26_05c6_3526),
+        ("pattern", 0xbf821b92a3a50424),
+        ("instrument", 0xbd21a1ea7fbf5767),
+        ("sample", 0x3d78c933d70eef09),
+        ("orders", 0xebeac3843e8b756d),
+        ("arranger", 0x6633f9bdee72e3b7),
+        ("jam", 0x60117489a0db3baf),
+        ("help", 0x6ea0ac8900530256),
+        ("tutorial", 0x0380e2e3c307d46b),
+        ("visualizer", 0xa215ec0a22bb2948),
+        ("dialog_song_info", 0x93c743f551c81126),
+        ("dialog_import_notes", 0x86ff31d92efc8aaf),
+        ("context_help_pattern", 0x23cc3f58df2b8604),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -9909,7 +10087,7 @@ fn import_browser_multi_select_and_group_instruments() {
             ins.name = format!("Filled {i}");
             ins.samples.push(loomtrak::model::Sample {
                 name: "x".into(),
-                data: vec![0.0; 4],
+                data: vec![0.0; 4].into(),
                 ..Default::default()
             });
         }
@@ -10952,7 +11130,7 @@ fn grid_shift_drag_selects_copies_and_click_pastes_blocks() {
         let m = &eng.module;
         assert!(!loomtrak::grid::read_step(m, 0, 0, 2, 0, 4));
         assert!(loomtrak::grid::read_step(m, 0, 0, 2, 0, 5));
-        assert!(loomtrak::grid::read_step(m, 0, 0, 3, 0, 6) == false);
+        assert!(!loomtrak::grid::read_step(m, 0, 0, 3, 0, 6));
     }
     app.do_redo();
     {
@@ -11990,7 +12168,7 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
     for (idx, name, value) in [(0usize, "A", 0.4f32), (1, "B", 0.6)] {
         let mut smp = Sample::default();
         smp.name = name.into();
-        smp.data = vec![value; 4410];
+        smp.data = vec![value; 4410].into();
         smp.volume = 64;
         m.instruments[idx].name = name.into();
         m.instruments[idx].samples.push(smp);
@@ -12201,7 +12379,7 @@ fn pattern_selection_frame_loop_toggle_and_f5_preview() {
             sample_map: [0; 96],
             samples: vec![Sample {
                 name: "dc".into(),
-                data: vec![0.5; 64],
+                data: vec![0.5; 64].into(),
                 volume: 64,
                 panning: 128,
                 loop_start: 0,
@@ -12373,7 +12551,7 @@ fn pattern_row_number_selection_previews_all_channels_for_selected_rows() {
             sample_map: [0; 96],
             samples: vec![Sample {
                 name: "dc".into(),
-                data: vec![0.5; 64],
+                data: vec![0.5; 64].into(),
                 volume: 64,
                 panning: 128,
                 loop_start: 0,
@@ -13502,7 +13680,7 @@ fn sid_file_import_from_song_title_dialog_and_module_exports() {
     loomtrak::project::write_project(&proj_path, &module).unwrap();
     let proj = loomtrak::load_module(&proj_path).unwrap();
     assert_eq!(proj.channels, 3);
-    assert!(proj.instruments.iter().any(|i| is_sid_layer(i)));
+    assert!(proj.instruments.iter().any(&is_sid_layer));
     assert!(proj.instruments.iter().all(|i| i.sid.is_none()));
     assert!(proj.instruments[0].samples[0]
         .generator
@@ -13529,4 +13707,706 @@ fn sid_file_import_from_song_title_dialog_and_module_exports() {
     let xm = loomtrak::load_module(&xm_path).unwrap();
     assert_eq!(xm.instruments[0].samples.len(), 16);
     assert!(xm.instruments[0].samples.iter().all(|s| !s.data.is_empty()));
+}
+
+#[test]
+fn undo_history_shares_sample_pcm_and_counts_only_its_own_buffers() {
+    // 35 MiB of PCM: two distinct buffers owned by the history exceed the
+    // 64 MiB budget, a single one does not.
+    let frames = 35 * 1024 * 1024 / 4;
+    let mut m = Module::new(1);
+    m.instruments[0] = Instrument {
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            name: "big".into(),
+            data: vec![0.1; frames].into(),
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    let mut app = make_app(m);
+
+    // Edits that do not touch the sample share its buffer with the live
+    // module: every step is kept (bounded by the entry cap only) instead of
+    // the history collapsing to one or two steps for a large module.
+    for i in 0..150 {
+        app.lock().module.bpm = 100 + (i % 100) as u16;
+        app.push_module_undo("tempo");
+    }
+    assert_eq!(app.undo.len(), App::UNDO_MAX_ENTRIES);
+    {
+        let eng = app.lock();
+        let live = &eng.module.instruments[0].samples[0].data;
+        assert!(live.is_shared());
+        assert!(app.undo.iter().all(|entry| matches!(&entry.kind,
+            UndoKind::Module(snap) if snap.module.instruments[0].samples[0].data.ptr_eq(live))));
+    }
+
+    // Sample edits copy-on-write, leaving the previous buffer to the history
+    // alone: the byte budget applies again.
+    // (Snapshots are taken before the edit they guard, as the editors do.)
+    for step in 0..6u32 {
+        app.push_module_undo("sample edit");
+        let mut eng = app.lock();
+        eng.module.instruments[0].samples[0].data[0] = 0.2 + 0.1 * step as f32;
+        eng.module.modified = true;
+    }
+    // The original buffer plus one per earlier sample edit are owned by the
+    // history alone (6 x 35 MiB); trimming leaves the newest snapshot (its
+    // buffer is still the live one, so it costs nothing) plus the single
+    // previous buffer that fits the budget.
+    assert_eq!(app.undo.len(), 2, "undo depth after budget trimming");
+    let owned: usize = {
+        let eng = app.lock();
+        let live = &eng.module.instruments[0].samples[0].data;
+        app.undo
+            .iter()
+            .filter_map(|entry| match &entry.kind {
+                UndoKind::Module(snap) => Some(&snap.module.instruments[0].samples[0].data),
+                UndoKind::Pattern(_) => None,
+            })
+            .filter(|pcm| !pcm.ptr_eq(live))
+            .map(|pcm| pcm.heap_bytes())
+            .sum()
+    };
+    // Trimming runs when a snapshot is pushed; the edit that follows can turn
+    // one more shared buffer into a history-owned one before the next trim.
+    let buffer = 35 * 1024 * 1024usize;
+    assert!(
+        owned <= App::UNDO_MAX_BYTES + buffer,
+        "history owns {owned} bytes"
+    );
+    assert!(owned <= 2 * buffer, "history owns {owned} bytes");
+    // Undo still restores the exact audio of each step.
+    let before = app.lock().module.instruments[0].samples[0].data[0];
+    app.do_undo();
+    let after = app.lock().module.instruments[0].samples[0].data[0];
+    assert!((before - 0.7).abs() < 1e-6, "live value {before}");
+    assert!(
+        (after - 0.6).abs() < 1e-6,
+        "undo must restore the previous audio, got {after}"
+    );
+    assert_eq!(app.undo.len(), 1);
+}
+
+#[test]
+fn audio_device_picker_opens_from_the_monitor_and_reports_a_muted_switch() {
+    let mut app = make_app(build_demo_song());
+    app.open_audio_monitor();
+    assert!(
+        click_spot(&mut app, Action::OpenAudioDevices),
+        "DEVICE [D] button"
+    );
+    let Dialog::AudioDevices(state) = app.dialog.as_ref().expect("device picker") else {
+        panic!("wrong dialog");
+    };
+    // Muted runs (tests, screenshots, --mute-audio) follow the system default.
+    assert_eq!(state.selected, 0);
+    assert!(state.devices.is_empty());
+    assert_eq!(state.message, "audio output is muted");
+    assert_eq!(app.audio_label, "muted");
+    assert!(!app.audio_ok);
+    assert_eq!(
+        HelpTarget::for_dialog(app.dialog.as_ref().unwrap()),
+        HelpTarget::AudioDevices
+    );
+
+    // Choosing cannot work while muted: the reason is shown, nothing changes.
+    app.handle_keys(&[Key::Enter], false, false);
+    let Dialog::AudioDevices(state) = app.dialog.as_ref().expect("still open") else {
+        panic!("picker must stay open after a failed switch");
+    };
+    assert!(
+        state
+            .message
+            .starts_with("Could not open the system default: audio output is muted"),
+        "{}",
+        state.message
+    );
+    assert_eq!(state.selected, 0);
+
+    // Rows past the list are ignored instead of wrapping around.
+    app.audio_devices_use(3);
+    assert!(matches!(app.dialog, Some(Dialog::AudioDevices(_))));
+
+    // Escape returns to the Audio Monitor, D comes back to the picker.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::AudioMonitor)));
+    app.handle_keys(&[Key::D], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::AudioDevices(_))));
+
+    // With devices present the highlight walks the list and End lands on the
+    // last row (rows = system default + devices).
+    if let Some(Dialog::AudioDevices(state)) = app.dialog.as_mut() {
+        state.devices = vec![
+            loomtrak::audio::OutputDevice {
+                name: "Interface A".into(),
+                is_default: false,
+            },
+            loomtrak::audio::OutputDevice {
+                name: "Interface B".into(),
+                is_default: false,
+            },
+        ];
+    }
+    app.handle_keys(&[Key::Down], false, false);
+    assert_eq!(
+        app.dialog.as_ref().map(|d| match d {
+            Dialog::AudioDevices(state) => state.selected,
+            _ => usize::MAX,
+        }),
+        Some(1)
+    );
+    app.handle_keys(&[Key::End], false, false);
+    let Dialog::AudioDevices(state) = app.dialog.as_ref().unwrap() else {
+        panic!("picker");
+    };
+    assert_eq!(state.selected, 2);
+    // Clicking that row asks for exactly that device (and reports the mute).
+    app.handle_keys(&[Key::Enter], false, false);
+    let Dialog::AudioDevices(state) = app.dialog.as_ref().unwrap() else {
+        panic!("picker");
+    };
+    assert!(
+        state.message.starts_with("Could not open Interface B"),
+        "{}",
+        state.message
+    );
+
+    // RESCAN and CLOSE hotspots exist; CLOSE goes back to the monitor.
+    assert!(click_spot(&mut app, Action::AudioDeviceRescan));
+    assert!(matches!(app.dialog, Some(Dialog::AudioDevices(_))));
+    assert!(click_spot(&mut app, Action::AudioDevicesClose));
+    assert!(matches!(app.dialog, Some(Dialog::AudioMonitor)));
+    assert_eq!(
+        HelpTarget::for_dialog(app.dialog.as_ref().unwrap()),
+        HelpTarget::AudioMonitor
+    );
+}
+
+#[test]
+fn midi_live_record_uses_the_arrival_time_and_the_record_offset() {
+    // 125 BPM at speed 6: one row is 120 ms, one tick 1000 frames at 50 kHz.
+    let mut m = Module::new(2);
+    m.channels = 2;
+    m.speed = 6;
+    m.bpm = 125;
+    let engine = Arc::new(Mutex::new(Engine::new(m, 50000)));
+    let mut app = App::new(engine, false, "test".into(), None);
+    app.settings_path = Some(temp_dir("recoffset").join("settings"));
+    app.screen = Screen::Pattern;
+    app.cursor_channel = 0;
+    app.cursor_pos = 0;
+    app.execute_action(Action::ToggleRecord);
+    app.execute_action(Action::PlayPattern);
+    // Let the playhead reach row 12 (exactly on a row boundary; a tick
+    // ends one frame after its last full frame).
+    let render_rows = |app: &App, rows: usize| {
+        let mut buf = vec![0.0f32; 2 * 6000];
+        for _ in 0..rows {
+            app.lock().render(&mut buf);
+        }
+        let mut one = vec![0.0f32; 2];
+        app.lock().render(&mut one);
+    };
+    render_rows(&app, 12);
+    assert_eq!(
+        {
+            let eng = app.lock();
+            (eng.pattern_index, eng.row)
+        },
+        (0, 12)
+    );
+    let note = |event| MidiInputEvent {
+        event,
+        port: MidiPortKind::Generic,
+    };
+    let ago = |ms: u64| Some(Instant::now() - Duration::from_millis(ms));
+
+    // A note that reached the UI 250 ms after it was pressed (a stalled
+    // frame) is written two rows back, where it was played.
+    app.handle_midi_input_event_at(
+        note(MidiEvent::NoteOn {
+            channel: 0,
+            note: 60,
+            velocity: 100,
+        }),
+        ago(250),
+    );
+    {
+        let eng = app.lock();
+        let pat = &eng.module.patterns[0];
+        assert_eq!(pat.get(9, 0, 2).note, 49, "0.25 s before row 12 is row 9");
+        assert_eq!(pat.get(10, 0, 2).note, 0);
+        assert_eq!(pat.get(12, 0, 2).note, 0);
+    }
+    // Without audio (tests, screenshots) no output latency is added.
+    assert_eq!(app.midi_record_lead(), 0.0);
+    assert_eq!(app.midi_record_offset_label(), "0 ms  (+0 ms auto)");
+
+    // The record offset moves notes by whole rows and is remembered.
+    app.execute_action(Action::AudioRecordOffset(240));
+    assert_eq!(app.midi_record_offset_ms, 240);
+    assert_eq!(app.midi_record_offset_label(), "+240 ms  (+0 ms auto)");
+    app.handle_midi_input_event_at(
+        note(MidiEvent::NoteOn {
+            channel: 0,
+            note: 62,
+            velocity: 100,
+        }),
+        None,
+    );
+    {
+        let eng = app.lock();
+        let pat = &eng.module.patterns[0];
+        assert_eq!(pat.get(10, 0, 2).note, 51, "240 ms earlier = row 10");
+    }
+    let saved = loomtrak::ui::settings::Settings::load(app.settings_path.as_ref().unwrap());
+    assert_eq!(
+        saved.as_ref().and_then(|s| s.midi_latency_ms),
+        Some(240),
+        "offset is written to the settings file"
+    );
+
+    // Releasing two rows later writes the note-off two rows after its note.
+    render_rows(&app, 2);
+    app.handle_midi_input_event_at(
+        note(MidiEvent::NoteOff {
+            channel: 0,
+            note: 62,
+        }),
+        None,
+    );
+    {
+        let eng = app.lock();
+        let pat = &eng.module.patterns[0];
+        assert_eq!(pat.get(12, 0, 2).note, NOTE_OFF);
+    }
+
+    // Clamped, and reset clears the saved value.
+    app.execute_action(Action::AudioRecordOffset(5000));
+    assert_eq!(app.midi_record_offset_ms, App::MIDI_RECORD_OFFSET_LIMIT);
+    app.execute_action(Action::AudioRecordOffsetReset);
+    assert_eq!(app.midi_record_offset_ms, 0);
+    let saved = loomtrak::ui::settings::Settings::load(app.settings_path.as_ref().unwrap());
+    assert_eq!(saved.and_then(|s| s.midi_latency_ms), Some(0));
+    app.execute_action(Action::Stop);
+}
+
+#[test]
+fn dropped_song_files_open_like_file_open() {
+    let dir = temp_dir("dropsong");
+    loomtrak::save_module(&dir.join("a_song.xm"), &build_demo_song()).unwrap();
+    let mut other = Module::new(8);
+    other.name = "b_song".into();
+    loomtrak::save_module(&dir.join("b_song.mod"), &other).unwrap();
+    let wav_path = dir.join("tone.wav");
+    let tone: Vec<f32> = (0..2205).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+    loomtrak::wav::write_wav_mono(&wav_path, 22050, &tone).unwrap();
+
+    let mut app = make_app(Module::new(8));
+    // One dropped song opens it, like File > Open.
+    app.handle_dropped_files(vec![dir.join("a_song.xm")]);
+    let (name, modified, path) = {
+        let eng = app.lock();
+        (
+            eng.module.name.clone(),
+            eng.module.modified,
+            eng.module.path.clone(),
+        )
+    };
+    assert_eq!(name, build_demo_song().name);
+    assert!(!modified);
+    assert_eq!(path, Some(dir.join("a_song.xm")));
+    assert_eq!(app.last_dir, dir);
+    assert!(app.dialog.is_none(), "{:?}", app.dialog.is_some());
+
+    // Unsaved changes prompt first, exactly like File > Open.
+    app.lock().module.modified = true;
+    app.handle_dropped_files(vec![dir.join("b_song.mod")]);
+    assert!(
+        matches!(app.dialog, Some(Dialog::Confirm { .. })),
+        "unsaved changes must prompt before a dropped song replaces them"
+    );
+    assert!(app.pending_drop_audio.is_none());
+    app.dialog = None;
+    app.lock().module.modified = false;
+
+    // Audio dropped together with a song goes into the new song.
+    assert!(!other
+        .instruments
+        .iter()
+        .any(|ins| ins.samples.iter().any(|s| s.data.len() == 2205)));
+    app.handle_dropped_files(vec![dir.join("b_song.mod"), wav_path.clone()]);
+    assert!(app.dialog.is_none(), "{:?}", app.dialog.is_some());
+    let has_tone = |app: &App| {
+        app.lock()
+            .module
+            .instruments
+            .iter()
+            .any(|ins| ins.samples.iter().any(|s| s.data.len() == 2205))
+    };
+    assert_eq!(
+        app.lock().module.name,
+        "b_song",
+        "the dropped song is loaded"
+    );
+    assert!(
+        has_tone(&app),
+        "the dropped audio is imported into the new song"
+    );
+    assert!(app.pending_drop_audio.is_none());
+
+    // Only audio: unchanged behaviour (one file = one new instrument, no prompt).
+    let before = app.lock().module.instruments.len();
+    app.handle_dropped_files(vec![wav_path]);
+    assert!(app.dialog.is_none());
+    let after = app.lock().module.instruments.len();
+    assert!(after == before + 1 || after == 128, "{before} -> {after}");
+    assert!(has_tone(&app));
+
+    // Several songs at once: the first opens, the others are reported.
+    app.handle_dropped_files(vec![dir.join("b_song.mod"), dir.join("a_song.xm")]);
+    assert_eq!(app.lock().module.name, "b_song");
+    assert!(
+        matches!(app.dialog, Some(Dialog::Message { .. })),
+        "{:?}",
+        app.dialog.is_some()
+    );
+}
+
+#[test]
+fn autosave_keeps_unsaved_work_and_offers_it_after_a_crash() {
+    let dir = temp_dir("autosave");
+    let autosave = dir.join("autosave.loomtrak");
+    let mut app = make_app(build_demo_song());
+    app.autosave_path = Some(autosave.clone());
+
+    // Unchanged songs are never autosaved.
+    app.autosave_now();
+    app.autosave_finish();
+    assert!(!autosave.exists());
+
+    // An edit is written in the background; the song file is remembered.
+    let song = dir.join("crash_session.xm");
+    loomtrak::save_module(&song, &build_demo_song()).unwrap();
+    {
+        let mut eng = app.lock();
+        eng.module.path = Some(song.clone());
+        eng.module.name = "crash edit".into();
+        eng.module.modified = true;
+    }
+    app.autosave_now();
+    app.autosave_wait();
+    assert!(autosave.is_file(), "autosave written");
+    assert_eq!(
+        std::fs::read_to_string(autosave.with_extension("path")).unwrap(),
+        song.to_string_lossy()
+    );
+
+    // The same state is not written again until something changes.
+    std::fs::remove_file(&autosave).unwrap();
+    app.autosave_now();
+    app.autosave_wait();
+    assert!(!autosave.exists(), "no rewrite without an edit");
+    // A clean exit removes the autosave.
+    {
+        let mut eng = app.lock();
+        eng.module.name = "second edit".into();
+    }
+    app.autosave_now();
+    app.autosave_finish();
+    assert!(!autosave.exists(), "clean exit removes the autosave");
+
+    // A crash leaves the autosave behind: write it and do not clear it.
+    app.lock().module.name = "crash edit".into();
+    app.autosave_now();
+    app.autosave_wait();
+    assert!(autosave.is_file(), "autosave left for the next session");
+
+    // The next session finds it and asks before restoring.
+    let mut next = make_app(Module::new(8));
+    next.autosave_path = Some(autosave.clone());
+    assert!(next.prompt_autosave_recovery());
+    assert!(matches!(
+        next.dialog,
+        Some(Dialog::Confirm {
+            action: ConfirmAction::RecoverAutosave,
+            ..
+        })
+    ));
+    assert_eq!(
+        HelpTarget::for_dialog(next.dialog.as_ref().unwrap()),
+        HelpTarget::Confirm
+    );
+    next.confirm_yes();
+    {
+        let eng = next.lock();
+        assert_eq!(eng.module.name, "crash edit");
+        assert!(eng.module.modified, "recovered work is still unsaved");
+        assert_eq!(eng.module.path.as_deref(), Some(song.as_path()));
+    }
+    assert!(next.dialog.is_none());
+    assert!(
+        autosave.is_file(),
+        "kept until the next autosave replaces it"
+    );
+
+    // Declining removes it.
+    let mut later = make_app(Module::new(8));
+    later.autosave_path = Some(autosave.clone());
+    assert!(later.prompt_autosave_recovery());
+    later.execute_action(Action::ConfirmNo);
+    assert!(later.dialog.is_none());
+    assert!(!autosave.exists());
+    assert!(!autosave.with_extension("path").exists());
+
+    // A damaged autosave is discarded instead of offered.
+    std::fs::write(&autosave, b"not a project").unwrap();
+    let mut last = make_app(Module::new(8));
+    last.autosave_path = Some(autosave.clone());
+    assert!(!last.prompt_autosave_recovery());
+    assert!(last.dialog.is_none());
+    assert!(!autosave.exists());
+}
+
+#[test]
+fn interactive_async_io_loads_songs_and_imports_audio_off_the_ui_thread() {
+    let dir = temp_dir("asyncio");
+    let mut song = build_demo_song();
+    song.name = "async song".into();
+    loomtrak::save_module(&dir.join("song.xm"), &song).unwrap();
+    let wav_path = dir.join("tone.wav");
+    let tone: Vec<f32> = (0..2205).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+    loomtrak::wav::write_wav_mono(&wav_path, 22050, &tone).unwrap();
+
+    let poll_until = |app: &mut App, what: &str| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.background_io_pending() {
+            app.poll_background_io();
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    let mut app = make_app(Module::new(8));
+    app.async_io = true;
+    // Opening a song returns immediately and applies the module when ready.
+    app.handle_dropped_files(vec![dir.join("song.xm")]);
+    assert!(
+        app.background_io_pending(),
+        "the load must run on a worker thread"
+    );
+    poll_until(&mut app, "module load");
+    assert_eq!(app.lock().module.name, "async song");
+    assert!(app.lock().module.path.is_some());
+
+    // A dropped audio file is decoded in the background too.
+    let before = app.lock().module.instruments.len();
+    app.handle_dropped_files(vec![wav_path.clone()]);
+    assert!(
+        app.background_io_pending(),
+        "the audio decode must run on a worker thread"
+    );
+    poll_until(&mut app, "audio import");
+    let after = app.lock().module.instruments.len();
+    assert!(after > before || after == 128, "{before} -> {after}");
+    assert!(app
+        .lock()
+        .module
+        .instruments
+        .iter()
+        .any(|ins| ins.samples.iter().any(|s| s.data.len() == 2205)));
+
+    // Failing loads report the error after the worker finishes.
+    app.lock().module.modified = false;
+    app.dialog = None;
+    std::fs::write(dir.join("broken.xm"), b"not a mod").unwrap();
+    app.handle_dropped_files(vec![dir.join("broken.xm")]);
+    assert!(app.background_io_pending());
+    poll_until(&mut app, "failed load");
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Message { error: true, .. })
+    ));
+}
+
+#[test]
+fn file_browser_typed_path_and_bookmarks() {
+    let dir = temp_dir("filepath");
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let song = sub.join("target.xm");
+    let mut demo = build_demo_song();
+    demo.name = "path song".into();
+    loomtrak::save_module(&song, &demo).unwrap();
+    let mut app = make_app(Module::new(8));
+    app.last_dir = dir.clone();
+    app.settings_path = Some(dir.join("settings"));
+    app.open_file_browser(FileMode::OpenModule);
+
+    // The DIR line is clickable and Ctrl+L starts editing the typed path.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    assert!(app
+        .hotspots
+        .iter()
+        .any(|h| h.action == Action::FileFocusLocation));
+    assert!(click_spot(&mut app, Action::FileFocusLocation));
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert!(st.location_focus);
+            assert!(!st.filename_focus);
+            assert_eq!(st.location, dir.display().to_string());
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    // Editing keys work on the path field; Escape cancels without closing.
+    app.handle_keys(&[Key::Left, Key::Backspace], false, false);
+    app.handle_keys(&[Key::Escape], false, false);
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert!(!st.location_focus);
+            assert_eq!(
+                st.location,
+                dir.display().to_string(),
+                "cancel restores the folder"
+            );
+            assert_eq!(st.dir, dir);
+        }
+        other => panic!("dialog must stay open, got {other:?}"),
+    }
+
+    // A relative folder path navigates; a file path selects and opens it.
+    app.handle_keys(&[Key::L], false, true);
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.location_set("sub".into());
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.dir, sub);
+            assert!(!st.location_focus);
+            assert!(st.entries.iter().any(|e| e.name == "target.xm"));
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    app.handle_keys(&[Key::L], false, true);
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.location_set(song.display().to_string());
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            let idx = st.selected;
+            assert_eq!(st.entries[idx].name, "target.xm");
+            assert!(!st.location_focus);
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.lock().module.name, "path song");
+
+    // A missing path reports an error and stays in the editor.
+    app.open_file_browser(FileMode::OpenModule);
+    app.handle_keys(&[Key::L], false, true);
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.location_set(dir.join("missing").display().to_string());
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert!(st.location_focus);
+            assert!(st.error.as_deref().unwrap_or("").contains("Not found"));
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    app.execute_action(Action::FileCancel);
+
+    // Save dialog: a typed new file name in an existing folder fills the name.
+    app.open_file_browser(FileMode::SaveModule);
+    app.handle_keys(&[Key::L], false, true);
+    let target = dir.join("typed_save.xm");
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.location_set(target.display().to_string());
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.dir, dir);
+            assert_eq!(st.filename, "typed_save.xm");
+            assert!(!st.location_focus);
+            assert!(st.filename_focus);
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    app.execute_action(Action::FileCancel);
+
+    // Bookmarks: B toggles the current folder and persists it.
+    app.last_dir = sub.clone();
+    app.open_file_browser(FileMode::OpenModule);
+    app.handle_keys(&[Key::B], false, false);
+    assert_eq!(app.bookmarks, vec![sub.clone()]);
+    let saved =
+        loomtrak::ui::settings::Settings::load(app.settings_path.as_ref().unwrap()).unwrap();
+    assert_eq!(saved.bookmarks, vec![sub.clone()]);
+    // Navigating away and clicking the bookmark returns; the x removes it.
+    app.file_enter_dir(dir.clone());
+    assert!(click_spot(&mut app, Action::FileBookmarkGo(0)));
+    match &app.dialog {
+        Some(Dialog::File(st)) => assert_eq!(st.dir, sub),
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    assert!(click_spot(&mut app, Action::FileBookmarkRemove(0)));
+    assert!(app.bookmarks.is_empty());
+    let saved = loomtrak::ui::settings::Settings::load(app.settings_path.as_ref().unwrap());
+    assert!(saved.map(|s| s.bookmarks.is_empty()).unwrap_or(true));
+    // Toggling again removes an existing bookmark.
+    app.handle_keys(&[Key::B], false, false);
+    app.handle_keys(&[Key::B], false, false);
+    assert!(app.bookmarks.is_empty());
+    app.execute_action(Action::FileCancel);
+}
+
+#[test]
+fn audio_monitor_offers_buffer_size_buttons_and_b_cycles() {
+    let mut app = make_app(build_demo_song());
+    app.settings_path = Some(temp_dir("audiobuf").join("settings"));
+    app.open_audio_monitor();
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for frames in [0u32, 512, 1024, 2048, 4096] {
+        assert!(
+            spots
+                .iter()
+                .any(|h| h.action == Action::AudioSetBuffer(frames)),
+            "missing buffer button for {frames}"
+        );
+    }
+    app.hotspots = spots;
+    // Muted runs (tests/--mute-audio) report why the change cannot apply.
+    app.handle_keys(&[Key::B], false, false);
+    assert!(
+        app.status_message()
+            .is_some_and(|s| s.contains("Audio buffer: audio output is muted")),
+        "status: {:?}",
+        app.status_message()
+    );
+    assert_eq!(app.audio.buffer_preference(), None);
+    // Note the key cycling order used when audio is live.
+    let options = loomtrak::audio::BUFFER_OPTIONS;
+    assert_eq!(
+        options,
+        [None, Some(512), Some(1024), Some(2048), Some(4096)]
+    );
+    // The chosen buffer is stored in the settings file by audio_set_buffer;
+    // with no live stream only a successful change writes it.
+    let saved = loomtrak::ui::settings::Settings::load(app.settings_path.as_ref().unwrap());
+    assert!(saved.and_then(|s| s.audio_buffer).is_none());
 }

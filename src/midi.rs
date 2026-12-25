@@ -6,6 +6,7 @@
 //! pitch bend and aftertouch are ignored.
 
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
@@ -51,6 +52,17 @@ pub enum MidiPortKind {
 pub struct MidiInputEvent {
     pub event: MidiEvent,
     pub port: MidiPortKind,
+}
+
+/// An event as queued by the input thread: the driver's timestamp (the
+/// microseconds midir reports) and the wall-clock instant the callback saw
+/// it. Recording uses the instant to place the note where it was played,
+/// not one UI frame later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StampedMidiEvent {
+    pub input: MidiInputEvent,
+    pub stamp_us: u64,
+    pub received: Instant,
 }
 
 /// Classify a MIDI port by its OS/ALSA/CoreMIDI name.
@@ -111,7 +123,7 @@ pub fn parse_midi_message(message: &[u8]) -> Option<MidiEvent> {
             program: message[1] & 0x7F,
         }),
         0xF0 => match raw_status {
-            0xFA | 0xFB | 0xFC => Some(MidiEvent::RealTime { status: raw_status }),
+            0xFA..=0xFC => Some(MidiEvent::RealTime { status: raw_status }),
             _ => None,
         },
         _ => None,
@@ -194,7 +206,7 @@ fn configure_launchkey_outputs() -> Vec<MidiOutputConnection> {
 
 /// Connect to every available MIDI input port and forward parsed events to
 /// `tx`. Returns an empty handle when no MIDI input ports exist.
-pub fn start_midi_input(tx: Sender<MidiInputEvent>) -> Result<MidiInputHandle, String> {
+pub fn start_midi_input(tx: Sender<StampedMidiEvent>) -> Result<MidiInputHandle, String> {
     let mut probe =
         MidiInput::new("LoomTrak").map_err(|e| format!("cannot create MIDI input: {e}"))?;
     probe.ignore(Ignore::Sysex);
@@ -225,9 +237,13 @@ pub fn start_midi_input(tx: Sender<MidiInputEvent>) -> Result<MidiInputHandle, S
         match input.connect(
             &port,
             "loomtrak-read",
-            move |_stamp, message, _| {
+            move |stamp, message, _| {
                 if let Some(event) = parse_midi_message(message) {
-                    let _ = tx.send(MidiInputEvent { event, port: kind });
+                    let _ = tx.send(StampedMidiEvent {
+                        input: MidiInputEvent { event, port: kind },
+                        stamp_us: stamp,
+                        received: Instant::now(),
+                    });
                 }
             },
             (),

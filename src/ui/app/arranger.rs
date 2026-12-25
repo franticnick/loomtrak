@@ -106,7 +106,7 @@ impl App {
             )
         };
         let current_num = match current {
-            LaneRef::Primary => Some(primary as usize),
+            LaneRef::Primary => Some(primary),
             LaneRef::Pattern(p) => Some(p as usize),
             LaneRef::Off => None,
         };
@@ -115,7 +115,7 @@ impl App {
             None if delta > 0 => 0,
             None => patterns_len - 1,
         };
-        let lane = if next == primary as usize {
+        let lane = if next == primary {
             LaneRef::Primary
         } else {
             LaneRef::Pattern(next as u16)
@@ -309,8 +309,8 @@ impl App {
         let new_len = {
             let __engine_arc = Arc::clone(&self.engine);
             let g = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-            let n = g.module.orders.len();
-            n
+
+            g.module.orders.len()
         };
         self.selected_order = idx.min(new_len.saturating_sub(1));
         self.clamp_all();

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use minifb::Key;
 
 use crate::engine::{PlayMode, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME};
-use crate::midi::{MidiEvent, MidiInputEvent, MidiPortKind};
+use crate::midi::{MidiEvent, MidiInputEvent, MidiPortKind, StampedMidiEvent};
 use crate::model::*;
 
 use super::app::*;
@@ -217,11 +217,17 @@ impl App {
                         value.push(c);
                     }
                 }
-                Some(Dialog::File(state)) if state.filename_focus => {
-                    if state.filename.chars().count() < 64 {
-                        state.filename_insert(c);
+                Some(Dialog::File(state)) if state.location_focus => {
+                    if state.location.chars().count() < 256 {
+                        state.location_insert(c);
                         state.error = None;
                     }
+                }
+                Some(Dialog::File(state))
+                    if state.filename_focus && state.filename.chars().count() < 64 =>
+                {
+                    state.filename_insert(c);
+                    state.error = None;
                 }
                 _ => {}
             }
@@ -293,17 +299,24 @@ impl App {
 
     /// Drain pending MIDI input events; call once per UI frame. Returns `true`
     /// when at least one event was processed.
-    pub fn poll_midi(&mut self, rx: &Receiver<MidiInputEvent>) -> bool {
+    pub fn poll_midi(&mut self, rx: &Receiver<StampedMidiEvent>) -> bool {
         let mut any = false;
-        while let Ok(input) = rx.try_recv() {
+        while let Ok(stamped) = rx.try_recv() {
             any = true;
-            self.handle_midi_input_event(input);
+            self.handle_midi_input_event_at(stamped.input, Some(stamped.received));
         }
         any
     }
 
-    /// Apply a real MIDI input event with its source port classification.
+    /// Apply a MIDI input event that arrived just now.
     pub fn handle_midi_input_event(&mut self, input: MidiInputEvent) {
+        self.handle_midi_input_event_at(input, None);
+    }
+
+    /// Apply a real MIDI input event with its source port classification.
+    /// `received` is when the input thread saw it; recording moves the note
+    /// back by the time since then.
+    pub fn handle_midi_input_event_at(&mut self, input: MidiInputEvent, received: Option<Instant>) {
         if self.context_help.is_some() {
             self.drop_midi_key_if_released(input.event);
             return;
@@ -319,7 +332,7 @@ impl App {
         if input.port != MidiPortKind::Generic && self.handle_launchkey_event(input.event) {
             return;
         }
-        self.handle_midi_event(input.event);
+        self.handle_midi_event_at(input.event, received);
     }
 
     /// Keep held-key bookkeeping correct when a dialog/help swallows MIDI
@@ -346,8 +359,14 @@ impl App {
         }
     }
 
-    /// Apply one MIDI input event (note preview, pattern entry, sustain pedal).
+    /// Apply one MIDI input event that arrived just now (note preview,
+    /// pattern entry, sustain pedal).
     pub fn handle_midi_event(&mut self, event: MidiEvent) {
+        self.handle_midi_event_at(event, None);
+    }
+
+    /// Apply one MIDI input event, delivered at `received` for recording.
+    pub fn handle_midi_event_at(&mut self, event: MidiEvent, received: Option<Instant>) {
         if self.context_help.is_some() {
             return;
         }
@@ -365,18 +384,18 @@ impl App {
                 velocity,
             } => {
                 if velocity == 0 {
-                    self.midi_note_off(note);
+                    self.midi_note_off_at(note, received);
                 } else {
-                    self.midi_note_on(note);
+                    self.midi_note_on_at(note, received);
                 }
             }
-            MidiEvent::NoteOff { channel: _, note } => self.midi_note_off(note),
+            MidiEvent::NoteOff { channel: _, note } => self.midi_note_off_at(note, received),
             MidiEvent::ControlChange {
                 channel: _,
                 controller,
                 value,
             } => match controller {
-                64 => self.midi_set_sustain(value >= 64),
+                64 => self.midi_set_sustain_at(value >= 64, received),
                 120 | 123 => {
                     self.midi_keys_down.clear();
                     self.midi_sustained.clear();
@@ -403,10 +422,8 @@ impl App {
                         self.execute_action(Action::PauseResume);
                     }
                 }
-                0xFC => {
-                    if self.lock().playing {
-                        self.execute_action(Action::Stop);
-                    }
+                0xFC if self.lock().playing => {
+                    self.execute_action(Action::Stop);
                 }
                 _ => {}
             },
@@ -756,12 +773,10 @@ impl App {
                 channel: _,
                 controller,
                 value,
-            } => {
-                if matches!(controller, 120 | 123) && value > 0 {
-                    self.midi_keys_down.clear();
-                    self.midi_active_note = None;
-                    self.sound_lab_stop_preview();
-                }
+            } if matches!(controller, 120 | 123) && value > 0 => {
+                self.midi_keys_down.clear();
+                self.midi_active_note = None;
+                self.sound_lab_stop_preview();
             }
             _ => {}
         }
@@ -785,7 +800,6 @@ impl App {
             }
         }
     }
-
 }
 
 mod dialog_keys;
@@ -867,7 +881,7 @@ fn pattern_grid_row_at(
         return None;
     }
     let rel_y = (py - PAT_ROWS_Y) + scroll_offset_px.clamp(0, PAT_ROW_H - 1);
-    let row_i = view_top + (rel_y / PAT_ROW_H) as i32;
+    let row_i = view_top + (rel_y / PAT_ROW_H);
     if row_i < 0 || row_i >= rows as i32 {
         return None;
     }

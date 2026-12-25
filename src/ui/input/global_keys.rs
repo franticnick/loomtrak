@@ -577,11 +577,9 @@ impl App {
                         return;
                     }
                 }
-                Key::Down => {
-                    if !matches!(self.screen, Screen::Orders | Screen::Arranger) {
-                        self.execute_action(Action::InstrNext);
-                        return;
-                    }
+                Key::Down if !matches!(self.screen, Screen::Orders | Screen::Arranger) => {
+                    self.execute_action(Action::InstrNext);
+                    return;
                 }
                 _ => {}
             }
@@ -667,5 +665,4 @@ impl App {
     }
 
     // ---- Pattern editor keys ------------------------------------------------
-
 }

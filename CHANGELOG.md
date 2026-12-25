@@ -4,6 +4,100 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## Unreleased
+
+## v1.0.1 (2026-12-25)
+
+Retro Master FX Rack, Loom3 acid bass engine, Sound Lab rotary knobs,
+horizontal `LOOM3 ACID` GRID sequencer, Pattern GRID jump badges, new
+`Midnight Acid` startup demo, plus reliability/performance pass over 1.0.0.
+
+- **New default startup demo (`Midnight Acid`):** 12-channel, 126 BPM D-minor
+  project showcasing **Loom3 Classic**, **Loom3 Liquid**, **SID Arp**, **BOOM/PUNCH**
+  drums, and **ACID SPACE** Master FX (`demos/midnight_acid.loomtrak`, embedded
+  as the default startup module). Previous startup demo preserved at
+  `demos/neon_circuit.loomtrak`.
+- **UI & audio polish:** added **`PLAY L3`/`STOP L3`** and **`PLAY`/`STOP`**
+  page-preview buttons before `PLAY PAT` in GRID views, `-1`/`+1` semitone
+  transpose in `LOOM3 ACID`, Loom3 vertical-GRID velocity level `7` cap
+  (`0x47`), post-drive ~15 Hz DC blocker in `AcidVoice`, and fixed the Inspector
+  divider line overlapping `FOLLOW ON`.
+
+- **Retro Master FX Rack (`FX` button on sidebar `MSTR` bar):** zero-allocation
+  Drive/Crush (bit depth, sample-rate hold, asymmetric saturation, tone),
+  tempo-synced Ping-Pong Delay (smoothed transitions, HF damping), and stereo
+  Schroeder/Moorer Reverb (pre-delay, size, damping) with 12 rotary knobs, 6
+  presets (`OFF`, `TAPE WARM`, `DUB ECHO`, `DARK HALL`, `CRUNCH BUS`, `ACID
+  SPACE`), natural tails on stop, undo/redo, and `.loomtrak` `MFX1`
+  persistence. Bypassed by default; runs right before the lookahead limiter so
+  live playback and WAV exports match.
+
+- **Loom3 acid bass engine (`SoundModel::Acid`):** zero-dependency
+  2×-oversampled 4-pole diode-ladder acid bass synthesizer with PolyBLEP
+  sawtooth/square oscillators, non-linear accent (`C38..C40` / vol `48..50`),
+  fixed-time RC slide (`3xx` / vol `F0..FF`), asymmetric overdrive, `Yxx`/`Zxx`
+  resonance & cutoff automation, 6 presets (70 Sound Lab presets total), and
+  smooth live patch updates across sustaining/tied notes.
+- **Sound Lab rotary-knob faceplates:** retro pixel-art rotary-knob faceplates
+  across all five engines (`SYNTH`, `DRUM`, `FX`, `SID`, `LOOM3`) with vertical
+  drag and mouse-wheel control, plus live preview updates as Loom3 knobs turn.
+- **`LOOM3 ACID` horizontal 16-step GRID mode:** starter card in `GRID SETUP`
+  opening into a 16-step melody view over ordinary top-to-bottom pattern rows,
+  with 6 inline live rotary knobs, `NOTE`/`OCT`/`GATE`/`ACC`/`SLD`/`CUT`-`RES`
+  (`Zxx`/`Yxx`) lanes, `RAND`/`MUT`/rotate/transpose/clear tools, `STEP`/`ACID`
+  view toggle, `Shift+A`/`Shift+S` toggles, vertical-GRID `A`/`S` badges/edge
+  bars, and unaccented `0x40` volume default on Loom3 steps.
+- **Pattern GRID jump badges & standalone single-channel GRIDs:** single-channel
+  GRIDs (like `LOOM3 ACID`) stay as plain standalone channels without an extra
+  Pattern group header lane; all GRID instruments show clickable **`L3`**
+  (orange) / **`GR`** (cyan) header badges on channel and group headers to jump
+  straight to `F4 GRID`.
+
+- **Engine & clone-free editing:** sample PCM is shared through a copy-on-write
+  `Pcm` (`Arc<[f32]>`), so cloning a `Module` no longer copies audio (32 MiB
+  module clone: µs range instead of ms); the render shadow re-syncs only when
+  the module's edit serial changes; undo snapshots share sample buffers and the
+  byte budget counts each buffer once. Note-off with an instrument number now
+  releases the voice (FT2 order, including EDx), and E6x pattern loops address
+  rows past 255.
+- **Audio output:** every CPAL sample format is converted (f32/f64/i8..i64 and
+  u8..u64), the device's other configurations are tried when its default fails,
+  the preferred buffer is back to 1024 frames (512 / 2048 / default fallbacks),
+  a dead stream is reported and rebuilt with backoff while the silent clock
+  keeps playback moving, and the Audio Monitor gained an output device picker
+  (`D`) and a live buffer-size chooser (`B`, AUTO/512/1024/2048/4096), both
+  remembered across runs. Stop, pause, end of song and stopped auditions fade
+  out instead of clicking.
+- **MIDI live recording:** input events carry their arrival time; notes are
+  written on the row that was sounding when they were played, with automatic
+  output-latency compensation and a persistent **REC OFFSET** (`-`/`+`/`0`).
+- **Files & formats:** XM, MOD, `.loomtrak` and WAV writes are atomic
+  (temp+fsync+rename with backup fallback); a lossy XM save keeps the song
+  marked unsaved and leads to a project save when closing; dropped module
+  files open like File > Open; folder previous/next keeps going past unreadable
+  files; new songs and loads clear every editor popup; XM stereo samples are
+  mixed to mono with scaled loop points, ADPCM and oversized samples are
+  reported instead of decoded wrongly; imported audio is pitch-compensated for
+  its sample rate; CP437 (XM/S3M/IT) and Latin-1 (MOD) names round-trip
+  (`src/text.rs`).
+- **Crash recovery:** unsaved work is autosaved every 30 s on a worker thread
+  to the user state directory and offered back at the next start; a clean exit
+  removes it.
+- **File browser & preferences:** type a path with `Ctrl+L` (or click the DIR
+  line) and press Enter to navigate or select; bookmarks (`B` or the panel,
+  click to go, `x` to remove) persist alongside window size, last folder,
+  integer scale, reduced motion, output device and MIDI offset in the user
+  settings file.
+- **Performance:** idle frames skip rendering, the theme LUT pass and the
+  window upload (events still flow at the display rate); visualizer ring
+  buffers are only written while shown; channel mixing updates channels in
+  place instead of copying them per frame; module loads (including SID import)
+  and audio imports decode on worker threads; WAV decoding stops at the sample
+  frame cap.
+- **Hygiene:** `cargo clippy --all-targets -- -D warnings` and
+  `cargo fmt --check` are clean and enforced in CI; tests: **350 (201 library +
+  150 UI)**.
+
 ## v1.0.0 — 2026-12-25
 
 First **1.0.0** milestone release — major stability, audio/DSP, format safety,

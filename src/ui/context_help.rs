@@ -36,6 +36,8 @@ pub enum HelpTarget {
     SongList,
     ImportNotes,
     AudioMonitor,
+    /// Output device picker (Audio Monitor, D).
+    AudioDevices,
     Confirm,
     Prompt,
     Message,
@@ -82,6 +84,7 @@ impl HelpTarget {
         HelpTarget::SongList,
         HelpTarget::ImportNotes,
         HelpTarget::AudioMonitor,
+        HelpTarget::AudioDevices,
         HelpTarget::Confirm,
         HelpTarget::Prompt,
         HelpTarget::Message,
@@ -131,6 +134,8 @@ impl HelpTarget {
             Dialog::ImportNotes(_) => HelpTarget::ImportNotes,
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
+            Dialog::AudioDevices(_) => HelpTarget::AudioDevices,
+            Dialog::MasterFx => HelpTarget::AudioMonitor,
         }
     }
 
@@ -374,7 +379,7 @@ static PATTERN_ITEMS: &[HelpItem] = &[
     i("Pattern grid", "Rows x channels (8 visible); follow band. Amber=EDIT, red=REC. Click or move cursor Up/Down for note+FX preview stopped/paused; drag cells/row numbers for a selection (Loop?+F5 loops); header selects track; PLAY SEL/right-click plays block."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
-    i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master. AUDIO strip: DSP/peak/limiter."),
+    i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master + FX button (Master FX Rack). AUDIO strip: DSP/peak/limiter."),
     i("Inspector", "Live state, selection, clipboard, follow, tools and UNDO/REDO buttons with counts."),
     i("Status bar", "Hints/messages on the left; octave, channel, instrument, edit step, EDIT/REC and copy scope on the right."),
 ];
@@ -507,7 +512,7 @@ static INSTRUMENT_ITEMS: &[HelpItem] = &[
     i("Envelope graph", "Click to add a point (max 12), drag to move, click to select; Delete or right-click deletes. S marks sustain."),
     i("Fields & vibrato", "SUS/LPS/LPE/fadeout numeric fields; VIB waveform, sweep, depth, rate. Click a field to type digits."),
     i("Sample map", "96-note map: click cycles, drag paints selected sample, MAP ALL assigns all. Yellow = selected sample."),
-    i("Layer list & actions", "16 mixed layers (audio/Synth/Drum/FX/SID): click preview, double-click edit, New type chooser, Starter Kit adds a kit layer, Import/Delete/Name."),
+    i("Layer list & actions", "16 mixed layers (audio/Synth/Drum/FX/SID/LOOM3): click preview, double-click edit, New type chooser, Starter Kit adds a kit layer, Import/Delete/Name."),
     i("Layer properties", "Selected layer volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
     i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
     i("Sidebar", "Instruments (+/-, preview, shift-range, Ctrl+G, rename; drop audio), Mixer/MSTR, Inspector."),
@@ -572,7 +577,7 @@ static INSTRUMENT_DETAILS: &[HelpDetail] = &[
         tip: "The map is saved in .loomtrak projects and converted to XM instrument note/sample mappings on export.",
     },
     HelpDetail {
-        body: "The LAYERS list holds up to 16 mixed sound layers per instrument (audio samples, Synth/Drum/FX generators and live SID patches). Click a row to select/preview; double-click to open its editor — generator/SID layers open Sound Lab, audio layers open the sample child editor (Back/F3 returns). New opens the layer type chooser (Synth/Drum/FX/SID); Import adds audio layers.",
+        body: "The LAYERS list holds up to 16 mixed sound layers per instrument (audio samples, Synth/Drum/FX generators, live SID patches and live Loom3 acid bass). Click a row to select/preview; double-click to open its editor — generator/SID/Loom3 layers open Sound Lab, audio layers open the sample child editor (Back/F3 returns). New opens the layer type chooser (Synth/Drum/FX/SID/LOOM3); Import adds audio layers.",
         steps: &[
             "Click a sample row to select it; Space previews the selected sample.",
             "Use Import for audio, New for Synth/Drum/FX/SID, or Starter Kit to pick a kit sound as a layer; Delete removes it (confirmation).",
@@ -1077,8 +1082,8 @@ static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; F4, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: < >/AUTO + group/kit (non-destructive). Editor: < >/Tab switch GRID; +COL/-LAST, PICK, NOTE (root/scale/OFF picker), ROOT, FX (Assist with draft preview), pages, NEW PAT, PLAY PAT."),
-    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click SOUND PALETTE (hover preview, click picks); click/drag paints colors, double-click clears. Ctrl+E generator (Euclid/random), Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror, Ctrl+D duplicate; copy/paste/transforms carry note+instrument+velocity+FX."),
+    i("GRID controls", "Setup: < >/AUTO, group/kit, or LOOM3 ACID. Editor: < >/Tab switch GRID; ACID/STEP toggle; +COL/-LAST, PICK, NOTE, ROOT, FX, pages, NEW PAT, PLAY PAT."),
+    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click SOUND PALETTE; click/drag paints, double-click clears. Loom3 columns show ACC/SLD indicators (Shift+A/S). 1-channel Loom3 GRIDs open horizontal LOOM3 ACID view with 6 live knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes, RAND/MUT/ROT/OCT/CLR."),
     i("Sidebar", "Normal instrument list: INSTRUMENTS selects/previews and manages slots/groups, MIXER adjusts levels with mute/solo, INSPECTOR shows GRID state and undo/redo."),
     i("Status bar", "Hints and recent messages (painting, palette, FX, column edits); Inspector shows active GRID, page, cursor and paint/note/scale context."),
 ];
@@ -1086,7 +1091,7 @@ static GRID_KEYS: &[HelpKey] = &[
     k("Ctrl+Shift+B", "Open GRID (also F4)"),
     k("Space / F5 / F6", "Play/pause page / full pattern"),
     k("Arrows/Tab", "Move/cross/select (Shift)"),
-    k("Enter", "Paint/clear; Shift+Enter FX"),
+    k("Enter / Sh+A,S", "Paint/HIT-TIE; ACC/SLD"),
     k("Piano keys [ ]", "Write note; octave down/up"),
     k("- / =", "Velocity level 1..8"),
     k("Ctrl+E", "Euclid / random generator"),
@@ -1099,13 +1104,13 @@ static GRID_DETAILS: &[HelpDetail] = &[
         body: "GRID shares the transport, song header and tabs with every editor. Open it with F4, Ctrl+Shift+B or the F4 GRID tab; F1 follows whichever tab is active. The sidebar returns to the normal instrument list while GRID is open; right-click inside the grid opens the floating SOUND PALETTE instead of a context menu.",
         steps: &[
             "Press F4 or click the F4 GRID tab.",
-            "Create a GRID from a setup group or one of the five default kits.",
-            "Switch between existing GRID instruments with < > or Tab in the editor header.",
+            "Create a GRID from a setup group, one of five kits, or LOOM3 ACID.",
+            "Switch between GRIDs with < > / Tab, or click L3/GR badges in Pattern headers.",
         ],
         tip: "F1 help freezes GRID editing; close it with F1 or Esc to return to the same cursor and popup state.",
     },
     HelpDetail {
-        body: "In setup, GRID CHANNELS < > / AUTO chooses the start channel; clicking a sidebar group or a default kit attaches a non-destructive GRID over consecutive channels without clearing existing pattern data. In the editor the control strip offers column/page navigation, PICK (column default instrument), NOTE (root/scale/octave picker with hover audition, scale dropdown, AUTO=column root and OFF key-off), ROOT (column default note), FX (FX Assist for the selected cell with non-destructive draft audio preview: auto on change, TEST/Space loop), +COL/-LAST, page buttons and NEW PAT/PLAY PAT.",
+        body: "In setup, GRID CHANNELS < > / AUTO chooses the start channel; clicking a group, a default kit, or LOOM3 ACID attaches a non-destructive GRID without clearing existing pattern data. Multi-column GRIDs add a collapsible Pattern group; single-channel GRIDs (like LOOM3 ACID) stay standalone with clickable L3/GR Pattern header badges. In the editor, ACID/STEP toggles between the vertical column grid and the horizontal 16-step LOOM3 ACID view (6 live rotary knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES bar lanes, RAND, MUT, rotate, octave transpose, clear).",
         steps: &[
             "Use < / > or Left/Right in setup to choose CHxx; Home resets to AUTO append.",
             "Click PICK / a column header for its default instrument, or click NOTE's SCALE value (v) for the scale dropdown; OFF selects key-off.",
@@ -1115,7 +1120,7 @@ static GRID_DETAILS: &[HelpDetail] = &[
         tip: "+ COL uses the active palette paint color when set; key/scale and FX badges follow GRID data.",
     },
     HelpDetail {
-        body: "Columns map 1:1 to consecutive channels and rows run top-to-bottom in 16-step pages. Any real note in a channel cell appears as a lit step, colored by its instrument slot. Right-click opens the floating SOUND PALETTE popup: hover a swatch to audition, click to select that paint color and close. Clicking an off cell paints; a matching lit cell selects/keeps; a different color/pitch repaints while keeping velocity/FX; double-click clears; dragging paints one undo step. Rhythm tools target the selected block or current column: Ctrl+E opens EUCLIDEAN/RANDOM FILL, Ctrl+Up/Down rotate, F flip, O invert, Ctrl+Left/Right mirror and Ctrl+D duplicates to the next page; transforms carry note, instrument, velocity and FX.",
+        body: "Columns map 1:1 to consecutive channels and rows run top-to-bottom in 16-step pages (LOOM3 ACID shows the same 16 rows left-to-right). Any real note appears as a lit step colored by its instrument slot. Right-click opens SOUND PALETTE (or sets GATE=OFF / clears CUT-RES lock in ACID view). On Loom3 columns, unaccented steps use vol 0x40 (below the 0x48 accent threshold); Shift+A/Shift+S toggle accent/slide, and cells show orange/cyan badges or edge bars. Rhythm tools (Ctrl+E, Ctrl+Up/Dn, F, O, Ctrl+Left/Right, Ctrl+D) are undoable.",
         steps: &[
             "Right-click the grid, hover a swatch to preview, click to pick the paint color.",
             "Click/drag cells to paint; click a matching cell to keep; double-click clears.",
@@ -1552,10 +1557,10 @@ static LAB_BLOCKS: &[HelpBlock] = &[
 ];
 static LAB_ITEMS: &[HelpItem] = &[
     i("Header", "Context title shows NEW INSTRUMENT -> Ixx, ADD LAYER, EDIT Ixx / Sxx, EDIT Ixx / SID or AUDIO LAYER; ?/F1 opens help."),
-    i("Preset list", "Type-filtered browser: only the active engine's presets (Synth 14, Drum 14, FX 12, SID 24). Click or Up/Down selects and previews; wheel/scrollbar scrolls; edits lock the engine."),
-    i("Model tabs + preview", "SYNTH/DRUM/FX/SID tabs start an INIT draft for new sounds; INIT [I] resets current engine, RESEED [R] rerolls noise. Preview shows waveform, length, LOOP/ONE-SHOT or SID LIVE."),
-    i("Target + MIDI preview", "Spells out NEW INSTRUMENT, ADD GENERATED LAYER, EDIT Ixx/Sxx, EDIT Ixx/SID (with legato) or read-only AUDIO LAYER; Space/MIDI/Launchkey audition."),
-    i("Parameters", "Grouped controls: Tab picks, Left/Right or -/+ adjusts (Shift = 5x). SID exposes Voice, ADSR, Filter, Modulation (Ring Mod, Sync, Mod Pitch, PWM/LFO) and Chip/Clock; editing keeps imported legato."),
+    i("Preset list", "Type-filtered browser: 70 presets (Synth 14, Drum 14, FX 12, SID 24, LOOM3 6). Click or Up/Down selects and previews; wheel/scrollbar scrolls; edits lock the engine."),
+    i("Model tabs + preview", "SYNTH/DRUM/FX/SID/LOOM3 tabs start an INIT draft for new sounds; INIT [I] resets current engine, RESEED [R] rerolls noise. Preview shows waveform, length, LOOP/ONE-SHOT, SID LIVE or LOOM3 LIVE."),
+    i("Target + MIDI preview", "Spells out NEW INSTRUMENT, ADD GENERATED LAYER, EDIT Ixx/Sxx, EDIT Ixx/SID, EDIT Ixx/LOOM3 or read-only AUDIO LAYER; Space/MIDI/Launchkey audition."),
+    i("Parameters", "All 5 engines use rotary knob faceplates: drag vertically or scroll wheel on any knob; Tab/Left/Right/[-/+] also work (Shift = 5x). LOOM3 updates live preview while turning knobs."),
     i("Footer actions", "Enter=Create Instrument in new mode or Apply in edit mode; Shift+Enter=Save as New; Ctrl+Enter=Add Layer; audio view offers Sample Editor / New Instrument / Add Sample; Esc closes."),
 ];
 static LAB_KEYS: &[HelpKey] = &[
@@ -1569,7 +1574,7 @@ static LAB_KEYS: &[HelpKey] = &[
     k("I / R", "INIT / reseed"),
     k("Esc", "Close Sound Lab"),
 ];
-static LAB_SUMMARY: &str = "Instrument designer: create new Synth/Drum/FX samples or live ChipTune/SID instruments, or reopen and edit existing generated samples/SID patches in place with undoable Create/Apply actions.";
+static LAB_SUMMARY: &str = "Instrument designer: rotary-knob faceplates for Synth, Drum, FX, live ChipTune/SID and live Loom3 acid bass (70 presets). Create new instruments or edit existing recipes in place.";
 
 static WAV_BLOCKS: &[HelpBlock] = &[
     b(
@@ -1758,34 +1763,43 @@ static AUDIO_BLOCKS: &[HelpBlock] = &[
         0.00,
         0.00,
         1.00,
-        0.11,
+        0.10,
         "AUDIO MONITOR HEADER + ?",
         Tone::Header,
     ),
-    b(0.00, 0.13, 1.00, 0.16, "DSP LOAD / OUT PEAK", Tone::Panel),
+    b(0.00, 0.07, 1.00, 0.14, "DSP LOAD / OUT PEAK", Tone::Panel),
     b(
         0.00,
-        0.31,
+        0.24,
         1.00,
-        0.23,
+        0.13,
         "LIMITER STATUS / COUNTERS",
         Tone::Accent,
     ),
     b(
         0.00,
-        0.56,
+        0.39,
         1.00,
-        0.27,
+        0.25,
         "LIMITER / CEILING / MSTR / RESET",
         Tone::Panel,
     ),
-    b(0.00, 0.85, 1.00, 0.15, "ADVICE + CLOSE", Tone::Header),
+    b(
+        0.00,
+        0.65,
+        1.00,
+        0.13,
+        "OUTPUT DEVICE / BUFFER / REC OFFSET",
+        Tone::Accent,
+    ),
+    b(0.00, 0.80, 1.00, 0.20, "ADVICE + CLOSE", Tone::Header),
 ];
 static AUDIO_ITEMS: &[HelpItem] = &[
     i("Header", "AUDIO MONITOR & LIMITER opens from the right-sidebar AUDIO strip (or `--dialog audio`); `?` or F1 opens this help."),
     i("DSP & peak meters", "DSP: engine render time / audio buffer (green/yellow/red by load). PEAK: held pre-limiter peak, refreshed 8x/s; green while the limiter protects, yellow if bypassed, red on hard clips."),
     i("Protection & counters", "Limiter ON/OFF, ceiling, live gain reduction. L counts frames above the ceiling while limiting; C counts frames over 0 dBFS hard-clamped while bypassed."),
     i("Settings", "Toggle limiter (L), pick ceiling -0.2 / -1 / -3 / -6 dBFS, lower master by 5% manually (M), or reset counters (R)."),
+    i("Output, buffer & offset", "DEVICE (D) picks the output; BUFFER picks AUTO/512/1024/2048/4096 frames live (B cycles, remembered). REC OFFSET shifts live-recorded MIDI notes (- / + / 0) over automatic latency compensation."),
     i("Advice + close", "Warnings flag hard clips, high DSP load or heavy limiting; Esc, Enter or CLOSE returns to the screen."),
 ];
 static AUDIO_KEYS: &[HelpKey] = &[
@@ -1793,7 +1807,51 @@ static AUDIO_KEYS: &[HelpKey] = &[
     k("Left / Right", "Cycle ceiling preset"),
     k("M", "Lower master volume 5%"),
     k("R", "Reset limiter/clip counters"),
+    k("D / B", "Output device / cycle buffer"),
+    k("- / + / 0", "Record offset -5/+5/reset"),
     k("Esc / Enter", "Close audio monitor"),
+    k("F1 / ?", "Contextual help"),
+];
+
+static AUDIO_DEVICES_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.08,
+        "AUDIO OUTPUT DEVICE HEADER + ?",
+        Tone::Header,
+    ),
+    b(0.00, 0.08, 1.00, 0.08, "CURRENT OUTPUT", Tone::Accent),
+    b(
+        0.00,
+        0.16,
+        1.00,
+        0.56,
+        "DEVICE LIST (click = use)",
+        Tone::Panel,
+    ),
+    b(
+        0.00,
+        0.74,
+        1.00,
+        0.26,
+        "RESULT / RESCAN / CLOSE",
+        Tone::Header,
+    ),
+];
+static AUDIO_DEVICES_ITEMS: &[HelpItem] = &[
+    i("Header", "AUDIO OUTPUT DEVICE picks where LoomTrak plays; opened from the Audio Monitor with D (or `--dialog devices`); `?` or F1 opens this help."),
+    i("Current output", "Device, sample rate, channels, sample format and buffer of the running stream, or the reason audio is silent."),
+    i("Device list", "Row 0 follows the system default; * marks the device in use. Click a row or press Enter to switch. Playback continues on the old stream until the new one runs, so a bad choice never interrupts audio."),
+    i("Result + footer", "Outcome of the last switch above the footer. RESCAN (R) lists devices plugged in later; CLOSE or Esc returns to the Audio Monitor. The choice is remembered for the next start."),
+];
+static AUDIO_DEVICES_KEYS: &[HelpKey] = &[
+    k("Up / Down", "Move highlight"),
+    k("Enter / click", "Switch to highlighted device"),
+    k("Home / End", "First / last row"),
+    k("R", "Rescan devices"),
+    k("Esc", "Back to audio monitor"),
     k("F1 / ?", "Contextual help"),
 ];
 
@@ -2101,10 +2159,18 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::AudioMonitor => HelpTopic {
             title: "AUDIO MONITOR & LIMITER",
             tagline: "Watch DSP load, peaks, clipping and protection",
-            summary: "Live diagnostics for the audio engine: engine DSP load, pre-limiter peak, limiter gain reduction, limiter hits and hard-clip counters, plus controls to prevent clipping.",
+            summary: "Live diagnostics for the audio engine: engine DSP load, pre-limiter peak, limiter gain reduction, limiter hits and hard-clip counters, plus controls to prevent clipping and the output device picker.",
             blocks: AUDIO_BLOCKS,
             items: AUDIO_ITEMS,
             keys: AUDIO_KEYS,
+        },
+        HelpTarget::AudioDevices => HelpTopic {
+            title: "AUDIO OUTPUT DEVICE",
+            tagline: "Choose where LoomTrak plays",
+            summary: "Pick the audio output device. Switching keeps playback running, a device that disappears is rebuilt automatically, and the choice is remembered for the next start.",
+            blocks: AUDIO_DEVICES_BLOCKS,
+            items: AUDIO_DEVICES_ITEMS,
+            keys: AUDIO_DEVICES_KEYS,
         },
         HelpTarget::Confirm => HelpTopic {
             title: "CONFIRM ACTION",
@@ -2520,7 +2586,12 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
         f.fill(x, y, MODAL_W, MODAL_H, PANEL_BG);
         f.rect(x, y, MODAL_W, MODAL_H, WHITE);
         f.fill(x + 1, y + 1, MODAL_W - 2, 15, PANEL_HEAD);
-        f.text(x + 8, y + 4, "? FULL MANUAL - KEYS, MOUSE & REFERENCE", YELLOW);
+        f.text(
+            x + 8,
+            y + 4,
+            "? FULL MANUAL - KEYS, MOUSE & REFERENCE",
+            YELLOW,
+        );
         let nav = state.nav_label();
         f.text(
             x + MODAL_W - 10 - nav.chars().count() as i32 * 8,
@@ -2543,16 +2614,7 @@ pub fn draw(f: &mut Frame, app: &App, state: &ContextHelpState, spots: &mut Vec<
         let mid_y = y + 296;
         f.hline(x + 16, mid_y, left_w - 12, PANEL_LINE_DIM);
         f.hline(right_x + 6, mid_y, right_w - 12, PANEL_LINE_DIM);
-        super::render::help::draw_help_columns(
-            f,
-            x + 18,
-            y + 26,
-            450,
-            52,
-            9,
-            9,
-            y + 301,
-        );
+        super::render::help::draw_help_columns(f, x + 18, y + 26, 450, 52, 9, 9, y + 301);
         let fy = y + MODAL_H - 28;
         f.hline(x + 1, fy - 6, MODAL_W - 2, PANEL_LINE_DIM);
         draw_footer(

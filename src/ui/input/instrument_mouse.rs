@@ -271,77 +271,74 @@ impl App {
         }
 
         if down {
-            match self.drag {
-                DragState::EnvPoint { env: kind, idx } => {
-                    let ticks = {
-                        let __engine_arc = Arc::clone(&self.engine);
-                        let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-                        eng.module
-                            .instruments
-                            .get(ins_idx)
-                            .map(env_graph_ticks)
-                            .unwrap_or(63)
-                    };
-                    let (tx, val) = env_px_to_point(
-                        ticks,
-                        INS_GRAPH_X,
-                        INS_GRAPH_Y,
-                        INS_GRAPH_W,
-                        INS_GRAPH_H,
-                        x,
-                        y,
-                    );
+            if let DragState::EnvPoint { env: kind, idx } = self.drag {
+                let ticks = {
                     let __engine_arc = Arc::clone(&self.engine);
-                    let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-                    let new_point = eng.module.instruments.get(ins_idx).and_then(|ins| {
-                        let active = match kind {
-                            EnvKind::Vol => &ins.vol_env,
-                            EnvKind::Pan => &ins.pan_env,
-                        };
-                        if idx < active.points.len() {
-                            let lo = if idx == 0 {
-                                0
-                            } else {
-                                active.points[idx - 1].0
-                            };
-                            let hi = if idx + 1 >= active.points.len() {
-                                ticks as u16
-                            } else {
-                                active.points[idx + 1].0
-                            };
-                            let nx = (tx.clamp(0, ticks) as u16).clamp(lo, hi.max(lo));
-                            let np = (nx, val.clamp(0, 64) as u16);
-                            (active.points[idx] != np).then_some(np)
+                    let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    eng.module
+                        .instruments
+                        .get(ins_idx)
+                        .map(env_graph_ticks)
+                        .unwrap_or(63)
+                };
+                let (tx, val) = env_px_to_point(
+                    ticks,
+                    INS_GRAPH_X,
+                    INS_GRAPH_Y,
+                    INS_GRAPH_W,
+                    INS_GRAPH_H,
+                    x,
+                    y,
+                );
+                let __engine_arc = Arc::clone(&self.engine);
+                let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                let new_point = eng.module.instruments.get(ins_idx).and_then(|ins| {
+                    let active = match kind {
+                        EnvKind::Vol => &ins.vol_env,
+                        EnvKind::Pan => &ins.pan_env,
+                    };
+                    if idx < active.points.len() {
+                        let lo = if idx == 0 {
+                            0
                         } else {
-                            None
-                        }
-                    });
-                    if let Some(np) = new_point {
-                        let before = if !self.drag_undo_pushed {
-                            Some(eng.module.clone())
-                        } else {
-                            None
+                            active.points[idx - 1].0
                         };
-                        if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
-                            let env = match kind {
-                                EnvKind::Vol => &mut ins.vol_env,
-                                EnvKind::Pan => &mut ins.pan_env,
-                            };
-                            if idx < env.points.len() {
-                                env.points[idx] = np;
-                                eng.module.modified = true;
-                            }
-                        }
-                        drop(eng);
-                        if let Some(before) = before {
-                            self.record_module_undo_labeled(before, "drag envelope point");
-                            self.drag_undo_pushed = true;
-                        }
+                        let hi = if idx + 1 >= active.points.len() {
+                            ticks as u16
+                        } else {
+                            active.points[idx + 1].0
+                        };
+                        let nx = (tx.clamp(0, ticks) as u16).clamp(lo, hi.max(lo));
+                        let np = (nx, val.clamp(0, 64) as u16);
+                        (active.points[idx] != np).then_some(np)
                     } else {
-                        drop(eng);
+                        None
                     }
+                });
+                if let Some(np) = new_point {
+                    let before = if !self.drag_undo_pushed {
+                        Some(eng.module.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
+                        let env = match kind {
+                            EnvKind::Vol => &mut ins.vol_env,
+                            EnvKind::Pan => &mut ins.pan_env,
+                        };
+                        if idx < env.points.len() {
+                            env.points[idx] = np;
+                            eng.module.modified = true;
+                        }
+                    }
+                    drop(eng);
+                    if let Some(before) = before {
+                        self.record_module_undo_labeled(before, "drag envelope point");
+                        self.drag_undo_pushed = true;
+                    }
+                } else {
+                    drop(eng);
                 }
-                _ => {}
             }
         }
         if released {
@@ -350,7 +347,14 @@ impl App {
         }
     }
 
-    pub(super) fn handle_sample_mouse(&mut self, x: i32, y: i32, down: bool, clicked: bool, released: bool) {
+    pub(super) fn handle_sample_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) {
         let ins_idx = (self.selected_instrument - 1) as usize;
         let smp_idx = self.selected_sample;
         let in_wave = click_in(x, y, WAVE_X, WAVE_Y, WAVE_W, WAVE_H);
@@ -370,8 +374,8 @@ impl App {
             }
             return;
         }
-        let in_loop_lane = y >= WAVE_Y && y < WAVE_Y + WAVE_LOOP_LANE_H;
-        let in_body = y >= WAVE_BODY_Y && y < WAVE_Y + WAVE_H;
+        let in_loop_lane = (WAVE_Y..WAVE_Y + WAVE_LOOP_LANE_H).contains(&y);
+        let in_body = (WAVE_BODY_Y..WAVE_Y + WAVE_H).contains(&y);
 
         if clicked && in_wave {
             let idx = px_to_sample(x, WAVE_X, WAVE_W, len);

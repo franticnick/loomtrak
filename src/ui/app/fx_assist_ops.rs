@@ -74,10 +74,7 @@ impl App {
                 return;
             }
             let col = self.grid_col.min(total_cols - 1);
-            let pat_idx = module.pattern_for_order(
-                self.selected_order
-                    .min(module.orders.len().saturating_sub(1)),
-            );
+            let pat_idx = self.current_pattern_index(module);
             let rows = module.pattern_at(pat_idx).map(|p| p.rows).unwrap_or(64);
             let pages = crate::grid::page_count(rows);
             let page = self.grid_page.min(pages.saturating_sub(1));
@@ -205,9 +202,9 @@ impl App {
         }
         let base = pat.get(st.target_row, st.target_ch, module.channels);
         let fallback_grid_inst = st.grid.and_then(|ctx| {
-            module.grids.get(ctx.grid).and_then(|g| {
+            module.grids.get(ctx.grid).map(|g| {
                 let col = ctx.col.min(g.columns.len().saturating_sub(1));
-                Some(g.columns.get(col).copied().unwrap_or(1))
+                g.columns.get(col).copied().unwrap_or(1)
             })
         });
         let (note, instrument, volume) = if base.note != 0 && base.note != NOTE_OFF {

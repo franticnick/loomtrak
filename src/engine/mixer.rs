@@ -6,227 +6,322 @@ impl Engine {
     /// Mix the active channels and previews into un-limited stereo samples
     /// (already multiplied by the user master gain).
     pub(super) fn mix_frame(&mut self) -> (f32, f32) {
-        let ch_count = self.module.channels.min(INTERNAL_CHANNELS);
-        let mut out_l = 0.0f32;
-        let mut out_r = 0.0f32;
-        let any_solo = self.solo.iter().take(ch_count).any(|&s| s);
-        let preview_range = if self.preview_grid_only {
+        let preview_grid_only = self.preview_grid_only;
+        let preview_range = if preview_grid_only {
             self.preview_grid_channels
         } else {
             self.preview_channels
         };
-        for i in 0..ch_count {
-            self.vis.set_channel(i, 0.0);
-            let audible = if self.preview_grid_only || self.preview_channels.is_some() {
-                preview_range.is_some_and(|(a, b)| i >= a && i < b) && !self.mute[i]
-            } else {
-                !self.mute[i] && (!any_solo || self.solo[i])
-            };
-            let mut ch = self.channels[i];
-            let ins_idx = ch.instrument.saturating_sub(1) as usize;
-            let ins_opt = self.module.instruments.get(ins_idx);
-            let sid_patch = ins_opt.and_then(|ins| {
-                if let Some(patch) = ins.sid {
-                    Some(patch)
-                } else {
-                    ins.samples.get(ch.sample_idx).and_then(sample_sid_patch)
+        let linear = self.module.linear();
+        let mix_rate = self.mix_rate;
+        let vis_on = self.vis_active();
+        let (mut out_l, mut out_r) = {
+            let Engine {
+                channels,
+                module,
+                solo,
+                mute,
+                sid_voices,
+                acid_voices,
+                channel_volume,
+                vis,
+                peak_l,
+                peak_r,
+                ..
+            } = self;
+            let ch_count = module.channels.min(INTERNAL_CHANNELS);
+            let mut out_l = 0.0f32;
+            let mut out_r = 0.0f32;
+            let any_solo = solo.iter().take(ch_count).any(|&s| s);
+            for i in 0..ch_count {
+                if vis_on {
+                    vis.set_channel(i, 0.0);
                 }
-            });
-            let hidden_sid = ch.sid_freq.is_some()
-                || ch.sid_pulse.is_some()
-                || ch.sid_mod_freq.is_some()
-                || ch.sid_ad.is_some()
-                || ch.sid_sr.is_some()
-                || ch.sid_ctrl.is_some();
-            if sid_patch.is_some() || hidden_sid {
-                let live = audible && ch.active && ch.final_vol > 0.0;
-                // Keep SID oscillators free-running even while the channel is
-                // silent, releasing or muted. Imported songs can also have
-                // hidden per-row register automation before a channel receives
-                // its first note (and ring/sync phase depends on that pre-run).
-                let sr = self.mix_rate;
-                let retrig = ch.sid_retrig;
-                if self.sid_voices[i].is_none() {
-                    if !live {
-                        if !hidden_sid {
-                            continue;
-                        }
-                        let fallback = self
-                            .module
-                            .instruments
-                            .iter()
-                            .find_map(|ins| {
-                                ins.sid
-                                    .or_else(|| ins.samples.iter().find_map(sample_sid_patch))
-                            })
-                            .unwrap_or_default();
-                        self.sid_voices[i] = Some(ChannelSid {
-                            voice: SidVoice::new_silent(fallback, ch.note.max(1), sr),
-                            retrig,
-                            last_period: i32::MIN,
-                            last_linear: self.module.linear(),
-                            last_sid_freq: None,
-                        });
+                let audible = if preview_grid_only || preview_range.is_some() {
+                    preview_range.is_some_and(|(a, b)| i >= a && i < b) && !mute[i]
+                } else {
+                    !mute[i] && (!any_solo || solo[i])
+                };
+                let ch = &mut channels[i];
+                let ins_idx = ch.instrument.saturating_sub(1) as usize;
+                let ins_opt = module.instruments.get(ins_idx);
+                let sid_patch = ins_opt.and_then(|ins| {
+                    if let Some(patch) = ins.sid {
+                        Some(patch)
                     } else {
-                        let patch = sid_patch.unwrap_or_else(|| {
-                            self.module
+                        ins.samples.get(ch.sample_idx).and_then(sample_sid_patch)
+                    }
+                });
+                let hidden_sid = ch.sid_freq.is_some()
+                    || ch.sid_pulse.is_some()
+                    || ch.sid_mod_freq.is_some()
+                    || ch.sid_ad.is_some()
+                    || ch.sid_sr.is_some()
+                    || ch.sid_ctrl.is_some();
+                if sid_patch.is_some() || hidden_sid {
+                    let live = audible && ch.active && ch.final_vol > 0.0;
+                    // Keep SID oscillators free-running even while the channel
+                    // is silent, releasing or muted. Imported songs can also
+                    // have hidden per-row register automation before a channel
+                    // receives its first note (and ring/sync phase depends on
+                    // that pre-run).
+                    let retrig = ch.sid_retrig;
+                    if sid_voices[i].is_none() {
+                        if !live {
+                            if !hidden_sid {
+                                continue;
+                            }
+                            let fallback = module
                                 .instruments
                                 .iter()
                                 .find_map(|ins| {
                                     ins.sid
                                         .or_else(|| ins.samples.iter().find_map(sample_sid_patch))
                                 })
-                                .unwrap_or_default()
-                        });
-                        self.sid_voices[i] = Some(ChannelSid {
-                            voice: SidVoice::new(patch, ch.note, sr),
-                            retrig,
-                            last_period: i32::MIN,
-                            last_linear: self.module.linear(),
-                            last_sid_freq: None,
-                        });
+                                .unwrap_or_default();
+                            sid_voices[i] = Some(ChannelSid {
+                                voice: SidVoice::new_silent(fallback, ch.note.max(1), mix_rate),
+                                retrig,
+                                last_period: i32::MIN,
+                                last_linear: linear,
+                                last_sid_freq: None,
+                            });
+                        } else {
+                            let patch = sid_patch.unwrap_or_else(|| {
+                                module
+                                    .instruments
+                                    .iter()
+                                    .find_map(|ins| {
+                                        ins.sid.or_else(|| {
+                                            ins.samples.iter().find_map(sample_sid_patch)
+                                        })
+                                    })
+                                    .unwrap_or_default()
+                            });
+                            sid_voices[i] = Some(ChannelSid {
+                                voice: SidVoice::new(patch, ch.note, mix_rate),
+                                retrig,
+                                last_period: i32::MIN,
+                                last_linear: linear,
+                                last_sid_freq: None,
+                            });
+                        }
+                    } else if let Some(patch) = sid_patch {
+                        if let Some(state) = sid_voices[i].as_mut() {
+                            if state.retrig != retrig {
+                                state.voice.retrigger(patch, ch.note, mix_rate);
+                                state.retrig = retrig;
+                                state.last_period = i32::MIN;
+                                state.last_sid_freq = None;
+                            }
+                        }
                     }
-                } else if let Some(patch) = sid_patch {
-                    if let Some(state) = self.sid_voices[i].as_mut() {
-                        if state.retrig != retrig {
-                            state.voice.retrigger(patch, ch.note, sr);
-                            state.retrig = retrig;
-                            state.last_period = i32::MIN;
+                    if let Some(state) = sid_voices[i].as_mut() {
+                        if ch.key_off && state.voice.gate_on() {
+                            state.voice.note_off();
+                        }
+                        state.voice.set_pwm_override(ch.sid_pwm);
+                        state.voice.set_pulse_reg_override(ch.sid_pulse);
+                        state.voice.set_cutoff_override(ch.sid_cutoff);
+                        if let Some(freq_reg) = ch.sid_freq {
+                            if state.last_sid_freq != Some(freq_reg) {
+                                state.voice.set_frequency_reg(freq_reg);
+                                state.last_sid_freq = Some(freq_reg);
+                                state.last_period = i32::MIN;
+                            }
+                        } else if ch.final_period > 0
+                            && (state.last_sid_freq.is_some()
+                                || state.last_period != ch.final_period
+                                || state.last_linear != linear)
+                        {
+                            let hz = sid::period_to_hz(ch.final_period, linear);
+                            state.voice.set_frequency_hz(hz);
+                            state.last_period = ch.final_period;
+                            state.last_linear = linear;
                             state.last_sid_freq = None;
                         }
-                    }
-                }
-                if let Some(state) = self.sid_voices[i].as_mut() {
-                    if ch.key_off && state.voice.gate_on() {
-                        state.voice.note_off();
-                    }
-                    state.voice.set_pwm_override(ch.sid_pwm);
-                    state.voice.set_pulse_reg_override(ch.sid_pulse);
-                    state.voice.set_cutoff_override(ch.sid_cutoff);
-                    let linear = self.module.linear();
-                    if let Some(freq_reg) = ch.sid_freq {
-                        if state.last_sid_freq != Some(freq_reg) {
-                            state.voice.set_frequency_reg(freq_reg);
-                            state.last_sid_freq = Some(freq_reg);
-                            state.last_period = i32::MIN;
+                        state.voice.set_mod_frequency_override(ch.sid_mod_freq);
+                        state.voice.set_control_override(ch.sid_ctrl);
+                        state.voice.set_adsr_override(ch.sid_ad, ch.sid_sr);
+                        let sample = state.voice.next_sample();
+                        let finished = state.voice.finished();
+                        if !live || finished {
+                            if finished && ch.active {
+                                ch.active = false;
+                                ch.final_vol = 0.0;
+                            }
+                            // Keep the SidVoice alive so the next gate-on can
+                            // reuse its oscillator phase/filter state.
+                            continue;
                         }
-                    } else if ch.final_period > 0
-                        && (state.last_sid_freq.is_some()
-                            || state.last_period != ch.final_period
-                            || state.last_linear != linear)
-                    {
-                        let hz = sid::period_to_hz(ch.final_period, linear);
-                        state.voice.set_frequency_hz(hz);
-                        state.last_period = ch.final_period;
-                        state.last_linear = linear;
-                        state.last_sid_freq = None;
-                    }
-                    state.voice.set_mod_frequency_override(ch.sid_mod_freq);
-                    state.voice.set_control_override(ch.sid_ctrl);
-                    state.voice.set_adsr_override(ch.sid_ad, ch.sid_sr);
-                    let sample = state.voice.next_sample();
-                    let finished = state.voice.finished();
-                    if !live || finished {
-                        if finished && ch.active {
-                            ch.active = false;
-                            ch.final_vol = 0.0;
+                        let pan = ch.final_pan.clamp(0, 255) as f32 / 255.0;
+                        let ang = pan * FRAC_PI_2;
+                        let gain =
+                            ch.final_vol * channel_volume[i].min(MAX_CHANNEL_VOLUME) as f32 / 100.0;
+                        let l = sample * gain * ang.cos();
+                        let r = sample * gain * ang.sin();
+                        out_l += l;
+                        out_r += r;
+                        if vis_on {
+                            vis.set_channel(i, sample * gain);
                         }
-                        // Keep the SidVoice alive so the next gate-on can
-                        // reuse its oscillator phase/filter state.
-                        self.channels[i] = ch;
-                        continue;
+                        let pl = l.abs();
+                        let pr = r.abs();
+                        if pl > peak_l[i] {
+                            peak_l[i] = pl;
+                        }
+                        if pr > peak_r[i] {
+                            peak_r[i] = pr;
+                        }
                     }
-                    let pan = ch.final_pan.clamp(0, 255) as f32 / 255.0;
-                    let ang = pan * FRAC_PI_2;
-                    let gain = ch.final_vol * self.channel_volume[i].min(MAX_CHANNEL_VOLUME) as f32
-                        / 100.0;
-                    let l = sample * gain * ang.cos();
-                    let r = sample * gain * ang.sin();
-                    out_l += l;
-                    out_r += r;
-                    self.vis.set_channel(i, sample * gain);
-                    let pl = l.abs();
-                    let pr = r.abs();
-                    if pl > self.peak_l[i] {
-                        self.peak_l[i] = pl;
-                    }
-                    if pr > self.peak_r[i] {
-                        self.peak_r[i] = pr;
-                    }
-                }
-                self.channels[i] = ch;
-                continue;
-            }
-            if !audible {
-                continue;
-            }
-            if !ch.active || ch.final_vol <= 0.0 {
-                continue;
-            }
-            let Some(ins) = ins_opt else {
-                ch.active = false;
-                self.channels[i] = ch;
-                continue;
-            };
-            self.sid_voices[i] = None;
-            let Some(smp) = ins.samples.get(ch.sample_idx) else {
-                ch.active = false;
-                self.channels[i] = ch;
-                continue;
-            };
-            if smp.data.is_empty() {
-                ch.active = false;
-                self.channels[i] = ch;
-                continue;
-            }
-            let len = smp.data.len() as f64;
-            let has_loop = smp.has_valid_loop();
-            if !has_loop {
-                if ch.pos >= len {
-                    ch.active = false;
-                    self.channels[i] = ch;
                     continue;
                 }
-            } else {
-                let ls = smp.loop_start as f64;
-                let ll = smp.loop_length as f64;
-                match smp.loop_type {
-                    LoopType::Forward => {
-                        if ch.pos >= ls + ll {
-                            ch.pos = ls + (ch.pos - ls).rem_euclid(ll);
-                        }
-                    }
-                    LoopType::PingPong => {
-                        if ch.pos >= ls + 2.0 * ll {
-                            ch.pos = ls + (ch.pos - ls).rem_euclid(2.0 * ll);
-                        }
-                    }
-                    LoopType::None => {}
+                if !audible {
+                    continue;
                 }
+                if !ch.active || ch.final_vol <= 0.0 {
+                    continue;
+                }
+                let Some(ins) = ins_opt else {
+                    ch.active = false;
+                    continue;
+                };
+                sid_voices[i] = None;
+                let acid_patch = ins_opt
+                    .and_then(|ins| ins.samples.get(ch.sample_idx))
+                    .and_then(sample_acid_patch);
+                if let Some(patch) = acid_patch {
+                    let live = audible && ch.active && ch.final_vol > 0.0;
+                    if acid_voices[i].is_none() {
+                        if !live {
+                            continue;
+                        }
+                        acid_voices[i] = Some(ChannelAcid {
+                            voice: AcidVoice::new(patch, ch.note.max(1), mix_rate, ch.acid_accent),
+                            retrig: ch.acid_retrig,
+                            last_period: ch.final_period,
+                            last_linear: linear,
+                        });
+                    } else if let Some(state) = acid_voices[i].as_mut() {
+                        if state.retrig != ch.acid_retrig {
+                            state.voice.retrigger(
+                                patch,
+                                ch.note.max(1),
+                                mix_rate,
+                                ch.acid_accent,
+                                ch.acid_slide,
+                            );
+                            state.retrig = ch.acid_retrig;
+                            state.last_period = ch.final_period;
+                            state.last_linear = linear;
+                        }
+                    }
+                    if let Some(state) = acid_voices[i].as_mut() {
+                        state.voice.set_patch_live(patch);
+                        if ch.key_off && state.voice.gate_on() {
+                            state.voice.note_off();
+                        }
+                        state.voice.set_cutoff_override(ch.acid_cutoff);
+                        state.voice.set_resonance_override(ch.acid_res);
+                        if ch.final_period > 0
+                            && (state.last_period != ch.final_period || state.last_linear != linear)
+                        {
+                            let hz = sid::period_to_hz(ch.final_period, linear) as f32;
+                            state.voice.set_frequency_hz(hz);
+                            state.last_period = ch.final_period;
+                            state.last_linear = linear;
+                        }
+                        let sample = state.voice.next_sample();
+                        let finished = state.voice.finished();
+                        if !live || finished {
+                            if finished && ch.active {
+                                ch.active = false;
+                                ch.final_vol = 0.0;
+                            }
+                            continue;
+                        }
+                        let pan = ch.final_pan.clamp(0, 255) as f32 / 255.0;
+                        let ang = pan * FRAC_PI_2;
+                        let gain =
+                            ch.final_vol * channel_volume[i].min(MAX_CHANNEL_VOLUME) as f32 / 100.0;
+                        let l = sample * gain * ang.cos();
+                        let r = sample * gain * ang.sin();
+                        out_l += l;
+                        out_r += r;
+                        if vis_on {
+                            vis.set_channel(i, sample * gain);
+                        }
+                        let pl = l.abs();
+                        let pr = r.abs();
+                        if pl > peak_l[i] {
+                            peak_l[i] = pl;
+                        }
+                        if pr > peak_r[i] {
+                            peak_r[i] = pr;
+                        }
+                    }
+                    continue;
+                }
+                acid_voices[i] = None;
+                let Some(smp) = ins.samples.get(ch.sample_idx) else {
+                    ch.active = false;
+                    continue;
+                };
+                if smp.data.is_empty() {
+                    ch.active = false;
+                    continue;
+                }
+                let len = smp.data.len() as f64;
+                let has_loop = smp.has_valid_loop();
+                if !has_loop {
+                    if ch.pos >= len {
+                        ch.active = false;
+                        continue;
+                    }
+                } else {
+                    let ls = smp.loop_start as f64;
+                    let ll = smp.loop_length as f64;
+                    match smp.loop_type {
+                        LoopType::Forward => {
+                            if ch.pos >= ls + ll {
+                                ch.pos = ls + (ch.pos - ls).rem_euclid(ll);
+                            }
+                        }
+                        LoopType::PingPong => {
+                            if ch.pos >= ls + 2.0 * ll {
+                                ch.pos = ls + (ch.pos - ls).rem_euclid(2.0 * ll);
+                            }
+                        }
+                        LoopType::None => {}
+                    }
+                }
+                let v = read_sample_cubic(smp, ch.pos).clamp(-4.0, 4.0);
+                let pan = ch.final_pan.clamp(0, 255) as f32 / 255.0;
+                let ang = pan * FRAC_PI_2;
+                let gain = ch.final_vol * channel_volume[i].min(MAX_CHANNEL_VOLUME) as f32 / 100.0;
+                let l = v * gain * ang.cos();
+                let r = v * gain * ang.sin();
+                out_l += l;
+                out_r += r;
+                if vis_on {
+                    vis.set_channel(i, v * gain);
+                }
+                let pl = l.abs();
+                let pr = r.abs();
+                if pl > peak_l[i] {
+                    peak_l[i] = pl;
+                }
+                if pr > peak_r[i] {
+                    peak_r[i] = pr;
+                }
+                ch.pos += ch.step;
             }
-            let v = read_sample_cubic(smp, ch.pos).clamp(-4.0, 4.0);
-            let pan = ch.final_pan.clamp(0, 255) as f32 / 255.0;
-            let ang = pan * FRAC_PI_2;
-            let gain = ch.final_vol * self.channel_volume[i].min(MAX_CHANNEL_VOLUME) as f32 / 100.0;
-            let l = v * gain * ang.cos();
-            let r = v * gain * ang.sin();
-            out_l += l;
-            out_r += r;
-            self.vis.set_channel(i, v * gain);
-            let pl = l.abs();
-            let pr = r.abs();
-            if pl > self.peak_l[i] {
-                self.peak_l[i] = pl;
-            }
-            if pr > self.peak_r[i] {
-                self.peak_r[i] = pr;
-            }
-            ch.pos += ch.step;
-            self.channels[i] = ch;
-        }
+            (out_l, out_r)
+        };
         self.mix_preview(&mut out_l, &mut out_r);
         self.mix_raw_preview(&mut out_l, &mut out_r);
         self.mix_sid_preview(&mut out_l, &mut out_r);
+        self.mix_acid_preview(&mut out_l, &mut out_r);
         let master = self.master_gain();
         (out_l * master, out_r * master)
     }
@@ -247,6 +342,24 @@ impl Engine {
             }
         }
         self.sid_preview = Some(preview);
+    }
+
+    pub(super) fn mix_acid_preview(&mut self, out_l: &mut f32, out_r: &mut f32) {
+        let Some(mut preview) = self.acid_preview.take() else {
+            return;
+        };
+        let sample = preview.voice.next_sample();
+        let pan = (preview.pan / 255.0).clamp(0.0, 1.0);
+        let ang = pan * FRAC_PI_2;
+        *out_l += sample * preview.volume * ang.cos();
+        *out_r += sample * preview.volume * ang.sin();
+        if let Some(frames) = preview.frames_left.as_mut() {
+            *frames -= 1.0;
+            if *frames <= 0.0 {
+                return;
+            }
+        }
+        self.acid_preview = Some(preview);
     }
 
     pub(super) fn mix_raw_preview(&mut self, out_l: &mut f32, out_r: &mut f32) {
@@ -408,14 +521,23 @@ impl Engine {
         if frames == 0 {
             return;
         }
+        let vis_on = self.vis_active();
         if !self.playing
             && self.preview.is_none()
             && self.raw_preview.is_none()
             && self.sid_preview.is_none()
+            && self.acid_preview.is_none()
+            && !self.master_fx.has_tail()
         {
-            self.limiter.reset();
-            for s in out.iter_mut().take(frames * 2) {
-                *s = 0.0;
+            if self.stop_tail.is_none() {
+                self.limiter.reset();
+            }
+            let master = self.master_gain();
+            for f in 0..frames {
+                let (l, r) = self.stop_tail_sample();
+                self.last_bus = (l * master, r * master);
+                out[f * 2] = self.last_bus.0.clamp(-1.0, 1.0);
+                out[f * 2 + 1] = self.last_bus.1.clamp(-1.0, 1.0);
             }
             self.decay_meters(frames);
             self.publish_telemetry();
@@ -424,11 +546,21 @@ impl Engine {
         if self.playing && self.paused {
             // Frozen transport: output silence (preview notes may still sound),
             // preserve every timing/sample/envelope state, and let meters decay.
-            if self.preview.is_none() && self.raw_preview.is_none() && self.sid_preview.is_none() {
-                self.limiter.reset();
+            if self.preview.is_none()
+                && self.raw_preview.is_none()
+                && self.sid_preview.is_none()
+                && self.acid_preview.is_none()
+                && !self.master_fx.has_tail()
+            {
+                if self.stop_tail.is_none() {
+                    self.limiter.reset();
+                }
+                let master = self.master_gain();
                 for f in 0..frames {
-                    out[f * 2] = 0.0;
-                    out[f * 2 + 1] = 0.0;
+                    let (l, r) = self.stop_tail_sample();
+                    self.last_bus = (l * master, r * master);
+                    out[f * 2] = self.last_bus.0.clamp(-1.0, 1.0);
+                    out[f * 2 + 1] = self.last_bus.1.clamp(-1.0, 1.0);
                 }
                 self.decay_meters(frames);
                 self.publish_telemetry();
@@ -441,11 +573,14 @@ impl Engine {
                 self.mix_preview(&mut l, &mut r);
                 self.mix_raw_preview(&mut l, &mut r);
                 self.mix_sid_preview(&mut l, &mut r);
+                self.mix_acid_preview(&mut l, &mut r);
                 let master = self.master_gain();
                 let (l, r) = self.process_output(l * master, r * master, &mut block_peak);
                 out[f * 2] = l;
                 out[f * 2 + 1] = r;
-                self.vis.push_output(l, r);
+                if vis_on {
+                    self.vis.push_output(l, r);
+                }
             }
             self.decay_vu();
             self.finish_audio_block(block_peak, frames);
@@ -474,12 +609,17 @@ impl Engine {
                 }
                 if self.playing {
                     let (l, r) = self.mix_frame();
+                    let (tl, tr) = self.stop_tail_sample();
+                    let (l, r) = (l + tl, r + tr);
+                    self.last_bus = (l, r);
                     let (l, r) = self.process_output(l, r, &mut block_peak);
                     out[f * 2] = l;
                     out[f * 2 + 1] = r;
                     self.scope[self.scope_pos] = (l + r) * 0.5;
                     self.scope_pos = (self.scope_pos + 1) % SCOPE_LEN;
-                    self.vis.push_output(l, r);
+                    if vis_on {
+                        self.vis.push_output(l, r);
+                    }
                     self.frames_left -= 1.0;
                     self.elapsed_seconds += 1.0 / self.mix_rate as f64;
                     continue;
@@ -491,11 +631,17 @@ impl Engine {
             self.mix_preview(&mut l, &mut r);
             self.mix_raw_preview(&mut l, &mut r);
             self.mix_sid_preview(&mut l, &mut r);
+            self.mix_acid_preview(&mut l, &mut r);
+            let (tl, tr) = self.stop_tail_sample();
             let master = self.master_gain();
-            let (l, r) = self.process_output(l * master, r * master, &mut block_peak);
+            let (l, r) = (l * master + tl, r * master + tr);
+            self.last_bus = (l, r);
+            let (l, r) = self.process_output(l, r, &mut block_peak);
             out[f * 2] = l;
             out[f * 2 + 1] = r;
-            self.vis.push_output(l, r);
+            if vis_on {
+                self.vis.push_output(l, r);
+            }
         }
         for i in 0..MAX_CHANNELS {
             self.vu_l[i] = self.vu_l[i] * 0.78 + self.peak_l[i] * 0.22;
@@ -611,4 +757,3 @@ pub(super) fn read_sample_cubic(sample: &Sample, pos: f64) -> f32 {
         }
     }
 }
-

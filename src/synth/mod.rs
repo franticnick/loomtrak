@@ -7,8 +7,9 @@
 
 use std::f32::consts::TAU;
 
+use crate::acid;
 use crate::error::{format_err, Result};
-use crate::model::{LoopType, Sample, SidPatch, MAX_SAMPLE_FRAMES};
+use crate::model::{AcidPatch, LoopType, Sample, SidPatch, MAX_SAMPLE_FRAMES};
 use crate::sid;
 
 const SR: f32 = 8363.0;
@@ -26,6 +27,8 @@ pub enum SoundModel {
     Fx,
     /// ChipTune / SID voice patch (MOS 6581/8580).
     Sid,
+    /// Loom3 diode-ladder acid bass voice.
+    Acid,
 }
 
 impl SoundModel {
@@ -35,6 +38,7 @@ impl SoundModel {
             SoundModel::Drum => "DRUM",
             SoundModel::Fx => "FX",
             SoundModel::Sid => "CHIPTUNE",
+            SoundModel::Acid => "LOOM3",
         }
     }
 
@@ -44,6 +48,7 @@ impl SoundModel {
             SoundModel::Drum => 1,
             SoundModel::Fx => 2,
             SoundModel::Sid => 3,
+            SoundModel::Acid => 4,
         }
     }
 
@@ -53,6 +58,7 @@ impl SoundModel {
             1 => Some(SoundModel::Drum),
             2 => Some(SoundModel::Fx),
             3 => Some(SoundModel::Sid),
+            4 => Some(SoundModel::Acid),
             _ => None,
         }
     }
@@ -64,6 +70,7 @@ impl SoundModel {
             SoundModel::Drum => "DRUM",
             SoundModel::Fx => "FX",
             SoundModel::Sid => "SID",
+            SoundModel::Acid => "LOOM3",
         }
     }
 
@@ -74,6 +81,7 @@ impl SoundModel {
             SoundModel::Drum => "Init Drum",
             SoundModel::Fx => "Init FX",
             SoundModel::Sid => "Init SID",
+            SoundModel::Acid => "Init Loom3",
         }
     }
 }
@@ -123,6 +131,14 @@ pub enum SoundParam {
     SidRingMod,
     SidSync,
     SidModPitch,
+    AcidWave,
+    AcidTuning,
+    AcidCutoff,
+    AcidResonance,
+    AcidEnvMod,
+    AcidDecay,
+    AcidAccent,
+    AcidDrive,
 }
 
 impl SoundParam {
@@ -175,6 +191,14 @@ impl SoundParam {
             40 => SoundParam::SidRingMod,
             41 => SoundParam::SidSync,
             42 => SoundParam::SidModPitch,
+            43 => SoundParam::AcidWave,
+            44 => SoundParam::AcidTuning,
+            45 => SoundParam::AcidCutoff,
+            46 => SoundParam::AcidResonance,
+            47 => SoundParam::AcidEnvMod,
+            48 => SoundParam::AcidDecay,
+            49 => SoundParam::AcidAccent,
+            50 => SoundParam::AcidDrive,
             _ => SoundParam::Seed,
         }
     }
@@ -314,6 +338,26 @@ static SID_CONTROLS: [ControlDef; 17] = [
     CTL_SID_CHIP,
 ];
 
+const CTL_ACID_WAVE: ControlDef = ctl(SoundParam::AcidWave, "WAVEFORM", 0, 1, 1);
+const CTL_ACID_TUNING: ControlDef = ctl(SoundParam::AcidTuning, "TUNE", -24, 24, 1);
+const CTL_ACID_CUTOFF: ControlDef = ctl(SoundParam::AcidCutoff, "CUTOFF", 0, 100, 2);
+const CTL_ACID_RESONANCE: ControlDef = ctl(SoundParam::AcidResonance, "RESONANCE", 0, 100, 2);
+const CTL_ACID_ENV_MOD: ControlDef = ctl(SoundParam::AcidEnvMod, "ENV MOD", 0, 100, 2);
+const CTL_ACID_DECAY: ControlDef = ctl(SoundParam::AcidDecay, "DECAY", 0, 100, 2);
+const CTL_ACID_ACCENT: ControlDef = ctl(SoundParam::AcidAccent, "ACCENT", 0, 100, 2);
+const CTL_ACID_DRIVE: ControlDef = ctl(SoundParam::AcidDrive, "DRIVE", 0, 100, 2);
+
+static ACID_CONTROLS: [ControlDef; 8] = [
+    CTL_ACID_WAVE,
+    CTL_ACID_TUNING,
+    CTL_ACID_CUTOFF,
+    CTL_ACID_RESONANCE,
+    CTL_ACID_ENV_MOD,
+    CTL_ACID_DECAY,
+    CTL_ACID_ACCENT,
+    CTL_ACID_DRIVE,
+];
+
 pub fn param_def(param: SoundParam) -> ControlDef {
     match param {
         SoundParam::Waveform => CTL_WAVEFORM,
@@ -359,6 +403,14 @@ pub fn param_def(param: SoundParam) -> ControlDef {
         SoundParam::SidRingMod => CTL_SID_RING,
         SoundParam::SidSync => CTL_SID_SYNC,
         SoundParam::SidModPitch => CTL_SID_MOD_PITCH,
+        SoundParam::AcidWave => CTL_ACID_WAVE,
+        SoundParam::AcidTuning => CTL_ACID_TUNING,
+        SoundParam::AcidCutoff => CTL_ACID_CUTOFF,
+        SoundParam::AcidResonance => CTL_ACID_RESONANCE,
+        SoundParam::AcidEnvMod => CTL_ACID_ENV_MOD,
+        SoundParam::AcidDecay => CTL_ACID_DECAY,
+        SoundParam::AcidAccent => CTL_ACID_ACCENT,
+        SoundParam::AcidDrive => CTL_ACID_DRIVE,
     }
 }
 
@@ -397,6 +449,8 @@ pub struct SoundParams {
     pub seed: u16,
     // ChipTune / SID voice patch
     pub sid: SidPatch,
+    // Loom303 diode-ladder acid bass patch
+    pub acid: AcidPatch,
 }
 
 impl SoundParams {
@@ -430,6 +484,7 @@ impl SoundParams {
             fx_filter: 70,
             seed: 1,
             sid: SidPatch::default(),
+            acid: AcidPatch::default(),
         }
     }
 
@@ -440,6 +495,7 @@ impl SoundParams {
             SoundModel::Drum => &DRUM_CONTROLS,
             SoundModel::Fx => &FX_CONTROLS,
             SoundModel::Sid => &SID_CONTROLS,
+            SoundModel::Acid => &ACID_CONTROLS,
         }
     }
 
@@ -488,6 +544,14 @@ impl SoundParams {
             SoundParam::SidRingMod => i32::from(self.sid.ring_mod),
             SoundParam::SidSync => i32::from(self.sid.sync),
             SoundParam::SidModPitch => self.sid.mod_pitch as i32,
+            SoundParam::AcidWave => self.acid.waveform as i32,
+            SoundParam::AcidTuning => self.acid.tuning as i32,
+            SoundParam::AcidCutoff => self.acid.cutoff as i32,
+            SoundParam::AcidResonance => self.acid.resonance as i32,
+            SoundParam::AcidEnvMod => self.acid.env_mod as i32,
+            SoundParam::AcidDecay => self.acid.decay as i32,
+            SoundParam::AcidAccent => self.acid.accent as i32,
+            SoundParam::AcidDrive => self.acid.drive as i32,
         }
     }
 
@@ -541,6 +605,14 @@ impl SoundParams {
             SoundParam::SidRingMod => self.sid.ring_mod = v != 0,
             SoundParam::SidSync => self.sid.sync = v != 0,
             SoundParam::SidModPitch => self.sid.mod_pitch = v as i8,
+            SoundParam::AcidWave => self.acid.waveform = v as u8,
+            SoundParam::AcidTuning => self.acid.tuning = v as i8,
+            SoundParam::AcidCutoff => self.acid.cutoff = v as u8,
+            SoundParam::AcidResonance => self.acid.resonance = v as u8,
+            SoundParam::AcidEnvMod => self.acid.env_mod = v as u8,
+            SoundParam::AcidDecay => self.acid.decay = v as u8,
+            SoundParam::AcidAccent => self.acid.accent = v as u8,
+            SoundParam::AcidDrive => self.acid.drive = v as u8,
         }
     }
 }
@@ -619,6 +691,14 @@ pub fn format_param(param: SoundParam, value: i32) -> String {
             }
         }
         SoundParam::SidModPitch => format!("{:+} st", value),
+        SoundParam::AcidWave => acid::ACID_WAVEFORMS[value.clamp(0, 1) as usize].to_string(),
+        SoundParam::AcidTuning => format!("{:+} st", value),
+        SoundParam::AcidCutoff
+        | SoundParam::AcidResonance
+        | SoundParam::AcidEnvMod
+        | SoundParam::AcidDecay
+        | SoundParam::AcidAccent
+        | SoundParam::AcidDrive => format!("{}%", value),
         _ => format!("{}", value),
     }
 }
@@ -674,9 +754,14 @@ pub fn control_group(param: SoundParam) -> &'static str {
         | SoundParam::SidPwmRate
         | SoundParam::SidPwmDepth => "MODULATION",
         SoundParam::SidChip => "CHIP / CLOCK",
+        SoundParam::AcidWave | SoundParam::AcidTuning => "OSCILLATOR",
+        SoundParam::AcidCutoff
+        | SoundParam::AcidResonance
+        | SoundParam::AcidEnvMod
+        | SoundParam::AcidDecay => "DIODE FILTER",
+        SoundParam::AcidAccent | SoundParam::AcidDrive => "ACID DRIVE",
     }
 }
-
 
 fn rng(state: &mut u32) -> f32 {
     let mut x = *state;
@@ -900,12 +985,13 @@ pub fn generate_sound(params: &SoundParams, name: &str) -> Sample {
         SoundModel::Synth => synth_oneshot(params),
         SoundModel::Drum => drum_oneshot(params),
         SoundModel::Fx => fx_oneshot(params),
-        SoundModel::Sid => sid::preview_sample(&params.sid, name).data,
+        SoundModel::Sid => sid::preview_sample(&params.sid, name).data.to_vec(),
+        SoundModel::Acid => acid::preview_sample(&params.acid, name).data.to_vec(),
     };
     let len = data.len() as u32;
     Sample {
         name: name.chars().take(22).collect(),
-        data,
+        data: data.into(),
         volume: 56,
         finetune: 0,
         panning: 128,
@@ -946,7 +1032,12 @@ fn read_synth_u16(data: &[u8], pos: &mut usize) -> Result<u16> {
 
 /// Serialize a Sound Lab generator recipe for `.loomtrak` sample metadata.
 pub fn encode_sound_params(params: &SoundParams, out: &mut Vec<u8>) {
-    out.push(1); // recipe format version
+    let version = if params.model == SoundModel::Acid {
+        2
+    } else {
+        1
+    };
+    out.push(version); // recipe format version
     out.push(params.model.as_u8());
     out.push(params.waveform);
     out.push(u8::from(params.looped));
@@ -975,12 +1066,15 @@ pub fn encode_sound_params(params: &SoundParams, out: &mut Vec<u8>) {
     out.push(params.fx_filter);
     push_synth_u16(out, params.seed);
     crate::sid::encode_patch(&params.sid, out);
+    if version >= 2 {
+        acid::encode_patch(&params.acid, out);
+    }
 }
 
 /// Decode a Sound Lab generator recipe written by [`encode_sound_params`].
 pub fn decode_sound_params(data: &[u8], pos: &mut usize) -> Result<SoundParams> {
     let version = read_synth_u8(data, pos)?;
-    if version != 1 {
+    if version != 1 && version != 2 {
         return format_err(format!("unsupported Sound Lab recipe version {version}"));
     }
     let model = SoundModel::from_u8(read_synth_u8(data, pos)?)
@@ -1012,6 +1106,11 @@ pub fn decode_sound_params(data: &[u8], pos: &mut usize) -> Result<SoundParams> 
     let fx_filter = read_synth_u8(data, pos)?;
     let seed = read_synth_u16(data, pos)?;
     let sid = crate::sid::decode_patch(data, pos)?;
+    let acid = if version >= 2 {
+        acid::decode_patch(data, pos)?
+    } else {
+        AcidPatch::default()
+    };
     let mut params = SoundParams {
         model,
         waveform,
@@ -1041,6 +1140,7 @@ pub fn decode_sound_params(data: &[u8], pos: &mut usize) -> Result<SoundParams> 
         fx_filter,
         seed,
         sid,
+        acid,
     };
     // Clamp each value to its documented control range so malformed or
     // newer recipes cannot drive generation outside bounds.
@@ -1173,6 +1273,34 @@ mod tests {
     }
 
     #[test]
+    fn loom3_recipe_roundtrips_and_generates_audio() {
+        let mut p = SoundParams::defaults(SoundModel::Acid);
+        assert_eq!(p.model.label(), "LOOM3");
+        assert_eq!(p.model.tab_label(), "LOOM3");
+        assert_eq!(p.controls().len(), 8);
+        p.set_param(SoundParam::AcidWave, 1);
+        p.set_param(SoundParam::AcidTuning, -12);
+        p.set_param(SoundParam::AcidCutoff, 45);
+        p.set_param(SoundParam::AcidResonance, 88);
+        p.set_param(SoundParam::AcidEnvMod, 70);
+        p.set_param(SoundParam::AcidDecay, 30);
+        p.set_param(SoundParam::AcidAccent, 85);
+        p.set_param(SoundParam::AcidDrive, 50);
+        let smp = generate_sound(&p, "Loom3 Test");
+        assert!(smp.data.iter().any(|v| v.abs() > 0.05));
+        let mut out = Vec::new();
+        encode_sound_params(&p, &mut out);
+        assert_eq!(out[0], 2);
+        let mut pos = 0;
+        let decoded = decode_sound_params(&out, &mut pos).unwrap();
+        assert_eq!(pos, out.len());
+        assert_eq!(decoded, p);
+        assert_eq!(format_param(SoundParam::AcidWave, 1), "SQUARE");
+        assert_eq!(format_param(SoundParam::AcidTuning, -12), "-12 st");
+        assert_eq!(format_param(SoundParam::AcidCutoff, 45), "45%");
+    }
+
+    #[test]
     fn sid_recipe_roundtrips_ring_sync_and_mod_pitch() {
         let mut p = SoundParams::defaults(SoundModel::Sid);
         assert_eq!(p.model, SoundModel::Sid);
@@ -1187,8 +1315,8 @@ mod tests {
         p.set_param(SoundParam::SidRingMod, 1);
         p.set_param(SoundParam::SidSync, 1);
         p.set_param(SoundParam::SidModPitch, -7);
-        assert_eq!(p.sid.ring_mod, true);
-        assert_eq!(p.sid.sync, true);
+        assert!(p.sid.ring_mod);
+        assert!(p.sid.sync);
         assert_eq!(p.sid.mod_pitch, -7);
         assert_eq!(format_param(SoundParam::SidRingMod, 1), "ON");
         assert_eq!(format_param(SoundParam::SidModPitch, 7), "+7 st");

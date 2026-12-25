@@ -4,9 +4,12 @@
 //! parameter overrides in a single table so names, tabs and parameters
 //! cannot drift out of sync.
 
-use crate::model::SidPatch;
+use crate::model::{AcidPatch, SidPatch};
 
-use super::{PresetInfo, SoundModel, SoundParams, WAVE_PULSE, WAVE_SAW, WAVE_SINE, WAVE_SQUARE, WAVE_TRIANGLE};
+use super::{
+    PresetInfo, SoundModel, SoundParams, WAVE_PULSE, WAVE_SAW, WAVE_SINE, WAVE_SQUARE,
+    WAVE_TRIANGLE,
+};
 
 const fn default_sid() -> SidPatch {
     SidPatch {
@@ -29,6 +32,19 @@ const fn default_sid() -> SidPatch {
         ring_mod: false,
         sync: false,
         mod_pitch: 12,
+    }
+}
+
+const fn default_acid() -> AcidPatch {
+    AcidPatch {
+        waveform: 0,
+        tuning: 0,
+        cutoff: 32,
+        resonance: 68,
+        env_mod: 65,
+        decay: 38,
+        accent: 65,
+        drive: 25,
     }
 }
 
@@ -61,6 +77,7 @@ struct PresetSpec {
     fx_filter: u8,
     seed: u16,
     sid: SidPatch,
+    acid: AcidPatch,
 }
 
 const BASE: PresetSpec = PresetSpec {
@@ -91,6 +108,7 @@ const BASE: PresetSpec = PresetSpec {
     fx_filter: 70,
     seed: 1,
     sid: default_sid(),
+    acid: default_acid(),
 };
 
 struct PresetEntry {
@@ -100,7 +118,10 @@ struct PresetEntry {
 
 const PRESET_TABLE: &[PresetEntry] = &[
     PresetEntry {
-        info: PresetInfo { name: "Sub Sine", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Sub Sine",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SINE,
             brightness: 1,
@@ -109,7 +130,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Saw Bass", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Saw Bass",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SAW,
             brightness: 8,
@@ -118,7 +142,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Pulse Lead", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Pulse Lead",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_PULSE,
             brightness: 10,
@@ -128,7 +155,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Chip Square", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Chip Square",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SQUARE,
             brightness: 12,
@@ -137,7 +167,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Synth Pluck", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Synth Pluck",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SAW,
             brightness: 6,
@@ -152,7 +185,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Soft Bell", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Soft Bell",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_TRIANGLE,
             brightness: 5,
@@ -166,7 +202,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Kick", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Kick",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 180,
             drum_pitch_end: 55,
@@ -182,7 +221,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Snare", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Snare",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 240,
             drum_pitch_end: 150,
@@ -198,7 +240,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Clap", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Clap",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 320,
             drum_pitch_end: 200,
@@ -214,7 +259,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Hat", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Hat",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 1500,
             drum_pitch_end: 1200,
@@ -230,7 +278,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Tom", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Tom",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 160,
             drum_pitch_end: 90,
@@ -246,7 +297,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Riser", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Riser",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 900,
             fx_start_hz: 160,
@@ -258,7 +312,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Downlifter", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Downlifter",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 800,
             fx_start_hz: 1000,
@@ -270,7 +327,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Noise Sweep", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Noise Sweep",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 700,
             fx_start_hz: 60,
@@ -282,7 +342,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Laser", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Laser",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 320,
             fx_start_hz: 1800,
@@ -294,7 +357,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Bass", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Bass",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -316,7 +382,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Lead", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Lead",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -338,7 +407,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Pad", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Pad",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 4, // PULSE+TRI
@@ -360,7 +432,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Arp", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Arp",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -382,7 +457,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Snare", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Snare",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 7, // NOISE
@@ -404,7 +482,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Chip Hit", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Chip Hit",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 7, // NOISE
@@ -424,7 +505,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Warm Pad", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Warm Pad",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_TRIANGLE,
             brightness: 5,
@@ -434,7 +518,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Hollow Pad", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Hollow Pad",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_PULSE,
             brightness: 4,
@@ -444,7 +531,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Acid Bass", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Acid Bass",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SAW,
             brightness: 14,
@@ -454,7 +544,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Organ", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Organ",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SQUARE,
             brightness: 7,
@@ -464,7 +557,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Brass Synth", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Brass Synth",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SAW,
             brightness: 12,
@@ -474,7 +570,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Pluck Square", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Pluck Square",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_SQUARE,
             brightness: 10,
@@ -488,7 +587,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Glass Pluck", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Glass Pluck",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_PULSE,
             brightness: 4,
@@ -505,7 +607,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Deep Triangle", model: SoundModel::Synth },
+        info: PresetInfo {
+            name: "Deep Triangle",
+            model: SoundModel::Synth,
+        },
         spec: PresetSpec {
             waveform: WAVE_TRIANGLE,
             brightness: 2,
@@ -515,7 +620,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Kick Deep", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Kick Deep",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 140,
             drum_pitch_end: 42,
@@ -531,7 +639,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Rimshot", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Rimshot",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 420,
             drum_pitch_end: 280,
@@ -547,7 +658,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Closed Hat", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Closed Hat",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 1800,
             drum_pitch_end: 1500,
@@ -563,7 +677,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Open Hat", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Open Hat",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 1700,
             drum_pitch_end: 1300,
@@ -579,7 +696,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Ride", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Ride",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 1950,
             drum_pitch_end: 1700,
@@ -595,7 +715,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Crash", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Crash",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 1900,
             drum_pitch_end: 1200,
@@ -611,7 +734,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Tom High", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Tom High",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 230,
             drum_pitch_end: 140,
@@ -627,7 +753,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Clave", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Clave",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 900,
             drum_pitch_end: 820,
@@ -643,7 +772,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Cowbell", model: SoundModel::Drum },
+        info: PresetInfo {
+            name: "Cowbell",
+            model: SoundModel::Drum,
+        },
         spec: PresetSpec {
             drum_pitch_start: 720,
             drum_pitch_end: 640,
@@ -659,7 +791,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Whoosh", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Whoosh",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 800,
             fx_start_hz: 120,
@@ -671,7 +806,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Reverse Swell", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Reverse Swell",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 1100,
             fx_start_hz: 80,
@@ -683,7 +821,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Siren", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Siren",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 900,
             fx_start_hz: 420,
@@ -695,7 +836,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Alarm", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Alarm",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 500,
             fx_start_hz: 900,
@@ -707,7 +851,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Sub Drop", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Sub Drop",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 650,
             fx_start_hz: 240,
@@ -719,7 +866,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Radio Static", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Radio Static",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 600,
             fx_start_hz: 400,
@@ -731,7 +881,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Zap", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Zap",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 180,
             fx_start_hz: 3200,
@@ -743,7 +896,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "Air Burst", model: SoundModel::Fx },
+        info: PresetInfo {
+            name: "Air Burst",
+            model: SoundModel::Fx,
+        },
         spec: PresetSpec {
             fx_duration_ms: 450,
             fx_start_hz: 700,
@@ -755,7 +911,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Sub Bass", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Sub Bass",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 0, // TRI
@@ -775,7 +934,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Acid Bass", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Acid Bass",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 1, // SAW
@@ -795,7 +957,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Pluck", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Pluck",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 2, // SAW+TRI
@@ -815,7 +980,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Brass", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Brass",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 1, // SAW
@@ -835,7 +1003,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Strings", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Strings",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 5, // PULSE+SAW
@@ -857,7 +1028,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Organ", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Organ",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 4, // PULSE+TRI
@@ -875,7 +1049,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Flute", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Flute",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 0, // TRI
@@ -895,7 +1072,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Bell", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Bell",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 2, // SAW+TRI
@@ -915,7 +1095,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Chime", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Chime",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 4, // PULSE+TRI
@@ -935,7 +1118,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Pulse Bass", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Pulse Bass",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -957,7 +1143,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Growl", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Growl",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 2, // SAW+TRI
@@ -977,7 +1166,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Sweep Pad", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Sweep Pad",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -999,7 +1191,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Stab", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Stab",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -1021,7 +1216,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Ring Lead", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Ring Lead",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 0, // TRI
@@ -1043,7 +1241,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Sync Lead", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Sync Lead",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 3, // PULSE
@@ -1067,7 +1268,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Hi-Hat", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Hi-Hat",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 7, // NOISE
@@ -1087,7 +1291,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Noise Perc", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Noise Perc",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 7, // NOISE
@@ -1107,7 +1314,10 @@ const PRESET_TABLE: &[PresetEntry] = &[
         },
     },
     PresetEntry {
-        info: PresetInfo { name: "SID Chip Drum", model: SoundModel::Sid },
+        info: PresetInfo {
+            name: "SID Chip Drum",
+            model: SoundModel::Sid,
+        },
         spec: PresetSpec {
             sid: SidPatch {
                 waveform: 0, // TRI
@@ -1126,13 +1336,131 @@ const PRESET_TABLE: &[PresetEntry] = &[
             ..BASE
         },
     },
+    // Loom3 diode-ladder acid bass bank (6 presets).
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Classic",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: 0,
+                cutoff: 28,
+                resonance: 74,
+                env_mod: 72,
+                decay: 36,
+                accent: 75,
+                drive: 28,
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Deep Sub",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: -12,
+                cutoff: 18,
+                resonance: 52,
+                env_mod: 48,
+                decay: 52,
+                accent: 55,
+                drive: 16,
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Square",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 1,
+                tuning: 0,
+                cutoff: 30,
+                resonance: 70,
+                env_mod: 68,
+                decay: 32,
+                accent: 72,
+                drive: 22,
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Scream",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: 0,
+                cutoff: 38,
+                resonance: 92,
+                env_mod: 88,
+                decay: 42,
+                accent: 90,
+                drive: 48,
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Hard Acid",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: 0,
+                cutoff: 34,
+                resonance: 84,
+                env_mod: 82,
+                decay: 26,
+                accent: 96,
+                drive: 82,
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Liquid",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 1,
+                tuning: 0,
+                cutoff: 42,
+                resonance: 78,
+                env_mod: 58,
+                decay: 68,
+                accent: 60,
+                drive: 32,
+            },
+            ..BASE
+        },
+    },
 ];
 
-const PRESET_COUNT: usize = 64;
+const PRESET_COUNT: usize = 70;
 
 const fn build_preset_meta() -> [PresetInfo; PRESET_COUNT] {
     assert!(PRESET_TABLE.len() == PRESET_COUNT);
-    let mut arr = [PresetInfo { name: "", model: SoundModel::Synth }; PRESET_COUNT];
+    let mut arr = [PresetInfo {
+        name: "",
+        model: SoundModel::Synth,
+    }; PRESET_COUNT];
     let mut i = 0;
     while i < PRESET_COUNT {
         arr[i] = PRESET_TABLE[i].info;
@@ -1194,5 +1522,6 @@ pub fn preset_params(index: usize) -> SoundParams {
         fx_filter: s.fx_filter,
         seed: s.seed,
         sid: s.sid,
+        acid: s.acid,
     }
 }

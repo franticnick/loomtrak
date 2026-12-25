@@ -119,7 +119,12 @@ impl App {
 
     /// Switch the active GRID instrument to `next_idx`, landing on `landing`
     /// (first column when None) and clearing page-local selection state.
-    pub(super) fn grid_switch_to(&mut self, next_idx: usize, landing: Option<usize>, row_delta: isize) {
+    pub(super) fn grid_switch_to(
+        &mut self,
+        next_idx: usize,
+        landing: Option<usize>,
+        row_delta: isize,
+    ) {
         let info = {
             let eng = self.lock();
             let total_grids = eng.module.grids.len();
@@ -154,6 +159,10 @@ impl App {
         self.grid_paint_drag = false;
         self.grid_paint_last = None;
         self.grid_paint_before = None;
+        self.grid_acid_view_override = None;
+        self.grid_acid_knob_drag = None;
+        self.grid_acid_note_drag = None;
+        self.grid_acid_lock_before = None;
         let col = landing.unwrap_or(0).min(total.saturating_sub(1));
         self.grid_col = col;
         self.grid_col_scroll = 0;
@@ -382,6 +391,10 @@ impl App {
                 self.grid_paint_drag = false;
                 self.grid_paint_last = None;
                 self.grid_paint_before = None;
+                self.grid_acid_view_override = None;
+                self.grid_acid_knob_drag = None;
+                self.grid_acid_note_drag = None;
+                self.grid_acid_lock_before = None;
                 self.selected_group = None;
                 let info = {
                     let eng = self.lock();
@@ -432,6 +445,10 @@ impl App {
                 self.grid_paint_drag = false;
                 self.grid_paint_last = None;
                 self.grid_paint_before = None;
+                self.grid_acid_view_override = None;
+                self.grid_acid_knob_drag = None;
+                self.grid_acid_note_drag = None;
+                self.grid_acid_lock_before = None;
                 self.selected_group = None;
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
@@ -510,5 +527,4 @@ impl App {
             Err(msg) => self.set_status(msg),
         }
     }
-
 }

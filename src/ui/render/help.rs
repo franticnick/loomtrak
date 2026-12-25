@@ -76,7 +76,7 @@ pub(crate) fn draw_help_columns(
         ("S/W=vibrato speed/depth  P=pan", LGRAY),
         ("L/R=pan slide  T=tone portamento", LGRAY),
         ("EFFECT LETTERS (e.g. 047, 448, F06)", YELLOW),
-        ("0-9 A-D F H K L P R T X  Y/Z=SID", LGRAY),
+        ("0-9 A-D F H K L P R T X  Y/Z=SID/L3", LGRAY),
     ];
     let mut y = oy;
     for (s, c) in left {
@@ -99,15 +99,15 @@ pub(crate) fn draw_help_columns(
         ("Default opens 1920x1080 (960x540 x2).", LGRAY),
         ("Instruments sidebar: click/wheel.", LGRAY),
         ("Mixer: drag vol bars, M/S, wheel page.", LGRAY),
-        ("MSTR = master; click value resets 100%.", LGRAY),
+        ("MSTR = master; FX = Master FX Rack.", LGRAY),
         ("", BLACK),
         ("PATTERN BLOCK TIPS", YELLOW),
         ("Ctrl+Shift+U clones current pattern.", LGRAY),
         ("Ctrl+Enter jumps to note's instrument.", LGRAY),
-        ("GRID: Ctrl+Del / Ctrl+Shift+L/R cols.", LGRAY),
-        ("Ctrl+Shift+L toggles integer scaling.", LGRAY),
-        ("Undo/redo covers block operations.", LGRAY),
-        ("Enter opens FX Assist; Y/Z=SID PW/cut.", LGRAY),
+        ("GRID: L3/GR badges jump; Sh+A/S=AC/SL", LGRAY),
+        ("LOOM3: 3xx/Fxx slide C38/48-50 accent", LGRAY),
+        ("Sound Lab: drag/wheel rotary knobs.", LGRAY),
+        ("Enter=FX Assist; Y/Z=SID/L3 PW/res/ct", LGRAY),
         ("", BLACK),
     ];
     let right_more: [(&str, u32); 16] = [

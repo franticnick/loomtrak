@@ -129,6 +129,8 @@ pub(super) struct AudioSnapshot {
     pub(super) fx_preview_active: bool,
     pub(super) row_preview_active: bool,
     pub(super) sid_preview_active: bool,
+    pub(super) acid_preview_active: bool,
+    pub(super) raw_preview_active: bool,
     pub(super) ch_active: [bool; MAX_CHANNELS],
     pub(super) ch_note: [u8; MAX_CHANNELS],
     pub(super) ch_instrument: [u8; MAX_CHANNELS],
@@ -180,6 +182,8 @@ impl AudioSnapshot {
             fx_preview_active: eng.fx_preview.is_some(),
             row_preview_active: eng.row_preview.is_some(),
             sid_preview_active: eng.sid_preview.is_some(),
+            acid_preview_active: eng.acid_preview.is_some(),
+            raw_preview_active: eng.raw_preview.is_some(),
             ch_active: [false; MAX_CHANNELS],
             ch_note: [0; MAX_CHANNELS],
             ch_instrument: [0; MAX_CHANNELS],
@@ -233,6 +237,7 @@ impl AudioSnapshot {
         self.fx_preview_active = eng.fx_preview.is_some();
         self.row_preview_active = eng.row_preview.is_some();
         self.sid_preview_active = eng.sid_preview.is_some();
+        self.acid_preview_active = eng.acid_preview.is_some();
         self.write_channels_from(eng);
         self.vu_l = eng.vu_l;
         self.vu_r = eng.vu_r;
@@ -277,11 +282,19 @@ pub struct TelemetryConsumer {
 }
 
 impl TelemetryProducer {
+    /// Whether the UI is showing the visualizer and wants the ring buffers.
+    #[inline]
+    pub(super) fn vis_wanted(&self) -> bool {
+        self.vis_wanted.load(Ordering::Relaxed)
+    }
+
     pub(super) fn new(eng: &Engine) -> Self {
         let init_snap = AudioSnapshot::from_engine(eng);
         let (snap_tx, snap_rx) = triple_buffer(init_snap);
         let (vis_tx, vis_rx) = triple_buffer(VisTap::new());
-        let vis_wanted = Arc::new(AtomicBool::new(false));
+        // Visualizer rings start out recorded; the UI consumer turns this off
+        // as soon as the visualizer and deck spectrum are both hidden.
+        let vis_wanted = Arc::new(AtomicBool::new(true));
         let consumer = TelemetryConsumer {
             snap_rx,
             vis_rx,

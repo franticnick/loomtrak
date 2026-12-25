@@ -1,5 +1,7 @@
 //! `impl App` methods extracted from the monolithic app module.
 
+use std::collections::{HashMap, HashSet};
+
 use super::*;
 
 impl App {
@@ -10,19 +12,64 @@ impl App {
     }
 
     pub(super) fn trim_undo_history(&mut self) {
-        Self::trim_stack(&mut self.undo);
-        Self::trim_stack(&mut self.redo);
+        while self.undo.len() > Self::UNDO_MAX_ENTRIES {
+            self.undo.remove(0);
+        }
+        while self.redo.len() > Self::UNDO_MAX_ENTRIES {
+            self.redo.remove(0);
+        }
+        // Sample PCM is shared between snapshots and with the live module, so
+        // the byte budget counts each buffer once and only while the history
+        // stacks are its sole owners. Shared buffers are charged to the newest
+        // entry that references them: entries are dropped oldest-first, so the
+        // running total stays exact as entries are removed.
+        let (mut undo_costs, mut redo_costs) = Self::history_costs(&self.undo, &self.redo);
+        let mut total: usize = undo_costs.iter().sum::<usize>() + redo_costs.iter().sum::<usize>();
+        while total > Self::UNDO_MAX_BYTES && (self.undo.len() > 1 || self.redo.len() > 1) {
+            if self.undo.len() > 1 {
+                self.undo.remove(0);
+                total = total.saturating_sub(undo_costs.remove(0));
+            } else {
+                self.redo.remove(0);
+                total = total.saturating_sub(redo_costs.remove(0));
+            }
+        }
     }
 
-    fn trim_stack(stack: &mut Vec<UndoEntry>) {
-        while stack.len() > Self::UNDO_MAX_ENTRIES {
-            stack.remove(0);
+    /// Per-entry memory cost aligned with `undo` and `redo`: an entry's private
+    /// heap plus the sample buffers that would be freed when the history drops
+    /// it (buffers no live module still references).
+    fn history_costs(undo: &[UndoEntry], redo: &[UndoEntry]) -> (Vec<usize>, Vec<usize>) {
+        let mut refs: HashMap<usize, usize> = HashMap::new();
+        for entry in undo.iter().chain(redo) {
+            if let UndoKind::Module(snap) = &entry.kind {
+                snap.for_each_pcm(|pcm| *refs.entry(pcm.ptr_id()).or_default() += 1);
+            }
         }
-        let mut total: usize = stack.iter().map(UndoEntry::memory_cost).sum();
-        while stack.len() > 1 && total > Self::UNDO_MAX_BYTES {
-            let removed = stack.remove(0);
-            total = total.saturating_sub(removed.memory_cost());
-        }
+        let mut seen: HashSet<usize> = HashSet::new();
+        let mut cost = |entry: &UndoEntry| -> usize {
+            match &entry.kind {
+                UndoKind::Pattern(_) => entry.memory_cost(),
+                UndoKind::Module(snap) => {
+                    let mut bytes = snap.bytes;
+                    snap.for_each_pcm(|pcm| {
+                        let id = pcm.ptr_id();
+                        if seen.insert(id) && pcm.strong_count() == refs[&id] {
+                            bytes += pcm.heap_bytes();
+                        }
+                    });
+                    bytes
+                }
+            }
+        };
+        // Newest first so a buffer shared by several entries is charged to the
+        // one dropped last.
+        let redo_costs: Vec<usize> = redo.iter().rev().map(&mut cost).collect();
+        let mut undo_costs: Vec<usize> = undo.iter().rev().map(&mut cost).collect();
+        undo_costs.reverse();
+        let mut redo_costs = redo_costs;
+        redo_costs.reverse();
+        (undo_costs, redo_costs)
     }
 
     pub fn push_undo(&mut self, pattern_idx: usize, pattern: &Pattern) {
@@ -80,7 +127,7 @@ impl App {
         let mut restored = *snap.module;
         restored.path = path;
         restored.modified = true;
-        let current = std::mem::replace(&mut eng.module, restored);
+        let current = std::mem::replace(&mut eng.module, restored.into());
         let transport_ok = !eng.transport_playing()
             || (eng.song_pos < eng.module.orders.len()
                 && eng.pattern_index < eng.module.patterns.len());
@@ -88,7 +135,7 @@ impl App {
             eng.stop();
         }
         drop(eng);
-        UndoKind::Module(ModuleSnapshot::new(current))
+        UndoKind::Module(ModuleSnapshot::new(current.into_inner()))
     }
 
     pub fn do_undo(&mut self) {

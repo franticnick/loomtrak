@@ -289,4 +289,3 @@ pub(in crate::ui::render) fn draw_fx_assist_modal(
         100,
     );
 }
-

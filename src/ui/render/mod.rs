@@ -15,6 +15,9 @@ use super::visualizer;
 
 mod arranger;
 mod dialogs;
+pub(in crate::ui) use dialogs::{
+    master_fx_knob_at, master_fx_knob_value, set_master_fx_knob_value, MASTER_FX_KNOBS,
+};
 mod grid;
 pub mod help;
 mod instrument;

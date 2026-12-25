@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod acid;
+pub(in crate::ui) use acid::{ACID_GRID_KNOBS, ACID_GRID_KNOB_LABELS};
 mod area;
 mod editing;
 mod palette;
@@ -19,7 +21,8 @@ impl App {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
                 let grid = &eng.module.grids[grid_idx];
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages - 1);
                 let total_cols = grid.columns.len();
@@ -106,5 +109,4 @@ impl App {
             ));
         }
     }
-
 }

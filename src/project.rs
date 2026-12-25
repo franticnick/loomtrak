@@ -13,7 +13,7 @@
 //! Files remain self-contained.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::{format_err, Result};
 use crate::model::*;
@@ -23,7 +23,7 @@ const MAGIC: &[u8; 16] = b"LOOMTRAK-PROJECT";
 const VERSION_V1: u32 = 1;
 const VERSION: u32 = 2;
 
-static PROJECT_TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TMP_FILE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn is_project_data(data: &[u8]) -> bool {
     data.len() >= MAGIC.len() && &data[..MAGIC.len()] == MAGIC
@@ -64,8 +64,9 @@ fn read_u16(data: &[u8], pos: &mut usize) -> Result<u16> {
 
 pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
     let xm_bytes = xm::write_xm(module)?;
-    let xm_len = u32::try_from(xm_bytes.len())
-        .map_err(|_| crate::error::Ft2Error::Format("LoomTrak project XM image too large".into()))?;
+    let xm_len = u32::try_from(xm_bytes.len()).map_err(|_| {
+        crate::error::Ft2Error::Format("LoomTrak project XM image too large".into())
+    })?;
     let mut out = Vec::with_capacity(64 + xm_bytes.len());
     out.extend_from_slice(MAGIC);
     push_u32(&mut out, VERSION);
@@ -248,9 +249,7 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             pat.cells
                 .iter()
                 .enumerate()
-                .filter(|(_, c)| {
-                    c.sid_ad.is_some() || c.sid_sr.is_some() || c.sid_ctrl.is_some()
-                })
+                .filter(|(_, c)| c.sid_ad.is_some() || c.sid_sr.is_some() || c.sid_ctrl.is_some())
                 .map(move |(ci, c)| {
                     let mask = u8::from(c.sid_ad.is_some())
                         | (u8::from(c.sid_sr.is_some()) << 1)
@@ -298,6 +297,11 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
             crate::synth::encode_sound_params(params, &mut chunk);
         }
         push_chunk(&mut out, b"SNDG", &chunk)?;
+    }
+    if module.master_fx != MasterFx::default() {
+        let mut chunk = Vec::new();
+        crate::master_fx::encode_master_fx(&module.master_fx, &mut chunk);
+        push_chunk(&mut out, b"MFX1", &chunk)?;
     }
     Ok(out)
 }
@@ -397,7 +401,9 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let xm_end = pos
         .checked_add(xm_len)
         .filter(|&e| e <= data.len())
-        .ok_or_else(|| crate::error::Ft2Error::Format("truncated LoomTrak project module data".into()))?;
+        .ok_or_else(|| {
+            crate::error::Ft2Error::Format("truncated LoomTrak project module data".into())
+        })?;
     let mut module = xm::parse_xm(&data[pos..xm_end])?;
     module.arranger = arranger;
     pos = xm_end;
@@ -455,7 +461,11 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             saw_igrp = true;
         } else if tag == b"GRID" && !saw_grid && !saw_grds {
             let name_len = read_u32(chunk_data, &mut cpos)? as usize;
-            if name_len > 256 || cpos.checked_add(name_len).is_none_or(|e| e > chunk_data.len()) {
+            if name_len > 256
+                || cpos
+                    .checked_add(name_len)
+                    .is_none_or(|e| e > chunk_data.len())
+            {
                 return format_err("invalid LoomTrak project GRID name");
             }
             let name = String::from_utf8(chunk_data[cpos..cpos + name_len].to_vec())
@@ -470,7 +480,10 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             {
                 return format_err("invalid LoomTrak project GRID channels");
             }
-            if cpos.checked_add(column_count).is_none_or(|e| e > chunk_data.len()) {
+            if cpos
+                .checked_add(column_count)
+                .is_none_or(|e| e > chunk_data.len())
+            {
                 return format_err("truncated LoomTrak project GRID columns");
             }
             let mut columns = Vec::with_capacity(column_count);
@@ -521,7 +534,11 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             let mut grids = Vec::with_capacity(count);
             for _ in 0..count {
                 let name_len = read_u32(chunk_data, &mut cpos)? as usize;
-                if name_len > 256 || cpos.checked_add(name_len).is_none_or(|e| e > chunk_data.len()) {
+                if name_len > 256
+                    || cpos
+                        .checked_add(name_len)
+                        .is_none_or(|e| e > chunk_data.len())
+                {
                     return format_err("invalid LoomTrak project GRID name");
                 }
                 let name = String::from_utf8(chunk_data[cpos..cpos + name_len].to_vec())
@@ -536,7 +553,10 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 {
                     return format_err("invalid LoomTrak project GRID channels");
                 }
-                if cpos.checked_add(column_count).is_none_or(|e| e > chunk_data.len()) {
+                if cpos
+                    .checked_add(column_count)
+                    .is_none_or(|e| e > chunk_data.len())
+                {
                     return format_err("truncated LoomTrak project GRID columns");
                 }
                 let mut columns = Vec::with_capacity(column_count);
@@ -548,7 +568,10 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     }
                     columns.push(ins);
                 }
-                if cpos.checked_add(column_count).is_none_or(|e| e > chunk_data.len()) {
+                if cpos
+                    .checked_add(column_count)
+                    .is_none_or(|e| e > chunk_data.len())
+                {
                     return format_err("truncated LoomTrak project GRID notes");
                 }
                 let mut notes = Vec::with_capacity(column_count);
@@ -711,6 +734,8 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 smp.generator = Some(Box::new(params));
             }
             saw_sndg = true;
+        } else if tag == b"MFX1" {
+            module.master_fx = crate::master_fx::decode_master_fx(chunk_data, &mut cpos)?;
         } else if framed {
             // Skip unknown forward-compatible chunks cleanly.
             cpos = chunk_end;
@@ -728,21 +753,72 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
 
 pub fn write_project(path: &Path, module: &Module) -> Result<()> {
     let bytes = encode_project(module)?;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "project.loomtrak".to_string());
-    let n = PROJECT_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Ok(write_file_atomic(path, &bytes)?)
+}
+
+/// Autosave that keeps unsaved work when a session ends without a clean
+/// exit (crash, power loss, killed process). It lives in the user's state
+/// directory; `None` when there is no such directory. The song file the work
+/// belongs to is kept next to it in `autosave.path`.
+pub fn autosave_path() -> Option<PathBuf> {
+    let file = "autosave.loomtrak";
+    #[cfg(target_os = "windows")]
+    {
+        let base = std::env::var_os("APPDATA")?;
+        return Some(PathBuf::from(base).join("loomtrak").join(file));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let base = std::env::var_os("HOME")?;
+        return Some(
+            PathBuf::from(base)
+                .join("Library")
+                .join("Application Support")
+                .join("loomtrak")
+                .join(file),
+        );
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let base = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("state"))
+            })?;
+        Some(base.join("loomtrak").join(file))
+    }
+}
+
+/// Replace `path` with `bytes` without ever leaving a truncated or partial
+/// file behind (a crash, full disk or power loss during a plain write would
+/// destroy the previously saved song). The data goes to a temporary file next
+/// to `path`, is flushed to disk, and then replaces `path` with a rename. If
+/// the rename fails (some platforms refuse to overwrite), the old file is
+/// moved aside and restored when the second attempt fails too.
+pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_string()) else {
+        // No file name to derive a sibling from: fall back to a direct write.
+        return fs::write(path, bytes);
+    };
+    let n = TMP_FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = path.with_file_name(format!(".{name}.{}.{n}.part", std::process::id()));
-    fs::write(&temp, bytes)?;
-    match fs::rename(&temp, path) {
+    let write_temp = || -> std::io::Result<()> {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    };
+    match write_temp() {
         Ok(()) => Ok(()),
         Err(first) => {
             let backup = if path.exists() {
                 let bak = temp.with_extension("bak");
                 if fs::rename(path, &bak).is_err() {
                     let _ = fs::remove_file(&temp);
-                    return Err(first.into());
+                    return Err(first);
                 }
                 Some(bak)
             } else {
@@ -753,7 +829,7 @@ pub fn write_project(path: &Path, module: &Module) -> Result<()> {
                     let _ = fs::rename(&bak, path);
                 }
                 let _ = fs::remove_file(&temp);
-                return Err(e.into());
+                return Err(e);
             }
             if let Some(bak) = backup {
                 let _ = fs::remove_file(&bak);

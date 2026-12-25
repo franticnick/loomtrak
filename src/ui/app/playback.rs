@@ -667,8 +667,193 @@ impl App {
     }
 
     pub fn open_audio_monitor(&mut self) {
+        self.sync_audio_state();
         self.dialog = Some(Dialog::AudioMonitor);
-        self.set_status("Audio monitor: L limiter  Left/Right ceiling  M mstr -5%  R reset");
+        self.set_status(
+            "Audio monitor: L limiter  Left/Right ceiling  M mstr -5%  R reset  D device",
+        );
+    }
+
+    /// Bring `audio_ok` / `audio_label` in line with the audio owner (the
+    /// stream may have failed or been rebuilt since the last look).
+    pub fn sync_audio_state(&mut self) {
+        self.audio_ok = self.audio.is_live();
+        self.audio_label = self.audio.label();
+    }
+
+    /// Picker row for the device in use: 0 for the system default.
+    fn audio_devices_row(devices: &[crate::audio::OutputDevice], device: Option<&str>) -> usize {
+        device
+            .and_then(|name| devices.iter().position(|d| d.name == name))
+            .map_or(0, |idx| idx + 1)
+    }
+
+    pub fn open_audio_devices(&mut self) {
+        let (devices, message) = match self.audio.devices() {
+            Ok(devices) => (devices, String::new()),
+            Err(e) => (Vec::new(), e),
+        };
+        let selected = Self::audio_devices_row(&devices, self.audio.device());
+        self.dialog = Some(Dialog::AudioDevices(AudioDevicesState {
+            devices,
+            selected,
+            scroll: 0,
+            message,
+        }));
+        self.set_status("Audio output device: Up/Down  Enter use  R rescan  Esc back");
+    }
+
+    /// Ask the host for its devices again (devices plugged in since the
+    /// picker opened); the highlighted device is kept when it still exists.
+    pub fn audio_devices_rescan(&mut self) {
+        let Some(Dialog::AudioDevices(st)) = self.dialog.as_mut() else {
+            return;
+        };
+        let wanted = match st.selected {
+            0 => None,
+            idx => st.devices.get(idx - 1).map(|d| d.name.clone()),
+        };
+        match self.audio.devices() {
+            Ok(devices) => {
+                let selected = Self::audio_devices_row(&devices, wanted.as_deref());
+                st.devices = devices;
+                st.selected = selected;
+                st.scroll = 0;
+                st.message = format!("{} output device(s) found", st.devices.len() + 1);
+            }
+            Err(e) => {
+                st.devices.clear();
+                st.selected = 0;
+                st.message = e;
+            }
+        }
+    }
+
+    /// Move the picker highlight, keeping it visible.
+    pub fn audio_devices_move(&mut self, delta: i32) {
+        if let Some(Dialog::AudioDevices(st)) = self.dialog.as_mut() {
+            let last = st.devices.len() as i32;
+            st.selected = (st.selected as i32 + delta).clamp(0, last) as usize;
+            st.scroll = visible_scroll_offset(
+                st.scroll,
+                st.selected,
+                st.devices.len() + 1,
+                crate::ui::layout::AUDIO_DEVICES_VISIBLE,
+            );
+        }
+    }
+
+    /// Switch audio output to a picker row (0 = system default). Playback is
+    /// not interrupted: the old stream only stops once the new one runs.
+    pub fn audio_devices_use(&mut self, row: usize) {
+        let name = match self.dialog.as_ref() {
+            Some(Dialog::AudioDevices(st)) if row > 0 => match st.devices.get(row - 1) {
+                Some(device) => Some(device.name.clone()),
+                None => return,
+            },
+            Some(Dialog::AudioDevices(_)) => None,
+            _ => return,
+        };
+        let shown = name
+            .clone()
+            .unwrap_or_else(|| "the system default".to_string());
+        let result = self.audio.select_device(name.as_deref());
+        self.sync_audio_state();
+        if let Some(Dialog::AudioDevices(st)) = self.dialog.as_mut() {
+            st.selected = row;
+            match &result {
+                Ok(label) => st.message = format!("Audio plays through {label}"),
+                Err(e) => st.message = format!("Could not open {shown}: {e}"),
+            }
+        }
+        if result.is_ok() {
+            // Remember the choice for the next start.
+            if let Some(path) = self.settings_path.clone() {
+                crate::ui::settings::update(&path, |s| {
+                    s.audio_device = name.clone();
+                });
+            }
+        }
+    }
+
+    /// Largest record offset in either direction.
+    pub const MIDI_RECORD_OFFSET_LIMIT: i32 = 500;
+
+    /// Shift live-recorded notes by `delta_ms` more (positive = earlier).
+    pub fn adjust_midi_record_offset(&mut self, delta_ms: i32) {
+        let limit = Self::MIDI_RECORD_OFFSET_LIMIT;
+        let next = (self.midi_record_offset_ms + delta_ms).clamp(-limit, limit);
+        if next == self.midi_record_offset_ms {
+            return;
+        }
+        self.midi_record_offset_ms = next;
+        self.save_midi_record_offset();
+        self.set_status(format!(
+            "MIDI record offset {} ms (output latency is added automatically)",
+            signed_ms(next)
+        ));
+    }
+
+    pub fn reset_midi_record_offset(&mut self) {
+        if self.midi_record_offset_ms == 0 {
+            return;
+        }
+        self.midi_record_offset_ms = 0;
+        self.save_midi_record_offset();
+        self.set_status("MIDI record offset reset (output latency is still compensated)");
+    }
+
+    fn save_midi_record_offset(&self) {
+        if let Some(path) = &self.settings_path {
+            crate::ui::settings::update(path, |s| {
+                s.midi_latency_ms = Some(self.midi_record_offset_ms);
+            });
+        }
+    }
+
+    /// Text for the Audio Monitor: the user's offset and the latency that is
+    /// compensated on top of it.
+    pub fn midi_record_offset_label(&self) -> String {
+        let auto_ms = (self.midi_record_lead() * 1000.0).round() as i64
+            - i64::from(self.midi_record_offset_ms);
+        format!(
+            "{} ms  (+{} ms auto)",
+            signed_ms(self.midi_record_offset_ms),
+            auto_ms
+        )
+    }
+
+    /// Choose a fixed output buffer size (`None` = automatic) and apply it
+    /// live; the choice is remembered in the settings file.
+    pub fn audio_set_buffer(&mut self, frames: Option<u32>) {
+        match self.audio.select_buffer(frames) {
+            Ok(message) => {
+                self.sync_audio_state();
+                self.set_status(format!("Audio buffer: {message}"));
+                if let Some(path) = self.settings_path.clone() {
+                    crate::ui::settings::update(&path, |s| s.audio_buffer = frames);
+                }
+            }
+            Err(e) => {
+                self.sync_audio_state();
+                self.set_status(format!("Audio buffer: {e}"));
+            }
+        }
+    }
+
+    /// Cycle AUTO -> 512 -> 1024 -> 2048 -> 4096 -> AUTO (Audio Monitor `B`).
+    pub fn audio_cycle_buffer(&mut self) {
+        let options = crate::audio::BUFFER_OPTIONS;
+        let current = self.audio.buffer_preference();
+        let idx = options.iter().position(|&o| o == current).unwrap_or(0);
+        self.audio_set_buffer(options[(idx + 1) % options.len()]);
+    }
+
+    pub fn close_audio_devices(&mut self) {
+        self.dialog = Some(Dialog::AudioMonitor);
+        self.set_status(
+            "Audio monitor: L limiter  Left/Right ceiling  M mstr -5%  R reset  D device",
+        );
     }
 
     pub fn toggle_audio_limiter(&mut self) {
@@ -704,5 +889,14 @@ impl App {
     pub fn lower_master_five(&mut self) {
         let next = self.lock().master_volume.saturating_sub(5);
         self.set_master_volume(next);
+    }
+}
+
+/// `+12`, `-5`, `0` style number for status texts.
+fn signed_ms(ms: i32) -> String {
+    if ms > 0 {
+        format!("+{ms}")
+    } else {
+        ms.to_string()
     }
 }

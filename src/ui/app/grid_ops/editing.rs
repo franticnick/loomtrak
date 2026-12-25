@@ -12,7 +12,8 @@ impl App {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
                 let grid = &eng.module.grids[grid_idx];
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages - 1);
                 let total_cols = grid.columns.len();
@@ -122,7 +123,8 @@ impl App {
                 if total_cols == 0 {
                     return None;
                 }
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages - 1);
                 let col = col.min(total_cols - 1);
@@ -181,7 +183,8 @@ impl App {
             if total_cols == 0 {
                 return true;
             }
-            let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+            let (pat_idx, rows) =
+                Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
             let pages = crate::grid::page_count(rows);
             let page = self.grid_page.min(pages - 1);
             let col = col.min(total_cols - 1);
@@ -274,7 +277,8 @@ impl App {
             let eng = self.lock();
             if let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) {
                 let grid = &eng.module.grids[grid_idx];
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
                 Some((pat_idx, rows, page, grid_idx, grid.columns.len()))
@@ -384,7 +388,8 @@ impl App {
             let eng = self.lock();
             if let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) {
                 let grid = &eng.module.grids[grid_idx];
-                let (pat_idx, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (pat_idx, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
                 Some((pat_idx, rows, page, grid_idx, grid.columns.len()))
@@ -489,7 +494,8 @@ impl App {
             let eng = self.lock();
             if let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) {
                 let grid = &eng.module.grids[grid_idx];
-                let (_, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let (_, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
                 let page_start = page * crate::grid::GRID_STEPS;
@@ -859,7 +865,8 @@ impl App {
     pub fn grid_page_step(&mut self, delta: isize) {
         let pages = {
             let eng = self.lock();
-            let (_, rows) = Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+            let (_, rows) =
+                Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
             crate::grid::page_count(rows)
         };
         let next = (self.grid_page as isize + delta).clamp(0, pages as isize - 1) as usize;
@@ -875,5 +882,4 @@ impl App {
             self.set_status(format!("GRID page {}/{}", next + 1, pages));
         }
     }
-
 }

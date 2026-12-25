@@ -93,6 +93,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             SoundModel::Drum => YELLOW,
             SoundModel::Fx => LMAGENTA,
             SoundModel::Sid => LGREEN,
+            SoundModel::Acid => 0xFF8833,
         };
         for row in 0..visible_rows {
             let i = scroll + row;
@@ -231,13 +232,14 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             SoundModel::Drum,
             SoundModel::Fx,
             SoundModel::Sid,
+            SoundModel::Acid,
         ];
         for (i, model) in models.iter().enumerate() {
-            let bx = rx + 6 + i as i32 * 60;
+            let bx = rx + 6 + i as i32 * 50;
             f.button(
                 bx,
                 ry + 4,
-                56,
+                48,
                 14,
                 model.tab_label(),
                 WHITE,
@@ -248,7 +250,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
                 spots,
                 bx,
                 ry + 4,
-                56,
+                48,
                 14,
                 Action::SoundLabSelectModel(model.as_u8() as usize),
             );
@@ -266,7 +268,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             false,
         );
         spot(spots, rx + 262, ry + 4, 70, 14, Action::SoundLabInit);
-        if state.model() != SoundModel::Sid {
+        if !matches!(state.model(), SoundModel::Sid | SoundModel::Acid) {
             f.button(
                 rx + 338,
                 ry + 4,
@@ -339,6 +341,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             SoundModel::Drum => YELLOW,
             SoundModel::Fx => LMAGENTA,
             SoundModel::Sid => LGREEN,
+            SoundModel::Acid => 0xFF8833,
         };
         let draft_kind = if state.custom_name().is_some() {
             if target.is_edit() {
@@ -383,6 +386,8 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         );
         let loop_txt = if state.model() == SoundModel::Sid {
             "SID LIVE"
+        } else if state.model() == SoundModel::Acid {
+            "LOOM3 LIVE"
         } else if preview.loop_type == LoopType::None {
             "ONE-SHOT"
         } else {
@@ -395,66 +400,9 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             0x6688AA,
         );
 
-        // Grouped parameter controls (compact rows keep all 17 SID controls
-        // inside the panel height).
-        let controls = state.controls();
-        let mut cy = ry + 96;
-        let mut last_group = "";
-        for (ci, ctrl) in controls.iter().enumerate() {
-            let group = synth::control_group(ctrl.param);
-            if group != last_group {
-                f.text(rx + 8, cy, group, 0x6688AA);
-                cy += 8;
-                last_group = group;
-            }
-            let active = ci == state.active_control;
-            let prefix = if active { "> " } else { "  " };
-            f.text_lim(
-                rx + 10,
-                cy + 2,
-                &format!("{}{}", prefix, ctrl.label),
-                if active { YELLOW } else { LBLUE },
-                24,
-            );
-            let val_txt = synth::format_param(ctrl.param, state.params.get_param(ctrl.param));
-            let plus_x = rx + rw - 26;
-            let val_x = plus_x - 2 - 92;
-            let minus_x = val_x - 2 - 14;
-            f.button(minus_x, cy, 12, 12, "-", WHITE, 0x000066, false);
-            spot(
-                spots,
-                minus_x,
-                cy,
-                12,
-                12,
-                Action::SoundLabStep(ctrl.param.index(), -1),
-            );
-            f.fill(val_x, cy, 92, 12, BLACK);
-            f.rect(
-                val_x,
-                cy,
-                92,
-                12,
-                if active { YELLOW } else { PANEL_LINE_DIM },
-            );
-            let vw = val_txt.chars().count() as i32 * 8;
-            f.text(
-                val_x + ((92 - vw) / 2).max(2),
-                cy + 2,
-                &val_txt,
-                if active { YELLOW } else { WHITE },
-            );
-            f.button(plus_x, cy, 12, 12, "+", WHITE, 0x000066, false);
-            spot(
-                spots,
-                plus_x,
-                cy,
-                12,
-                12,
-                Action::SoundLabStep(ctrl.param.index(), 1),
-            );
-            cy += 13;
-        }
+        // Every Sound Lab engine gets a dedicated retro faceplate with rotary
+        // knobs and tailored toggle strips.
+        draw_sound_lab_faceplate(f, state, rx, ry, rw, rh, model_col, spots);
         if !state.message.is_empty() {
             f.text_lim(rx + 10, ry + rh - 14, &state.message, LRED, 64);
         }
@@ -590,3 +538,542 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
     f.text_lim(x + 12, y + h - 12, hint, 0x88AACC, 92);
 }
 
+/// Draw a dedicated retro hardware faceplate (top toggle/selector strip +
+/// color-coded pixel-art rotary knob deck) for any Sound Lab engine.
+fn draw_sound_lab_faceplate(
+    f: &mut Frame,
+    state: &crate::ui::sound_lab::SoundLabState,
+    rx: i32,
+    ry: i32,
+    rw: i32,
+    rh: i32,
+    accent: u32,
+    spots: &mut Vec<Hotspot>,
+) {
+    use crate::synth::{SoundModel, SoundParam};
+    use crate::ui::sound_lab::sound_lab_knob_layout;
+
+    let model = state.model();
+    let controls = state.controls();
+    let strip_y = ry + 96;
+    f.fill(rx + 8, strip_y, rw - 16, 26, 0x000818);
+    f.rect(rx + 8, strip_y, rw - 16, 26, PANEL_LINE_DIM);
+
+    let deck_title = match model {
+        SoundModel::Synth => {
+            let wave_val = state.params.get_param(SoundParam::Waveform);
+            let wave_active = state.active_control == 0;
+            f.text(
+                rx + 16,
+                strip_y + 9,
+                "WAVE",
+                if wave_active { YELLOW } else { LBLUE },
+            );
+            for (idx, label) in ["SIN", "TRI", "SAW", "SQR", "PLS"].iter().enumerate() {
+                let bx = rx + 56 + idx as i32 * 44;
+                let is_on = wave_val == idx as i32;
+                f.button(
+                    bx,
+                    strip_y + 5,
+                    40,
+                    16,
+                    label,
+                    if is_on { YELLOW } else { LGRAY },
+                    0x000044,
+                    is_on,
+                );
+                spot(
+                    spots,
+                    bx,
+                    strip_y + 5,
+                    40,
+                    16,
+                    Action::SoundLabStep(SoundParam::Waveform.index(), idx as i32 - wave_val),
+                );
+            }
+            let looped = state.params.looped;
+            let loop_x = rx + rw - 122;
+            let loop_active = state.active_control == 1;
+            f.text(
+                loop_x,
+                strip_y + 9,
+                "LOOP",
+                if loop_active { YELLOW } else { LBLUE },
+            );
+            f.button(
+                loop_x + 40,
+                strip_y + 5,
+                64,
+                16,
+                if looped { "ON" } else { "OFF" },
+                if looped { YELLOW } else { LGRAY },
+                0x000044,
+                looped,
+            );
+            spot(
+                spots,
+                loop_x + 40,
+                strip_y + 5,
+                64,
+                16,
+                Action::SoundLabStep(SoundParam::Loop.index(), if looped { -1 } else { 1 }),
+            );
+            if looped {
+                "OSCILLATOR (LOOPED)"
+            } else {
+                "OSCILLATOR, PITCH & ENVELOPE"
+            }
+        }
+        SoundModel::Drum => {
+            f.text(rx + 16, strip_y + 9, "DRUM SYNTH", accent);
+            draw_strip_stepper(
+                f,
+                spots,
+                rx + rw - 186,
+                strip_y,
+                "SEED",
+                SoundParam::Seed,
+                state.params.get_param(SoundParam::Seed),
+                state.active_control == 9,
+            );
+            "PITCH, BODY & NOISE"
+        }
+        SoundModel::Fx => {
+            f.text(rx + 16, strip_y + 9, "FX GENERATOR", accent);
+            draw_strip_stepper(
+                f,
+                spots,
+                rx + rw - 186,
+                strip_y,
+                "SEED",
+                SoundParam::Seed,
+                state.params.get_param(SoundParam::Seed),
+                state.active_control == 5,
+            );
+            "SWEEP, TONE & FILTER"
+        }
+        SoundModel::Sid => {
+            // Compact SID selectors: WAVE, FILTER, CHIP, RING, SYNC.
+            let wave_val = state.params.get_param(SoundParam::SidWaveform);
+            draw_strip_cycler(
+                f,
+                spots,
+                rx + 12,
+                strip_y,
+                "WV",
+                &crate::sid::SID_WAVEFORMS[wave_val.clamp(0, 7) as usize][..3],
+                SoundParam::SidWaveform,
+                state.active_control == 0,
+                62,
+            );
+            let filt_val = state.params.get_param(SoundParam::SidFilterMode);
+            draw_strip_cycler(
+                f,
+                spots,
+                rx + 104,
+                strip_y,
+                "FL",
+                crate::sid::SID_FILTER_MODES[filt_val.clamp(0, 4) as usize],
+                SoundParam::SidFilterMode,
+                state.active_control == 8,
+                72,
+            );
+            let chip_val = state.params.get_param(SoundParam::SidChip);
+            let chip_short = match chip_val & 3 {
+                0 => "6581P",
+                1 => "8580P",
+                2 => "6581N",
+                _ => "8580N",
+            };
+            draw_strip_cycler(
+                f,
+                spots,
+                rx + 206,
+                strip_y,
+                "CH",
+                chip_short,
+                SoundParam::SidChip,
+                state.active_control == 16,
+                76,
+            );
+            let ring_on = state.params.get_param(SoundParam::SidRingMod) != 0;
+            f.button(
+                rx + 318,
+                strip_y + 5,
+                64,
+                16,
+                "RING",
+                if ring_on { YELLOW } else { LGRAY },
+                0x000044,
+                ring_on,
+            );
+            spot(
+                spots,
+                rx + 318,
+                strip_y + 5,
+                64,
+                16,
+                Action::SoundLabStep(SoundParam::SidRingMod.index(), if ring_on { -1 } else { 1 }),
+            );
+            let sync_on = state.params.get_param(SoundParam::SidSync) != 0;
+            f.button(
+                rx + 390,
+                strip_y + 5,
+                64,
+                16,
+                "SYNC",
+                if sync_on { YELLOW } else { LGRAY },
+                0x000044,
+                sync_on,
+            );
+            spot(
+                spots,
+                rx + 390,
+                strip_y + 5,
+                64,
+                16,
+                Action::SoundLabStep(SoundParam::SidSync.index(), if sync_on { -1 } else { 1 }),
+            );
+            "ADSR, FILTER & MODULATION"
+        }
+        SoundModel::Acid => {
+            let wave_val = state.params.get_param(SoundParam::AcidWave);
+            let wave_active = state.active_control == 0;
+            f.text(
+                rx + 16,
+                strip_y + 9,
+                "WAVE",
+                if wave_active { YELLOW } else { LBLUE },
+            );
+            for (idx, label) in ["SAW", "SQUARE"].iter().enumerate() {
+                let bx = rx + 58 + idx as i32 * 64;
+                let is_on = wave_val == idx as i32;
+                f.button(
+                    bx,
+                    strip_y + 5,
+                    60,
+                    16,
+                    label,
+                    if is_on { YELLOW } else { LGRAY },
+                    0x000044,
+                    is_on,
+                );
+                spot(
+                    spots,
+                    bx,
+                    strip_y + 5,
+                    60,
+                    16,
+                    Action::SoundLabStep(SoundParam::AcidWave.index(), idx as i32 - wave_val),
+                );
+            }
+            draw_strip_stepper(
+                f,
+                spots,
+                rx + rw - 186,
+                strip_y,
+                "TUNE",
+                SoundParam::AcidTuning,
+                state.params.get_param(SoundParam::AcidTuning),
+                state.active_control == 1,
+            );
+            "DIODE FILTER & DRIVE"
+        }
+    };
+
+    // Rotary knob deck panel.
+    let deck_y = strip_y + 32;
+    let deck_h = (ry + rh - 22) - deck_y;
+    f.fill(rx + 8, deck_y, rw - 16, deck_h, 0x040814);
+    f.rect(rx + 8, deck_y, rw - 16, deck_h, PANEL_LINE_DIM);
+    f.text(rx + 16, deck_y + 5, deck_title, 0x6688AA);
+
+    for slot in sound_lab_knob_layout(model, state.params.looped) {
+        let Some(ctrl) = controls.get(slot.ctrl_idx) else {
+            continue;
+        };
+        let val = state.params.get_param(ctrl.param);
+        let frac = ((val - ctrl.min) as f32 / (ctrl.max - ctrl.min).max(1) as f32).clamp(0.0, 1.0);
+        let active = state.active_control == slot.ctrl_idx;
+        let val_txt = knob_value_text(ctrl.param, val);
+        let label = knob_short_label(ctrl.param, ctrl.label);
+        draw_rotary_knob(
+            f,
+            slot.cx,
+            slot.cy,
+            slot.radius,
+            frac,
+            label,
+            &val_txt,
+            if active { YELLOW } else { accent },
+            active,
+        );
+    }
+
+    let hint = if model == SoundModel::Acid {
+        "Drag knob up/down   Wheel = fine step   Space = live audition"
+    } else {
+        "Drag knob up/down   Wheel = step   Space = audition"
+    };
+    f.text_center(rx + rw / 2, deck_y + deck_h - 12, hint, 0x557799);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_strip_stepper(
+    f: &mut Frame,
+    spots: &mut Vec<Hotspot>,
+    x: i32,
+    strip_y: i32,
+    label: &str,
+    param: crate::synth::SoundParam,
+    val: i32,
+    active: bool,
+) {
+    f.text(x, strip_y + 9, label, if active { YELLOW } else { LBLUE });
+    let minus_x = x + 42;
+    let val_x = minus_x + 16;
+    let plus_x = val_x + 92;
+    f.button(minus_x, strip_y + 6, 14, 14, "-", WHITE, 0x000066, false);
+    spot(
+        spots,
+        minus_x,
+        strip_y + 6,
+        14,
+        14,
+        Action::SoundLabStep(param.index(), -1),
+    );
+    f.fill(val_x, strip_y + 6, 90, 14, BLACK);
+    f.rect(
+        val_x,
+        strip_y + 6,
+        90,
+        14,
+        if active { YELLOW } else { PANEL_LINE_DIM },
+    );
+    let txt = crate::synth::format_param(param, val);
+    f.text_center(
+        val_x + 45,
+        strip_y + 9,
+        &txt,
+        if active { YELLOW } else { WHITE },
+    );
+    f.button(plus_x, strip_y + 6, 14, 14, "+", WHITE, 0x000066, false);
+    spot(
+        spots,
+        plus_x,
+        strip_y + 6,
+        14,
+        14,
+        Action::SoundLabStep(param.index(), 1),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_strip_cycler(
+    f: &mut Frame,
+    spots: &mut Vec<Hotspot>,
+    x: i32,
+    strip_y: i32,
+    label: &str,
+    value_text: &str,
+    param: crate::synth::SoundParam,
+    active: bool,
+    box_w: i32,
+) {
+    f.text(x, strip_y + 9, label, if active { YELLOW } else { LBLUE });
+    let bx = x + 20;
+    f.fill(bx, strip_y + 5, box_w, 16, BLACK);
+    f.rect(
+        bx,
+        strip_y + 5,
+        box_w,
+        16,
+        if active { YELLOW } else { PANEL_LINE_DIM },
+    );
+    f.text_center(
+        bx + box_w / 2,
+        strip_y + 9,
+        value_text,
+        if active { YELLOW } else { WHITE },
+    );
+    spot(
+        spots,
+        bx,
+        strip_y + 5,
+        box_w,
+        16,
+        Action::SoundLabStep(param.index(), 1),
+    );
+}
+
+fn knob_short_label(param: crate::synth::SoundParam, fallback: &'static str) -> &'static str {
+    use crate::synth::SoundParam::*;
+    match param {
+        Brightness => "BRIGHT",
+        PulseWidth => "PULSE W",
+        SubMix => "SUB MIX",
+        PitchStart => "PITCH ST",
+        PitchEnd => "PITCH END",
+        PitchTime => "P.TIME",
+        Attack => "ATTACK",
+        Decay => "DECAY",
+        SynthLength => "LENGTH",
+        DrumPitchStart => "P.START",
+        DrumPitchEnd => "P.END",
+        DrumPitchDecay => "P.DECAY",
+        DrumLength => "LENGTH",
+        BodyDecay => "BODY DEC",
+        NoiseMix => "NOISE",
+        NoiseDecay => "N.DECAY",
+        NoiseTone => "N.TONE",
+        Click => "CLICK",
+        FxDuration => "DURATION",
+        FxStart => "START HZ",
+        FxEnd => "END HZ",
+        FxToneMix => "TONE MIX",
+        FxFilter => "FILTER",
+        SidPulseWidth => "PULSE W",
+        SidAttack => "ATTACK",
+        SidDecay => "DECAY",
+        SidSustain => "SUSTAIN",
+        SidRelease => "RELEASE",
+        SidCutoff => "CUTOFF",
+        SidResonance => "RESON.",
+        SidFilterEnvAmount => "ENV AMT",
+        SidFilterEnvDecay => "ENV DEC",
+        SidPwmRate => "PWM RT",
+        SidPwmDepth => "PWM DP",
+        SidModPitch => "MOD ST",
+        _ => fallback,
+    }
+}
+
+fn knob_value_text(param: crate::synth::SoundParam, val: i32) -> String {
+    use crate::synth::SoundParam::*;
+    match param {
+        SidAttack => format!("{}ms", crate::sid::attack_ms(val.clamp(0, 15) as u8)),
+        SidDecay => format!("{}ms", crate::sid::decay_ms(val.clamp(0, 15) as u8)),
+        SidRelease => format!("{}ms", crate::sid::release_ms(val.clamp(0, 15) as u8)),
+        SidSustain | SidResonance => format!("{:X}/15", val),
+        SidFilterEnvDecay => format!("{} fr", val),
+        _ => crate::synth::format_param(param, val),
+    }
+}
+
+/// Crisp pixel-art rotary knob with a 270-degree swept value arc, tick marks,
+/// metallic dial cap, indicator needle, label above, and value readout below.
+pub(in crate::ui::render) fn draw_rotary_knob(
+    f: &mut Frame,
+    cx: i32,
+    cy: i32,
+    radius: i32,
+    frac: f32,
+    label: &str,
+    value_text: &str,
+    arc_color: u32,
+    active: bool,
+) {
+    let start_ang: f32 = std::f32::consts::FRAC_PI_4 * 3.0; // 135 deg (bottom-left)
+    let sweep: f32 = std::f32::consts::PI * 1.5; // 270 deg clockwise
+    let r_body = radius - 4;
+    let r_arc = radius + 2;
+
+    // Label centered above knob.
+    f.text_center(
+        cx,
+        cy - radius - 14,
+        label,
+        if active { YELLOW } else { LBLUE },
+    );
+
+    // 11 subtle perimeter ticks around the 270-degree sweep.
+    for i in 0..=10 {
+        let a = start_ang + sweep * (i as f32 / 10.0);
+        let (sa, ca) = a.sin_cos();
+        let x0 = cx + (ca * (r_arc + 2) as f32).round() as i32;
+        let y0 = cy + (sa * (r_arc + 2) as f32).round() as i32;
+        let x1 = cx + (ca * (r_arc + if i % 5 == 0 { 5 } else { 3 }) as f32).round() as i32;
+        let y1 = cy + (sa * (r_arc + if i % 5 == 0 { 5 } else { 3 }) as f32).round() as i32;
+        let tcol = if i as f32 / 10.0 <= frac + 0.01 {
+            arc_color
+        } else {
+            0x334466
+        };
+        f.line(x0, y0, x1, y1, tcol);
+    }
+
+    // Swept track arc + illuminated value arc.
+    let steps = 54;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let a = start_ang + sweep * t;
+        let (sa, ca) = a.sin_cos();
+        let col = if t <= frac { arc_color } else { 0x1A263C };
+        for dr in 0..=1 {
+            let px = cx + (ca * (r_arc - dr) as f32).round() as i32;
+            let py = cy + (sa * (r_arc - dr) as f32).round() as i32;
+            f.pixel(px, py, col);
+        }
+    }
+
+    // Shaded circular metallic dial body.
+    let r2 = r_body * r_body;
+    let r_inner2 = (r_body - 2) * (r_body - 2);
+    for dy in -r_body..=r_body {
+        for dx in -r_body..=r_body {
+            let d2 = dx * dx + dy * dy;
+            if d2 <= r2 {
+                let col = if d2 >= r_inner2 {
+                    if active {
+                        YELLOW
+                    } else if dx + dy < 0 {
+                        0x506080
+                    } else {
+                        0x141C2C
+                    }
+                } else if dx + dy < -6 {
+                    0x2A354C
+                } else if dx + dy > 8 {
+                    0x101624
+                } else {
+                    0x1C2438
+                };
+                f.pixel(cx + dx, cy + dy, col);
+            }
+        }
+    }
+
+    // Bright indicator needle pointing from center to current value angle.
+    let ang = start_ang + sweep * frac.clamp(0.0, 1.0);
+    let (sa, ca) = ang.sin_cos();
+    let nx0 = cx + (ca * 4.0).round() as i32;
+    let ny0 = cy + (sa * 4.0).round() as i32;
+    let nx1 = cx + (ca * (r_body - 2) as f32).round() as i32;
+    let ny1 = cy + (sa * (r_body - 2) as f32).round() as i32;
+    let needle_col = if active { WHITE } else { arc_color };
+    f.line(nx0, ny0, nx1, ny1, needle_col);
+    f.line(nx0 + 1, ny0, nx1 + 1, ny1, needle_col);
+    f.line(nx0, ny0 + 1, nx1, ny1 + 1, needle_col);
+    // Tiny center cap dot.
+    f.fill(cx - 2, cy - 2, 5, 5, 0x334466);
+    f.fill(cx - 1, cy - 1, 3, 3, if active { YELLOW } else { 0x607294 });
+
+    // Value readout pill centered below knob.
+    let pill_w = 56;
+    let pill_x = cx - pill_w / 2;
+    let pill_y = cy + radius + 5;
+    f.fill(pill_x, pill_y, pill_w, 13, BLACK);
+    f.rect(
+        pill_x,
+        pill_y,
+        pill_w,
+        13,
+        if active { YELLOW } else { PANEL_LINE_DIM },
+    );
+    f.text_center(
+        cx,
+        pill_y + 3,
+        value_text,
+        if active { YELLOW } else { WHITE },
+    );
+}

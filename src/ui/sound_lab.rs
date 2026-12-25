@@ -85,6 +85,78 @@ pub struct SoundLabState {
     pub message: String,
 }
 
+/// One rotary knob rendered inside the Sound Lab right panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnobSlot {
+    pub ctrl_idx: usize,
+    pub cx: i32,
+    pub cy: i32,
+    pub radius: i32,
+}
+
+/// Sound Lab panel geometry shared by the knob renderer and mouse input.
+pub const SOUND_LAB_W: i32 = 760;
+pub const SOUND_LAB_H: i32 = 460;
+
+fn grid_knobs(
+    controls: &[usize],
+    cols: usize,
+    radius: i32,
+    top_y: i32,
+    row_h: i32,
+) -> Vec<KnobSlot> {
+    let x = (crate::ui::fb::SCREEN_W as i32 - SOUND_LAB_W) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - SOUND_LAB_H) / 2;
+    let rx = x + 210;
+    let ry = y + 24;
+    let rw = SOUND_LAB_W - 220;
+    let cell_w = (rw - 24) / cols as i32;
+    let mut out = Vec::with_capacity(controls.len());
+    for (slot, &ctrl_idx) in controls.iter().enumerate() {
+        let row = slot / cols;
+        let col = slot % cols;
+        // Center an incomplete last row (e.g., FX's 3+2 layout).
+        let remaining = controls.len() - row * cols;
+        let row_items = remaining.min(cols) as i32;
+        let row_left = rx + 12 + ((rw - 24) - row_items * cell_w) / 2;
+        let cx = row_left + col as i32 * cell_w + cell_w / 2;
+        let cy = ry + top_y + row as i32 * row_h;
+        out.push(KnobSlot {
+            ctrl_idx,
+            cx,
+            cy,
+            radius,
+        });
+    }
+    out
+}
+
+/// Rotary knob layout for any Sound Lab engine (single source of truth for
+/// rendering, click/drag hit-testing, and mouse-wheel control).
+pub fn sound_lab_knob_layout(model: SoundModel, looped: bool) -> Vec<KnobSlot> {
+    match model {
+        SoundModel::Synth if looped => grid_knobs(&[2, 3, 4], 3, 28, 224, 96),
+        SoundModel::Synth => grid_knobs(&[2, 3, 4, 5, 6, 7, 8, 9, 10], 3, 15, 176, 65),
+        SoundModel::Drum => grid_knobs(&[0, 1, 2, 3, 4, 5, 6, 7, 8], 3, 15, 176, 65),
+        SoundModel::Fx => grid_knobs(&[0, 1, 2, 3, 4], 3, 25, 186, 102),
+        SoundModel::Sid => grid_knobs(&[2, 3, 4, 5, 6, 7, 9, 10, 1, 13, 14, 15], 4, 14, 176, 65),
+        SoundModel::Acid => grid_knobs(&[2, 3, 4, 5, 6, 7], 3, 25, 186, 102),
+    }
+}
+
+/// Find which rotary knob (if any) contains logical coordinate `(mx, my)`.
+pub fn sound_lab_knob_at(model: SoundModel, looped: bool, mx: i32, my: i32) -> Option<usize> {
+    for slot in sound_lab_knob_layout(model, looped) {
+        let hit = slot.radius + 8;
+        let dx = mx - slot.cx;
+        let dy = my - slot.cy;
+        if dx * dx + dy * dy <= hit * hit {
+            return Some(slot.ctrl_idx);
+        }
+    }
+    None
+}
+
 impl SoundLabState {
     fn base(
         target: SoundLabTarget,
@@ -391,7 +463,7 @@ impl SoundLabState {
         &self.preview
     }
 
-    fn refresh_preview(&mut self) {
+    pub(crate) fn refresh_preview(&mut self) {
         if self.target.is_audio() {
             return;
         }
@@ -445,7 +517,8 @@ impl SoundLabState {
     }
 
     pub fn reseed(&mut self) {
-        if self.target.is_audio() || self.params.model == SoundModel::Sid {
+        if self.target.is_audio() || matches!(self.params.model, SoundModel::Sid | SoundModel::Acid)
+        {
             return;
         }
         self.params.seed = (self.params.seed + 37) % 256;
@@ -472,7 +545,10 @@ impl SoundLabState {
     /// instrument.
     pub fn start_add_sample(&mut self, instrument: usize) {
         let mut idx = self.preset_index % synth::preset_count();
-        if synth::preset_info(idx).model == SoundModel::Sid {
+        if matches!(
+            synth::preset_info(idx).model,
+            SoundModel::Sid | SoundModel::Acid
+        ) {
             idx = 0;
         }
         let params = synth::preset_params(idx);
@@ -517,12 +593,18 @@ mod tests {
         let drum_entries = browser_entries(SoundModel::Drum);
         let fx_entries = browser_entries(SoundModel::Fx);
         let sid_entries = browser_entries(SoundModel::Sid);
+        let acid_entries = browser_entries(SoundModel::Acid);
         assert_eq!(synth_entries.len(), 14);
         assert_eq!(drum_entries.len(), 14);
         assert_eq!(fx_entries.len(), 12);
         assert_eq!(sid_entries.len(), 24);
+        assert_eq!(acid_entries.len(), 6);
         assert_eq!(
-            synth_entries.len() + drum_entries.len() + fx_entries.len() + sid_entries.len(),
+            synth_entries.len()
+                + drum_entries.len()
+                + fx_entries.len()
+                + sid_entries.len()
+                + acid_entries.len(),
             synth::preset_count()
         );
         for (model, entries) in [
@@ -530,6 +612,7 @@ mod tests {
             (SoundModel::Drum, &drum_entries),
             (SoundModel::Fx, &fx_entries),
             (SoundModel::Sid, &sid_entries),
+            (SoundModel::Acid, &acid_entries),
         ] {
             assert!(entries
                 .iter()

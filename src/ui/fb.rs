@@ -281,7 +281,7 @@ impl Frame {
             for col in 0..8 {
                 if (bits >> col) & 1 != 0 {
                     for k in 0..sy {
-                        self.pixel(x + col as i32, y + (row as i32) * sy + k, fg);
+                        self.pixel(x + col, y + (row as i32) * sy + k, fg);
                     }
                 }
             }
@@ -473,6 +473,12 @@ impl Frame {
                 self.pixel(x, y - 1 - i, c);
             }
         }
+    }
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

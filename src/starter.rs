@@ -55,7 +55,7 @@ fn one_shot(name: &str, mut data: Vec<f32>, volume: u8, panning: u8) -> Instrume
     normalize(&mut data, 0.93);
     let sample = Sample {
         name: name.to_string(),
-        data,
+        data: data.into(),
         volume,
         finetune: 0,
         panning,
@@ -86,7 +86,7 @@ fn looped(
     normalize(&mut data, 0.92);
     let sample = Sample {
         name: name.to_string(),
-        data,
+        data: data.into(),
         volume,
         finetune: 0,
         panning,

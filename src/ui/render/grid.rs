@@ -85,6 +85,8 @@ pub(super) fn draw_grid(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
     );
     if app.grid_setup_visible(module) {
         draw_grid_setup(f, app, module, spots);
+    } else if app.grid_acid_view_active(module) {
+        draw_grid_acid(f, app, eng, module, spots);
     } else {
         draw_grid_editor(f, app, eng, module, spots);
     }
@@ -236,7 +238,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     let kits_y = if groups.is_empty() {
         list_y + 42
     } else {
-        (list_y + ((groups.len().min(33) + 2) / 3) as i32 * 13 + 10).max(list_y + 52)
+        (list_y + groups.len().min(33).div_ceil(3) as i32 * 13 + 10).max(list_y + 52)
     };
     let kits_title = "DEFAULT DRUM KITS";
     f.text(x0, kits_y, kits_title, LBLUE);
@@ -259,6 +261,28 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
             f.text(cx + 6, cards_y + 18 + li as i32 * 10, line, LGRAY);
         }
         spot(spots, cx, cards_y, cw, ch, Action::GridCreateKit(ki));
+    }
+
+    let acid_y = cards_y + 48 + 12;
+    if acid_y + 52 <= GRID_PANEL_Y + GRID_PANEL_H - 4 {
+        let acid_title = "ACID BASS SEQUENCER";
+        f.text(x0, acid_y, acid_title, 0xFF8833);
+        let ax_line = x0 + acid_title.chars().count() as i32 * 8 + 6;
+        f.hline(
+            ax_line,
+            acid_y + 4,
+            (x0 + GRID_PANEL_W - 16 - ax_line).max(0),
+            PANEL_LINE_DIM,
+        );
+        let acy = acid_y + 12;
+        let acw = 248;
+        let ach = 44;
+        f.fill(x0, acy, acw, ach, 0x160C04);
+        f.rect(x0, acy, acw, ach, 0xFF8833);
+        f.text(x0 + 8, acy + 6, "LOOM3 ACID", 0xFF8833);
+        f.text(x0 + 8, acy + 19, "16-step melody, accent, slide", LGRAY);
+        f.text(x0 + 8, acy + 30, "& live diode-ladder knobs", DGRAY);
+        spot(spots, x0, acy, acw, ach, Action::GridCreateLoom3Acid);
     }
 }
 
@@ -615,8 +639,28 @@ fn draw_grid_editor(
     let next_x = title_x + title.chars().count() as i32 * 8 + 6;
     f.button(next_x, nav_y, 14, 12, ">", LGRAY, 0x000066, false);
     spot(spots, next_x, nav_y, 14, 12, Action::GridNext);
-    f.button(next_x + 18, nav_y, 48, 12, "+ GRID", LGRAY, 0x000066, false);
-    spot(spots, next_x + 18, nav_y, 48, 12, Action::GridSetupOpen);
+    f.button(next_x + 18, nav_y, 54, 12, "+ GRID", LGRAY, 0x000066, false);
+    spot(spots, next_x + 18, nav_y, 54, 12, Action::GridSetupOpen);
+    if grid_dom::grid_has_acid(module, grid) {
+        f.button(
+            next_x + 76,
+            nav_y,
+            40,
+            12,
+            "ACID",
+            0xFF8833,
+            0x1C1004,
+            false,
+        );
+        spot(
+            spots,
+            next_x + 76,
+            nav_y,
+            40,
+            12,
+            Action::GridToggleAcidView,
+        );
+    }
     let ch_end = grid.base_channel + total_cols;
     let counts = if total_cols > grid_dom::GRID_VISIBLE_COLS {
         let first = app
@@ -737,6 +781,27 @@ fn draw_grid_editor(
         Action::GridFxOpen,
     );
     let play_x = GRID_PANEL_X + GRID_PANEL_W - 8 - 68;
+    let playing_grid = eng.playing && eng.preview_grid_only;
+    let grd_play_x = GRID_FX_BTN_X + GRID_FX_BTN_W + 3;
+    let grd_play_w = play_x - 3 - grd_play_x;
+    f.button(
+        grd_play_x,
+        by,
+        grd_play_w,
+        14,
+        if playing_grid { "STOP" } else { "PLAY" },
+        LCYAN,
+        if playing_grid { 0x063044 } else { 0x001828 },
+        playing_grid,
+    );
+    spot(
+        spots,
+        grd_play_x,
+        by,
+        grd_play_w,
+        14,
+        Action::GridPreviewToggle,
+    );
     let playing_pattern = eng.playing
         && eng.mode == PlayMode::Pattern
         && !eng.preview_grid_only
@@ -807,8 +872,26 @@ fn draw_grid_editor(
     } else {
         "FX --".to_string()
     };
+    let sel_is_acid = grid
+        .columns
+        .get(sel_col)
+        .is_some_and(|&ins| grid_dom::is_acid_instrument(module, ins));
+    let sel_acid_flags = if sel_is_acid {
+        let a = grid_dom::read_acid_step(
+            module,
+            grid_idx,
+            pat_idx,
+            sel_col,
+            page,
+            app.grid_row.min(grid_dom::GRID_STEPS - 1),
+        );
+        Some((a.gate == grid_dom::AcidGate::Hit, a.accent, a.slide))
+    } else {
+        None
+    };
     let step_txt = format!("STEP {}  {}", cell_note, fx_txt);
-    let step_limit = ((x0 + GRID_PANEL_W - 16 - (cx + 8)) / 8).max(8) as usize;
+    let acid_btns_w = if sel_acid_flags.is_some() { 70 } else { 0 };
+    let step_limit = ((x0 + GRID_PANEL_W - 16 - acid_btns_w - (cx + 8)) / 8).max(8) as usize;
     f.text_lim(
         cx + 8,
         info_y,
@@ -816,6 +899,50 @@ fn draw_grid_editor(
         if sel_has_fx { LCYAN } else { LGRAY },
         step_limit,
     );
+    if let Some((is_hit, is_acc, is_sld)) = sel_acid_flags {
+        let bx = x0 + GRID_PANEL_W - 16 - 68;
+        f.button(
+            bx,
+            info_y - 2,
+            32,
+            12,
+            "ACC",
+            if is_acc {
+                0xFF8833
+            } else if is_hit {
+                LGRAY
+            } else {
+                DGRAY
+            },
+            if is_acc { 0x3A1A04 } else { 0x000044 },
+            is_acc,
+        );
+        spot(spots, bx, info_y - 2, 32, 12, Action::GridStepToggleAccent);
+        f.button(
+            bx + 36,
+            info_y - 2,
+            32,
+            12,
+            "SLD",
+            if is_sld {
+                LCYAN
+            } else if is_hit {
+                LGRAY
+            } else {
+                DGRAY
+            },
+            if is_sld { 0x042A36 } else { 0x000044 },
+            is_sld,
+        );
+        spot(
+            spots,
+            bx + 36,
+            info_y - 2,
+            32,
+            12,
+            Action::GridStepToggleSlide,
+        );
+    }
 
     let scroll = app
         .grid_col_scroll
@@ -985,6 +1112,41 @@ fn draw_grid_editor(
                 f.fill(sx + 30, sy + 3, 26, GRID_CELL_H - 6, 0x04140C);
                 f.text(sx + 31, sy + 3, &code, LCYAN);
             }
+            if on && !is_off {
+                let col_is_acid = grid
+                    .columns
+                    .get(col_idx)
+                    .is_some_and(|&ins| grid_dom::is_acid_instrument(module, ins));
+                if col_is_acid {
+                    let acid_s =
+                        grid_dom::read_acid_step(module, grid_idx, pat_idx, col_idx, page, row);
+                    if acid_s.accent || acid_s.slide {
+                        if has_fx {
+                            // Keep FX and note text untouched: crisp edge bars
+                            // (left = accent, bottom = slide).
+                            if acid_s.accent {
+                                f.fill(sx + 1, sy + 1, 2, GRID_CELL_H - 2, 0xFF8833);
+                            }
+                            if acid_s.slide {
+                                f.fill(sx + 1, sy + GRID_CELL_H - 3, GRID_COL_W - 2, 2, LCYAN);
+                            }
+                        } else {
+                            let mut bx = sx + GRID_COL_W - 3;
+                            if acid_s.slide {
+                                bx -= 9;
+                                f.fill(bx, sy + 3, 9, GRID_CELL_H - 6, 0x042834);
+                                f.text(bx + 1, sy + 3, "S", LCYAN);
+                                bx -= 1;
+                            }
+                            if acid_s.accent {
+                                bx -= 9;
+                                f.fill(bx, sy + 3, 9, GRID_CELL_H - 6, 0x381600);
+                                f.text(bx + 1, sy + 3, "A", 0xFF8833);
+                            }
+                        }
+                    }
+                }
+            }
             let border = if selected_cell {
                 YELLOW
             } else if in_sel {
@@ -1037,6 +1199,579 @@ fn draw_grid_editor(
     );
     draw_grid_note_picker_popup(f, app, module, spots);
     draw_grid_palette_popup(f, app, module, spots);
+}
+
+/// Horizontal 16-step `LOOM3 ACID` sequencer view over a single Loom3 channel.
+fn draw_grid_acid(
+    f: &mut Frame,
+    app: &App,
+    eng: &Engine,
+    module: &Module,
+    spots: &mut Vec<Hotspot>,
+) {
+    let total_grids = module.grids.len();
+    let Some(grid_idx) = App::active_grid_index(module, app.grid_index) else {
+        return;
+    };
+    let grid = &module.grids[grid_idx];
+    let Some(col_idx) = app.grid_acid_column(module) else {
+        draw_grid_editor(f, app, eng, module, spots);
+        return;
+    };
+    let ins_num = grid.columns[col_idx];
+    let ch = grid.channel_for_column(col_idx);
+    let pat_idx = app.current_pattern_index(module);
+    let rows = module
+        .pattern_at(pat_idx)
+        .map(|p| p.rows)
+        .unwrap_or(DEFAULT_ROWS);
+    let pages = grid_dom::page_count(rows);
+    let page = app.grid_page.min(pages - 1);
+    let x0 = GRID_PANEL_X + 8;
+    let y0 = GRID_PANEL_Y + 12;
+    let acid_accent = 0xFF8833;
+
+    // Header row: GRID selector + STEP toggle + location info.
+    let nav_y = y0;
+    f.button(x0, nav_y, 14, 12, "<", LGRAY, 0x000066, false);
+    spot(spots, x0, nav_y, 14, 12, Action::GridPrev);
+    let title = format!(
+        "LOOM3 ACID: {} ({}/{})",
+        take_chars(&grid.name, 10),
+        grid_idx + 1,
+        total_grids
+    );
+    let tx = x0 + 18;
+    f.text(tx, nav_y + 2, &title, acid_accent);
+    let next_x = tx + title.chars().count() as i32 * 8 + 6;
+    f.button(next_x, nav_y, 14, 12, ">", LGRAY, 0x000066, false);
+    spot(spots, next_x, nav_y, 14, 12, Action::GridNext);
+    f.button(next_x + 18, nav_y, 54, 12, "+ GRID", LGRAY, 0x000066, false);
+    spot(spots, next_x + 18, nav_y, 54, 12, Action::GridSetupOpen);
+    f.button(next_x + 76, nav_y, 40, 12, "STEP", LCYAN, 0x001828, false);
+    spot(
+        spots,
+        next_x + 76,
+        nav_y,
+        40,
+        12,
+        Action::GridToggleAcidView,
+    );
+    let info = format!(
+        "CH{:02} I{:02X} P{:02X} PG {}/{}",
+        ch + 1,
+        ins_num,
+        pat_idx,
+        page + 1,
+        pages
+    );
+    let ix = GRID_PANEL_X + GRID_PANEL_W - 10 - info.chars().count() as i32 * 8;
+    f.text(ix, nav_y + 2, &info, LCYAN);
+
+    // Compact action strip: WAVE, TUNE, SCALE, RAND, MUT, ROT, OCT, CLR, PAGE, PLAY.
+    let by = y0 + 15;
+    let patch = grid_dom::acid_instrument_patch(module, ins_num)
+        .map(|(_, p)| p)
+        .unwrap_or_default();
+    let wave_label = if patch.waveform == 0 { "SAW" } else { "SQR" };
+    f.button(x0, by, 34, 14, wave_label, acid_accent, 0x261204, true);
+    spot(spots, x0, by, 34, 14, Action::GridAcidWaveToggle);
+
+    let tune_x = x0 + 38;
+    f.button(tune_x, by, 14, 14, "-", LGRAY, 0x000066, false);
+    spot(spots, tune_x, by, 14, 14, Action::GridAcidTuneStep(-1));
+    f.fill(tune_x + 15, by, 28, 14, BLACK);
+    f.rect(tune_x + 15, by, 28, 14, PANEL_LINE_DIM);
+    f.text_center(tune_x + 29, by + 3, &format!("{:+}", patch.tuning), YELLOW);
+    f.button(tune_x + 44, by, 14, 14, "+", LGRAY, 0x000066, false);
+    spot(spots, tune_x + 44, by, 14, 14, Action::GridAcidTuneStep(1));
+
+    let scale_x = tune_x + 62;
+    let scale_lbl = format!(
+        "{} {}",
+        JAM_ROOT_NAMES[grid.scale_root_pc() as usize],
+        grid.scale_short()
+    );
+    f.button(
+        scale_x,
+        by,
+        58,
+        14,
+        &scale_lbl,
+        LGRAY,
+        0x000066,
+        app.grid_note_picker.is_some(),
+    );
+    spot(spots, scale_x, by, 58, 14, Action::GridNotePickerOpen);
+
+    let gen_x = scale_x + 64;
+    f.button(gen_x, by, 40, 14, "RAND", acid_accent, 0x261204, false);
+    spot(spots, gen_x, by, 40, 14, Action::GridAcidRand);
+    f.button(gen_x + 43, by, 32, 14, "MUT", YELLOW, 0x1A1804, false);
+    spot(spots, gen_x + 43, by, 32, 14, Action::GridAcidMutate);
+    f.button(gen_x + 78, by, 16, 14, "<", LGRAY, 0x000066, false);
+    spot(spots, gen_x + 78, by, 16, 14, Action::GridAcidRotate(-1));
+    f.button(gen_x + 96, by, 16, 14, ">", LGRAY, 0x000066, false);
+    spot(spots, gen_x + 96, by, 16, 14, Action::GridAcidRotate(1));
+    f.button(gen_x + 116, by, 24, 14, "-1", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        gen_x + 116,
+        by,
+        24,
+        14,
+        Action::GridAcidTranspose(-1),
+    );
+    f.button(gen_x + 142, by, 24, 14, "+1", LGRAY, 0x000066, false);
+    spot(spots, gen_x + 142, by, 24, 14, Action::GridAcidTranspose(1));
+    f.button(gen_x + 169, by, 24, 14, "-O", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        gen_x + 169,
+        by,
+        24,
+        14,
+        Action::GridAcidTranspose(-12),
+    );
+    f.button(gen_x + 195, by, 24, 14, "+O", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        gen_x + 195,
+        by,
+        24,
+        14,
+        Action::GridAcidTranspose(12),
+    );
+    f.button(gen_x + 223, by, 30, 14, "CLR", LRED, 0x200808, false);
+    spot(spots, gen_x + 223, by, 30, 14, Action::GridAcidClearPage);
+
+    let pg_x = gen_x + 259;
+    f.button(pg_x, by, 14, 14, "<", LGRAY, 0x000066, false);
+    spot(spots, pg_x, by, 14, 14, Action::GridPagePrev);
+    f.text(
+        pg_x + 17,
+        by + 3,
+        &format!("{}/{}", page + 1, pages),
+        YELLOW,
+    );
+    f.button(pg_x + 44, by, 14, 14, ">", LGRAY, 0x000066, false);
+    spot(spots, pg_x + 44, by, 14, 14, Action::GridPageNext);
+
+    let play_x = GRID_PANEL_X + GRID_PANEL_W - 8 - 70;
+    let playing_grid = eng.playing && eng.preview_grid_only;
+    let l3_play_x = play_x - 4 - 64;
+    f.button(
+        l3_play_x,
+        by,
+        64,
+        14,
+        if playing_grid { "STOP L3" } else { "PLAY L3" },
+        acid_accent,
+        if playing_grid { 0x3A1800 } else { 0x261204 },
+        playing_grid,
+    );
+    spot(spots, l3_play_x, by, 64, 14, Action::GridPreviewToggle);
+    let playing_pattern = eng.playing
+        && eng.mode == PlayMode::Pattern
+        && !eng.preview_grid_only
+        && eng.preview_channels.is_none();
+    f.button(
+        play_x,
+        by,
+        70,
+        14,
+        "PLAY PAT",
+        LGRAY,
+        0x000066,
+        playing_pattern,
+    );
+    spot(spots, play_x, by, 70, 14, Action::PlayPattern);
+
+    // Inline live rotary knob rack (reuses Sound Lab's pixel-art knob renderer).
+    f.fill(x0, 191, GRID_PANEL_W - 16, 80, 0x0A0810);
+    f.rect(x0, 191, GRID_PANEL_W - 16, 80, PANEL_LINE_DIM);
+    let knob_defs = [
+        ("CUTOFF", patch.cutoff),
+        ("RESON.", patch.resonance),
+        ("ENV MOD", patch.env_mod),
+        ("DECAY", patch.decay),
+        ("ACCENT", patch.accent),
+        ("DRIVE", patch.drive),
+    ];
+    for (idx, (label, val)) in knob_defs.iter().enumerate() {
+        let cx = acid_knob_cx(idx);
+        let active = app
+            .grid_acid_knob_drag
+            .as_ref()
+            .is_some_and(|(drag_idx, _, _, _)| *drag_idx == idx);
+        let frac = *val as f32 / 100.0;
+        let readout = format!("{}%", val);
+        dialogs::draw_rotary_knob(
+            f,
+            cx,
+            ACID_KNOB_Y,
+            ACID_KNOB_R,
+            frac,
+            label,
+            &readout,
+            acid_accent,
+            active,
+        );
+    }
+
+    // Left lane labels.
+    let lbl_w = ACID_STEP_X - ACID_LABEL_X - 4;
+    let lane_labels = [
+        (ACID_HDR_Y, ACID_HDR_H, "STEP", LBLUE),
+        (ACID_NOTE_Y, ACID_NOTE_H, "NOTE", YELLOW),
+        (ACID_OCT_Y, ACID_OCT_H, "OCT", LCYAN),
+        (ACID_GATE_Y, ACID_GATE_H, "GATE", LGRAY),
+        (ACID_ACC_Y, ACID_ACC_H, "ACC", acid_accent),
+        (ACID_SLD_Y, ACID_SLD_H, "SLD", LCYAN),
+    ];
+    for (ly, lh, text, col) in lane_labels {
+        f.fill(ACID_LABEL_X, ly, lbl_w, lh, 0x08101C);
+        f.rect(ACID_LABEL_X, ly, lbl_w, lh, PANEL_LINE_DIM);
+        f.text_center(ACID_LABEL_X + lbl_w / 2, ly + (lh - 8) / 2, text, col);
+    }
+    let lock_is_res = app.grid_acid_lock_mode;
+    f.fill(ACID_LABEL_X, ACID_LOCK_Y, lbl_w, ACID_LOCK_H, 0x08101C);
+    f.rect(
+        ACID_LABEL_X,
+        ACID_LOCK_Y,
+        lbl_w,
+        ACID_LOCK_H,
+        if lock_is_res { LCYAN } else { acid_accent },
+    );
+    f.text_center(
+        ACID_LABEL_X + lbl_w / 2,
+        ACID_LOCK_Y + 14,
+        if lock_is_res { "RES" } else { "CUT" },
+        if lock_is_res { LCYAN } else { acid_accent },
+    );
+    f.text_center(
+        ACID_LABEL_X + lbl_w / 2,
+        ACID_LOCK_Y + 26,
+        if lock_is_res { "Yxx" } else { "Zxx" },
+        LGRAY,
+    );
+    f.text_center(ACID_LABEL_X + lbl_w / 2, ACID_LOCK_Y + 40, "[flip]", DGRAY);
+    spot(
+        spots,
+        ACID_LABEL_X,
+        ACID_LOCK_Y,
+        lbl_w,
+        ACID_LOCK_H,
+        Action::GridAcidLockModeToggle,
+    );
+
+    let play_step = if eng.playing && eng.pattern_index == pat_idx && rows > 0 {
+        let bar = eng.row / grid_dom::GRID_STEPS;
+        (bar == page).then_some(eng.row % grid_dom::GRID_STEPS)
+    } else {
+        None
+    };
+    let root_note = grid.root_note(col_idx) as i32;
+
+    for step in 0..grid_dom::GRID_STEPS {
+        let sx = ACID_STEP_X + step as i32 * ACID_STEP_PITCH;
+        let pat_row = grid_dom::step_row(page, step);
+        let valid = pat_row < rows;
+        let is_cursor = step == app.grid_row;
+        let is_play = valid && play_step == Some(step);
+        let beat_group = (step / 4) % 2 == 0;
+        let base_bg = if !valid {
+            0x05070B
+        } else if is_play {
+            0x183448
+        } else if beat_group {
+            0x0C1626
+        } else {
+            0x09111E
+        };
+        let step_data = grid_dom::read_acid_step(module, grid_idx, pat_idx, col_idx, page, step);
+        let is_hit = step_data.gate == grid_dom::AcidGate::Hit;
+        let is_off = step_data.gate == grid_dom::AcidGate::Off;
+
+        // STEP header cell.
+        let hdr_col = if !valid {
+            DGRAY
+        } else if is_play {
+            WHITE
+        } else if is_cursor {
+            YELLOW
+        } else if step % 4 == 0 {
+            acid_accent
+        } else {
+            LGRAY
+        };
+        f.fill(
+            sx,
+            ACID_HDR_Y,
+            ACID_STEP_W,
+            ACID_HDR_H,
+            if is_play {
+                0x28506A
+            } else if is_cursor {
+                0x2A2208
+            } else {
+                base_bg
+            },
+        );
+        f.rect(
+            sx,
+            ACID_HDR_Y,
+            ACID_STEP_W,
+            ACID_HDR_H,
+            if is_cursor { YELLOW } else { PANEL_LINE_DIM },
+        );
+        f.text_center(
+            sx + ACID_STEP_W / 2,
+            ACID_HDR_Y + 3,
+            &format!("{:02}", step + 1),
+            hdr_col,
+        );
+
+        // NOTE cell.
+        let note_bg = if is_hit {
+            0x1D2234
+        } else if is_off {
+            0x1B0C10
+        } else {
+            base_bg
+        };
+        f.fill(sx, ACID_NOTE_Y, ACID_STEP_W, ACID_NOTE_H, note_bg);
+        f.rect(
+            sx,
+            ACID_NOTE_Y,
+            ACID_STEP_W,
+            ACID_NOTE_H,
+            if is_cursor {
+                YELLOW
+            } else if is_hit {
+                acid_accent
+            } else {
+                PANEL_LINE_DIM
+            },
+        );
+        let note_lbl = if is_hit {
+            note_to_string(step_data.note)
+        } else if is_off {
+            "OFF".to_string()
+        } else {
+            "---".to_string()
+        };
+        f.text_center(
+            sx + ACID_STEP_W / 2,
+            ACID_NOTE_Y + 10,
+            &note_lbl,
+            if is_hit {
+                YELLOW
+            } else if is_off {
+                LRED
+            } else {
+                DGRAY
+            },
+        );
+
+        // OCT cell (-1 / 0 / +1 relative to column root).
+        let rel = step_data.note as i32 - root_note;
+        let oct_txt = if !is_hit {
+            "."
+        } else if rel >= 6 {
+            "+1"
+        } else if rel <= -6 {
+            "-1"
+        } else {
+            "0"
+        };
+        let oct_bg = if is_hit && rel.abs() >= 6 {
+            0x12303C
+        } else {
+            base_bg
+        };
+        f.fill(sx, ACID_OCT_Y, ACID_STEP_W, ACID_OCT_H, oct_bg);
+        f.rect(sx, ACID_OCT_Y, ACID_STEP_W, ACID_OCT_H, PANEL_LINE_DIM);
+        f.text_center(
+            sx + ACID_STEP_W / 2,
+            ACID_OCT_Y + 6,
+            oct_txt,
+            if !is_hit {
+                DGRAY
+            } else if rel >= 6 {
+                YELLOW
+            } else if rel <= -6 {
+                LCYAN
+            } else {
+                LGRAY
+            },
+        );
+        spot(
+            spots,
+            sx,
+            ACID_OCT_Y,
+            ACID_STEP_W,
+            ACID_OCT_H,
+            Action::GridAcidCycleOctave(step),
+        );
+
+        // GATE cell (HIT / TIE / OFF).
+        let (gate_lbl, gate_bg, gate_fg) = match step_data.gate {
+            grid_dom::AcidGate::Hit => ("HIT", 0x163222, LGREEN),
+            grid_dom::AcidGate::Tie => ("TIE", 0x142030, LCYAN),
+            grid_dom::AcidGate::Off => ("OFF", 0x260E12, LRED),
+        };
+        f.fill(sx, ACID_GATE_Y, ACID_STEP_W, ACID_GATE_H, gate_bg);
+        f.rect(
+            sx,
+            ACID_GATE_Y,
+            ACID_STEP_W,
+            ACID_GATE_H,
+            if is_hit {
+                LGREEN
+            } else if is_off {
+                LRED
+            } else {
+                PANEL_LINE_DIM
+            },
+        );
+        f.text_center(sx + ACID_STEP_W / 2, ACID_GATE_Y + 7, gate_lbl, gate_fg);
+        spot(
+            spots,
+            sx,
+            ACID_GATE_Y,
+            ACID_STEP_W,
+            ACID_GATE_H,
+            Action::GridAcidCycleGate(step),
+        );
+
+        // ACC LED toggle.
+        let acc_on = is_hit && step_data.accent;
+        f.fill(
+            sx,
+            ACID_ACC_Y,
+            ACID_STEP_W,
+            ACID_ACC_H,
+            if acc_on { 0x3D1A00 } else { base_bg },
+        );
+        f.rect(
+            sx,
+            ACID_ACC_Y,
+            ACID_STEP_W,
+            ACID_ACC_H,
+            if acc_on { acid_accent } else { PANEL_LINE_DIM },
+        );
+        f.fill(
+            sx + ACID_STEP_W / 2 - 5,
+            ACID_ACC_Y + 7,
+            10,
+            8,
+            if acc_on { acid_accent } else { 0x222630 },
+        );
+        spot(
+            spots,
+            sx,
+            ACID_ACC_Y,
+            ACID_STEP_W,
+            ACID_ACC_H,
+            Action::GridAcidToggleAccent(step),
+        );
+
+        // SLD LED toggle.
+        let sld_on = is_hit && step_data.slide;
+        f.fill(
+            sx,
+            ACID_SLD_Y,
+            ACID_STEP_W,
+            ACID_SLD_H,
+            if sld_on { 0x062C38 } else { base_bg },
+        );
+        f.rect(
+            sx,
+            ACID_SLD_Y,
+            ACID_STEP_W,
+            ACID_SLD_H,
+            if sld_on { LCYAN } else { PANEL_LINE_DIM },
+        );
+        f.fill(
+            sx + ACID_STEP_W / 2 - 5,
+            ACID_SLD_Y + 7,
+            10,
+            8,
+            if sld_on { LCYAN } else { 0x1E2630 },
+        );
+        spot(
+            spots,
+            sx,
+            ACID_SLD_Y,
+            ACID_STEP_W,
+            ACID_SLD_H,
+            Action::GridAcidToggleSlide(step),
+        );
+
+        // CUT (Zxx) / RES (Yxx) mini-bar lock cell.
+        let lock_val = if lock_is_res {
+            step_data.lock_res
+        } else {
+            step_data.lock_cutoff
+        };
+        let lock_col = if lock_is_res { LCYAN } else { acid_accent };
+        let blocked = is_hit && step_data.accent && step_data.slide;
+        f.fill(sx, ACID_LOCK_Y, ACID_STEP_W, ACID_LOCK_H, base_bg);
+        f.rect(
+            sx,
+            ACID_LOCK_Y,
+            ACID_STEP_W,
+            ACID_LOCK_H,
+            if lock_val.is_some() {
+                lock_col
+            } else {
+                PANEL_LINE_DIM
+            },
+        );
+        if blocked {
+            f.text_center(sx + ACID_STEP_W / 2, ACID_LOCK_Y + 24, "300", DGRAY);
+        } else if let Some(v) = lock_val {
+            let inner_h = ACID_LOCK_H - 14;
+            let bar_h = ((v as i32 * inner_h) / 100).clamp(2, inner_h);
+            f.fill(
+                sx + 5,
+                ACID_LOCK_Y + ACID_LOCK_H - 3 - bar_h,
+                ACID_STEP_W - 10,
+                bar_h,
+                lock_col,
+            );
+            f.text_center(
+                sx + ACID_STEP_W / 2,
+                ACID_LOCK_Y + 3,
+                &format!("{:02}", v),
+                WHITE,
+            );
+        } else {
+            f.text_center(sx + ACID_STEP_W / 2, ACID_LOCK_Y + 24, "--", 0x334055);
+        }
+    }
+
+    let hint_y = GRID_PANEL_Y + GRID_PANEL_H + 1;
+    f.text(
+        x0,
+        hint_y,
+        "Drag knobs=live filter  Drag NOTE/wheel=pitch  RClick GATE=OFF",
+        DGRAY,
+    );
+    f.text(
+        x0,
+        hint_y + 10,
+        "Drag CUT/RES bars=Zxx/Yxx lock (RClick=clear)  Shift+A/S=ACC/SLD",
+        DGRAY,
+    );
+    f.text(
+        x0,
+        hint_y + 20,
+        "Space=preview page (top->bottom)  Arrows=move  Enter=HIT/TIE",
+        DGRAY,
+    );
+    draw_grid_note_picker_popup(f, app, module, spots);
 }
 
 #[cfg(test)]

@@ -75,4 +75,3 @@ impl Default for VisTap {
         Self::new()
     }
 }
-

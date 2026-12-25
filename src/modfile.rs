@@ -24,17 +24,10 @@ fn be_u16(b: &[u8], off: usize) -> u16 {
     }
 }
 
+/// Decode a fixed-size, NUL-padded MOD name. Amiga ProTracker text is
+/// ISO-8859-1, so accented sample and song names survive the import.
 fn decode_mod_name(bytes: &[u8]) -> String {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    let mut s = String::new();
-    for &b in &bytes[..end] {
-        if (0x20..=0x7E).contains(&b) {
-            s.push(b as char);
-        } else if b != 0 {
-            s.push('?');
-        }
-    }
-    s.trim_end().to_string()
+    crate::text::decode_name(bytes, crate::text::NameCharset::Latin1)
 }
 
 /// Determine channel count from the 4-byte MOD signature.
@@ -355,16 +348,7 @@ pub struct ModExportReport {
 }
 
 fn mod_encode_name(s: &str, len: usize) -> Vec<u8> {
-    let mut out = vec![0u8; len];
-    for (i, ch) in s.chars().take(len).enumerate() {
-        let b = ch as u32;
-        out[i] = if (0x20..=0x7E).contains(&b) {
-            b as u8
-        } else {
-            b'?'
-        };
-    }
-    out
+    crate::text::encode_name(s, len, 0, crate::text::NameCharset::Latin1)
 }
 
 fn mod_period_for_note(note: i32, rel_note: i8, transposed: &mut bool) -> u16 {
@@ -516,10 +500,7 @@ pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
                     continue;
                 }
                 let smp_idx = if cell.note > 0 && cell.note < NOTE_OFF {
-                    match ins.sample_for_note(cell.note) {
-                        Some(idx) => idx,
-                        None => 0,
-                    }
+                    ins.sample_for_note(cell.note).unwrap_or(0)
                 } else {
                     0
                 };
@@ -894,7 +875,7 @@ pub fn save_mod(path: &Path, module: &Module) -> Result<ModExportReport> {
         .flatten_arrangement()
         .map_err(crate::error::Ft2Error::Unsupported)?;
     let (bytes, report) = write_mod(&flat)?;
-    fs::write(path, bytes)?;
+    crate::write_file_atomic(path, &bytes)?;
     Ok(report)
 }
 
@@ -1060,7 +1041,7 @@ mod tests {
         ins.name = "Wave".into();
         ins.samples.push(Sample {
             name: "Wave".into(),
-            data,
+            data: data.into(),
             volume: 50,
             finetune: 32,
             panning: 128,
@@ -1216,7 +1197,7 @@ mod tests {
             },
         );
         m.instruments[0].samples.push(Sample {
-            data: vec![0.25; 64],
+            data: vec![0.25; 64].into(),
             volume: 64,
             bits: 8,
             ..Sample::default()

@@ -125,6 +125,22 @@ impl App {
             }
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
+            Dialog::AudioDevices(_) => self.handle_audio_devices_key(key),
+            Dialog::MasterFx => match key {
+                Key::Escape => {
+                    self.master_fx_knob_drag = None;
+                    self.dialog = None;
+                }
+                Key::Space => {
+                    let playing = self.lock().playing;
+                    if playing {
+                        self.execute_action(Action::PauseResume);
+                    } else {
+                        self.execute_action(Action::PlaySong);
+                    }
+                }
+                _ => {}
+            },
             Dialog::GridInstrument(_) => self.handle_grid_picker_key(key),
             Dialog::GridGen(_) => self.handle_grid_gen_key(key, shift),
             Dialog::StarterLayerPicker(st) => match key {
@@ -164,6 +180,7 @@ impl App {
                 Key::Key2 | Key::D => self.execute_action(Action::NewLayerTypeChoose(1)),
                 Key::Key3 | Key::F => self.execute_action(Action::NewLayerTypeChoose(2)),
                 Key::Key4 | Key::I => self.execute_action(Action::NewLayerTypeChoose(3)),
+                Key::Key5 | Key::L => self.execute_action(Action::NewLayerTypeChoose(4)),
                 _ => {}
             },
             Dialog::AddInstrument => match key {
@@ -210,8 +227,50 @@ impl App {
                 }
                 Key::R => self.reset_audio_counters(),
                 Key::M => self.lower_master_five(),
+                Key::D => self.open_audio_devices(),
+                Key::B => self.audio_cycle_buffer(),
+                Key::Minus => self.adjust_midi_record_offset(-5),
+                Key::Equal => self.adjust_midi_record_offset(5),
+                Key::Key0 => self.reset_midi_record_offset(),
                 _ => {}
             },
+        }
+    }
+
+    pub(super) fn handle_audio_devices_key(&mut self, key: Key) {
+        match key {
+            Key::Escape => self.close_audio_devices(),
+            Key::Enter | Key::Space => {
+                if let Some(Dialog::AudioDevices(st)) = self.dialog.as_ref() {
+                    let row = st.selected;
+                    self.audio_devices_use(row);
+                }
+            }
+            Key::R => self.audio_devices_rescan(),
+            Key::Up => self.audio_devices_move(-1),
+            Key::Down => self.audio_devices_move(1),
+            Key::PageUp => self.audio_devices_move(-4),
+            Key::PageDown => self.audio_devices_move(4),
+            Key::Home => {
+                if let Some(Dialog::AudioDevices(st)) = self.dialog.as_mut() {
+                    st.selected = 0;
+                    st.scroll = 0;
+                }
+            }
+            Key::End => {
+                if let Some(Dialog::AudioDevices(st)) = self.dialog.as_mut() {
+                    st.selected = st.devices.len();
+                    st.scroll = usize::MAX;
+                    let (scroll, selected, total) = (st.scroll, st.selected, st.devices.len() + 1);
+                    st.scroll = visible_scroll_offset(
+                        scroll,
+                        selected,
+                        total,
+                        crate::ui::layout::AUDIO_DEVICES_VISIBLE,
+                    );
+                }
+            }
+            _ => {}
         }
     }
 
@@ -584,12 +643,56 @@ impl App {
                 | FileMode::ExportMod
         );
         let focus_name = filename_mode && state.filename_focus;
+        let focus_location = state.location_focus;
         let import_mode = mode == FileMode::ImportSample;
         let import_as_new = state.import_as_new;
         let selected = state.selected;
         let total = state.entries.len();
         let last = total.saturating_sub(1);
 
+        if key == Key::L && ctrl && !focus_location {
+            self.file_focus_location();
+            return;
+        }
+        if focus_location {
+            match key {
+                Key::Escape => self.file_location_cancel(),
+                Key::Enter => self.file_submit_location(),
+                Key::Tab => {
+                    if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                        state.location_focus = false;
+                        state.filename_focus = filename_mode;
+                        state.clamp_filename_cursor();
+                        state.error = None;
+                    }
+                }
+                Key::Left => self.file_location_move(-1),
+                Key::Right => self.file_location_move(1),
+                Key::Home => self.file_location_home(),
+                Key::End => self.file_location_end(),
+                Key::Backspace => self.file_location_backspace(),
+                Key::Delete => self.file_location_delete(),
+                _ => {
+                    if !ctrl && !self.text_callback_active {
+                        if let Some(c) = key_to_char(key, shift) {
+                            if !c.is_control() {
+                                if let Some(Dialog::File(state)) = self.dialog.as_mut() {
+                                    if state.location.chars().count() < 256 {
+                                        state.location_insert(c);
+                                        state.error = None;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if key == Key::B && !focus_name {
+            self.file_bookmark_toggle();
+            return;
+        }
         if key == Key::F9 && filename_mode {
             self.execute_action(Action::FileSwitchLoad);
             return;
@@ -724,5 +827,4 @@ impl App {
     }
 
     // ---- Mouse handling -----------------------------------------------------
-
 }

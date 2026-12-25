@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-informational.svg)](Cargo.toml)
-[![Tests: 303 passing](https://img.shields.io/badge/tests-306%20passing-brightgreen.svg)](#testing)
+[![Version 1.0.1](https://img.shields.io/badge/version-1.0.1-informational.svg)](Cargo.toml)
+[![Tests: 363 passing](https://img.shields.io/badge/tests-363%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -154,7 +154,9 @@ mode.
   clickable **AUDIO** strip (calm DSP load bar, held pre-limiter peak in dBFS,
   limiter-hit `L` and hard-clip `C` counters) opening an **Audio Monitor &
   Limiter** dialog with limiter ON/OFF, ceiling presets (-0.2/-1/-3/-6 dBFS),
-  manual `MSTR -5%` and counter reset, and a
+  manual `MSTR -5%`, counter reset, an output device picker (`D`), a live
+  buffer-size chooser (`B`; AUTO/512/1024/2048/4096 frames) and a MIDI record
+  offset, and a
   context **Inspector** visible on every screen, including always-visible **UNDO/REDO** buttons with history counts. Every scrollbar supports
   click-to-jump, thumb dragging and mouse wheel. A top-bar **`? F1`**
   button opens contextual help from anywhere.
@@ -241,7 +243,9 @@ mode.
   create one instrument per selected file and group them in the sidebar. Native drops
   are supported on X11 (XDND), Windows (`WM_DROPFILES`) and macOS
   (`NSDraggingDestination`); Wayland-native minifb sessions currently have no
-  external drop hook.
+  external drop hook. Dropping a song or project (XM, MOD, S3M, IT, SID,
+  `.loomtrak`) opens it like File > Open, prompting first for unsaved changes;
+  audio files dropped in the same gesture are imported into the new song.
 - **GRID (`F4` / `Ctrl+Shift+B`)** — a non-destructive 16-step view over
   ordinary channel lines, laid out like a tracker: instruments are columns
   left-to-right and time runs top-to-bottom. Each sidebar instrument group/kit
@@ -336,10 +340,17 @@ mode.
   the current instrument; **Add Instrument** can still load the full 28-instrument
   bank into slots 01–28, and `loomtrak samplepack DIR` exports it as mono WAVs +
   `starter.xm`. **Sound Lab** (`Ctrl+Shift+D`; opened by New or double-clicking
-  a generated/SID layer) is the context-aware
-  layer/instrument designer for Synth, Drum, FX and **ChipTune/SID** sources,
-  with a type-filtered preset browser (14 Synth, 14 Drum, 12 FX, 24 SID presets;
-  clicking a preset selects and previews it immediately).
+  a generated/SID/Loom3 layer) is the context-aware
+  layer/instrument designer with retro pixel-art **rotary-knob faceplates** across
+  all five engines — Synth, Drum, FX, **ChipTune/SID**, and **Loom3** diode-ladder
+  acid bass — with a type-filtered preset browser (70 presets: 14 Synth, 14 Drum,
+  12 FX, 24 SID, 6 Loom3; click to preview, drag or wheel knobs).
+  In **`F4 GRID`**, the **LOOM3 ACID** starter card creates a standalone
+  1-channel bassline sequencer with 6 live rotary knobs, `NOTE`/`OCT`/`GATE`/
+  `ACC`/`SLD`/`CUT`-`RES` lanes, and `RAND`/`MUT`/rotate/transpose tools while
+  keeping top-to-bottom pattern playback intact. Every GRID instrument also shows
+  clickable **`L3`** (orange) / **`GR`** (cyan) header badges in Pattern view
+  to jump straight into `F4 GRID`.
   On an empty slot it creates a **new instrument**; on a generated/SID layer it
   reopens and **edits that layer in place** (with `SAVE AS NEW` and explicit
   `ADD LAYER` paths). Synth/Drum/FX/SID layer recipes persist in `.loomtrak`
@@ -366,10 +377,12 @@ mode.
   startup (all available input ports); top-bar **RESCAN** (or `Ctrl+Shift+R`)
   reconnects devices plugged in later without restarting. Notes preview the selected instrument or
   sample, apply envelopes/auto-vibrato, and step-record into the pattern when
-  EDIT is on in the note column; arm **REC** (`Ctrl+R`) to live-record at the
-  playing row (row-quantized) while playback runs. Sustain pedal (CC64) is
-  supported, and released live notes write `OFF` at the release row. Use
-  `--no-midi` to disable MIDI input.
+  EDIT is on in the note column; arm **REC** (`Ctrl+R`) to live-record while
+  playback runs. Each MIDI event's arrival time is carried to the UI and mapped
+  back to the row where it was played, with output-latency compensation plus a
+  user **REC OFFSET** (`-`/`+`/`0` in the Audio Monitor, persisted). Sustain
+  pedal (CC64) is supported, and released live notes write `OFF` at the release
+  row. Use `--no-midi` to disable MIDI input.
 - **Novation Launchkey Mini integration** — auto-detected and configured for
   DAW mode: Play/Record/Scene/Stop-Solo-Mute buttons, Shift+track navigation,
   mixer pads with **multicolor RGB LED feedback** (mute, solo, stop, Jam clip
@@ -440,7 +453,9 @@ mode.
   export 16-bit stereo WAV in the background with a progress dialog, safe
   Cancel, atomic temp-file rename and the live master/channel/mute/solo mix.
   Built-in file browser (save/export dialogs include **Load Song** / `F9` to
-  switch to Open mode in place), overwrite
+  switch to Open mode in place; `Ctrl+L` or clicking the DIR line types a path,
+  and `B` toggles a bookmark for the current folder with clickable bookmarks
+  shown in the right-hand panel), overwrite
   confirmation, unsaved-changes prompt and editable Song Info
   (`I` — title, author/tracker, format, counts, engine, arranger overrides and
   estimated length).
@@ -469,7 +484,7 @@ mode.
 | ![Guided tutorial](assets/screenshots/tutorial.png) | ![WAV export progress](assets/screenshots/wav-export.png) |
 | LoomTrak Academy interactive tutorial | Background WAV export with progress and Cancel |
 | ![Sound Lab](assets/screenshots/soundlab.png) | ![Contextual help](assets/screenshots/context-help.png) |
-| Sound Lab offline sample designer | Contextual F1 help: clickable map/legend pins, detail pages and shortcuts |
+| Sound Lab rotary-knob faceplate (Synth, Drum, FX, SID & Loom3) | Contextual F1 help: clickable map/legend pins, detail pages and shortcuts |
 | ![Manual / key reference](assets/screenshots/help.png) | ![Orders and song settings](assets/screenshots/orders.png) |
 | In-overlay MANUAL: complete key reference (opened via `? F1` → `MANUAL`) | Orders, song settings, dual engine and export |
 | ![Audio Monitor & Limiter](assets/screenshots/audio-monitor.png) | ![Song Info](assets/screenshots/song-info.png) |
@@ -481,7 +496,11 @@ mode.
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
 | Channel groups with coloured lanes, aggregate meters and sidebar instrument groups | Add Instrument chooser: blank slot, audio import, Starter Kit or drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
-| GRID setup: non-destructive channel attach, instrument groups and default drum kits | GRID step sequencer: colored instrument paint, NOTE/FX controls, steps and pages |
+| GRID setup: target start channel, instrument groups, drum kits & **LOOM3 ACID** | GRID editor: steps, `PLAY` page toggle, Loom3 `ACC`/`SLD` indicators, paint & FX Assist |
+| ![LOOM3 ACID sequencer](assets/screenshots/loom3-acid.png) | ![Pattern GRID badges](assets/screenshots/pattern-grid-badges.png) |
+| **LOOM3 ACID** — 16-step melody sequencer, live knobs, `-1`/`+1`/`-O`/`+O`, `PLAY L3` & CUT/RES locks | Pattern GRID badges — clickable `L3` (orange) and `GR` (cyan) jump straight to `F4 GRID` |
+| ![Master FX Rack](assets/screenshots/master-fx.png) | ![Audio Monitor & Limiter](assets/screenshots/audio-monitor.png) |
+| **Master FX Rack** — rotary-knob Drive/Crush, Ping-Pong Delay & Stereo Reverb (6 presets, `MFX1`) | Audio Monitor & Limiter: DSP load, held peak, limiter ceiling and counters |
 
 **Nine built-in colour themes** — top row: Classic VGA, Green Phosphor, Amber
 Phosphor; middle row: Cobalt, Royal Blue, Graphite Orange; bottom row: Steel
@@ -563,7 +582,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 316 tests: 175 unit + 141 UI integration
+cargo test                     # 350 tests: 201 unit + 150 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -680,7 +699,7 @@ src/
   synth/         Offline Sound Lab synthesizer & data-table presets (mod.rs, presets.rs)
   sid.rs         Live ChipTune/SID voice model, sidera wrapper, multisample/MOD baking
   sidfile.rs     PSID/RSID parser, compact 6502 player emulator and SID-to-pattern import
-  audio.rs       CPAL real-time output stream (f32/i16/u16 device formats)
+  audio.rs       CPAL real-time output stream (all CPAL sample formats, device picker, stream recovery)
   error.rs       Error type
   ui/
     fb.rs          960x540 logical framebuffer, VGA palette, 8x8 bitmap font, primitives
@@ -706,7 +725,7 @@ src/
                    dialogs/ (mod.rs, info.rs, sound_lab.rs, fx_assist_modal.rs, file_browser.rs, basic.rs)
     mod.rs         Argument parsing, headless screenshots, lock-free render shadow, resizable minifb loop
 tests/
-  ui_tests.rs    140 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords and chord-type drop-up menu, Starter Kit, F3 mixed audio/Synth/Drum/FX/SID layers with New type chooser and double-click layer editors, Sample child editor, Sound Lab context-aware edit flows, recipe `.loomtrak` persistence, read-only audio view, live playback/presets/project/XM/MOD baking, type-filtered scrollable preset browser with click-to-preview matching the right panel height, playback continuity across tab switches, sample-map paint/MAP ALL, Space play/Ctrl+Space EDIT keybindings, pattern-block selection frame/Loop? checkbox/F5 loop-preview with channel filtering, row-number whole-line selection previewing all channels, selection preview, pattern cell click audition with FX and stopped/paused gating, instrument/sample workflow actions, drag/drop WAV/MP3/FLAC audio import with embedded .loomtrak persistence, multi-file drop grouped/separately prompt, audio import-browser decoding and multi-select/grouped instrument import, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help including clicked-tab targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page/sound palette popup hover-preview and drag-undo/note-scale picker with OFF, scale snapping and scale dropdowns/FX badges and FX Assist Apply Next/non-destructive FX preview AUTO-TEST-Space/double-click clear/column-edit state reset, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT/SID import open/save flow including Monty_on_the_Run.sid PSID capture/playback, import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
+  ui_tests.rs    150 integration tests for editing, mouse block selection/header track select/edge auto-scroll, clipboard scopes, pattern tools, chords and chord-type drop-up menu, Starter Kit, F3 mixed audio/Synth/Drum/FX/SID layers with New type chooser and double-click layer editors, Sample child editor, Sound Lab context-aware edit flows, recipe `.loomtrak` persistence, read-only audio view, live playback/presets/project/XM/MOD baking, type-filtered scrollable preset browser with click-to-preview matching the right panel height, playback continuity across tab switches, sample-map paint/MAP ALL, Space play/Ctrl+Space EDIT keybindings, pattern-block selection frame/Loop? checkbox/F5 loop-preview with channel filtering, row-number whole-line selection previewing all channels, selection preview, pattern cell click audition with FX and stopped/paused gating, instrument/sample workflow actions, drag/drop WAV/MP3/FLAC audio import with embedded .loomtrak persistence, multi-file drop grouped/separately prompt, audio import-browser decoding and multi-select/grouped instrument import, envelope graph click/drag with shared ticks and right-click point delete, sample-list and sidebar instrument click preview, sidebar instrument +/- add chooser/remove, Launchkey mapping/LEDs, edit/record modes, live recording, global undo/redo history and labels, MIDI rescan/pattern WAV actions, transport, mixer volume/master controls, audio monitor/clipping counters/limiter settings, transparent lookahead limiter and smooth full-width play-row tint/follow scroll, alternating channel-lane shading and beat-row background bands, contextual F1/dialog help including clicked-tab targeting, clickable map/legend detail pages, keyboard drill-down/back and dialog TAB HELP origin switching, dialogs, file I/O, Arranger, GRID multi-instrument non-destructive setup/target-start attach/steps/pages/column extend-detach/instrument picker/default kits/active-grid preview loop/beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping/velocity levels/note entry/root-note latch/generator dialog/rhythm transforms/duplicate page/sound palette popup hover-preview and drag-undo/note-scale picker with OFF, scale snapping and scale dropdowns/FX badges and FX Assist Apply Next/non-destructive FX preview AUTO-TEST-Space/double-click clear/column-edit state reset, Jam, visualizer scopes/spectrum/deck toggle, S3M/IT/SID import open/save flow including Monty_on_the_Run.sid PSID capture/playback, import notes dialog, folder prev/next navigation and song list picker, order double-click jumps, colour theme presets/cycle/top-bar button/remap, channel and instrument group create/select/collapse/rename/double-click-rename/remove/undo and project persistence, golden-pixel and deterministic-audio regression smoke checks, rendering
 docs/
   index.md                GitHub Pages home page (MkDocs Material)
   USER_GUIDE.md           Friendly walkthrough, workflow recipes and key reference
@@ -741,7 +760,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 316 tests: 175 library unit tests + 141 UI integration tests
+cargo test          # 350 tests: 201 library unit tests + 150 UI integration tests
 cargo test --release
 cargo build --release
 ```

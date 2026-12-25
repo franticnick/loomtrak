@@ -2,6 +2,7 @@
 //! It also opens Scream Tracker 3 (S3M) and Impulse Tracker (IT) modules by
 //! converting them into the XM-shaped song model.
 
+pub mod acid;
 pub mod audio;
 pub mod audiofile;
 pub mod demo;
@@ -10,6 +11,7 @@ pub mod engine;
 pub mod error;
 pub mod grid;
 pub mod it;
+pub mod master_fx;
 pub mod midi;
 pub mod model;
 pub mod modfile;
@@ -19,6 +21,7 @@ pub mod sid;
 pub mod sidfile;
 pub mod starter;
 pub mod synth;
+pub mod text;
 pub mod ui;
 pub mod wav;
 pub mod wavexport;
@@ -28,6 +31,8 @@ use std::path::Path;
 
 use error::{Ft2Error, Result};
 use model::Module;
+
+pub use project::write_file_atomic;
 
 /// Load an XM, MOD, S3M, IT, C64 SID (PSID) or native LoomTrak project
 /// module, sniffing the file content rather than trusting only the extension.
@@ -62,7 +67,7 @@ pub fn parse_module_bytes(data: &[u8]) -> Result<(Module, Vec<String>)> {
         return sidfile::import_sid(data, None);
     }
     if data.len() >= 17 && &data[0..17] == b"Extended Module: " {
-        return Ok((xm::parse_xm(data)?, Vec::new()));
+        return xm::parse_xm_with_notes(data);
     }
     if it::is_it_data(data) {
         return it::parse_it_with_notes(data);

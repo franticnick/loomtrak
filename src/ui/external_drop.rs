@@ -76,7 +76,9 @@ fn file_uri_to_path(line: &[u8]) -> Option<PathBuf> {
     }
     #[cfg(not(unix))]
     {
-        Some(PathBuf::from(String::from_utf8_lossy(&decoded).into_owned()))
+        Some(PathBuf::from(
+            String::from_utf8_lossy(&decoded).into_owned(),
+        ))
     }
 }
 
@@ -132,6 +134,7 @@ mod platform {
     use super::*;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::ffi::{c_int, c_long, c_uchar, c_ulong, c_void, CString};
+    use std::sync::atomic::{AtomicI32, Ordering};
     use x11_dl::xlib::{self, XEvent, Xlib};
 
     struct Atoms {
@@ -149,6 +152,7 @@ mod platform {
         proxy: xlib::Atom,
     }
 
+    #[derive(Default)]
     pub struct PlatformDrop {
         inner: Option<X11Drop>,
     }
@@ -168,10 +172,21 @@ mod platform {
         version: c_int,
     }
 
-    impl Default for PlatformDrop {
-        fn default() -> Self {
-            Self { inner: None }
+    /// Error code the X server last reported while answering a drag source
+    /// (0 = none). Only read after `XSync`, never part of any decision.
+    static XDND_X_ERROR: AtomicI32 = AtomicI32::new(0);
+
+    /// Stands in for Xlib's default error handler, which prints the error and
+    /// exits the process. A drag source that closes while we are answering it
+    /// makes the server return `BadWindow` for our reply; that is harmless.
+    unsafe extern "C" fn soft_x_error_handler(
+        _display: *mut xlib::Display,
+        event: *mut xlib::XErrorEvent,
+    ) -> c_int {
+        if !event.is_null() {
+            XDND_X_ERROR.store((*event).error_code as i32, Ordering::SeqCst);
         }
+        0
     }
 
     impl Drop for X11Drop {
@@ -343,14 +358,21 @@ mod platform {
                 return;
             }
             let mut event = self.make_client_event(source, message_type, data);
-            (self.lib.XSendEvent)(
-                self.display,
-                source,
-                xlib::False,
-                xlib::NoEventMask,
-                &mut event,
-            );
-            (self.lib.XFlush)(self.display);
+            unsafe {
+                // Errors for these requests are delivered while the soft
+                // handler is installed: the source may be gone by now.
+                let previous = (self.lib.XSetErrorHandler)(Some(soft_x_error_handler));
+                (self.lib.XSendEvent)(
+                    self.display,
+                    source,
+                    xlib::False,
+                    xlib::NoEventMask,
+                    &mut event,
+                );
+                (self.lib.XFlush)(self.display);
+                (self.lib.XSync)(self.display, xlib::False);
+                (self.lib.XSetErrorHandler)(previous);
+            }
         }
 
         fn poll(&mut self, window: &minifb::Window) {

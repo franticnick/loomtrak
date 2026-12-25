@@ -232,7 +232,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test --locked      # 316 tests: 175 library unit + 141 UI integration
+cargo test --locked      # 350 tests: 201 library unit + 150 UI integration
 cargo test --release
 cargo build --release
 ```

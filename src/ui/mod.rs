@@ -10,6 +10,7 @@ pub mod input;
 pub mod layout;
 pub mod pattern_tools;
 pub mod render;
+pub mod settings;
 pub mod sound_lab;
 pub mod theme;
 pub mod tutorial;
@@ -18,7 +19,7 @@ pub mod visualizer;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use minifb::{
     InputCallback, Key, KeyRepeat, MouseButton, MouseMode, Scale, ScaleMode, Window, WindowOptions,
@@ -51,6 +52,9 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let mut screen_override: Option<Screen> = None;
     let mut mute_audio = false;
     let mut mute_midi = false;
+    // Output device chosen on the command line; None follows the saved or
+    // system default.
+    let mut audio_device: Option<String> = None;
     let mut module_path: Option<PathBuf> = None;
     let mut dialog_override: Option<String> = None;
     let mut theme_override: Option<theme::Theme> = None;
@@ -83,6 +87,13 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 screen_override = Some(parse_screen(&args[i])?);
             }
             "--mute-audio" => mute_audio = true,
+            "--device" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err("--device needs an audio output device name".into());
+                }
+                audio_device = Some(args[i].clone());
+            }
             "--no-midi" => mute_midi = true,
             "--integer-scale" => integer_scale = true,
             "--reduced-motion" => reduced_motion = true,
@@ -105,7 +116,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help)"
+                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|help)"
                             .into(),
                     );
                 }
@@ -127,7 +138,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 })?);
             }
             "--help" | "-h" => {
-                println!("usage: loomtrak [--screenshot FILE.ppm] [--screen NAME] [--dialog NAME] [--theme NAME] [--mute-audio] [--no-midi] [--scale 1|2] [--integer-scale] [--reduced-motion] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]");
+                println!("usage: loomtrak [--screenshot FILE.ppm] [--screen NAME] [--dialog NAME] [--theme NAME] [--mute-audio] [--device NAME] [--no-midi] [--scale 1|2] [--integer-scale] [--reduced-motion] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]");
                 return Ok(());
             }
             other if other.starts_with('-') => {
@@ -168,33 +179,65 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let engine = Arc::new(Mutex::new(Engine::new(module, 44100)));
 
     let headless = screenshot.is_some();
-    let (audio_label, audio_ok, _audio_out): (String, bool, Option<audio::AudioOutput>) =
-        if !mute_audio && !headless {
-            match audio::start_audio(Arc::clone(&engine)) {
-                Ok(out) => {
-                    let label = format!("{} @ {} Hz", out.device_name, out.sample_rate);
-                    (label, true, Some(out))
-                }
-                Err(e) => {
-                    eprintln!(
-                        "loomtrak: audio output unavailable ({e}); running in silent clock mode"
-                    );
-                    (format!("silent ({e})"), false, None)
-                }
-            }
-        } else {
-            ("muted".into(), false, None)
-        };
+
+    // Preferences from the previous run; explicit command-line options win.
+    // Headless screenshots keep their deterministic defaults and never touch
+    // the settings file.
+    let settings = if headless {
+        settings::Settings::default()
+    } else {
+        settings::Settings::load_default()
+    };
+    if !integer_scale {
+        integer_scale = settings.integer_scale.unwrap_or(false);
+    }
+    if !reduced_motion {
+        reduced_motion = settings.reduced_motion.unwrap_or(false);
+    }
+    if audio_device.is_none() {
+        audio_device = settings.audio_device.clone();
+    }
+    // Interactive runs stream to the chosen (or default) output device and
+    // rebuild the stream if it fails; screenshots and --mute-audio stay silent
+    // and advance playback on the UI's silent clock.
+    let audio = if mute_audio || headless {
+        audio::Audio::muted(Arc::clone(&engine))
+    } else {
+        let audio = audio::Audio::start(Arc::clone(&engine), audio_device, settings.audio_buffer);
+        if let Some(e) = audio.last_error() {
+            eprintln!("loomtrak: audio output unavailable ({e}); running in silent clock mode");
+        }
+        audio
+    };
 
     let mut app = App::new(
         Arc::clone(&engine),
-        audio_ok,
-        audio_label.clone(),
+        audio.is_live(),
+        audio.label(),
         module_path.as_deref(),
     );
+    app.audio = audio;
     app.import_notes = startup_import_notes;
+    app.async_io = !headless;
     app.integer_scale = integer_scale;
     app.reduced_motion = reduced_motion;
+    app.midi_record_offset_ms = settings.midi_latency_ms.unwrap_or(0).clamp(
+        -app::App::MIDI_RECORD_OFFSET_LIMIT,
+        app::App::MIDI_RECORD_OFFSET_LIMIT,
+    );
+    if !headless {
+        app.settings_path = settings::Settings::default_path();
+        // Unsaved work from a session that did not end cleanly is offered back.
+        app.autosave_path = crate::project::autosave_path();
+        app.prompt_autosave_recovery();
+        // Without a song on the command line, browsers open in the folder
+        // used last time.
+        if module_path.is_none() {
+            if let Some(folder) = settings.last_folder.clone().filter(|p| p.is_dir()) {
+                app.last_dir = folder;
+            }
+        }
+    }
     if let Some(theme) = theme_override {
         app.theme = theme;
     }
@@ -203,6 +246,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         // Headless screenshots stay deterministic (Classic VGA unless
         // --theme is passed) and never touch the preference file.
         app.theme_config_path = theme::config_path();
+        app.bookmarks = settings.bookmarks.clone();
         if theme_override.is_none() {
             if let Some(saved) = theme::load_saved() {
                 app.theme = saved;
@@ -274,6 +318,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             "info" | "songinfo" => app.open_song_info(),
             "songlist" | "songs" => app.open_song_list(),
             "audio" | "audiomonitor" | "monitor" => app.open_audio_monitor(),
+            "audiodevices" | "devices" => app.open_audio_devices(),
             "notes" | "importnotes" => app.open_import_notes(),
             "tools" | "patterntools" => {
                 app.screen = Screen::Pattern;
@@ -323,7 +368,22 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
 
     // minifb uses the initial window name as the Wayland app_id; use the
     // desktop-file basename there and set the full title immediately after.
-    let mut window = open_main_window(SCREEN_W, SCREEN_H, initial_scale)?;
+    // The last window size is restored when it was saved.
+    let default_scale = match initial_scale {
+        Scale::X1 => 1,
+        Scale::X2 => 2,
+        _ => 1,
+    };
+    let default_window = (
+        (SCREEN_W * default_scale) as u32,
+        (SCREEN_H * default_scale) as u32,
+    );
+    let restored = settings.window_size_or((320, 180), default_window);
+    let mut window = if restored != default_window {
+        open_main_window(restored.0 as usize, restored.1 as usize, Scale::X1)?
+    } else {
+        open_main_window(SCREEN_W, SCREEN_H, initial_scale)?
+    };
     let text_queue: Arc<Mutex<Vec<char>>> = Arc::new(Mutex::new(Vec::new()));
     window.set_input_callback(Box::new(TextInputQueue(Arc::clone(&text_queue))));
     app.text_callback_active = true;
@@ -369,15 +429,55 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     // Dedicated UI-owned shadow engine: live audio telemetry arrives wait-free
     // via triple buffer so `update_visuals_from`, `render_scene_into`, and
     // `theme.apply_frame` never hold `Mutex<Engine>`.
-    let (mut render_eng, mut telemetry_rx) = {
+    // `shadow_serial` is the edit serial of the module the shadow last copied;
+    // the shadow is re-synced only when the engine's module really changed.
+    let (mut render_eng, mut telemetry_rx, mut shadow_serial) = {
         let eng = app.lock();
-        (eng.make_render_shadow(), eng.take_telemetry_consumer())
+        let serial = eng.module.edit_serial();
+        (
+            eng.make_render_shadow(),
+            eng.take_telemetry_consumer(),
+            serial,
+        )
     };
     let mut prev_left_down = false;
     let mut prev_right_down = false;
     let mut midi_rescan_handled = false;
+    // Idle-frame bookkeeping: the last presented size, mouse position and
+    // whether the previous frame was animating (so the frame where playback
+    // stops still gets drawn).
+    let mut last_window_size = window.get_size();
+    let mut last_mouse = (-2, -2);
+    let mut animating_last = true;
 
     while !app.quit {
+        // Watch the audio stream: a lost device is rebuilt with backoff while
+        // playback continues on the silent clock.
+        let mut audio_changed = false;
+        app.autosave_tick();
+        if let Some(event) = app.audio.poll() {
+            audio_changed = true;
+            match event {
+                audio::AudioEvent::Lost(reason) => {
+                    eprintln!("loomtrak: audio stream error ({reason}); rebuilding the stream");
+                    app.set_status(format!(
+                        "Audio output lost ({reason}) - retrying; playback continues silently"
+                    ));
+                }
+                audio::AudioEvent::Recovered(label) => {
+                    app.set_status(format!("Audio output: {label}"));
+                }
+            }
+        }
+        if audio_changed
+            || app.audio_ok != app.audio.is_live()
+            || matches!(
+                app.dialog,
+                Some(Dialog::AudioMonitor | Dialog::AudioDevices(_))
+            )
+        {
+            app.sync_audio_state();
+        }
         // minifb has no vetoable close callback, so a window-close request
         // flips `is_open()` to false. When the song has unsaved edits, handle
         // the request as a modal prompt and recreate the window so the prompt
@@ -437,7 +537,10 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.update_playback_follow();
         app.poll_wav_export();
         let export_finished = was_exporting && app.wav_export.is_none();
-        let ui_mutated = had_drop
+        let io_changed = app.poll_background_io();
+        let ui_mutated = audio_changed
+            || io_changed
+            || had_drop
             || had_midi
             || had_text
             || !keys.is_empty()
@@ -530,13 +633,45 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         if ui_mutated {
             // Brief snapshot sync only on frames where UI input could have
             // altered `eng.module` or transport; released before rendering.
+            // Sample PCM is shared (`Pcm`), and the module itself is copied
+            // only when an edit actually happened since the last sync.
             let mut eng = app.lock();
             eng.publish_telemetry();
-            render_eng.module = eng.module.clone();
+            let serial = eng.module.edit_serial();
+            if serial != shadow_serial {
+                render_eng.module = eng.module.clone().into();
+                shadow_serial = serial;
+            }
         }
         if let Some(rx) = telemetry_rx.as_mut() {
             rx.set_vis_wanted(app.screen == Screen::Visualizer || app.deck_spectrum);
             rx.apply_to(&mut render_eng);
+        }
+        // Skip rendering, the theme remap and the window upload on frames
+        // where nothing on screen can change: an idle song, no previews and
+        // no input. `window.update()` still drains events and rate-limits at
+        // the display frame rate, so input is picked up immediately.
+        let mouse_moved = (mx, my) != last_mouse;
+        last_mouse = (mx, my);
+        let animating = app.wav_export.is_some()
+            || app.preview_active
+            || app.sample_preview_active
+            || app.pattern_preview_active
+            || app.fx_assist_preview_active
+            || app.fx_assist_preview_deadline.is_some()
+            || render_eng.is_animating()
+            || app
+                .status
+                .as_ref()
+                .is_some_and(|(_, t)| t.elapsed() < Duration::from_secs(4))
+            || (!app.reduced_motion && title_marquee_active(&render_eng.module));
+        let window_resized = (ww, wh) != last_window_size;
+        last_window_size = (ww, wh);
+        let redraw = ui_mutated || animating || animating_last || window_resized || mouse_moved;
+        animating_last = animating;
+        if !redraw {
+            window.update();
+            continue;
         }
         app.update_visuals_from(&render_eng);
         render::render_scene_into(&app, &render_eng, &mut frame, &mut spots_buf);
@@ -545,13 +680,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         std::mem::swap(&mut app.hotspots, &mut spots_buf);
 
         if app.integer_scale && ww >= SCREEN_W && wh >= SCREEN_H {
-            scale_frame_integer(
-                &frame.px,
-                &mut scaled_buf,
-                ww,
-                wh,
-                app.theme.bg_color(),
-            );
+            scale_frame_integer(&frame.px, &mut scaled_buf, ww, wh, app.theme.bg_color());
             window
                 .update_with_buffer(&scaled_buf, ww, wh)
                 .map_err(|e| format!("failed to present frame: {e}"))?;
@@ -561,7 +690,38 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 .map_err(|e| format!("failed to present frame: {e}"))?;
         }
     }
+    // A clean exit leaves no autosave behind.
+    app.autosave_finish();
+    // Remember window size, the last used folder and display preferences.
+    if !headless {
+        if let Some(path) = settings::Settings::default_path() {
+            let (ww, wh) = window.get_size();
+            settings::update(&path, |s| {
+                if ww > 0 && wh > 0 {
+                    s.window_size = Some((ww as u32, wh as u32));
+                }
+                s.last_folder = Some(app.last_dir.clone());
+                s.integer_scale = Some(app.integer_scale);
+                s.reduced_motion = Some(app.reduced_motion);
+            });
+        }
+    }
     Ok(())
+}
+
+/// Whether the top-bar song title is wide enough to scroll as a marquee.
+fn title_marquee_active(module: &Module) -> bool {
+    let name: String = if !module.name.is_empty() {
+        module.name.clone()
+    } else if let Some(path) = &module.path {
+        path.file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "untitled".into())
+    } else {
+        "untitled".into()
+    };
+    let width = name.chars().count() as i32 * 8 + if module.modified { 8 } else { 0 };
+    width > 200
 }
 
 /// Create the main window with LoomTrak's title, icon and frame rate. `width`

@@ -3,7 +3,9 @@
 use super::*;
 
 impl App {
-    pub(super) fn midi_note_on(&mut self, midi_note: u8) {
+    /// `received` is when the input thread delivered the note (for record
+    /// timing); `None` means it arrived just now.
+    pub(super) fn midi_note_on_at(&mut self, midi_note: u8, received: Option<Instant>) {
         let Some(xm_note) = midi_note_to_xm(midi_note) else {
             return;
         };
@@ -15,7 +17,7 @@ impl App {
         self.start_midi_preview(midi_note);
         if !was_down {
             if self.live_recording_active() {
-                self.record_live_note(xm_note, LiveNoteSource::Midi(midi_note));
+                self.record_live_note_at(xm_note, LiveNoteSource::Midi(midi_note), received);
             } else if self.screen == Screen::Pattern && self.edit_mode && self.cursor_pos == 0 {
                 if self.step_entry_allowed() {
                     self.write_note_at_cursor(xm_note);
@@ -26,7 +28,7 @@ impl App {
         }
     }
 
-    pub(super) fn midi_note_off(&mut self, midi_note: u8) {
+    pub(super) fn midi_note_off_at(&mut self, midi_note: u8, received: Option<Instant>) {
         self.midi_keys_down.retain(|&n| n != midi_note);
         if self.midi_sustain {
             if midi_note_to_xm(midi_note).is_some() && !self.midi_sustained.contains(&midi_note) {
@@ -35,7 +37,7 @@ impl App {
             return;
         }
         self.midi_sustained.retain(|&n| n != midi_note);
-        self.release_live_recorded(LiveNoteSource::Midi(midi_note));
+        self.release_live_recorded_at(LiveNoteSource::Midi(midi_note), received);
         if self.midi_active_note == Some(midi_note)
             || (self.midi_keys_down.is_empty() && self.midi_sustained.is_empty())
         {
@@ -43,16 +45,16 @@ impl App {
         }
     }
 
-    pub(super) fn midi_set_sustain(&mut self, on: bool) {
+    pub(super) fn midi_set_sustain_at(&mut self, on: bool, received: Option<Instant>) {
         if self.midi_sustain == on {
             return;
         }
         self.midi_sustain = on;
         if !on {
-            let released: Vec<u8> = self.midi_sustained.drain(..).collect();
+            let released: Vec<u8> = std::mem::take(&mut self.midi_sustained);
             for note in released {
                 if !self.midi_keys_down.contains(&note) {
-                    self.release_live_recorded(LiveNoteSource::Midi(note));
+                    self.release_live_recorded_at(LiveNoteSource::Midi(note), received);
                 }
             }
             if self
@@ -158,5 +160,4 @@ impl App {
         self.midi_preview_owned = false;
         true
     }
-
 }

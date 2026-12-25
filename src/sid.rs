@@ -362,10 +362,9 @@ impl SidVoice {
     pub fn set_adsr_override(&mut self, ad: Option<u8>, sr: Option<u8>) {
         self.ad_override = ad;
         self.sr_override = sr;
-        let target_ad =
-            ad.unwrap_or_else(|| ((self.patch.attack & 0x0F) << 4) | (self.patch.decay & 0x0F));
+        let target_ad = ad.unwrap_or(((self.patch.attack & 0x0F) << 4) | (self.patch.decay & 0x0F));
         let target_sr =
-            sr.unwrap_or_else(|| ((self.patch.sustain & 0x0F) << 4) | (self.patch.release & 0x0F));
+            sr.unwrap_or(((self.patch.sustain & 0x0F) << 4) | (self.patch.release & 0x0F));
         if target_ad != self.last_ad {
             self.chip.write_register(V1_ATTACK_DECAY, target_ad);
             self.last_ad = target_ad;
@@ -584,7 +583,7 @@ pub fn preview_sample(patch: &SidPatch, name: &str) -> Sample {
     normalize_peak(&mut data, 0.9);
     Sample {
         name: name.chars().take(22).collect(),
-        data,
+        data: data.into(),
         volume: 56,
         finetune: 0,
         panning: 128,
@@ -621,7 +620,7 @@ pub fn bake_multisamples(patch: &SidPatch, name: &str) -> (Vec<Sample>, [u8; 96]
         normalize_peak(&mut data, 0.88);
         samples.push(Sample {
             name: format!("{} Z{:02}", base, zone),
-            data,
+            data: data.into(),
             volume: 64,
             finetune: 0,
             panning: 128,
@@ -656,7 +655,7 @@ pub fn bake_mod_instrument(ins: &Instrument) -> Instrument {
         sample_map: [0; 96],
         samples: vec![Sample {
             name: "SID Bake".into(),
-            data,
+            data: data.into(),
             volume: 64,
             finetune: 0,
             panning: 128,
@@ -764,7 +763,7 @@ pub fn ensure_baked_sid_layers(ins: &mut Instrument) -> bool {
         let mut data = render_voice(&patch, 49, 8363, BAKE_TOTAL_MS, BAKE_GATE_MS);
         normalize_peak(&mut data, 0.88);
         let sample = &mut ins.samples[i];
-        sample.data = data;
+        sample.data = data.into();
         sample.name = "SID Bake".into();
         sample.volume = 64;
         sample.finetune = 0;
@@ -794,7 +793,7 @@ pub fn bake_mod_sid_layers(ins: &mut Instrument) -> bool {
         let mut data = render_voice(&patch, 49, 8363, BAKE_TOTAL_MS, BAKE_GATE_MS);
         normalize_peak(&mut data, 0.88);
         let sample = &mut ins.samples[i];
-        sample.data = data;
+        sample.data = data.into();
         sample.name = "SID Bake".into();
         sample.volume = 64;
         sample.finetune = 0;

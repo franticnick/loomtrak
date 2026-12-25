@@ -123,7 +123,11 @@ pub(in crate::ui::render) fn draw_close_confirm_modal(f: &mut Frame, spots: &mut
     spot(spots, x + 320, by, 136, 18, Action::CloseCancel);
 }
 
-pub(in crate::ui::render) fn draw_drop_import_modal(f: &mut Frame, count: usize, spots: &mut Vec<Hotspot>) {
+pub(in crate::ui::render) fn draw_drop_import_modal(
+    f: &mut Frame,
+    count: usize,
+    spots: &mut Vec<Hotspot>,
+) {
     let w = 480;
     let h = 128;
     let x = (SCREEN_W as i32 - w) / 2;
@@ -220,4 +224,3 @@ pub(in crate::ui::render) fn draw_prompt_modal(
     );
     spot(spots, x + w - 100, y + h - 25, 84, 16, Action::PromptCancel);
 }
-

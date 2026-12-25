@@ -768,7 +768,7 @@ pub fn decode_settings(name: &str) -> Option<(VoiceKnobs, u8)> {
 pub fn make_sample(voice: DrumVoice, knobs: &VoiceKnobs, grit: u8) -> Sample {
     Sample {
         name: encode_settings(knobs, grit),
-        data: render_voice(voice, knobs, grit),
+        data: render_voice(voice, knobs, grit).into(),
         volume: NORMAL_VOLUME,
         finetune: 0,
         panning: voice_pan(voice),

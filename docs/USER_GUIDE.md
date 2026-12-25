@@ -736,18 +736,26 @@ snapshot.
   past slot 28 is trimmed to the kept slots. All sounds are generated in code — no
   external audio assets. From a terminal, `loomtrak samplepack DIR` exports the
   same kit as mono WAV files plus a loadable `starter.xm`.
-- **Sound Lab (`Ctrl+Shift+D`, New layer, or double-click a generated/SID layer):** the
-  context-aware **layer/instrument designer** with 64 presets across four engines
-  (14 Synth, 14 Drum, 12 FX, 24 SID); the browser shows only the active tab's type.
-  It is also the editor opened by **New → Synth/Drum/FX/SID** and by
-  double-clicking a generated or SID layer in F3 `LAYERS`.
+- **Sound Lab (`Ctrl+Shift+D`, New layer, or double-click a generated/SID/Loom3 layer):**
+
+![Sound Lab with Loom3 rotary-knob faceplate and 6 presets](../assets/screenshots/soundlab.png)
+
+  the
+  context-aware **layer/instrument designer** with **70 presets across five engines**
+  (14 Synth, 14 Drum, 12 FX, 24 SID, 6 Loom3); the browser shows only the active tab's type.
+  All five engines share a retro pixel-art **rotary-knob faceplate**: drag any knob
+  vertically or scroll the mouse wheel over it (keyboard `Tab`, `Left`/`Right`, `-`/`+`
+  still work, `Shift` = 5×). **Loom3** updates the live preview sound smoothly while
+  you turn knobs.
+  It is also the editor opened by **New → Synth/Drum/FX/SID/LOOM3** and by
+  double-clicking a generated, SID or Loom3 layer in F3 `LAYERS`.
   It is no longer an ambiguous Add/Replace sample dialog:
   - **New instrument:** select an empty slot (or use **Add Instrument → New
     Instrument in Sound Lab**, sidebar `+` → `L`). Choose **SYNTH / DRUM / FX /
-    SID** tabs (each starts an `INIT` draft) or pick a preset, audition, then
+    SID / LOOM3** tabs (each starts an `INIT` draft) or pick a preset, audition, then
     `Enter` / **CREATE INSTRUMENT Ixx** writes a new instrument into the free
     slot and selects it.
-  - **Edit existing:** if the selected instrument is a live SID patch or the
+  - **Edit existing:** if the selected instrument is a live SID/Loom3 patch or the
     selected sample has a Sound Lab recipe, opening Sound Lab loads its exact
     parameters. Tweak and `Enter` / **APPLY TO Ixx/Sxx** updates it in place;
     `Shift+Enter` / **SAVE AS NEW** writes a free-slot copy; `Ctrl+Enter` /
@@ -771,6 +779,10 @@ snapshot.
     SID Organ, SID Flute, SID Bell, SID Chime, SID Pulse Bass, SID Growl, SID
     Sweep Pad, SID Stab, SID Ring Lead, SID Sync Lead, SID Hi-Hat, SID Noise
     Perc, SID Chip Drum
+  - *Loom3 (6):* Loom3 Classic, Loom3 Deep Sub, Loom3 Square, Loom3 Scream,
+    Loom3 Hard Acid, Loom3 Liquid (diode-ladder acid bass; supports `3xx` /
+    vol `F0..FF` slide, `C38..C40` / vol `48..50` accent, `Yxx` resonance and
+    `Zxx` cutoff automation)
 
   The left browser shows only presets matching the selected `SYNTH`, `DRUM`,
   `FX` or `SID` tab in a 20-row viewport matching the right panel height,
@@ -921,7 +933,11 @@ you can see them on first launch.
 
 ![GRID setup: target channels, instrument groups and default drum kits](../assets/screenshots/grid-setup.png)
 
-![GRID editor: colored instrument paint, NOTE/FX controls, steps and pages](../assets/screenshots/grid-editor.png)
+![GRID editor: colored instrument paint, NOTE/FX controls, PLAY page toggle, Loom3 ACC/SLD indicators](../assets/screenshots/grid-editor.png)
+
+![LOOM3 ACID horizontal 16-step sequencer with live rotary knobs, PLAY L3, and CUT/RES lock bars](../assets/screenshots/loom3-acid.png)
+
+![Pattern view with clickable L3 and GR GRID jump badges](../assets/screenshots/pattern-grid-badges.png)
 
 **GRID** is a non-destructive 16-step drum/trigger **view over channel lines**
 laid out like a tracker: instruments are columns left-to-right and time runs
@@ -972,6 +988,29 @@ non-destructive draft audio preview.
   independent — no shared-lane choke restriction). Kick is the leftmost column,
   Cymbal the rightmost. These five kits and their drum synthesis are adapted
   from **ShAIwhisperer's LoomTrak fork (MIT)**, with thanks.
+- **From a **LOOM3 ACID** starter card:** click **LOOM3 ACID** under **ACID
+  BASS SEQUENCER** to create a fresh **Loom3 Classic** instrument (`C-3`, C Minor)
+  and attach a 1-channel GRID that opens straight into the horizontal **16-step
+  `LOOM3 ACID` sequencer** (playback still runs top-to-bottom across the same 16
+  pattern rows). It includes 6 inline live rotary knobs (`CUTOFF`, `RESON.`,
+  `ENV MOD`, `DECAY`, `ACCENT`, `DRIVE` — smoothed live even across tied notes),
+  `NOTE` / `OCT` / `GATE` (`HIT`/`TIE`/`OFF`) / `ACC` / `SLD` / `CUT`-`RES`
+  (`Zxx`/`Yxx`) bar lanes, plus `RAND`, `MUT`, `< >` rotate, `-1`/`+1` semitone
+  and `-O`/`+O` octave transpose, `CLR`, and **`PLAY L3` / `STOP L3`** right
+  before `PLAY PAT` to loop just that page (vertical `GRID` views have **`PLAY`
+  / `STOP`** in the same spot). Click **`STEP`/`ACID`** in the header to toggle
+  between the horizontal and vertical views.
+- **Pattern view badges & standalone channels:** multi-column GRIDs add a
+  collapsible Pattern-view channel group, while single-channel GRIDs (such as
+  **LOOM3 ACID**) stay as plain standalone channels with no extra header lane.
+  **Every** GRID instrument displays clickable **`L3`** (orange) or **`GR`**
+  (cyan) badges on Pattern channel headers and group headers to jump directly
+  to `F4 GRID`.
+- **On vertical `GRID` Loom3 columns:** unaccented steps write volume `0x40`
+  (and velocity level `7` caps at `0x47`, safely below Loom3's `0x48` accent
+  threshold), **`Shift+A`** / **`Shift+S`** (or the `ACC` / `SLD` info-strip
+  pills) toggle accent and slide, and lit cells display crisp `A`/`S` badges
+  (or orange left / cyan bottom edge bars when an FX badge is present).
 - **Adding more GRID instruments:** press **`+ GRID`** in the editor header (or
   `Action::GridSetupOpen`) to reopen the setup chooser; **BACK TO GRID**/`Esc`
   closes it. Existing GRID instruments appear as clickable tabs at the top of
@@ -1369,6 +1408,26 @@ LoomTrak includes nine built-in palette presets:
     and **RESET COUNTERS** click or `R`;
   - `Esc`/`Enter`/CLOSE returns to the screen. `F1` or the dialog `?` opens
     contextual help.
+- **Master FX Rack (`FX` button on the sidebar `MSTR` bar):**
+
+![Master FX Rack: Drive/Crush, Ping-Pong Delay, Stereo Reverb and presets](../assets/screenshots/master-fx.png)
+
+  Opens a retro rotary-knob bus processor that runs right before the lookahead
+  limiter so live playback, previews, and offline WAV export sound identical
+  (bypassed by default so existing songs remain bit-exact; tails ring out
+  naturally on stop):
+  - **Drive / Crush (orange):** sample-rate hold (`1–16x`), bit depth (`4–16 b`),
+    asymmetric soft saturation (`0–100%`), and post-drive low-pass tone warmth.
+  - **Ping-Pong Delay (cyan):** tempo-synced (`1/16`, `1/8D`, `1/8`, `1/4`,
+    `3/8`, `1/2`) or free ms (`40–1500 ms`) with click-free smoothing,
+    cross-fed L→R→L bounces, tape HF damping, feedback (`0–92%`), and wet mix.
+  - **Stereo Reverb (magenta):** Freeverb-inspired 8-comb + 4-allpass stereo
+    topology with pre-delay (`0–80 ms`), room size, HF damping, and wet mix.
+  - **6 presets:** `OFF`, `TAPE WARM`, `DUB ECHO`, `DARK HALL`, `CRUNCH BUS`,
+    and `ACID SPACE`.
+  - Drag any knob vertically or scroll the mouse wheel (`Space` plays/pauses
+    while tweaking; `Esc` closes). Saved losslessly in `.loomtrak` (`MFX1`
+    chunk) with full undo/redo.
 - **Dual engine:** click the top-bar `XM-LIN` / `PT-AMI` badge, or use
   *Orders → Engine*.
   - **XM-LIN** (FastTracker II linear periods): even 64-unit-per-semitone

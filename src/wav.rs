@@ -109,7 +109,9 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
     let frame_bytes = bytes_per_sample * channels as usize;
     let _ = block_align;
     let body = &data[data_start..data_start + data_len];
-    let frames = body.len() / frame_bytes;
+    // Samples cannot hold more than MAX_SAMPLE_FRAMES; stop decoding there
+    // instead of building a buffer that is immediately thrown away.
+    let frames = (body.len() / frame_bytes).min(MAX_SAMPLE_FRAMES);
     let mut mono = Vec::with_capacity(frames);
     for f in 0..frames {
         let mut sum = 0.0f32;
@@ -138,7 +140,11 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
                         body[off + 2],
                         body[off + 3],
                     ]);
-                    if v.is_finite() { v } else { 0.0 }
+                    if v.is_finite() {
+                        v
+                    } else {
+                        0.0
+                    }
                 }
                 _ => unreachable!("validated above"),
             };
@@ -159,22 +165,35 @@ pub fn load_wav_file(path: &Path) -> Result<WavData> {
     parse_wav(&data)
 }
 
-/// Convert WAV data into a tracker sample (no loop, 16-bit storage preferred).
+/// Convert WAV data into a tracker sample that keeps its original pitch
+/// (no loop, 16-bit storage preferred).
 pub fn wav_to_sample(wav: &WavData, name: &str) -> Sample {
-    sample_from_f32(&wav.samples, name)
+    sample_from_f32_rate(&wav.samples, name, Some(wav.sample_rate))
 }
 
 /// Convert mono normalized samples into a tracker sample, truncating to the
 /// tracker's maximum sample length.
 pub fn sample_from_f32(samples: &[f32], name: &str) -> Sample {
+    sample_from_f32_rate(samples, name, None)
+}
+
+/// Like [`sample_from_f32`], with the source `sample_rate`. XM plays C-4 at
+/// 8363 Hz, so audio recorded at another rate gets a relative note and
+/// finetune that make it play at its original speed and pitch (as FT2 does on
+/// WAV import); `None` assumes native rate.
+pub fn sample_from_f32_rate(samples: &[f32], name: &str, sample_rate: Option<u32>) -> Sample {
     let len = samples.len().min(MAX_SAMPLE_FRAMES);
+    let (rel_note, finetune) = match sample_rate {
+        Some(hz) => crate::model::rate_to_relnote(hz),
+        None => (0, 0),
+    };
     Sample {
         name: name.chars().take(22).collect(),
-        data: samples[..len].to_vec(),
+        data: samples[..len].to_vec().into(),
         volume: 64,
-        finetune: 0,
+        finetune,
         panning: 128,
-        rel_note: 0,
+        rel_note,
         loop_start: 0,
         loop_length: 0,
         loop_type: crate::model::LoopType::None,
@@ -217,7 +236,8 @@ fn pcm16_bytes(samples: &[f32], out: &mut Vec<u8>) {
 
 /// Encode interleaved stereo f32 samples as 16-bit PCM WAV bytes.
 pub fn encode_wav(sample_rate: u32, interleaved_stereo: &[f32]) -> Vec<u8> {
-    let data_len = (interleaved_stereo.len().saturating_mul(2)).min((u32::MAX - 36) as usize) as u32;
+    let data_len =
+        (interleaved_stereo.len().saturating_mul(2)).min((u32::MAX - 36) as usize) as u32;
     let mut out = wav_header(sample_rate, data_len);
     out.reserve(data_len as usize);
     let mut scratch = Vec::new();
@@ -276,11 +296,7 @@ impl WavStreamWriter {
 
 pub fn write_wav(path: &Path, sample_rate: u32, interleaved_stereo: &[f32]) -> Result<()> {
     let bytes = encode_wav(sample_rate, interleaved_stereo);
-    let file = File::create(path)?;
-    let mut w = BufWriter::new(file);
-    w.write_all(&bytes)?;
-    w.flush()?;
-    Ok(())
+    Ok(crate::write_file_atomic(path, &bytes)?)
 }
 
 /// Write a mono 16-bit PCM WAV. Used for exporting Starter Kit samples, which
@@ -295,11 +311,7 @@ pub fn write_wav_mono(path: &Path, sample_rate: u32, samples: &[f32]) -> Result<
     let mut pcm = Vec::new();
     pcm16_bytes(samples, &mut pcm);
     bytes.extend_from_slice(&pcm);
-    let file = File::create(path)?;
-    let mut w = BufWriter::new(file);
-    w.write_all(&bytes)?;
-    w.flush()?;
-    Ok(())
+    Ok(crate::write_file_atomic(path, &bytes)?)
 }
 
 #[cfg(test)]
@@ -324,6 +336,26 @@ mod tests {
         assert_eq!(bytes, encode_wav(44100, &samples));
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn imported_audio_is_pitch_compensated_for_its_sample_rate() {
+        // A C-4 must replay a recording at the speed it was captured at,
+        // whatever its sample rate, instead of the 8363 Hz module rate.
+        for hz in [8000u32, 11025, 22050, 32000, 44100, 48000, 96000] {
+            let smp = sample_from_f32_rate(&[0.0, 0.5, -0.5], "rate", Some(hz));
+            let semis = f64::from(smp.rel_note) + f64::from(smp.finetune) / 128.0;
+            let played = 8363.0 * 2f64.powf(semis / 12.0);
+            assert!(
+                (played / f64::from(hz) - 1.0).abs() < 0.004,
+                "{hz} Hz plays at {played} Hz"
+            );
+        }
+        let base = sample_from_f32_rate(&[0.0], "x", Some(8363));
+        assert_eq!((base.rel_note, base.finetune), (0, 0));
+        // Buffers with no known rate (synthesized) stay at the base rate.
+        let plain = sample_from_f32_rate(&[0.0], "x", None);
+        assert_eq!((plain.rel_note, plain.finetune), (0, 0));
     }
 
     #[test]

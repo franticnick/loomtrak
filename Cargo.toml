@@ -1,6 +1,6 @@
 [package]
 name = "loomtrak"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 rust-version = "1.85"
 authors = ["LoomTrak contributors"]
@@ -77,3 +77,16 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[lints.clippy]
+# Style lints whose fixes would churn large parts of the existing UI/engine
+# code without changing behaviour. Kept off for CI `clippy -D warnings`.
+too_many_arguments = "allow"
+manual_clamp = "allow"
+needless_range_loop = "allow"
+field_reassign_with_default = "allow"
+if_same_then_else = "allow"
+type_complexity = "allow"
+manual_unwrap_or_default = "allow"
+manual_memcpy = "allow"
+redundant_locals = "allow"
