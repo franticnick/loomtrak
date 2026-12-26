@@ -20,8 +20,8 @@ use loomtrak::ui::layout::{
     FILE_SCROLL_Y, LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y,
     LANE_PICKER_VISIBLE, ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE,
     PATTERN_ROWS_SCROLL_H, PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X,
-    PAT_CH_TRACK_W, PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_ROW_H, PAT_SCROLL_Y,
-    PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
+    PAT_CH_TRACK_W, PAT_CH_TRACK_X, PAT_GROUP_H, PAT_GROUP_Y, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y,
+    PAT_ROW_H, PAT_SCROLL_Y, PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
     SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE,
     SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H,
     SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y, SOUND_LAB_SCROLL_H,
@@ -303,6 +303,90 @@ fn space_plays_like_f5_and_ctrl_space_toggles_edit_mode() {
         let eng = app.lock();
         assert!(eng.playing);
         assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+    }
+    app.execute_action(Action::Stop);
+}
+
+#[test]
+fn shift_space_restarts_pattern_selection_loop_and_grid_from_start() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+
+    // Start the song, move away from the start and pause mid-song.
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let mut eng = app.lock();
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        eng.row = 12;
+        eng.paused = true;
+    }
+    // Shift+Space restarts the *current pattern* from row 0 (Pattern mode,
+    // not paused, not EDIT).
+    app.handle_keys(&[Key::Space], true, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.row, 0);
+        assert_eq!(eng.pattern_index, app.current_pattern_index(&eng.module));
+    }
+    assert!(!app.edit_mode, "Shift+Space must not toggle EDIT");
+    // Restarting while already playing mid-pattern also returns to row 0.
+    app.lock().row = 7;
+    app.handle_keys(&[Key::Space], true, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.row, 0);
+    }
+    app.execute_action(Action::Stop);
+
+    // With Loop? armed, Shift+Space restarts the selection loop at its first row.
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 4,
+        anchor_ch: 1,
+        row: 6,
+        ch: 2,
+    });
+    app.pattern_sel_loop = true;
+    app.handle_keys(&[Key::Space], true, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Pattern);
+        assert_eq!(eng.row, 4);
+        assert_eq!(eng.preview_channels, Some((1, 3)));
+        assert_eq!(eng.loop_rows, Some((4, 7)));
+    }
+    app.lock().row = 6;
+    app.handle_keys(&[Key::Space], true, false);
+    assert_eq!(app.lock().row, 4);
+    app.execute_action(Action::Stop);
+    app.pattern_sel = None;
+    app.pattern_sel_loop = false;
+
+    // On GRID, Shift+Space restarts the current page preview from step 0.
+    app.execute_action(Action::Tab(Screen::Grid));
+    app.create_grid_from_kit(0);
+    app.grid_page = 0;
+    app.handle_keys(&[Key::Space], true, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.row, 0);
+    }
+    {
+        let mut eng = app.lock();
+        eng.row = 5;
+        eng.paused = true;
+    }
+    app.handle_keys(&[Key::Space], true, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert!(eng.preview_grid_only);
+        assert_eq!(eng.row, 0);
     }
     app.execute_action(Action::Stop);
 }
@@ -9333,18 +9417,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xf2b412a573335705),
+        ("pattern", 0xd7db65f1fd3528f0),
         ("instrument", 0xc9e40c9eee8add5a),
         ("sample", 0x339237d3b7101616),
         ("orders", 0x0e327df611ff235b),
         ("arranger", 0x702034cd4bccf35a),
         ("jam", 0x7e5b9e1378f8d018),
-        ("help", 0xc2b8c37b4684d1f6),
+        ("help", 0x16675658d5201daa),
         ("tutorial", 0x6d03b1030d865672),
         ("visualizer", 0x9fd2d5738bc57085),
-        ("dialog_song_info", 0xe61a2cab6b29374a),
-        ("dialog_import_notes", 0x8ad8a28b7d776b74),
-        ("context_help_pattern", 0x62c4e5ed2664f3c7),
+        ("dialog_song_info", 0xe289e1dc51664a23),
+        ("dialog_import_notes", 0x94ed1f41091e1963),
+        ("context_help_pattern", 0x199e77577fb50427),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -10247,12 +10331,14 @@ fn channel_groups_create_select_collapse_rename_remove_and_undo() {
     {
         let eng = app.lock();
         let lanes = eng.module.pattern_lanes();
+        // Expanded groups own no lane column: the members sit next to each
+        // other and the group name spans them in the banner above.
         assert_eq!(lanes[0], PatternLane::Channel(0));
-        assert_eq!(lanes[1], PatternLane::Group(0));
-        assert_eq!(lanes[2], PatternLane::Channel(1));
-        assert_eq!(lanes[3], PatternLane::Channel(2));
-        assert_eq!(lanes[4], PatternLane::Channel(3));
-        assert_eq!(lanes[5], PatternLane::Channel(4));
+        assert_eq!(lanes[1], PatternLane::Channel(1));
+        assert_eq!(lanes[2], PatternLane::Channel(2));
+        assert_eq!(lanes[3], PatternLane::Channel(3));
+        assert_eq!(lanes[4], PatternLane::Channel(4));
+        assert!(!lanes.contains(&PatternLane::Group(0)));
     }
     // Header exposes a select hotspot and an arrow toggle hotspot.
     let (_, spots) = {
@@ -10360,12 +10446,12 @@ fn channel_groups_create_select_collapse_rename_remove_and_undo() {
 }
 
 #[test]
-fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
+fn channel_groups_mark_expanded_members_and_show_banner_meter() {
     let mut m = Module::new(8);
     m.patterns[0] = Pattern::new(8, 8);
     m.channel_groups = vec![ChannelGroup {
         name: "DRUMS".into(),
-        start: 0,
+        start: 1,
         count: 2,
         collapsed: false,
     }];
@@ -10378,9 +10464,9 @@ fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
 
     // Stopped: expanded members have tinted channel headers and accent rails
     // bracketing the group, while ungrouped headers and inner gaps do not.
-    let stopped = {
+    let (stopped, stopped_spots) = {
         let eng = app.lock();
-        render::render(&app, &eng).0
+        render::render(&app, &eng)
     };
     let header_y = PAT_HEADER_Y + 2;
     let member_header = px(&stopped, slot_x(1) + 78, header_y);
@@ -10396,22 +10482,51 @@ fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
         left_rail, inner_gap,
         "group boundary rail should differ from an internal member gap"
     );
+    // The expanded group exposes its select/fold hotspots on the spanning
+    // banner (there is no group lane of its own) and owns no lane.
+    assert!(stopped_spots
+        .iter()
+        .any(|h| h.action == Action::GroupSelect(0)));
+    assert!(stopped_spots
+        .iter()
+        .any(|h| h.action == Action::GroupToggle(0)));
+    {
+        let eng = app.lock();
+        let lanes = eng.module.pattern_lanes();
+        assert!(!lanes.contains(&PatternLane::Group(0)));
+        assert_eq!(lanes[1], PatternLane::Channel(1));
+        assert_eq!(lanes[2], PatternLane::Channel(2));
+    }
+    let band_member = px(
+        &stopped,
+        slot_x(1) + 30,
+        loomtrak::ui::layout::PAT_GROUP_Y + 5,
+    );
+    let band_ungrouped = px(
+        &stopped,
+        slot_x(0) + 30,
+        loomtrak::ui::layout::PAT_GROUP_Y + 5,
+    );
+    assert_ne!(
+        band_member, band_ungrouped,
+        "group banner should span the member channels"
+    );
 
-    // Playing: aggregate group level lights the LED ladder in the group lane.
+    // Playing: aggregate group level lights the 5-segment meter in the banner.
     {
         let mut eng = app.lock();
         eng.playing = true;
-        eng.vu_l[0] = 0.90;
-        eng.vu_r[0] = 0.50;
+        eng.vu_l[1] = 0.90;
+        eng.vu_r[1] = 0.50;
     }
     let playing = {
         let eng = app.lock();
         render::render(&app, &eng).0
     };
-    let count_color = |frame: &loomtrak::ui::fb::Frame, x0: i32, want: u32| -> usize {
+    let count_color = |frame: &loomtrak::ui::fb::Frame, want: u32| -> usize {
         let mut n = 0;
-        for y in PAT_ROWS_Y..PAT_ROWS_Y + PAT_VISIBLE_ROWS as i32 * 10 {
-            for x in x0..x0 + PAT_CELL_W - 2 {
+        for y in PAT_GROUP_Y..PAT_GROUP_Y + PAT_GROUP_H {
+            for x in slot_x(1)..slot_x(2) + PAT_CELL_W - 2 {
                 if px(frame, x, y) == want {
                     n += 1;
                 }
@@ -10419,18 +10534,17 @@ fn channel_groups_mark_expanded_members_and_animate_in_group_lane() {
         }
         n
     };
-    let gx = slot_x(0);
-    assert_eq!(count_color(&stopped, gx, LGREEN), 0);
+    assert_eq!(count_color(&stopped, LGREEN), 0);
     assert!(
-        count_color(&playing, gx, LGREEN) > 0,
+        count_color(&playing, LGREEN) > 0,
         "meter should light green"
     );
     assert!(
-        count_color(&playing, gx, YELLOW) > 0,
+        count_color(&playing, YELLOW) > 0,
         "meter should reach yellow"
     );
     assert!(
-        count_color(&playing, gx, LRED) > 0,
+        count_color(&playing, LRED) > 0,
         "meter should reach red at 90%"
     );
 }
@@ -12023,14 +12137,15 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
     {
         let eng = app.lock();
         let lanes = eng.module.pattern_lanes();
+        // Expanded groups own no lane: keep the first member column visible.
+        assert!(!lanes.contains(&PatternLane::Group(gi)));
         let h = lanes
             .iter()
-            .position(|l| *l == PatternLane::Group(gi))
-            .unwrap();
-        assert_eq!(lanes[h + 1], PatternLane::Channel(8));
+            .position(|l| matches!(l, PatternLane::Channel(c) if *c == 8))
+            .expect("first BOOM member lane");
         assert!(
-            h >= app.scroll_channel && h + 1 < app.scroll_channel + PAT_VISIBLE_CHANNELS,
-            "expanded header and first member column should both be visible (h={h}, scroll={}, lanes={})",
+            h >= app.scroll_channel && h < app.scroll_channel + PAT_VISIBLE_CHANNELS,
+            "first member column should be visible (h={h}, scroll={}, lanes={})",
             app.scroll_channel,
             lanes.len()
         );
@@ -12050,9 +12165,9 @@ fn grid_default_kit_order_separate_channels_and_new_pattern() {
         let lanes = eng.module.pattern_lanes();
         let h = lanes
             .iter()
-            .position(|l| *l == PatternLane::Group(gi))
-            .unwrap();
-        assert!(h >= app.scroll_channel && h + 1 < app.scroll_channel + PAT_VISIBLE_CHANNELS);
+            .position(|l| matches!(l, PatternLane::Channel(c) if *c == 8))
+            .expect("first BOOM member lane");
+        assert!(h >= app.scroll_channel && h < app.scroll_channel + PAT_VISIBLE_CHANNELS);
         let visible = eng
             .module
             .visible_channels_in_lane_window(app.scroll_channel, PAT_VISIBLE_CHANNELS);
@@ -14946,4 +15061,319 @@ fn ai_assist_supports_arrow_keys_home_end_delete_and_history() {
     assert_eq!(app.ai_state.prompt, "second prompt");
     app.handle_keys(&[Key::Down], false, false);
     assert_eq!(app.ai_state.prompt, "");
+}
+
+#[test]
+fn pattern_selection_frame_transpose_buttons_follow_scale_lock() {
+    let mut m = Module::new(4);
+    m.channels = 4;
+    {
+        let pat = &mut m.patterns[0];
+        for (row, note) in [(2usize, 49u8), (3, 51)] {
+            pat.set(
+                row,
+                0,
+                4,
+                Cell {
+                    note,
+                    instrument: 1,
+                    ..Cell::default()
+                },
+            );
+        }
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    let minor = JAM_SCALES.iter().position(|s| s.0 == "MINOR").unwrap();
+    app.lock().module.set_song_scale(0, minor, true);
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 2,
+        anchor_ch: 0,
+        row: 3,
+        ch: 0,
+    });
+    app.cursor_row = 0;
+    app.cursor_channel = 0;
+
+    let (frame, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let geo = {
+        let eng = app.lock();
+        app.pattern_selection_frame(&eng.module)
+            .expect("selection frame")
+    };
+    // A single-channel selection (82 px) still fits the whole button bar.
+    assert!(geo.transpose_up.0 + geo.transpose_up.2 <= geo.x + geo.w);
+    assert_eq!(geo.transpose_down.2, 12);
+    assert_eq!(geo.transpose_up.2, 12);
+    assert!(geo.transpose_down.0 > geo.toggle.0 + geo.toggle.2);
+    let spot_rect = |action: Action| {
+        spots
+            .iter()
+            .find(|h| h.action == action)
+            .map(|h| (h.x, h.y, h.w, h.h))
+    };
+    assert_eq!(spot_rect(Action::ToggleSelectionLoop), Some(geo.toggle));
+    assert_eq!(
+        spot_rect(Action::SelectionTranspose(1)),
+        Some(geo.transpose_up)
+    );
+    assert_eq!(
+        spot_rect(Action::SelectionTranspose(-1)),
+        Some(geo.transpose_down)
+    );
+    let px = |f: &loomtrak::ui::fb::Frame, x: i32, y: i32| -> u32 {
+        f.px[(y as usize) * SCREEN_W + x as usize]
+    };
+    let (ux, uy, uw, uh) = geo.transpose_up;
+    assert_eq!(
+        px(&frame, ux + uw / 2, uy + uh / 2),
+        WHITE,
+        "up arrow triangle should be drawn inside the button"
+    );
+    app.hotspots = spots;
+
+    let note_at = |app: &App, row: usize| app.lock().module.patterns[0].get(row, 0, 4).note;
+
+    // Scale LOCK on: C-4 -> D-4 (+2 semitones), D-4 -> Eb-4 (+1 semitone).
+    assert!(click_spot(&mut app, Action::SelectionTranspose(1)));
+    assert_eq!(note_at(&app, 2), 51);
+    assert_eq!(note_at(&app, 3), 52);
+    assert_eq!(app.pattern_sel.unwrap().bounds(), (2, 3, 0, 0));
+    assert_eq!(app.cursor_row, 0);
+    assert!(
+        !app.lock().playing,
+        "transpose button must not audition a cell"
+    );
+    assert!(app.status_message().unwrap_or("").contains("scale step(s)"));
+
+    // The drawn geometry itself is hit-tested before the pattern cell below:
+    // clicking ▼ twice steps D-4 / Eb-4 back down to Bb-3 / C-4.
+    for _ in 0..2 {
+        let (dx, dy, dw, dh) = geo.transpose_down;
+        let (cx, cy) = (dx + dw / 2, dy + dh / 2);
+        app.handle_mouse(cx, cy, true, false, None);
+        app.handle_mouse(cx, cy, false, false, None);
+    }
+    assert_eq!(note_at(&app, 2), 47);
+    assert_eq!(note_at(&app, 3), 49);
+    assert!(app.pattern_sel.is_some());
+    assert_eq!(app.cursor_row, 0);
+    assert_eq!(app.cursor_channel, 0);
+
+    // Scale LOCK off: the same buttons transpose chromatically.
+    app.lock().module.scale_lock = false;
+    assert!(click_spot(&mut app, Action::SelectionTranspose(1)));
+    assert_eq!(note_at(&app, 2), 48);
+    assert_eq!(note_at(&app, 3), 50);
+    assert!(app.status_message().unwrap_or("").contains("semitone(s)"));
+
+    // The keyboard shortcut (Ctrl+Shift+Up) follows the same locked-scale rule.
+    app.lock().module.scale_lock = true;
+    app.lock().module.patterns[0].set(
+        2,
+        0,
+        4,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    app.lock().module.patterns[0].set(
+        3,
+        0,
+        4,
+        Cell {
+            note: 51,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    app.handle_keys(&[Key::Up], true, true);
+    assert_eq!(note_at(&app, 2), 51);
+    assert_eq!(note_at(&app, 3), 52);
+}
+
+#[test]
+fn pattern_channel_header_shows_solo_badge_like_mute() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Pattern;
+    app.cursor_channel = 0;
+    let header_x = |ch: usize| PAT_GUTTER + ch as i32 * PAT_CELL_W;
+    // The non-compact badge ("SOLO" / "MUTE") starts at header x + 44.
+    let badge_area_has = |frame: &loomtrak::ui::fb::Frame, ch: usize, want: u32| -> bool {
+        let x0 = header_x(ch) + 44;
+        let y0 = PAT_HEADER_Y + 1;
+        (y0..y0 + 9)
+            .any(|y| (x0..x0 + 32).any(|x| frame.px[(y as usize) * SCREEN_W + x as usize] == want))
+    };
+    let render_frame = |app: &App| {
+        let eng = app.lock();
+        render::render(app, &eng).0
+    };
+
+    // Idle header shows the VU meter, not a status badge.
+    let frame = render_frame(&app);
+    assert!(!badge_area_has(&frame, 1, YELLOW));
+    assert!(!badge_area_has(&frame, 1, loomtrak::ui::fb::RED));
+
+    // Soloed CH02 shows the yellow SOLO badge in place of its VU meter.
+    app.lock().solo[1] = true;
+    let frame = render_frame(&app);
+    assert!(
+        badge_area_has(&frame, 1, YELLOW),
+        "soloed channel header should show the SOLO badge"
+    );
+    assert!(!badge_area_has(&frame, 2, YELLOW));
+
+    // Explicit mute still renders MUTE (red) and takes precedence over solo.
+    app.lock().mute[1] = true;
+    let frame = render_frame(&app);
+    assert!(!badge_area_has(&frame, 1, YELLOW));
+    assert!(
+        badge_area_has(&frame, 1, loomtrak::ui::fb::RED),
+        "muted channel header should show red MUTE"
+    );
+}
+
+#[test]
+fn pattern_group_member_channels_get_accent_tinted_background() {
+    let mut m = Module::new(8);
+    m.channel_groups = vec![ChannelGroup {
+        name: "RIFF+STA".into(),
+        start: 0,
+        count: 2,
+        collapsed: false,
+    }];
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.cursor_row = 0;
+    let lanes = app.lock().module.pattern_lanes();
+    let slot_of = |ch: usize| {
+        lanes
+            .iter()
+            .position(|lane| matches!(lane, PatternLane::Channel(c) if *c == ch))
+            .expect("channel lane")
+    };
+    let (frame, _) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    // Row 1 is a plain (non-beat, non-cursor) black row; its top pixel is
+    // lane background with no glyph. The group starts at channel 0 (accent 0).
+    let bg_px = |ch: usize| {
+        let x = PAT_GUTTER + slot_of(ch) as i32 * PAT_CELL_W + 1;
+        let y = PAT_ROWS_Y + PAT_ROW_H;
+        frame.px[(y as usize) * SCREEN_W + x as usize]
+    };
+    // Grouped CH01 (even lane) carries a clearly present cyan-tinted background.
+    let grouped = bg_px(0);
+    assert_ne!(
+        grouped, 0,
+        "grouped member lane should be tinted, not black"
+    );
+    let (r, g, b) = (
+        (grouped >> 16) & 0xFF,
+        (grouped >> 8) & 0xFF,
+        grouped & 0xFF,
+    );
+    assert!(
+        g >= 30 && b >= 30 && g + b > 2 * r,
+        "grouped lane should carry the group's cyan accent tint: {grouped:#08x}"
+    );
+    // The adjacent grouped lane (odd parity) is tinted too and still differs
+    // slightly thanks to the alternating lane shade.
+    let grouped_odd = bg_px(1);
+    assert_ne!(grouped_odd, 0);
+    assert_ne!(grouped_odd, grouped);
+    let (_, g2, b2) = (
+        (grouped_odd >> 16) & 0xFF,
+        (grouped_odd >> 8) & 0xFF,
+        grouped_odd & 0xFF,
+    );
+    assert!(
+        g2 >= 25 && b2 >= 25,
+        "odd grouped lane tint: {grouped_odd:#08x}"
+    );
+    // Channel 3 (even lane index) is outside the group: plain black background.
+    assert_eq!(bg_px(2), 0);
+}
+
+#[test]
+fn pattern_selection_frame_shift_transpose_moves_whole_octave() {
+    let mut m = Module::new(4);
+    m.channels = 4;
+    {
+        let pat = &mut m.patterns[0];
+        for (row, note) in [(2usize, 49u8), (3, 51), (4, 50)] {
+            pat.set(
+                row,
+                0,
+                4,
+                Cell {
+                    note,
+                    instrument: 1,
+                    ..Cell::default()
+                },
+            );
+        }
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 2,
+        anchor_ch: 0,
+        row: 4,
+        ch: 0,
+    });
+    let geo = {
+        let eng = app.lock();
+        app.pattern_selection_frame(&eng.module)
+            .expect("selection frame")
+    };
+    let note_at = |app: &App, row: usize| app.lock().module.patterns[0].get(row, 0, 4).note;
+    let shift_click = |app: &mut App, rect: (i32, i32, i32, i32)| {
+        let (x, y, w, h) = rect;
+        let (cx, cy) = (x + w / 2, y + h / 2);
+        app.handle_mouse(cx, cy, true, true, None);
+        app.handle_mouse(cx, cy, false, true, None);
+    };
+
+    // LOCK off: Shift+click on ▲/▼ transposes by ±12 semitones.
+    shift_click(&mut app, geo.transpose_up);
+    assert_eq!(note_at(&app, 2), 61);
+    assert_eq!(note_at(&app, 3), 63);
+    assert_eq!(note_at(&app, 4), 62);
+    assert!(app.status_message().unwrap_or("").contains("+1 octave(s)"));
+    shift_click(&mut app, geo.transpose_down);
+    assert_eq!(note_at(&app, 2), 49);
+    assert_eq!(note_at(&app, 3), 51);
+    assert_eq!(note_at(&app, 4), 50);
+
+    // LOCK on (C minor): in-scale notes move a clean octave; the out-of-scale
+    // C#-4 (50) is snapped into the scale at C-5 (61).
+    let minor = JAM_SCALES.iter().position(|s| s.0 == "MINOR").unwrap();
+    app.lock().module.set_song_scale(0, minor, true);
+    shift_click(&mut app, geo.transpose_up);
+    assert_eq!(note_at(&app, 2), 61);
+    assert_eq!(note_at(&app, 3), 63);
+    assert_eq!(note_at(&app, 4), 61);
+    let mask = app.lock().module.scale_mask();
+    for row in 2..=4 {
+        assert!(
+            note_in_scale_mask(note_at(&app, row), 0, mask),
+            "row {row} note {} should stay in scale",
+            note_at(&app, row)
+        );
+    }
+    shift_click(&mut app, geo.transpose_down);
+    assert_eq!(note_at(&app, 2), 49);
+    assert_eq!(note_at(&app, 3), 51);
+    // C#-4 snapped to C-5 on the way up, so coming back down lands on C-4.
+    assert_eq!(note_at(&app, 4), 49);
+    assert_eq!(app.pattern_sel.unwrap().bounds(), (2, 4, 0, 0));
+    assert!(!app.lock().playing);
 }

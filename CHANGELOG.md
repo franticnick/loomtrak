@@ -4,6 +4,21 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.0.8 (2026-12-26)
+
+Security hardening for AI credentials, scale-aware transpose in the Pattern
+block frame and MCP, channel-group banners that no longer cost a lane column,
+and AppImageHub compliance.
+
+- **AI key & bridge-token hardening (`src/ai_assist.rs`, `src/project.rs`, `src/mcp_bridge.rs`):** the API key is passed to `curl` over stdin (`-K -`) instead of argv; remote endpoints require `https://` when a key is set; `ai_config` and `live-mcp.json` are created owner-only (`0600`) from the first byte via `write_file_atomic_private`; request bodies use private `O_EXCL` temp files; embedded newlines are rejected; `AiConfig` Debug redacts the key; `is_local_url` parses the authority instead of prefix-matching.
+- **AppImageHub fixes:** the X11 window now sets `WM_CLASS` (`loomtrak` / `LoomTrak`) and both desktop files add `StartupWMClass=LoomTrak`; the AppImage asset is named `LoomTrak-<version>-x86_64.AppImage` (no `Linux` in the name).
+- **Selection-frame transpose buttons:** Pattern block frames show **▼ / ▲** buttons beside `Loop?` — one scale step while `LOCK` is on (else ±1 semitone), **Shift+click** for a full octave (scale-snapped when locked), with undo, status wording and hover hints. `Ctrl+Shift+Up/Down` follows the same scale-lock rules.
+- **MCP transpose parity:** `transform_pattern` transpose follows the song scale `LOCK` by default via the shared scale-step helper, `snap_to_scale` overrides, a new `channels` array expresses block ranges, hidden SID automation is cleared and out-of-range notes are skipped.
+- **Pattern visuals:** soloed channel headers show a yellow **`SOLO`** badge like the red `MUTE` badge; grouped member lanes get a stronger accent tint (16%). Expanded channel groups **no longer occupy a lane column** — a spanning group banner above the member channels shows the name, fold arrow, GRID badge and a 5-segment aggregate meter (visible rows: 34; collapsed groups keep their header lane and vertical meter).
+- **Transport:** `Shift+Space` restarts the current pattern from row 0 (or the armed selection loop / GRID page preview from its start).
+- **Docs, help and hints:** README, USER_GUIDE, REFERENCE, index, HELP_AND_TUTORIAL, F1 context help, the MANUAL overlay, tutorial and `--help` updated; golden hashes refreshed for the updated Pattern and help screens.
+- **Tests:** **409 passing (242 library + 167 UI)**.
+
 ## v1.0.7 (2026-12-26)
 
 New **Firebreather** demo song (Prodigy-style big beat / acid) and a third

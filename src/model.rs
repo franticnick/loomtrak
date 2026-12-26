@@ -295,6 +295,35 @@ pub fn note_in_scale_mask(note: u8, root: u8, mask: u16) -> bool {
     (m & (1u16 << rel)) != 0
 }
 
+/// Move an XM note byte (1..=96) by `steps` scale degrees in the direction of
+/// the sign: positive steps up to the next scale note, negative down to the
+/// previous one. A note already outside the scale snaps to the first scale note
+/// in that direction. Returns `None` when the move would leave 1..=96.
+pub fn transpose_note_in_scale_mask(note: u8, steps: i32, root: u8, mask: u16) -> Option<u8> {
+    if !(1..=96).contains(&note) {
+        return None;
+    }
+    if steps == 0 {
+        return Some(note);
+    }
+    let dir = steps.signum();
+    let mut cur = note as i32;
+    for _ in 0..steps.abs() {
+        let mut next = cur + dir;
+        loop {
+            if !(1..=96).contains(&next) {
+                return None;
+            }
+            if note_in_scale_mask(next as u8, root, mask) {
+                break;
+            }
+            next += dir;
+        }
+        cur = next;
+    }
+    Some(cur as u8)
+}
+
 /// Snap an XM note byte (1..=96) to the nearest note of a built-in scale rooted at
 /// `root` (0 = C). Ties prefer the lower note; out-of-range notes are skipped.
 pub fn snap_note_to_scale(note: u8, root: u8, scale_idx: usize) -> u8 {
@@ -1162,8 +1191,9 @@ pub struct ChannelGroup {
     pub collapsed: bool,
 }
 
-/// One lane in the Pattern editor layout: either a group header or a real
-/// channel cell column.
+/// One lane in the Pattern editor layout: a real channel cell column, or the
+/// placeholder column of a collapsed group header (expanded groups have no
+/// lane of their own; their name spans the member channels in the banner).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PatternLane {
     Group(usize),
@@ -2032,8 +2062,10 @@ impl Module {
         Some((smp, smp_idx, ins_idx))
     }
 
-    /// Pattern editor lanes: group headers plus member channels when expanded
-    /// (or only the header when collapsed), with ungrouped channels inline.
+    /// Pattern editor lanes: every visible channel inline, plus one placeholder
+    /// lane for a collapsed group (its fold header). An expanded group owns no
+    /// lane of its own: its member channels sit next to each other and its
+    /// name is drawn as a spanning banner above them.
     pub fn pattern_lanes(&self) -> Vec<PatternLane> {
         let total = self.channels.clamp(1, MAX_CHANNELS);
         let mut lanes = Vec::new();
@@ -2055,8 +2087,9 @@ impl Module {
                 lanes.push(PatternLane::Channel(ch));
                 ch += 1;
             }
-            lanes.push(PatternLane::Group(gi));
-            if !g.collapsed {
+            if g.collapsed {
+                lanes.push(PatternLane::Group(gi));
+            } else {
                 for c in ch..end {
                     lanes.push(PatternLane::Channel(c));
                 }
@@ -2890,5 +2923,23 @@ mod tests {
         p.resize_rows(32, 8);
         assert_eq!(p.get(10, 2, 8), c);
         assert_eq!(p.cells.len(), 32 * 8);
+    }
+
+    #[test]
+    fn transpose_note_in_scale_mask_steps_through_scale_degrees() {
+        let minor = mask_from_intervals(&[0, 2, 3, 5, 7, 8, 10]);
+        // C-4 (49) up one degree -> D-4 (51), up again -> Eb-4 (52).
+        assert_eq!(transpose_note_in_scale_mask(49, 1, 0, minor), Some(51));
+        assert_eq!(transpose_note_in_scale_mask(49, 2, 0, minor), Some(52));
+        // D-4 down one degree -> C-4, down again -> Bb-3 (47).
+        assert_eq!(transpose_note_in_scale_mask(51, -1, 0, minor), Some(49));
+        assert_eq!(transpose_note_in_scale_mask(51, -2, 0, minor), Some(47));
+        // An out-of-scale C#-4 (50) snaps to the first scale note in that direction.
+        assert_eq!(transpose_note_in_scale_mask(50, 1, 0, minor), Some(51));
+        assert_eq!(transpose_note_in_scale_mask(50, -1, 0, minor), Some(49));
+        // Leaving 1..=96 yields None instead of wrapping.
+        assert_eq!(transpose_note_in_scale_mask(1, -1, 0, minor), None);
+        assert_eq!(transpose_note_in_scale_mask(96, 1, 0, minor), None);
+        assert_eq!(transpose_note_in_scale_mask(0, 1, 0, minor), None);
     }
 }

@@ -116,7 +116,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `F2` / `F3` / `F4` / `F12` | Pattern editor / Instrument editor (Layers) / GRID step sequencer / Orders & song settings |
 | `Ctrl+J` or the `JAM` tab | Live Jam clip launcher |
 | `Ctrl+K` or the `VIS` tab | Visualizer: per-channel scopes (click = mute), 40-band spectrum analyzer, stereo vectorscope/correlation; click the deck `SCOPE` box to flip it to a mini spectrum |
-| `Space` / `F5` / `F6` / `F7` / `F8` | `Space` toggles play/pause in place on Pattern/Arranger/Visualizer (starts song or armed selection loop when stopped; pauses/resumes when playing) / Play song / Play pattern / Play from cursor order+row / Stop |
+| `Space` / `Shift+Space` / `F5` / `F6` / `F7` / `F8` | `Space` toggles play/pause in place on Pattern/Arranger/Visualizer (starts song or armed selection loop when stopped; pauses/resumes when playing); `Shift+Space` restarts from the beginning (current pattern row 0, armed selection loop from its first row, or GRID page preview from its first step) / Play song / Play pattern / Play from cursor order+row / Stop |
 | `P` or `Pause`, or top-bar `PAUSE`/`RESUME` | Pause / resume playback in place (position, row, tick, envelopes and sample offsets freeze; audio goes silent until resumed) |
 | `I` | Open **Song Info**: name, author/tracker, format, source path/size, engine, channels, speed/BPM, patterns/orders, instruments/samples, arranger overrides and estimated length, with **Rename Name** and **Edit Author** buttons |
 | Click the song title in the top bar | Open the **Song / Songs in Folder** dialog (also for unsaved songs): **OPEN...** (`O`), **IMPORT SID...** (`D`, `.sid` file browser), **NEW SONG** (`N`), **SAVE** (`S`), **SAVE AS XM** (`A`), **SAVE PROJECT** (`P`), **EXPORT WAV** (`W`), **EXPORT MOD** (`M`), **PAT WAV** (`T`), plus the sorted folder song list (`.xm`, `.mod`, `.s3m`, `.it`, `.sid`, `.loomtrak`; click a row or press Enter to load; unsaved songs still list the last folder; same auto-play/unsaved rules); **INFO**/`I` opens Song Info |
@@ -383,7 +383,7 @@ applies to subsequently triggered notes and pattern effects.
 
 | Key | Action |
 |---|---|
-| `Space` | Toggle play/pause in place (armed selection loop included; GRID page preview on GRID) |
+| `Space` | Toggle play/pause in place (armed selection loop included; GRID page preview on GRID). `Shift+Space` restarts the current pattern (or armed selection loop / GRID page) from the beginning |
 | `Ctrl+Space` | Toggle EDIT (step entry; amber border) / JAZZ audition (starts OFF); tool bar `EDIT` button mirrors it |
 | `Enter` | Open **FX Assist** for the cursor cell (effect picker + parameter editor) |
 | `Ctrl+1`–`Ctrl+9` / `Ctrl+0` | Set edit step 1–9 / 0 rows (0 = stay on row) |
@@ -401,7 +401,8 @@ applies to subsequently triggered notes and pattern effects.
 | Click/drag row numbers (`00x` gutter) | Select whole lines across all channels (single click selects one line; vertical drag selects a row range; click/drag above/below auto-scrolls) |
 | `PLAY SEL` / right-click in grid | Loop-preview only the selected rows/channels (other channels filtered; `F8`/STOP ends) |
 | Selection frame `Loop?` checkbox + `F5` | The selection gets a frame with a `Loop?` checkbox (bottom-right); tick it and `F5` loops the selected rows/channels (cell-block selections filter other channels; whole-line row selections play all channels; `F8`/STOP ends). Unchecking while that loop is sounding stops it immediately; clearing the selection resets the checkbox and stops the loop |
-| Click channel header (`CHxx`) | Select the whole channel track (all rows); Shift+click still toggles mute |
+| Selection frame `▼` / `▲` buttons | Transpose every note in the selection down/up: one scale step while `LOCK` is on (notes stay in the selected scale), or ±1 semitone when `LOCK` is off. Shift+click transposes by a full octave (±12), scale-snapped while `LOCK` is on |
+| Click channel header (`CHxx`) | Select the whole channel track (all rows); Shift+click still toggles mute. The header shows a red `MUTE` badge on muted channels and a yellow `SOLO` badge on soloed channels instead of the VU meter |
 | `Shift+Up/Down`, `Shift+PgUp/PgDn`, `Shift+Home/End` | Extend block selection by rows |
 | `Shift+Left/Right` | Extend block selection by channel |
 | `Tab` / `Shift+Tab` | Next / previous channel |
@@ -418,7 +419,7 @@ applies to subsequently triggered notes and pattern effects.
 | `Ctrl+Shift+F` | Cycle copy scope: `ALL` → `NOTE+INS` → `NOTE` |
 | `Ctrl+A` | Select the whole pattern |
 | `Ctrl+E` | Interpolate set-volume and same-effect parameters across a multi-row selection |
-| `Ctrl+Shift+Up/Down` | Transpose selected notes (or whole pattern) ±1 semitone |
+| `Ctrl+Shift+Up/Down` | Transpose selected notes (or whole pattern) ±1 semitone, or ±1 scale step while `LOCK` is on |
 | `Ctrl+Shift+PgUp/PgDn` | Transpose selected notes (or whole pattern) ±12 semitones |
 
 **EDIT vs REC modes:** LoomTrak starts in JAZZ (EDIT off, REC off), where MIDI
@@ -459,7 +460,8 @@ last row). Both are undoable with `Ctrl+Z`.
 `UNDO`/`REDO`, `PLAY SEL` (loop-preview the selected rows/channels) and the
 current selection size. A selected block is outlined by a frame whose
 bottom-right `Loop?` checkbox arms `F5` to loop-preview that block with only its
-channels audible. Clicking the chord-type button (e.g. `MAJOR`,
+channels audible; the `▼` / `▲` buttons beside it transpose the selected notes
+(scale-locked when `LOCK` is on; Shift+click transposes a full octave). Clicking the chord-type button (e.g. `MAJOR`,
 `OCTAVE`) opens a drop-up menu above the toolbar listing all eight types with
 the current type marked `*`; hover highlights a row, clicking selects and closes
 it, `Up`/`Down` + `Enter` navigate, and `Esc`/clicking outside/switching tabs
@@ -833,7 +835,7 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | Click setup group | Create one GRID instrument from that sidebar instrument group at the target start channel (group members become columns; nothing is cleared) |
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/GRID instrument |
 | Click **LOOM3 ACID** (setup) | Create a fresh **Loom3 Classic** instrument (`C-3`, C Minor) + standalone 1-channel GRID opening straight into horizontal 16-step `LOOM3 ACID` view |
-| Click `L3`/`GR` badge in Pattern | Jump directly to `F4 GRID` for that standalone channel or grouped GRID (available on group headers and member channels) |
+| Click `L3`/`GR` badge in Pattern | Jump directly to `F4 GRID` for that standalone channel or grouped GRID (available on the group banner, collapsed group headers and member channels) |
 | **ACID** / **STEP** toggle (editor) | Switch a Loom3 GRID between horizontal 16-step `LOOM3 ACID` mode (6 live knobs, `NOTE`/`OCT`/`GATE`/`ACC`/`SLD`/`CUT`-`RES` bars, `RAND`/`MUT`/`< >`/`-1`/`+1`/`-O`/`+O`/`CLR`) and vertical column view |
 | **`PLAY L3`** / **`PLAY`** button | Toggle looping preview of just the active GRID page (mirrors `Space` / `F5`), placed right before **`PLAY PAT`** |
 | `Shift+A` / `Shift+S` (Loom3) | Toggle accent (`vol 0x50`) / slide (`vol 0xF1` or `300` when combined with accent) on the active step; unaccented hits use `vol 0x40` and velocity level `7` caps at `0x47` |
@@ -849,7 +851,7 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | Click a step | With the selected paint color/pitch: paint an off cell, repaint a lit cell of another color/pitch (keeping velocity/effect), or select/keep a lit cell already matching so it can be edited |
 | Double-click a step | Clear the cell (note + FX; one undo step) |
 | `Enter` | Toggle paint/clear on the cursor step |
-| `Space` | Play/pause the GRID page preview in place (starts the page when stopped, pauses/resumes when playing; mirrors `F5`) |
+| `Space` | Play/pause the GRID page preview in place (starts the page when stopped, pauses/resumes when playing; mirrors `F5`). `Shift+Space` restarts the page preview from its first step |
 | Drag across steps | Paint a stroke with the selected color; the whole stroke is one undo step |
 | Piano keys (`Z S X D C V …` / `Q 2 W 3 E …`) | Write a real note into the cursor step (preserves existing instrument/velocity; new cells use the selected paint color) |
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
@@ -1617,7 +1619,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 398 tests: 236 library unit + 162 UI integration
+cargo test                 # 409 tests: 242 library unit + 167 UI integration
 cargo build --release
 ```
 
@@ -1680,7 +1682,7 @@ reconstruction of either 1990s binary:
   vibrato/auto-vibrato rounding or interpolation remain possible.
 - The UI is an original 960×540 logical pixel-art layout (16:9, opened at
   1920×1080 and freely resizable), not a pixel-identical copy of either
-  DOS/Amiga tracker UI. Eight channels × 35 rows are shown at once (plus a clickable toolbar) with
+  DOS/Amiga tracker UI. Eight channels × 34 rows are shown at once (plus a spanning group banner, clickable toolbar) with
   horizontal row scrolling and a draggable channel scrollbar under the rows;
   the pattern and Jam grids extend down to the status bar, and the deck/sidebar
   mixer pages through 10-channel banks.

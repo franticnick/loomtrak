@@ -298,6 +298,22 @@ impl App {
                 Screen::Pattern | Screen::Arranger | Screen::Visualizer | Screen::Grid
             )
         {
+            if shift {
+                // Shift+Space starts from the beginning: restart the armed
+                // selection loop, the current pattern (row 0), or on GRID the
+                // current page preview from its first step.
+                if self.screen == Screen::Grid {
+                    self.execute_action(Action::PlaySong);
+                } else if self.screen == Screen::Pattern
+                    && self.pattern_sel_loop
+                    && self.pattern_sel.is_some_and(|sel| !sel.is_single_cell())
+                {
+                    self.play_selection_preview();
+                } else {
+                    self.execute_action(Action::PlayPattern);
+                }
+                return;
+            }
             // Space toggles play/pause in place: start when stopped, pause
             // when playing, resume from the same position on the next press.
             // On GRID, if a non-GRID song/pattern is paused (e.g. paused in

@@ -11,3 +11,4 @@ Terminal=false
 Categories=AudioVideo;Audio;Music;Sequencer;
 MimeType=audio/x-xm;audio/x-mod;audio/x-s3m;audio/x-it;application/x-loomtrak;
 StartupNotify=false
+StartupWMClass=LoomTrak

@@ -1040,6 +1040,8 @@ mod tests {
         assert_eq!(loaded.channel_groups, m.channel_groups);
         assert!(loaded.pattern_lanes().contains(&PatternLane::Group(0)));
         assert!(!loaded.pattern_lanes().contains(&PatternLane::Channel(2)));
+        // The expanded group has no lane of its own; its members are inline.
+        assert!(!loaded.pattern_lanes().contains(&PatternLane::Group(1)));
         assert!(loaded.pattern_lanes().contains(&PatternLane::Channel(6)));
     }
 

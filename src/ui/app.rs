@@ -373,6 +373,10 @@ pub enum Action {
     /// Toggle the Loop? checkbox on the pattern selection frame (arms F5 to
     /// loop-preview the selected rows/channels only).
     ToggleSelectionLoop,
+    /// Transpose the selected pattern block by `delta`: one scale step when
+    /// scale LOCK is on (non-chromatic), otherwise semitones. Used by the
+    /// selection frame's ▼/▲ buttons.
+    SelectionTranspose(i32),
     Stop,
     PauseResume,
     ToggleRecord,
@@ -1400,7 +1404,8 @@ impl GridSelection {
 }
 
 /// Visible screen-space geometry of the pattern selection frame and its
-/// bottom-right Loop? checkbox, shared by rendering and mouse hit-testing.
+/// bottom-right button bar (`Loop? ☐`, `▼`, `▲`), shared by rendering and
+/// mouse hit-testing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PatternSelectionFrame {
     /// Frame rectangle `(x, y, w, h)` clipped to the visible pattern grid.
@@ -1410,6 +1415,32 @@ pub struct PatternSelectionFrame {
     pub h: i32,
     /// Loop? toggle box `(x, y, w, h)` anchored inside the frame.
     pub toggle: (i32, i32, i32, i32),
+    /// Transpose-down button (previous scale note / -1 semitone).
+    pub transpose_down: (i32, i32, i32, i32),
+    /// Transpose-up button (next scale note / +1 semitone).
+    pub transpose_up: (i32, i32, i32, i32),
+}
+
+impl PatternSelectionFrame {
+    /// If `(px, py)` is over one of the floating selection buttons, return
+    /// the action it triggers. `octave` is true when Shift is held: the
+    /// ▲/▼ transpose buttons then move by ±12 semitones instead of ±1.
+    /// Shared by click hit-testing so the buttons never fall through to a
+    /// pattern cell underneath.
+    pub fn button_at(&self, px: i32, py: i32, octave: bool) -> Option<Action> {
+        let inside =
+            |r: (i32, i32, i32, i32)| px >= r.0 && px < r.0 + r.2 && py >= r.1 && py < r.1 + r.3;
+        let step = if octave { 12 } else { 1 };
+        if inside(self.toggle) {
+            Some(Action::ToggleSelectionLoop)
+        } else if inside(self.transpose_down) {
+            Some(Action::SelectionTranspose(-step))
+        } else if inside(self.transpose_up) {
+            Some(Action::SelectionTranspose(step))
+        } else {
+            None
+        }
+    }
 }
 
 /// Copied GRID beat block: step data (on/off, note, velocity) stored
@@ -2161,20 +2192,31 @@ impl App {
         let s = match action {
             Action::PlaySong => {
                 if self.screen == Screen::Grid {
-                    "Play current GRID page/channels (F5); F6 plays full pattern"
+                    "Play GRID page preview (F5/Space); Shift+Space restarts the page"
                 } else if self.screen == Screen::Pattern && self.pattern_sel_loop {
-                    "Loop selected pattern block (F5)"
+                    "Loop selected pattern block (F5/Space); Shift+Space restarts it"
                 } else {
-                    "Play song from start (F5)"
+                    "Play song from start (F5); Space toggles, Shift+Space restarts pattern"
                 }
             }
             Action::PlayPattern => {
                 if self.screen == Screen::Grid {
                     "Play full current pattern incl. GRID (F6)"
                 } else {
-                    "Loop current pattern (F6)"
+                    "Loop current pattern from row 0 (F6); Shift+Space restarts it"
                 }
             }
+            Action::ToggleSelectionLoop => {
+                "Toggle Loop? for the selected block (F5/Space loops it)"
+            }
+            Action::SelectionTranspose(d) if *d > 0 => {
+                "Transpose selected notes up: +1 scale step/note (Shift+click = +1 octave)"
+            }
+            Action::SelectionTranspose(_) => {
+                "Transpose selected notes down: -1 scale step/note (Shift+click = -1 octave)"
+            }
+            Action::GroupSelect(_) => "Select channel group (Enter fold, R rename, Del ungroup)",
+            Action::GroupToggle(_) => "Collapse or expand this channel group",
             Action::Stop => "Stop playback (F8); Shift+F8 = Panic / All Notes Off",
             Action::PauseResume => "Pause or resume playback (P)",
             Action::ToggleRecord => "Arm live note recording while playing (Ctrl+R)",
@@ -2681,20 +2723,28 @@ impl App {
         let x = PAT_GUTTER + slot_min as i32 * PAT_CELL_W - 1;
         let w = (slot_max - slot_min + 1) as i32 * PAT_CELL_W;
         let h = y1 - y0;
-        // Loop? box anchored inside the frame's bottom-right corner.
-        const BOX_W: i32 = 60;
+        // Button bar anchored inside the frame's bottom-right corner:
+        // [Loop? x] [▼] [▲]
+        const LOOP_W: i32 = 52;
+        const BTN_W: i32 = 12;
         const BOX_H: i32 = 12;
-        let bx = (x + w - BOX_W - 4).max(x + 1);
+        const GAP: i32 = 2;
+        const BAR_W: i32 = LOOP_W + GAP + BTN_W + GAP + BTN_W;
+        let bx = (x + w - BAR_W - 2).max(x + 1);
         let by = (y0 + h - BOX_H - 2)
             .max(y0)
             .min(grid_bottom - BOX_H)
             .max(grid_top);
+        let down_x = bx + LOOP_W + GAP;
+        let up_x = down_x + BTN_W + GAP;
         Some(PatternSelectionFrame {
             x,
             y: y0,
             w,
             h,
-            toggle: (bx, by, BOX_W, BOX_H),
+            toggle: (bx, by, LOOP_W, BOX_H),
+            transpose_down: (down_x, by, BTN_W, BOX_H),
+            transpose_up: (up_x, by, BTN_W, BOX_H),
         })
     }
 

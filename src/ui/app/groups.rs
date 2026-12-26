@@ -179,34 +179,36 @@ impl App {
         ));
     }
 
-    /// Keep a toggled group's header lane in view; when it expands, also show
-    /// at least its first member channel so the view does not sit on a header
-    /// with the newly revealed lanes hidden off-screen. Then keep the cursor on
-    /// a visible channel.
+    /// Keep a toggled group in view: a collapsed group's fold lane, or the
+    /// first member channel lane of an expanded group (which owns no lane of
+    /// its own). Then keep the cursor on a visible channel.
     fn ensure_toggled_group_visible(&mut self, idx: usize, expanded: bool) {
         let (scroll, moved_cursor) = {
             let eng = self.lock();
             let lanes = eng.module.pattern_lanes();
-            let Some(h) = lanes
-                .iter()
-                .position(|lane| *lane == PatternLane::Group(idx))
-            else {
+            let Some(group) = eng.module.channel_groups.get(idx) else {
+                return;
+            };
+            let anchor = if expanded {
+                lanes
+                    .iter()
+                    .position(|lane| matches!(lane, PatternLane::Channel(ch) if *ch == group.start))
+            } else {
+                lanes
+                    .iter()
+                    .position(|lane| *lane == PatternLane::Group(idx))
+            };
+            let Some(anchor) = anchor else {
                 return;
             };
             let total = lanes.len().max(1);
             let visible_slots = crate::ui::layout::PAT_VISIBLE_CHANNELS;
             let max_scroll = total.saturating_sub(visible_slots);
             let mut s = self.scroll_channel.min(max_scroll);
-            let has_next_member = expanded
-                && lanes
-                    .get(h + 1)
-                    .is_some_and(|lane| matches!(lane, PatternLane::Channel(_)));
-            if h < s {
-                s = h;
-            } else if has_next_member && h + 1 >= s + visible_slots {
-                s = (h + 2 - visible_slots).min(max_scroll);
-            } else if h >= s + visible_slots {
-                s = (h + 1 - visible_slots).min(max_scroll);
+            if anchor < s {
+                s = anchor;
+            } else if anchor >= s + visible_slots {
+                s = (anchor + 1 - visible_slots).min(max_scroll);
             }
             // If the minimal shift scrolled the cursor just out of the window,
             // pull it to the nearest visible channel in the new window instead

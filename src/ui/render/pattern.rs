@@ -28,9 +28,28 @@ pub(super) fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
+/// Status badge replacing a channel header's VU meter: red `MUTE` for an
+/// explicitly muted channel, yellow `SOLO` for a soloed one (compact `MT`/`SL`
+/// when a GR/L3 grid badge shares the header). `None` draws the VU meter.
+fn channel_header_badge(eng: &Engine, ch: usize, compact: bool) -> Option<(&'static str, u32)> {
+    if eng.mute.get(ch).copied().unwrap_or(false) {
+        Some((if compact { "MT" } else { "MUTE" }, RED))
+    } else if eng.solo.get(ch).copied().unwrap_or(false) {
+        Some((if compact { "SL" } else { "SOLO" }, YELLOW))
+    } else {
+        None
+    }
+}
+
 const LANE_EVEN_TINT: u32 = 0x6A8CAE;
 
 const LANE_EVEN_AMOUNT: f32 = 0.14;
+
+/// Group accent mixed into a member channel's lane background (on top of the
+/// alternating lane shade). Strong enough to mark the columns as belonging
+/// to the group at a glance, but still a tint so notes, selection and
+/// playback highlights stay readable on top of it.
+const GROUP_MEMBER_TINT: f32 = 0.16;
 
 const CURSOR_ROW_BG: u32 = 0x001A40;
 
@@ -117,7 +136,7 @@ pub(super) fn fill_pattern_lane_stripes(
                 let mut col = pattern_lane_bg(base, *ch);
                 if let Some(gi) = module.channel_group_at(*ch) {
                     if module.channel_groups.get(gi).is_some_and(|g| !g.collapsed) {
-                        col = mix_rgb(col, group_accent(gi), 0.07);
+                        col = mix_rgb(col, group_accent(gi), GROUP_MEMBER_TINT);
                     }
                 }
                 col
@@ -240,9 +259,166 @@ pub(in crate::ui) fn pattern_channel_grid_badge(
     Some((gidx, is_acid))
 }
 
+/// Draw the spanning group banner strip above the channel headers. An
+/// expanded group owns no lane column: its fold arrow, name, grid badge and
+/// aggregate meter are drawn across its visible member channels instead.
+fn draw_group_band(
+    f: &mut Frame,
+    app: &App,
+    module: &Module,
+    lanes: &[PatternLane],
+    group_levels: &[f32],
+    spots: &mut Vec<Hotspot>,
+) {
+    let scroll = app.scroll_channel;
+    for (gi, group) in module.channel_groups.iter().enumerate() {
+        if group.collapsed || group.count == 0 {
+            continue;
+        }
+        let start = group.start.min(module.channels);
+        let end = group.start.saturating_add(group.count).min(module.channels);
+        if start >= end {
+            continue;
+        }
+        let mut first_slot: Option<usize> = None;
+        let mut last_slot: Option<usize> = None;
+        for slot in 0..PAT_VISIBLE_CHANNELS {
+            if let Some(PatternLane::Channel(ch)) = lanes.get(scroll + slot).copied() {
+                if (start..end).contains(&ch) {
+                    first_slot.get_or_insert(slot);
+                    last_slot = Some(slot);
+                }
+            }
+        }
+        let (Some(first), Some(last)) = (first_slot, last_slot) else {
+            continue;
+        };
+        let x0 = PAT_GUTTER + first as i32 * PAT_CELL_W;
+        let x1 = (PAT_GUTTER + (last as i32 + 1) * PAT_CELL_W - 2).min(MAIN_W);
+        let w = x1 - x0;
+        if w <= 0 {
+            continue;
+        }
+        let selected = app.selected_group == Some(gi);
+        let accent = group_accent(gi);
+        let lvl = group_levels.get(gi).copied().unwrap_or(0.0);
+        let base_bg = if selected { 0x1B2A55 } else { 0x0E1C33 };
+        let bg = mix_rgb(base_bg, accent, 0.16 + lvl * 0.20);
+        f.fill(x0, PAT_GROUP_Y, w, PAT_GROUP_H, bg);
+        f.rect(
+            x0,
+            PAT_GROUP_Y,
+            w,
+            PAT_GROUP_H,
+            if selected {
+                YELLOW
+            } else {
+                mix_rgb(accent, BLACK, 0.40)
+            },
+        );
+        let arrow_col = if selected { YELLOW } else { accent };
+        f.text(x0 + 2, PAT_GROUP_Y + 1, "v", arrow_col);
+
+        // Right-side widgets: optional GRID badge and a 5-segment meter.
+        let group_grid =
+            crate::grid::overlapping_grid(module, group.start, group.count, None).map(|gidx| {
+                let is_acid = crate::grid::grid_is_acid(module, &module.grids[gidx]);
+                (gidx, is_acid)
+            });
+        let mut right = x1 - 2;
+        if let Some((gidx, is_acid)) = group_grid {
+            let badge_accent = if is_acid { 0xFF8833 } else { LCYAN };
+            let badge_bg = if is_acid { 0x331600 } else { 0x062834 };
+            let tag = if is_acid { "L3" } else { "GR" };
+            let bx = right - 18;
+            if bx > x0 + 13 {
+                f.fill(bx, PAT_GROUP_Y, 18, PAT_GROUP_H, badge_bg);
+                f.rect(bx, PAT_GROUP_Y, 18, PAT_GROUP_H, badge_accent);
+                f.text(bx + 1, PAT_GROUP_Y + 1, tag, badge_accent);
+                spot(
+                    spots,
+                    bx,
+                    PAT_GROUP_Y,
+                    18,
+                    PAT_GROUP_H,
+                    Action::GridOpenAt(gidx),
+                );
+                right = bx - 4;
+            }
+        }
+        const SEGMENTS: i32 = 5;
+        const SEG_W: i32 = 4;
+        const SEG_GAP: i32 = 1;
+        let meter_w = SEGMENTS * (SEG_W + SEG_GAP) - SEG_GAP;
+        let meter_x = right - meter_w;
+        if meter_x > x0 + 13 {
+            let lit = (lvl * SEGMENTS as f32).round() as i32;
+            for s in 0..SEGMENTS {
+                let frac = (s as f32 + 0.5) / SEGMENTS as f32;
+                let col = if s < lit {
+                    if frac > 0.80 {
+                        LRED
+                    } else if frac > 0.55 {
+                        YELLOW
+                    } else {
+                        LGREEN
+                    }
+                } else {
+                    mix_rgb(0x081420, accent, 0.12)
+                };
+                f.fill(
+                    meter_x + s * (SEG_W + SEG_GAP),
+                    PAT_GROUP_Y + 2,
+                    SEG_W,
+                    PAT_GROUP_H - 4,
+                    col,
+                );
+            }
+            right = meter_x - 4;
+        }
+        let name_x = x0 + 12;
+        if right > name_x {
+            let max_chars = ((right - name_x) / 8).max(0) as usize;
+            if max_chars > 0 {
+                f.text_lim(
+                    name_x,
+                    PAT_GROUP_Y + 1,
+                    &group.name,
+                    if selected { YELLOW } else { WHITE },
+                    max_chars,
+                );
+            }
+        }
+        // Arrow first (added last = topmost for hit-testing), then the banner
+        // body for selection.
+        spot(
+            spots,
+            x0,
+            PAT_GROUP_Y,
+            w,
+            PAT_GROUP_H,
+            Action::GroupSelect(gi),
+        );
+        spot(
+            spots,
+            x0,
+            PAT_GROUP_Y,
+            12,
+            PAT_GROUP_H,
+            Action::GroupToggle(gi),
+        );
+    }
+}
+
 pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
     let group_levels = group_activity_levels(eng, module);
+    // Group banner strip (above the channel headers).
+    f.fill(0, PAT_GROUP_Y, MAIN_W, PAT_GROUP_H, 0x000014);
+    f.hline(0, PAT_GROUP_Y + PAT_GROUP_H - 1, MAIN_W, PANEL_LINE_DIM);
+    if !module.channel_groups.is_empty() {
+        f.text(0, PAT_GROUP_Y + 1, "GRP", LBLUE);
+    }
     // Header strip.
     f.fill(0, PAT_HEADER_Y, MAIN_W, PAT_HEADER_H, 0x00002A);
     f.hline(0, PAT_HEADER_Y + PAT_HEADER_H - 1, MAIN_W, PANEL_LINE);
@@ -331,12 +507,12 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                         &label,
                         col,
                     );
-                } else if eng.mute.get(ch).copied().unwrap_or(false) {
+                } else if let Some((label, col)) = channel_header_badge(eng, ch, compact_vu) {
                     f.text(
                         x + if compact_vu { 57 } else { 44 },
                         PAT_HEADER_Y + 1,
-                        if compact_vu { "MT" } else { "MUTE" },
-                        RED,
+                        label,
+                        col,
                     );
                 } else {
                     let level = if eng.playing {
@@ -460,6 +636,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             }
         }
     }
+    draw_group_band(f, app, module, &lanes, &group_levels, spots);
     draw_group_member_rails(
         f,
         module,
@@ -808,8 +985,9 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     draw_pattern_channel_bar(f, app, module);
 }
 
-/// Outline the selected pattern block and draw its bottom-right Loop?
-/// checkbox. Checking it arms F5 to loop the selected rows/channels only.
+/// Outline the selected pattern block and draw its bottom-right button bar:
+/// the Loop? checkbox (arms F5/Space to loop the selected rows/channels) and
+/// ▼/▲ transpose buttons (one scale step when LOCK is on, else ±1 semitone).
 fn draw_pattern_selection_frame(
     f: &mut Frame,
     app: &App,
@@ -828,8 +1006,8 @@ fn draw_pattern_selection_frame(
     let (bx, by, bw, bh) = frame.toggle;
     f.fill(bx, by, bw, bh, if armed { 0x1B2A55 } else { 0x000A1A });
     f.rect(bx, by, bw, bh, col);
-    f.text(bx + 4, by + 2, "Loop?", if armed { YELLOW } else { WHITE });
-    let cx = bx + 47;
+    f.text(bx + 2, by + 2, "Loop?", if armed { YELLOW } else { WHITE });
+    let cx = bx + 42;
     let cy = by + 2;
     f.rect(cx, cy, 8, 8, if armed { YELLOW } else { LGRAY });
     if armed {
@@ -837,6 +1015,45 @@ fn draw_pattern_selection_frame(
         f.line(cx + 6, cy + 1, cx + 1, cy + 6, YELLOW);
     }
     spot(spots, bx, by, bw, bh, Action::ToggleSelectionLoop);
+
+    draw_selection_arrow(
+        f,
+        spots,
+        frame.transpose_down,
+        false,
+        col,
+        Action::SelectionTranspose(-1),
+    );
+    draw_selection_arrow(
+        f,
+        spots,
+        frame.transpose_up,
+        true,
+        col,
+        Action::SelectionTranspose(1),
+    );
+}
+
+/// One of the selection bar's triangle transpose buttons (▼ when `up` is
+/// false, ▲ when true).
+fn draw_selection_arrow(
+    f: &mut Frame,
+    spots: &mut Vec<Hotspot>,
+    rect: (i32, i32, i32, i32),
+    up: bool,
+    col: u32,
+    action: Action,
+) {
+    let (x, y, w, h) = rect;
+    f.fill(x, y, w, h, 0x000A1A);
+    f.rect(x, y, w, h, col);
+    let cx = x + w / 2;
+    let top = y + (h - 5) / 2;
+    for row in 0..5 {
+        let half = if up { row } else { 4 - row };
+        f.fill(cx - half, top + row, half * 2 + 1, 1, WHITE);
+    }
+    spot(spots, x, y, w, h, action);
 }
 
 pub(super) fn pat_toolbar_button(

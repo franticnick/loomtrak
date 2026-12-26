@@ -1031,6 +1031,11 @@ impl App {
 
     /// Transpose notes in the selected block, or the whole pattern when no
     /// block is selected. Notes that would leave the C-0..B-7 range are skipped.
+    ///
+    /// When the song-level scale is locked (`LOCK` on a non-chromatic scale),
+    /// non-octave deltas step through the scale instead of semitones so the
+    /// transposed notes stay in the selected scale. Octave shifts (`±12`) and
+    /// unlocked transposition stay chromatic.
     pub fn pattern_transpose(&mut self, delta: i32) {
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
@@ -1039,6 +1044,12 @@ impl App {
             return;
         };
         let channels = eng.module.channels.max(1);
+        let scale = if eng.module.scale_snaps() {
+            Some((eng.module.scale_root_pc(), eng.module.scale_mask()))
+        } else {
+            None
+        };
+        let by_scale_steps = scale.is_some() && delta % 12 != 0;
         let (r0, r1, c0, c1) = match self.pattern_sel {
             Some(sel) => {
                 let (a, b, c, d) = sel.bounds();
@@ -1058,11 +1069,26 @@ impl App {
             for c in c0..=c1 {
                 let cell = pat.get(r, c, channels);
                 if cell.note > 0 && cell.note < NOTE_OFF {
-                    let new_note = cell.note as i32 + delta;
-                    if (1..=96).contains(&new_note) {
-                        updates.push((r, c, new_note as u8));
-                    } else {
-                        skipped += 1;
+                    let new_note = match scale {
+                        Some((root, mask)) if by_scale_steps => {
+                            crate::model::transpose_note_in_scale_mask(cell.note, delta, root, mask)
+                        }
+                        Some((root, mask)) => {
+                            // Octave shifts keep the pitch class; still snap so
+                            // an out-of-scale note lands back in the scale.
+                            let n = cell.note as i32 + delta;
+                            (1..=96)
+                                .contains(&n)
+                                .then(|| crate::model::snap_note_to_mask(n as u8, root, mask))
+                        }
+                        None => {
+                            let n = cell.note as i32 + delta;
+                            (1..=96).contains(&n).then_some(n as u8)
+                        }
+                    };
+                    match new_note {
+                        Some(note) => updates.push((r, c, note)),
+                        None => skipped += 1,
                     }
                 }
             }
@@ -1081,6 +1107,13 @@ impl App {
             eng.module.modified = true;
         }
         drop(eng);
+        let (amount, unit) = if by_scale_steps {
+            (delta, "scale step(s)")
+        } else if delta != 0 && delta % 12 == 0 {
+            (delta / 12, "octave(s)")
+        } else {
+            (delta, "semitone(s)")
+        };
         if changed == 0 {
             self.set_status(if skipped > 0 {
                 "No notes transposed (out of range)"
@@ -1089,12 +1122,10 @@ impl App {
             });
         } else if skipped > 0 {
             self.set_status(format!(
-                "Transposed {changed} note(s) by {delta:+}; skipped {skipped} out of range"
+                "Transposed {changed} note(s) by {amount:+} {unit}; skipped {skipped} out of range"
             ));
         } else {
-            self.set_status(format!(
-                "Transposed {changed} note(s) by {delta:+} semitone(s)"
-            ));
+            self.set_status(format!("Transposed {changed} note(s) by {amount:+} {unit}"));
         }
     }
 

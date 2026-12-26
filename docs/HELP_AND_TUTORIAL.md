@@ -129,13 +129,16 @@ this layout directly for headless screenshots.)
 
 It collects:
 
-- Global keys (playback, `Shift+F8` panic, files, export, undo, tools, Sound
-  Lab, tutorial, MIDI rescan, `Ctrl+Shift+L` integer scaling);
-- Mouse behavior for every screen and sidebar;
+- Global keys (playback incl. `Shift+Space` restart, `Shift+F8` panic, files,
+  export, undo, tools, Sound Lab, tutorial, MIDI rescan, `Ctrl+Shift+L`
+  integer scaling);
+- Mouse behavior for every screen and sidebar (including the selection frame's
+  `Loop?` checkbox and `▼`/`▲` transpose buttons);
 - Pattern editing, block selection, row-number whole-line selection, copy/paste
-  scopes, Pattern Tools, selection frame Loop? checkbox + F5 loop preview, PLAY
-  SEL selection preview, clone pattern (`Ctrl+Shift+U`), jump to instrument
-  (`Ctrl+Enter`) and chord shortcuts;
+  scopes, Pattern Tools, selection frame Loop? checkbox + F5 loop preview and
+  transpose buttons (scale-step when `LOCK` is on, Shift+click for octaves),
+  PLAY SEL selection preview, clone pattern (`Ctrl+Shift+U`), jump to
+  instrument (`Ctrl+Enter`) and chord shortcuts;
 - Piano key mapping and volume-column commands;
 - Effect letters and parameter examples;
 - GRID column operations (`Ctrl+Delete` remove selected column,
@@ -159,9 +162,9 @@ you can return with `Ctrl+T` after trying something in an editor.
 | # | Lesson | What it teaches | OPEN target |
 |---:|---|---|---|
 | 1 | Welcome to LoomTrak | Layout, sidebar, how to navigate the tour | Pattern |
-| 2 | Listen and move around | F5/F6/F7/F8 transport, pause/resume, playback follow | Pattern |
+| 2 | Listen and move around | F5/F6/F7/F8 transport, Space play/pause, Shift+Space restart, playback follow | Pattern |
 | 3 | Enter notes in Pattern | Piano keys, edit step, row insert/delete, EDIT vs REC, chord/toolbar | Pattern |
-| 4 | Blocks, copy and transpose | Block selection, copy scopes, track copy/paste, Pattern Tools, transpose | Pattern |
+| 4 | Blocks, copy and transpose | Block selection, copy scopes, track copy/paste, Pattern Tools, frame transpose buttons (Shift+click octave) | Pattern |
 | 5 | FX Assist: no hex typing | Effect picker, sliders, chips, presets, apply/apply-next | Pattern |
 | 6 | Instruments and samples | Envelopes, sample editor, Starter Kit, Sound Lab, audio import | Instrument |
 | 7 | Orders and the Arranger | Order list, song settings, Song Arranger lanes and To Pat | Matrix |

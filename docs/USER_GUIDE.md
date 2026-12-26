@@ -190,7 +190,7 @@ screen or dialog you are looking at instead of dumping a generic key list.
 
 | Key / mouse | Action |
 |---|---|
-| `Space` / `F5` | `Space` toggles play/pause in place (starts when stopped, pauses/resumes when playing); `F5` plays from the beginning. On Pattern with a block selected and `Loop?` ticked, either starts/pauses that block preview |
+| `Space` / `F5` | `Space` toggles play/pause in place (starts when stopped, pauses/resumes when playing); `Shift+Space` restarts from the beginning (current pattern from row 0, the armed `Loop?` selection from its first row, or the GRID page preview from its first step); `F5` plays from the beginning. On Pattern with a block selected and `Loop?` ticked, either starts/pauses that block preview |
 | `F6` | Loop the current pattern |
 | `F7` | Play from the cursor's order and row |
 | `F8` | Stop (clears pause) |
@@ -248,7 +248,10 @@ press `Ctrl+F` to re-enable it.
 ### Entering notes
 
 - **`Ctrl+Space`** toggles **EDIT** mode (step entry / pattern editing) and **JAZZ**
-  mode (keys audition only). Plain **`Space`** plays like `F5`. LoomTrak starts in **JAZZ** with **REC** off, so
+  mode (keys audition only). Plain **`Space`** toggles play/pause (starts the
+  song from the beginning when stopped); **`Shift+Space`** restarts the current
+  pattern from row 0 (or the armed `Loop?` selection from its first row).
+  LoomTrak starts in **JAZZ** with **REC** off, so
   MIDI and piano keys only audition until you explicitly enable EDIT or REC.
 - **EDIT vs REC — two distinct modes:**
   - **EDIT ON** (amber border, toolbar `EDIT ON`, status `EDIT`): when playback
@@ -351,6 +354,11 @@ modes without remembering every shortcut:
   channel audible. Click the checkbox again to return `F5` to normal song
   playback; unchecking while that selection loop is playing stops it
   immediately. Clearing the selection also resets `Loop?` and stops its loop.
+- Next to `Loop?` on the selection frame are **`▼` / `▲` transpose buttons**:
+  they transpose every note in the selection down/up by one **scale step**
+  when `LOCK` is on (keeping notes in the selected scale), or ±1 semitone
+  when `LOCK` is off. **Shift+click** on `▼`/`▲` transposes by a whole
+  **octave** (±12 semitones), still kept in the scale while `LOCK` is on.
 - **`PLAY SEL`** or **right-click inside the pattern grid** loop-previews only
   the selected rows and channels (block selections filter other channels from
   the audio; row-number line selections include all channels; `F8`/STOP ends
@@ -512,7 +520,7 @@ portamento, `V` set volume.
 
 ### Channel scrollbar
 
-The pattern shows 8 channels × 35 rows (odd-numbered lanes such as CH01/CH03
+The pattern shows 8 channels × 34 rows (odd-numbered lanes such as CH01/CH03
 use a darker background than even-numbered lanes CH02/CH04, so columns are
 easier to follow; every fourth row has a subtle full-row background band, with
 row 0/16 bar rows slightly stronger, matching the highlighted row numbers), a
@@ -542,16 +550,18 @@ mixer buses.
   `Shift+Left/Right`) and press **`Ctrl+G`**; with no selection it groups the
   cursor channel. The default name is `GROUP 1`, `GROUP 2`, …; creating a group
   that overlaps an existing one asks you to ungroup first.
-- **Header lane:** an expanded group shows a header lane (`v NAME`) before its
-  channels; collapsed groups show only the header (`> NAME`) and hide their
-  channels. Clicking the header selects the group; clicking the arrow toggles
+- **Group banner:** an expanded group takes **no column of its own**; its
+  channels stay side by side (all 8 visible slots stay usable) and a coloured
+  banner (`v NAME`) spans the group above their channel headers. Collapsed
+  groups show a single header lane (`> NAME`) and hide their channels. Clicking
+  the banner or header selects the group; clicking the arrow toggles
   collapse/expand.
 - **Visuals & activity:** groups cycle accent colours (cyan, green, magenta,
   amber). Expanded member headers get a matching tint and left stripe, member
-  lanes are subtly tinted, and accent rails bracket the group's edges. The
-  group lane has a segmented LED meter track; while the song plays it lights
-  with the aggregate level of the group's unmuted members and gently brightens
-  the lane and header.
+  lanes are tinted with the group accent, and accent rails bracket the group's
+  edges. The banner carries a 5-segment meter (lit by the aggregate level of
+  the group's unmuted members while playing); a collapsed group lane keeps its
+  vertical segmented LED track.
 - **When a group header is selected:** `Enter` toggles collapse/expand,
   `R` opens the rename prompt, `Delete`/`Backspace` ungroups (the channels and
   their pattern data stay), and `Esc` clears the selection. `Ctrl+Shift+G`
@@ -561,7 +571,8 @@ mixer buses.
   intersect the group, and `Tab`/arrows skip hidden channels; all channels
   collapsed blocks editing until a group is expanded.
 - **Scrolling:** the horizontal channel bar scrolls **lanes** when groups exist
-  (shown as `LN 01-08/15`), including group headers and ungrouped channels.
+  (shown as `LN 01-08/15`), including collapsed group headers and ungrouped
+  channels.
 - **Persistence:** groups (names, ranges, collapsed state) are stored in
   `.loomtrak` projects; XM/MOD export ignores them and opening XM/MOD starts
   ungrouped. Group create/remove/rename join the undo history; collapse is a
@@ -576,8 +587,10 @@ mixer buses.
   extends from the current anchor, and dragging above/below the grid
   auto-scrolls while extending the block to the edge row. Click a **channel
   header** (`CH01`…) to select that channel's whole track (Shift+click still
-  toggles mute). The status bar confirms the block/track size and the selection
-  is ready for `Ctrl+C`/`Ctrl+X`, Delete or Pattern Tools.
+  toggles mute). A muted channel's header shows **`MUTE`** in red and a soloed
+  channel shows **`SOLO`** in yellow in place of its VU meter. The status bar
+  confirms the block/track size and the selection is ready for
+  `Ctrl+C`/`Ctrl+X`, Delete or Pattern Tools.
 - **`Shift+Arrows`**, **`Shift+PgUp/PgDn`**, **`Shift+Home/End`** extend a
   rectangular selection; **`Shift+Left/Right`** extend by channels.
 - **`Ctrl+C` / `Ctrl+X` / `Ctrl+V`** copy / cut / paste whole cells (note,
@@ -597,7 +610,8 @@ mixer buses.
 - **`Ctrl+A`** selects the entire pattern.
 - **`Ctrl+E`** interpolates set-volume cells or matching effect parameters
   across the first and last selected rows (needs at least two rows).
-- **`Ctrl+Shift+Up/Down`** transposes selected notes ±1 semitone;
+- **`Ctrl+Shift+Up/Down`** transposes selected notes ±1 semitone (or ±1
+  **scale step** while `LOCK` is on, keeping notes in the selected scale);
   **`Ctrl+Shift+PgUp/PgDn`** transposes ±12. With no selection, the whole
   pattern is transposed; notes are clamped to the valid range.
 - **`Ctrl+Shift+U`** clones / makes the current pattern unique (copies the
@@ -1001,11 +1015,12 @@ non-destructive draft audio preview.
   / `STOP`** in the same spot). Click **`STEP`/`ACID`** in the header to toggle
   between the horizontal and vertical views.
 - **Pattern view badges & standalone channels:** multi-column GRIDs add a
-  collapsible Pattern-view channel group, while single-channel GRIDs (such as
-  **LOOM3 ACID**) stay as plain standalone channels with no extra header lane.
-  **Every** GRID instrument displays clickable **`L3`** (orange) or **`GR`**
-  (cyan) badges on Pattern channel headers and group headers to jump directly
-  to `F4 GRID`.
+  collapsible Pattern-view channel group (expanded groups show a spanning group
+  banner; collapsed ones a single header lane), while single-channel GRIDs
+  (such as **LOOM3 ACID**) stay as plain standalone channels with no group
+  column. **Every** GRID instrument displays clickable **`L3`** (orange) or
+  **`GR`** (cyan) badges on Pattern channel headers and on the group
+  banner/header to jump directly to `F4 GRID`.
 - **On vertical `GRID` Loom3 columns:** unaccented steps write volume `0x40`
   (and velocity level `7` caps at `0x47`, safely below Loom3's `0x48` accent
   threshold), **`Shift+A`** / **`Shift+S`** (or the `ACC` / `SLD` info-strip

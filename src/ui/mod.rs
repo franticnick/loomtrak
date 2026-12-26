@@ -797,9 +797,51 @@ fn open_main_window(width: usize, height: usize, scale: Scale) -> Result<Window,
     )
     .map_err(|e| format!("failed to open window: {e}"))?;
     window.set_title("LoomTrak - dual-engine retro tracker");
+    #[cfg(target_os = "linux")]
+    apply_x11_wm_class(&window);
     apply_window_icon(&mut window);
     window.set_target_fps(60);
     Ok(window)
+}
+
+/// Set the X11 `WM_CLASS` property (instance `loomtrak`, class `LoomTrak`).
+///
+/// minifb leaves `WM_CLASS` empty on X11: desktop environments cannot match
+/// the window to `loomtrak.desktop`/its icon, and tools such as `xdotool
+/// --class` or `xwininfo` window listings see a window without a class. On
+/// Wayland the initial window name (`loomtrak`) is used as the app_id instead,
+/// so this only acts when the window really is an X11 window.
+#[cfg(target_os = "linux")]
+fn apply_x11_wm_class(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::ffi::CString;
+    use x11_dl::xlib::{self, XClassHint, Xlib};
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let xid = match handle.as_raw() {
+        RawWindowHandle::Xlib(h) => h.window,
+        _ => return,
+    };
+    let Ok(lib) = Xlib::open() else {
+        return;
+    };
+    unsafe {
+        let display = (lib.XOpenDisplay)(std::ptr::null());
+        if display.is_null() {
+            return;
+        }
+        let instance = CString::new("loomtrak").unwrap();
+        let class = CString::new("LoomTrak").unwrap();
+        let mut hint = XClassHint {
+            res_name: instance.as_ptr() as *mut _,
+            res_class: class.as_ptr() as *mut _,
+        };
+        (lib.XSetClassHint)(display, xid, &mut hint);
+        (lib.XSync)(display, xlib::False);
+        (lib.XCloseDisplay)(display);
+    }
 }
 
 /// Install the LoomTrak icon on the native window where the backend allows it.

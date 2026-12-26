@@ -241,6 +241,13 @@ impl App {
             }
             Action::PlaySelection => self.play_selection_preview(),
             Action::ToggleSelectionLoop => self.toggle_pattern_selection_loop(),
+            Action::SelectionTranspose(delta) => {
+                if self.pattern_sel.is_none() {
+                    self.set_status("Drag-select a pattern block first");
+                } else {
+                    self.pattern_transpose(delta);
+                }
+            }
             Action::PlayFromCursor => {
                 self.pattern_edit = None;
                 self.pattern_menu_open = false;

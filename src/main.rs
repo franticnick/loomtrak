@@ -61,12 +61,14 @@ click MANUAL inside F1 for the full reference; every dialog also has a ? help bu
     Window: resizable 16:9; persistent sidebar has instruments (+/- add/remove), mixer (M/S/MSTR) and inspector.
     Pattern: channel bar below rows scrolls channels (drag/click/arrows, Shift+Tab prev).
     WAV export runs in the background with a progress dialog and Cancel (Esc).
-    Pattern: Enter opens FX Assist (named effects, sliders, presets), Space=play, Ctrl+Space=edit mode,
+    Pattern: Enter opens FX Assist (named effects, sliders, presets), Space=play/pause,
+             Shift+Space=restart current pattern from start, Ctrl+Space=edit mode,
              Shift+Arrows or mouse drag=select block (drag edges auto-scroll; click CH header=track),
              Ctrl+C/X/V=copy/cut/paste, Ctrl+A=select all, Ctrl+E=interpolate,
-             Ctrl+Shift+Up/Down=transpose, Ctrl+Shift+U=clone/make unique pattern,
+             Ctrl+Shift+Up/Down=transpose (scale steps when LOCK on), Ctrl+Shift+U=clone/make unique pattern,
              Ctrl+Enter=jump to cursor instrument, piano keys enter notes, arrows move the cursor.
              PLAY SEL button or right-click in the grid loop-previews the selected rows/channels.
+             Selection frame: Loop?+F5 loops; ^/v transpose (Shift+click octave; LOCK=scale step).
     F3:      LAYERS list click=preview 2x=edit; New=choose Synth/Drum/FX/SID;
              SAMPLE MAP click=cycle, drag=paint, MAP ALL;
              Sound Lab (Ctrl+Shift+D) edits generators/SID patches (mixed layers).

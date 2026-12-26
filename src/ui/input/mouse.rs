@@ -357,20 +357,18 @@ impl App {
             return;
         }
 
-        // The Loop? checkbox overlays the pattern selection inside the grid;
-        // hit-test it from live geometry so a click never falls through to a
-        // pattern cell (even before the frame's hotspot is refreshed).
+        // The Loop? checkbox and ▼/▲ transpose buttons overlay the pattern
+        // selection inside the grid; hit-test them from live geometry so a
+        // click never falls through to a pattern cell (even before the frame's
+        // hotspots are refreshed). Shift+click on ▲/▼ transposes by one octave.
         if clicked && self.screen == Screen::Pattern {
-            let hit_loop_toggle = {
+            let hit_button = {
                 let eng = self.lock();
                 self.pattern_selection_frame(&eng.module)
-                    .is_some_and(|frame| {
-                        let (tx, ty, tw, th) = frame.toggle;
-                        rect_contains(tx, ty, tw, th, x, y)
-                    })
+                    .and_then(|frame| frame.button_at(x, y, shift))
             };
-            if hit_loop_toggle {
-                self.execute_action(Action::ToggleSelectionLoop);
+            if let Some(action) = hit_button {
+                self.execute_action(action);
                 self.mouse_prev_down = down;
                 return;
             }
@@ -383,13 +381,17 @@ impl App {
                     Action::ChannelMute(ch) if shift => Action::ChannelSolo(ch),
                     Action::JamClip(order) if shift => Action::JamLaunch(order),
                     Action::InstrumentSelect(idx) if shift => Action::InstrumentExtend(idx),
+                    Action::SelectionTranspose(d) if shift => Action::SelectionTranspose(d * 12),
                     other => other,
                 };
                 let drag_from = match &action {
                     Action::InstrumentSelect(idx) => Some(*idx),
                     _ => None,
                 };
-                let consumes_grid_click = matches!(&action, Action::ToggleSelectionLoop);
+                let consumes_grid_click = matches!(
+                    &action,
+                    Action::ToggleSelectionLoop | Action::SelectionTranspose(_)
+                );
                 self.execute_action(action);
                 if let Some(idx) = drag_from {
                     if self.dialog.is_none() && self.context_help.is_none() {

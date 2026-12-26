@@ -14,8 +14,8 @@ use crate::engine::Engine;
 use crate::json::Json;
 use crate::master_fx::master_fx_presets;
 use crate::model::{
-    note_in_scale_mask, ChannelGroup, Envelope, EnvelopeFlag, InstrumentGroup, LoopType, Vibrato,
-    MAX_CHANNELS, MAX_INSTRUMENTS, MAX_PATTERNS, MAX_ROWS,
+    snap_note_to_mask, transpose_note_in_scale_mask, ChannelGroup, Envelope, EnvelopeFlag,
+    InstrumentGroup, LoopType, Vibrato, MAX_CHANNELS, MAX_INSTRUMENTS, MAX_PATTERNS, MAX_ROWS,
 };
 use crate::wav::WavStreamWriter;
 
@@ -116,12 +116,36 @@ impl AgentSession {
             )?
             .trim()
             .to_ascii_lowercase();
-        let ch_opt = args.get("ch").and_then(Json::as_usize);
-        if let Some(ch) = ch_opt {
-            if ch >= self.module.channels {
-                return Err(format!("channel {ch} out of range"));
+        let ch_arg = args.get("ch").and_then(Json::as_usize);
+        let chs_arg = args.get("channels").and_then(Json::as_array);
+        let ch_selection: Option<Vec<usize>> = match (ch_arg, chs_arg) {
+            (Some(_), Some(_)) => return Err("use either 'ch' or 'channels', not both".into()),
+            (Some(ch), None) => {
+                if ch >= self.module.channels {
+                    return Err(format!("channel {ch} out of range"));
+                }
+                Some(vec![ch])
             }
-        }
+            (None, Some(arr)) => {
+                let mut list = Vec::new();
+                for item in arr {
+                    let ch = item
+                        .as_usize()
+                        .ok_or("'channels' must be an array of 0-based channel indices")?;
+                    if ch >= self.module.channels {
+                        return Err(format!("channel {ch} out of range"));
+                    }
+                    if !list.contains(&ch) {
+                        list.push(ch);
+                    }
+                }
+                if list.is_empty() {
+                    return Err("'channels' must contain at least one channel".into());
+                }
+                Some(list)
+            }
+            (None, None) => None,
+        };
         let rows_now = self.module.patterns[pat_idx].rows;
         let row_start = args
             .get("row_start")
@@ -136,6 +160,7 @@ impl AgentSession {
         let ch_count = self.module.channels;
         let song_root = self.module.scale_root_pc();
         let song_mask = self.module.scale_mask_at(self.module.scale_idx());
+        let song_snaps = self.module.scale_snaps();
 
         // Validate op before pushing undo.
         if !matches!(
@@ -153,12 +178,22 @@ impl AgentSession {
             ));
         }
 
+        let euclid_ch = if op == "euclidean" {
+            match ch_selection.as_deref() {
+                Some([ch]) => *ch,
+                Some(_) => return Err("euclidean takes a single channel (use 'ch')".into()),
+                None => 0,
+            }
+        } else {
+            0
+        };
+
         self.push_undo(format!("AI: transform {op}"));
         let pat = &mut self.module.patterns[pat_idx];
         let mut affected = 0usize;
 
-        let ch_range: Vec<usize> = match ch_opt {
-            Some(c) => vec![c],
+        let ch_range: Vec<usize> = match ch_selection {
+            Some(list) => list,
             None => (0..ch_count).collect(),
         };
 
@@ -184,31 +219,41 @@ impl AgentSession {
             }
             "transpose" => {
                 let semi = args.get("semitones").and_then(Json::as_i64).unwrap_or(0) as i32;
-                let snap = args
+                // An explicit snap_to_scale overrides the song's LOCK; when
+                // omitted, follow it just like the Pattern editor's transpose:
+                // non-octave steps move through the scale, octave/zero shifts
+                // snap the result into the scale.
+                let scale_aware = args
                     .get("snap_to_scale")
                     .and_then(Json::as_bool)
-                    .unwrap_or(false);
+                    .unwrap_or(song_snaps);
+                let by_scale_steps = scale_aware && semi % 12 != 0;
                 for r in row_start..row_end {
                     for &ch in &ch_range {
                         if let Some(cell) = pat.get_mut(r, ch, ch_count) {
                             if (1..=96).contains(&cell.note) {
-                                let mut n = (cell.note as i32 + semi).clamp(1, 96) as u8;
-                                if snap {
-                                    n = (0..=11i32)
-                                        .flat_map(|d| {
-                                            if d == 0 {
-                                                vec![n as i32]
-                                            } else {
-                                                vec![n as i32 - d, n as i32 + d]
-                                            }
-                                        })
-                                        .filter(|&c| (1..=96).contains(&c))
-                                        .map(|c| c as u8)
-                                        .find(|&c| note_in_scale_mask(c, song_root, song_mask))
-                                        .unwrap_or(n);
+                                let old = cell.note;
+                                let next = if by_scale_steps {
+                                    transpose_note_in_scale_mask(old, semi, song_root, song_mask)
+                                } else {
+                                    let n = old as i32 + semi;
+                                    if !(1..=96).contains(&n) {
+                                        None
+                                    } else if scale_aware {
+                                        Some(snap_note_to_mask(n as u8, song_root, song_mask))
+                                    } else {
+                                        Some(n as u8)
+                                    }
+                                };
+                                if let Some(n) = next {
+                                    if n != old {
+                                        // Same as manual/HUD transpose: a moved
+                                        // note drops hidden SID-import automation.
+                                        cell.clear_sid_automation();
+                                        cell.note = n;
+                                        affected += 1;
+                                    }
                                 }
-                                cell.note = n;
-                                affected += 1;
                             }
                         }
                     }
@@ -283,7 +328,7 @@ impl AgentSession {
                 }
             }
             "euclidean" => {
-                let ch = ch_opt.unwrap_or(0);
+                let ch = euclid_ch;
                 let steps = args
                     .get("steps")
                     .and_then(Json::as_usize)
@@ -882,5 +927,104 @@ mod tests {
             .unwrap()
             .is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transform_pattern_transpose_follows_scale_lock_and_clears_sid_automation() {
+        use crate::model::{Cell, Pattern, JAM_SCALES};
+
+        let mut s = AgentSession::from_new_song(4);
+        s.call_tool(
+            "set_song_meta",
+            &Json::parse(r#"{"scale_root":"C","scale":"MINOR","scale_lock":true}"#).unwrap(),
+        )
+        .unwrap();
+        let minor = JAM_SCALES
+            .iter()
+            .position(|(name, _)| *name == "MINOR")
+            .unwrap();
+        assert_eq!(s.module.scale_idx(), minor);
+        {
+            let pat = &mut s.module.patterns[0];
+            let put = |pat: &mut Pattern, row: usize, ch: usize, note: u8| {
+                let mut c = Cell::default();
+                c.note = note;
+                c.instrument = 1;
+                pat.set(row, ch, 4, c);
+            };
+            put(pat, 2, 0, 49); // ch0: outside the transposed channel range
+            put(pat, 2, 1, 49); // C-4
+            put(pat, 3, 2, 51); // D-4
+            put(pat, 4, 1, 50); // C#-4 (out of scale)
+            put(pat, 2, 3, 49);
+            pat.get_mut(2, 1, 4).unwrap().sid_freq = 0x1234;
+            pat.get_mut(3, 2, 4).unwrap().sid_pw = 0x0ABC;
+        }
+
+        // Scale LOCK on: non-octave transpose steps through C minor, and a
+        // channel list mirrors a block selection (rows 2..5, channels 1 and 2).
+        s.call_tool(
+            "transform_pattern",
+            &Json::parse(
+                r#"{"pattern":0,"op":"transpose","channels":[1,2],"row_start":2,"row_end":5,"semitones":1}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let pat = &s.module.patterns[0];
+        assert_eq!(pat.get(2, 1, 4).note, 51, "C-4 up one scale step -> D-4");
+        assert_eq!(pat.get(3, 2, 4).note, 52, "D-4 up one scale step -> Eb-4");
+        assert_eq!(
+            pat.get(4, 1, 4).note,
+            51,
+            "out-of-scale C#-4 steps up to D-4"
+        );
+        assert_eq!(pat.get(2, 0, 4).note, 49, "unselected channel untouched");
+        assert_eq!(pat.get(2, 3, 4).note, 49);
+        assert!(
+            !pat.get(2, 1, 4).has_sid_automation(),
+            "transpose must clear hidden SID automation like the UI"
+        );
+        assert!(!pat.get(3, 2, 4).has_sid_automation());
+
+        // Explicit snap_to_scale:false overrides LOCK and transposes chromatically.
+        s.call_tool(
+            "transform_pattern",
+            &Json::parse(
+                r#"{"pattern":0,"op":"transpose","channels":[1],"row_start":2,"row_end":3,"semitones":1,"snap_to_scale":false}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(s.module.patterns[0].get(2, 1, 4).note, 52);
+
+        // With LOCK off, explicit snap_to_scale:true still steps through the scale.
+        s.call_tool(
+            "set_song_meta",
+            &Json::parse(r#"{"scale_lock":false}"#).unwrap(),
+        )
+        .unwrap();
+        s.call_tool(
+            "transform_pattern",
+            &Json::parse(
+                r#"{"pattern":0,"op":"transpose","channels":[1],"row_start":2,"row_end":3,"semitones":1,"snap_to_scale":true}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        // 52 = Eb-4; the next C-minor note above is F-4 (54).
+        assert_eq!(s.module.patterns[0].get(2, 1, 4).note, 54);
+
+        // 'ch' and 'channels' together are rejected before any edit is made.
+        let err = s
+            .call_tool(
+                "transform_pattern",
+                &Json::parse(
+                    r#"{"pattern":0,"op":"transpose","ch":0,"channels":[1],"semitones":1}"#,
+                )
+                .unwrap(),
+            )
+            .unwrap_err();
+        assert!(err.contains("either 'ch' or 'channels'"), "{err}");
     }
 }

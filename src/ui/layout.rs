@@ -70,12 +70,17 @@ pub const PAT_GUTTER: i32 = 24;
 pub const PAT_CELL_W: i32 = 82;
 pub const PAT_COLS: i32 = 10; // 3 note + 2 instrument + 2 volume + 3 effect/param
 pub const PAT_VISIBLE_CHANNELS: usize = 8;
-pub const PAT_HEADER_Y: i32 = 144;
+/// Spanning banner row above the channel headers: expanded channel groups
+/// show their name/controls across their member channels here (so they need
+/// no lane column of their own).
+pub const PAT_GROUP_Y: i32 = CONTENT_Y;
+pub const PAT_GROUP_H: i32 = 10;
+pub const PAT_HEADER_Y: i32 = PAT_GROUP_Y + PAT_GROUP_H;
 pub const PAT_HEADER_H: i32 = 10;
-pub const PAT_ROWS_Y: i32 = 154;
+pub const PAT_ROWS_Y: i32 = PAT_HEADER_Y + PAT_HEADER_H;
 pub const PAT_ROW_H: i32 = 10;
-pub const PAT_VISIBLE_ROWS: usize = 35;
-/// Row index (within the 35 visible rows) where the active playback row is
+pub const PAT_VISIBLE_ROWS: usize = 34;
+/// Row index (within the 34 visible rows) where the active playback row is
 /// kept centered during smooth follow.
 pub const PAT_CENTER_ROW: i32 = (PAT_VISIBLE_ROWS as i32) / 2;
 

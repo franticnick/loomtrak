@@ -87,8 +87,8 @@ jobs:
           chmod +x /tmp/appimagetool.AppImage
           (cd /tmp && /tmp/appimagetool.AppImage --appimage-extract >/dev/null)
           ARCH=x86_64 /tmp/squashfs-root/AppRun --no-appstream "$APPDIR" \
-            "dist/LoomTrak-${VERSION}-linux-x86_64.AppImage"
-          chmod +x "dist/LoomTrak-${VERSION}-linux-x86_64.AppImage"
+            "dist/LoomTrak-${VERSION}-x86_64.AppImage"
+          chmod +x "dist/LoomTrak-${VERSION}-x86_64.AppImage"
           rm -rf "$APPDIR"
 
       - name: Upload Linux packages

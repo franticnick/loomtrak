@@ -28,7 +28,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v1.0.7</span>
+<span class="lt-pill">v1.0.8</span>
 </div>
 
 </div>
@@ -69,13 +69,19 @@ discoverable.
     auto-scroll and channel-header track selection), whole-track copy/paste with
     copy scopes, Pattern Tools, pattern wrap, chord mode, global undo/redo and
     **FX Assist** to edit without memorizing hex; select a block (it is framed
-    with a bottom-right **Loop?** checkbox), tick **Loop?** and press **F5** to
-    loop-preview just those rows/channels, or click **PLAY SEL** / right-click.
-    Click or drag the hexadecimal row numbers to select whole lines across all
-    channels for the same framed **Loop?** + **F5** preview.
+    with a bottom-right **Loop?** checkbox and **▼ / ▲** transpose buttons), tick
+    **Loop?** and press **F5** to loop-preview just those rows/channels, or click
+    **PLAY SEL** / right-click. The **▼ / ▲** buttons transpose the selected
+    notes (one scale step while `LOCK` is on, else ±1 semitone; **Shift+click**
+    transposes a full octave). Click or drag the hexadecimal row numbers to
+    select whole lines across all channels for the same framed **Loop?** +
+    **F5** preview. `Space` toggles play/pause and `Shift+Space` restarts the
+    current pattern from row 0.
     Group contiguous channels into
-    collapsible lanes with `Ctrl+G` and organize instruments into collapsible
-    sidebar groups (both saved in `.loomtrak` projects).
+    collapsible groups with `Ctrl+G` — expanded groups show a coloured banner
+    spanning their member channels instead of an extra column — and organize
+    instruments into collapsible sidebar groups (both saved in `.loomtrak`
+    projects).
 
     [:octicons-arrow-right-24: Pattern editor](USER_GUIDE.md#4-pattern-editor-basics-f2)
 
@@ -298,7 +304,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | **Song / Songs in Folder** — title click: open, import SID, new, save, save as, project, export + folder songs | **Import Notes** — S3M/IT/SID conversion notes opened from Song Info |
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
-| **Channel & instrument groups** — coloured group lanes, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, audio import, Starter Kit or five drum kits |
+| **Channel & instrument groups** — coloured group banners, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, audio import, Starter Kit or five drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
 | **GRID setup** — start-channel target, instrument groups, drum kits and **LOOM3 ACID** | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker, Loom3 ACC/SLD indicators and FX Assist |
 | ![LOOM3 ACID sequencer](assets/screenshots/loom3-acid.png) | ![Pattern GRID badges](assets/screenshots/pattern-grid-badges.png) |

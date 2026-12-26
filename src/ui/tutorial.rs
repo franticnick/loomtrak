@@ -31,7 +31,7 @@ pub static STEPS: &[TutorialStep] = &[
     TutorialStep {
         title: "LISTEN AND MOVE AROUND",
         body: &[
-            "Space toggles play/pause: it starts the whole song when stopped, pauses in place when playing, and resumes from the same position on the next press (or loops the selected block when Loop? is armed). F5 plays from the beginning, F6 loops the current pattern, F7 plays from the cursor order/row, and F8 stops; Esc also stops active playback. Drag a pattern block, tick Loop? on its frame, and F5 or Space loop-previews just those rows/channels (other channels stay silent).",
+            "Space toggles play/pause: it starts the whole song when stopped, pauses in place when playing, and resumes from the same position on the next press (or loops the selected block when Loop? is armed). Shift+Space restarts the current pattern from row 0 (the armed selection loop, or the GRID page preview, from its start). F5 plays from the beginning, F6 loops the current pattern, F7 plays from the cursor order/row, and F8 stops; Esc also stops active playback. Drag a pattern block, tick Loop? on its frame, and F5 or Space loop-previews just those rows/channels (other channels stay silent).",
             "P (or the top-bar PAUSE/RESUME button) freezes playback exactly in place - row, tick, envelopes and sample positions. Press it again to continue; audio is silent while paused.",
             "While playing, the Pattern view follows the playing order, pattern and row automatically; the active row stays centered while the pattern stream rotates continuously in smooth pixel steps (dimmed neighbouring patterns above/below keep loops seamless) through a soft red playhead band. Ctrl+F toggles that follow mode; clicking an order or scrolling the rows pauses it while you browse.",
         ],
@@ -70,7 +70,7 @@ pub static STEPS: &[TutorialStep] = &[
             "Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste whole cells. Ctrl+Shift+C/X/V copy/cut/paste the whole current track. Ctrl+A selects the whole pattern; Delete clears the selection.",
             "Ctrl+Shift+F cycles the copy scope: ALL (note/instrument/volume/fx), NOTE+INS (keeps target volume/fx), or NOTE (keeps target instrument/volume/fx). The scope applies to block and track copy/cut/paste.",
             "With a block selected, press Ctrl+P (or click TOOLS in the pattern toolbar) for Pattern Tools: Fill Down, Reverse, Fade In/Out, Echo and Log Interp.",
-            "Ctrl+E interpolates set-volume or effect parameters between the first and last selected rows. Ctrl+Shift+Up/Down transposes notes by one semitone; Ctrl+Shift+PgUp/PgDn by one octave. Ctrl+Z / Ctrl+Y (or the UNDO/REDO buttons) undo and redo edits across the whole app.",
+            "Ctrl+E interpolates set-volume or effect parameters between the first and last selected rows. Ctrl+Shift+Up/Down transposes notes by one semitone (or one scale step while LOCK is on); Ctrl+Shift+PgUp/PgDn by one octave. The block frame's Loop? bar also has down/up transpose buttons (Shift+click for whole octaves). Ctrl+Z / Ctrl+Y (or the UNDO/REDO buttons) undo and redo edits across the whole app.",
         ],
         try_it: &[
             "Drag across a few cells with the mouse (or select with Shift+Down).",

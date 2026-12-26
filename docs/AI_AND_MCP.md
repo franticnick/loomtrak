@@ -103,7 +103,7 @@ for headless editing.
 | | `import_sample` | Import a WAV, MP3, or FLAC audio file into a 1-based slot (optional loop) |
 | | `edit_sample` | DC remove, trim, reverse, fade in/out, normalize, loop points & `sample_map` |
 | | `clone_pattern` | Duplicate a pattern into a new slot (optionally insert into orders) |
-| | `transform_pattern` | Transpose, scale velocity, humanize, rotate, clear, Euclidean, or resize |
+| | `transform_pattern` | Transpose (follows song scale `LOCK`; `channels` for block ranges), scale velocity, humanize, rotate, clear, Euclidean, or resize |
 | | `set_groups` | Create/replace sidebar `channel_groups` and `instrument_groups` |
 | | `apply_master_fx_preset` | List or apply built-in Master FX presets |
 | | `set_mixer` | Set `global_volume`, `master_volume`, `swing`, `restart_pos`, limiter & channel vol/mute/solo (`--live`) |
