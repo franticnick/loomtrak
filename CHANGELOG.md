@@ -107,6 +107,10 @@ DC blocker, and `Midnight Acid` mastering release.
   - Fixed the hidden `GR` badge hitbox (`x = 37..55`) on expanded group
     member `CH` headers so clicking over their VU meters no longer jumps into
     `F4 GRID`.
+- **Windows release GUI subsystem (`src/main.rs`):**
+  - Release builds now run with `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`
+    so launching from Explorer, Start Menu, or shortcuts no longer opens a
+    background Command Prompt; CLI subcommands re-attach via `AttachConsole`.
 - **Docs, screenshots & tests:** refreshed screenshots in
   `assets/screenshots/`, updated README, docs, and static MkDocs site; tests:
   **381 passing (219 library + 162 UI)**.

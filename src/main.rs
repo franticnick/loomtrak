@@ -1,3 +1,8 @@
+// Run release builds as a native Windows GUI app so launching from Explorer,
+// the Start Menu, or a shortcut does not open a background Command Prompt.
+// CLI subcommands re-attach to the caller's terminal via `AttachConsole`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -95,12 +100,48 @@ fn main() -> ExitCode {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(all(windows, not(debug_assertions)))]
+    if is_cli_command(&args) {
+        attach_parent_console();
+    }
     match run(args) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("loomtrak: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(all(windows, not(debug_assertions)))]
+fn is_cli_command(args: &[String]) -> bool {
+    matches!(
+        args.first().map(String::as_str),
+        Some(
+            "help"
+                | "--help"
+                | "-h"
+                | "version"
+                | "--version"
+                | "-V"
+                | "render"
+                | "info"
+                | "export-mod"
+                | "demo"
+                | "samplepack"
+        )
+    )
+}
+
+#[cfg(all(windows, not(debug_assertions)))]
+fn attach_parent_console() {
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+    }
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
     }
 }
 
