@@ -4,6 +4,13 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.1.0 (2026-12-26)
+
+Welcome dialog logo polish.
+
+- **Welcome header logo (`src/ui/render/dialogs/welcome.rs`):** the `LOOM` and `TRAK` words now sit together as one `LOOMTRAK` title (the second word was offset by `4 * 24px` while the 3×-tall glyphs still advance 8px each, leaving a 64px gap), and the version pill moved in to follow the title directly.
+- **Tests:** **410 passing (242 library + 168 UI)**.
+
 ## v1.0.9 (2026-12-26)
 
 Fix: the Welcome dialog's bundled demo buttons now work in the release

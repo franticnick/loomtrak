@@ -35,10 +35,12 @@ pub(super) fn draw_welcome_modal(f: &mut Frame, app: &App, spots: &mut Vec<Hotsp
     f.fill(x + 8, hy, WL_W - 16, 72, 0x040C1C);
     f.rect(x + 8, hy, WL_W - 16, 72, PANEL_LINE);
     draw_logo_2x(f, x + 16, hy + 4);
-    f.text_scaled(x + 92, hy + 10, "LOOM", LCYAN, 3);
-    f.text_scaled(x + 92 + 4 * 24, hy + 10, "TRAK", YELLOW, 3);
+    let title_x = x + 92;
+    let title_w = 8 * 8; // "LOOMTRAK" = 8 glyphs at the 8px advance
+    f.text_scaled(title_x, hy + 10, "LOOM", LCYAN, 3);
+    f.text_scaled(title_x + 4 * 8, hy + 10, "TRAK", YELLOW, 3);
     let ver = format!("v{}", updater::CURRENT_VERSION);
-    let vx = x + 92 + 8 * 24 + 10;
+    let vx = title_x + title_w + 10;
     f.fill(vx, hy + 16, ver.len() as i32 * 8 + 12, 16, 0x0E2A40);
     f.rect(vx, hy + 16, ver.len() as i32 * 8 + 12, 16, LCYAN);
     f.text(vx + 6, hy + 20, &ver, WHITE);

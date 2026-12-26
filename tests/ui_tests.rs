@@ -9423,10 +9423,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0x0e327df611ff235b),
         ("arranger", 0x702034cd4bccf35a),
         ("jam", 0x7e5b9e1378f8d018),
-        ("help", 0xb702f362d5faa56a),
+        ("help", 0xf7535c6fcd8d2f87),
         ("tutorial", 0x6d03b1030d865672),
         ("visualizer", 0x9fd2d5738bc57085),
-        ("dialog_song_info", 0x34f2244ff013ae17),
+        ("dialog_song_info", 0x1c19f0e7f4ab364a),
         ("dialog_import_notes", 0x94ed1f41091e1963),
         ("context_help_pattern", 0x199e77577fb50427),
     ];
