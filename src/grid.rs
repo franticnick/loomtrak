@@ -259,8 +259,8 @@ fn install_grid(
         base_channel,
         columns,
         notes: vec![DEFAULT_GRID_NOTE; n],
-        scale_root: 0,
-        scale: 0,
+        scale_root: module.scale_root_pc(),
+        scale: module.scale_idx() as u8,
     });
     if n > 1 && !overlaps_group && module.channel_groups.len() < MAX_CHANNEL_GROUPS {
         module.channel_groups.push(ChannelGroup {
@@ -2092,14 +2092,26 @@ pub fn create_loom3_acid(
     ins.samples.push(sample);
     module.instruments[slot] = ins;
     let idx = install_grid(module, layout.name, layout.base_channel, layout.columns)?;
-    if let Some(grid) = module.grids.get_mut(idx) {
-        grid.notes = vec![ACID_DEFAULT_NOTE];
-        // Default to minor scale (index 2 in JAM_SCALES when available, else chromatic).
-        grid.scale_root = 0; // C
-        grid.scale = JAM_SCALES
+    let (song_root, song_scale) = (module.scale_root_pc(), module.scale_idx());
+    let (target_root, target_scale, set_song) = if song_root != 0 || song_scale != 0 {
+        (song_root, song_scale as u8, false)
+    } else {
+        // Default to minor scale (index 1 in JAM_SCALES when available, else chromatic).
+        let minor = JAM_SCALES
             .iter()
             .position(|(n, _)| n.eq_ignore_ascii_case("Minor"))
             .unwrap_or(0) as u8;
+        (0, minor, true)
+    };
+    if let Some(grid) = module.grids.get_mut(idx) {
+        grid.notes = vec![ACID_DEFAULT_NOTE];
+        grid.scale_root = target_root;
+        grid.scale = target_scale;
+    }
+    if set_song {
+        module.scale_root = target_root;
+        module.scale = target_scale;
+        module.scale_lock = true;
     }
     Ok(idx)
 }
@@ -2116,8 +2128,11 @@ fn acid_rng_next(state: &mut u32) -> u32 {
     x
 }
 
-fn acid_scale_palette(grid: &GridDevice) -> Vec<u8> {
-    let notes = scale_notes_in_two_octaves(grid.scale_root_pc(), grid.scale_idx(), 2);
+fn acid_scale_palette(module: &Module, grid: &GridDevice) -> Vec<u8> {
+    let root_oct = (grid.root_note(0).saturating_sub(1)) / 12;
+    let base_oct = root_oct.saturating_sub(1).min(5);
+    let mask = module.scale_mask_at(grid.scale_idx());
+    let notes = scale_notes_in_two_octaves_mask(grid.scale_root_pc(), mask, base_oct);
     if notes.is_empty() {
         vec![37, 40, 44, 49, 47, 52]
     } else {
@@ -2140,7 +2155,7 @@ pub fn generate_acid_line(
         return 0;
     };
     let rows = pat.rows;
-    let palette = acid_scale_palette(&grid);
+    let palette = acid_scale_palette(module, &grid);
     let root = palette.first().copied().unwrap_or(ACID_DEFAULT_NOTE);
     let mut rng = seed.wrapping_mul(0x27D4_EB2D).wrapping_add(0x1656_67B1);
     let mut changed = 0usize;
@@ -2212,7 +2227,7 @@ pub fn mutate_acid_line(
     let Some(grid) = module.grids.get(grid_idx).cloned() else {
         return 0;
     };
-    let palette = acid_scale_palette(&grid);
+    let palette = acid_scale_palette(module, &grid);
     let mut rng = seed.wrapping_mul(0x85EB_CA6B).wrapping_add(0xC2B2_AE35);
     let tweaks = 2 + (acid_rng_next(&mut rng) as usize % 2);
     let mut changed = 0usize;
@@ -2311,9 +2326,10 @@ pub fn transpose_acid_page(
     if semis == 0 {
         return 0;
     }
-    let Some(grid) = module.grids.get(grid_idx) else {
+    let Some(grid) = module.grids.get(grid_idx).cloned() else {
         return 0;
     };
+    let mask = module.scale_mask_at(grid.scale_idx());
     if grid.columns.is_empty() {
         return 0;
     }
@@ -2334,7 +2350,28 @@ pub fn transpose_acid_page(
         }
         if let Some(cell) = pat.get_mut(r, ch, channels) {
             if (1..=96).contains(&cell.note) {
-                let next = (cell.note as i32 + semis).clamp(1, 96) as u8;
+                let next = if grid.scale_snaps() && (mask & 0x0FFF) != 0x0FFF && semis.abs() != 12 {
+                    let dir = semis.signum();
+                    let base = cell.note;
+                    let mut n = (base as i32 + dir).clamp(1, 96) as u8;
+                    let mut guard = 0;
+                    while guard < 12 {
+                        let s = grid.snap_note_with_mask(mask, n);
+                        if s != base {
+                            n = s;
+                            break;
+                        }
+                        let cand = n as i32 + dir;
+                        if !(1..=96).contains(&cand) {
+                            break;
+                        }
+                        n = cand as u8;
+                        guard += 1;
+                    }
+                    n
+                } else {
+                    (cell.note as i32 + semis).clamp(1, 96) as u8
+                };
                 if next != cell.note {
                     cell.note = next;
                     changed += 1;
@@ -3350,5 +3387,50 @@ mod tests {
         let _ = mutate_acid_line(&mut m, gi, 0, 0, 9);
         clear_acid_page(&mut m, gi, 0, 0);
         assert!((0..GRID_STEPS).all(|s| read_acid_step(&m, gi, 0, 0, 0, s).gate == AcidGate::Tie));
+    }
+
+    #[test]
+    fn transpose_acid_page_snaps_to_scale_when_non_chromatic() {
+        let mut m = Module::new(4);
+        let gi = create_loom3_acid(&mut m, None).unwrap(); // C Minor
+        let minor = m.grids[gi].scale_idx();
+        let ch = m.grids[gi].channel_for_column(0);
+        // Set step 0 to C-3 (37) and step 1 to D#-3 (40).
+        assert!(write_acid_step(
+            &mut m,
+            gi,
+            0,
+            0,
+            0,
+            0,
+            AcidStep {
+                gate: AcidGate::Hit,
+                note: 37,
+                ..AcidStep::default()
+            }
+        ));
+        assert!(write_acid_step(
+            &mut m,
+            gi,
+            0,
+            0,
+            0,
+            1,
+            AcidStep {
+                gate: AcidGate::Hit,
+                note: 40,
+                ..AcidStep::default()
+            }
+        ));
+        // +1 scale step: C-3 -> D-3 (39), D#-3 -> F-3 (42).
+        transpose_acid_page(&mut m, gi, 0, 0, 1);
+        assert_eq!(m.patterns[0].get(0, ch, m.channels).note, 39);
+        assert_eq!(m.patterns[0].get(1, ch, m.channels).note, 42);
+        assert!(note_in_scale(39, 0, minor));
+        assert!(note_in_scale(42, 0, minor));
+        // -1 scale step returns to C-3 (37), D#-3 (40).
+        transpose_acid_page(&mut m, gi, 0, 0, -1);
+        assert_eq!(m.patterns[0].get(0, ch, m.channels).note, 37);
+        assert_eq!(m.patterns[0].get(1, ch, m.channels).note, 40);
     }
 }

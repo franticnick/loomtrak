@@ -284,6 +284,11 @@ pub(crate) struct MasterFxDsp {
     hold_r: f32,
     drive_lp_l: f32,
     drive_lp_r: f32,
+    dc_r: f32,
+    dc_x_l: f32,
+    dc_y_l: f32,
+    dc_x_r: f32,
+    dc_y_r: f32,
     // Ping-pong delay state
     delay_l: Vec<f32>,
     delay_r: Vec<f32>,
@@ -313,6 +318,11 @@ impl MasterFxDsp {
             hold_r: 0.0,
             drive_lp_l: 0.0,
             drive_lp_r: 0.0,
+            dc_r: 0.9978,
+            dc_x_l: 0.0,
+            dc_y_l: 0.0,
+            dc_x_r: 0.0,
+            dc_y_r: 0.0,
             delay_l: Vec::new(),
             delay_r: Vec::new(),
             delay_pos: 0,
@@ -335,6 +345,7 @@ impl MasterFxDsp {
     pub fn configure(&mut self, sample_rate: u32) {
         let sr = sample_rate.max(8000);
         self.sample_rate = sr;
+        self.dc_r = (-std::f32::consts::TAU * 15.0 / sr as f32).exp();
         let max_delay = ((sr as f32 * MAX_DELAY_SECS).round() as usize).max(256);
         self.delay_l = vec![0.0; max_delay];
         self.delay_r = vec![0.0; max_delay];
@@ -373,6 +384,10 @@ impl MasterFxDsp {
         self.hold_r = 0.0;
         self.drive_lp_l = 0.0;
         self.drive_lp_r = 0.0;
+        self.dc_x_l = 0.0;
+        self.dc_y_l = 0.0;
+        self.dc_x_r = 0.0;
+        self.dc_y_r = 0.0;
         self.delay_l.fill(0.0);
         self.delay_r.fill(0.0);
         self.delay_pos = 0;
@@ -466,6 +481,18 @@ impl MasterFxDsp {
             self.drive_lp_r += (r - self.drive_lp_r) * lp_coeff;
             l = sanitize(self.drive_lp_l);
             r = sanitize(self.drive_lp_r);
+
+            // ~15 Hz DC blocker removes any offset introduced by asymmetric
+            // saturation before delay, reverb, and the peak limiter.
+            let yl = sanitize(l - self.dc_x_l + self.dc_r * self.dc_y_l);
+            self.dc_x_l = l;
+            self.dc_y_l = yl;
+            l = yl;
+
+            let yr = sanitize(r - self.dc_x_r + self.dc_r * self.dc_y_r);
+            self.dc_x_r = r;
+            self.dc_y_r = yr;
+            r = yr;
         }
 
         let mut wet_l = 0.0f32;
@@ -670,5 +697,40 @@ mod tests {
         let decoded = decode_master_fx(&buf, &mut pos).unwrap();
         assert_eq!(pos, buf.len());
         assert_eq!(decoded, fx);
+    }
+
+    #[test]
+    fn drive_dc_blocker_removes_asymmetric_dc_offset() {
+        let mut dsp = MasterFxDsp::new(44100);
+        let fx = MasterFx {
+            enabled: true,
+            drive_on: true,
+            drive: 60,
+            drive_tone: 100,
+            delay_on: false,
+            reverb_on: false,
+            ..MasterFx::default()
+        };
+        // Feed a strongly biased asymmetric signal (DC + sine) for ~2 seconds
+        // and confirm the residual DC over the final half-second is tiny.
+        let mut sum_l = 0.0f64;
+        let mut sum_r = 0.0f64;
+        let mut count = 0usize;
+        for i in 0..88200 {
+            let phase = i as f32 * std::f32::consts::TAU * 110.0 / 44100.0;
+            let in_l = 0.25 + 0.4 * phase.sin();
+            let in_r = -0.25 + 0.4 * phase.sin();
+            let (l, r) = dsp.process(in_l, in_r, &fx, 125);
+            assert!(l.is_finite() && r.is_finite());
+            if i >= 66150 {
+                sum_l += l as f64;
+                sum_r += r as f64;
+                count += 1;
+            }
+        }
+        let dc_l = (sum_l / count as f64).abs();
+        let dc_r = (sum_r / count as f64).abs();
+        assert!(dc_l < 0.005, "expected DC L removed, got {dc_l}");
+        assert!(dc_r < 0.005, "expected DC R removed, got {dc_r}");
     }
 }

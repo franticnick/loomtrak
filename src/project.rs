@@ -303,6 +303,24 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         crate::master_fx::encode_master_fx(&module.master_fx, &mut chunk);
         push_chunk(&mut out, b"MFX1", &chunk)?;
     }
+    if !module.custom_scales.is_empty() {
+        let mut chunk = Vec::new();
+        let count = module.custom_scales.len().min(MAX_CUSTOM_SCALES);
+        push_u32(&mut chunk, count as u32);
+        for cs in module.custom_scales.iter().take(count) {
+            let clean = cs.clone().sanitized();
+            let nb = clean.name.as_bytes();
+            chunk.push(nb.len().min(255) as u8);
+            chunk.extend_from_slice(&nb[..nb.len().min(255)]);
+            chunk.extend_from_slice(&clean.mask.to_le_bytes());
+        }
+        push_chunk(&mut out, b"CSCL", &chunk)?;
+    }
+    if module.scale_root_pc() != 0 || module.scale_idx() != 0 || module.scale_lock {
+        let flags = u8::from(module.scale_lock);
+        let chunk = [module.scale_root_pc(), module.scale_idx() as u8, flags];
+        push_chunk(&mut out, b"SCAL", &chunk)?;
+    }
     Ok(out)
 }
 
@@ -416,6 +434,8 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let mut saw_sidm = false;
     let mut saw_sidr = false;
     let mut saw_sndg = false;
+    let mut saw_cscl = false;
+    let mut saw_scal = false;
     while pos < data.len() {
         if pos.checked_add(4).is_none_or(|e| e > data.len()) {
             return format_err("unexpected trailing bytes in LoomTrak project");
@@ -512,7 +532,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     scale_root = chunk_data[cpos];
                     scale = chunk_data[cpos + 1];
                     cpos += 2;
-                    if scale_root >= 12 || scale as usize >= JAM_SCALES.len() {
+                    if scale_root >= 12 || scale as usize >= JAM_SCALES.len() + MAX_CUSTOM_SCALES {
                         return format_err("invalid LoomTrak project GRID scale");
                     }
                 }
@@ -597,7 +617,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     let root = chunk_data[cpos];
                     let scale = chunk_data[cpos + 1];
                     cpos += 2;
-                    if root >= 12 || scale as usize >= JAM_SCALES.len() {
+                    if root >= 12 || scale as usize >= JAM_SCALES.len() + MAX_CUSTOM_SCALES {
                         return format_err("invalid LoomTrak project GRID scale");
                     }
                     grid.scale_root = root;
@@ -736,6 +756,49 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             saw_sndg = true;
         } else if tag == b"MFX1" {
             module.master_fx = crate::master_fx::decode_master_fx(chunk_data, &mut cpos)?;
+        } else if tag == b"CSCL" && !saw_cscl {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
+            if count > MAX_CUSTOM_SCALES {
+                return format_err("LoomTrak project custom scale count exceeds limit");
+            }
+            let mut scales = Vec::with_capacity(count);
+            for _ in 0..count {
+                if cpos >= chunk_data.len() {
+                    return format_err("truncated LoomTrak project CSCL chunk");
+                }
+                let name_len = chunk_data[cpos] as usize;
+                cpos += 1;
+                if cpos
+                    .checked_add(name_len + 2)
+                    .is_none_or(|e| e > chunk_data.len())
+                {
+                    return format_err("truncated LoomTrak project CSCL entry");
+                }
+                let name = String::from_utf8(chunk_data[cpos..cpos + name_len].to_vec()).map_err(
+                    |_| crate::error::Ft2Error::Format("invalid custom scale name".into()),
+                )?;
+                cpos += name_len;
+                let mask = u16::from_le_bytes([chunk_data[cpos], chunk_data[cpos + 1]]);
+                cpos += 2;
+                scales.push(CustomScale { name, mask }.sanitized());
+            }
+            module.custom_scales = scales;
+            saw_cscl = true;
+        } else if tag == b"SCAL" && !saw_scal {
+            if chunk_data.len() - cpos < 3 {
+                return format_err("truncated LoomTrak project SCAL chunk");
+            }
+            let root = chunk_data[cpos];
+            let scale = chunk_data[cpos + 1];
+            let flags = chunk_data[cpos + 2];
+            cpos += 3;
+            if root >= 12 || scale as usize >= JAM_SCALES.len() + MAX_CUSTOM_SCALES {
+                return format_err("invalid LoomTrak project SCAL values");
+            }
+            module.scale_root = root;
+            module.scale = scale;
+            module.scale_lock = flags & 1 != 0;
+            saw_scal = true;
         } else if framed {
             // Skip unknown forward-compatible chunks cleanly.
             cpos = chunk_end;
@@ -746,6 +809,19 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             return format_err("LoomTrak project chunk length mismatch");
         }
         pos = if framed { chunk_end } else { cpos };
+    }
+    if saw_scal {
+        for grid in &mut module.grids {
+            grid.scale_root = module.scale_root;
+            grid.scale = module.scale;
+        }
+    } else if let Some(grid) = module
+        .grids
+        .iter()
+        .find(|g| g.scale_root_pc() != 0 || g.scale_idx() != 0)
+    {
+        module.scale_root = grid.scale_root_pc();
+        module.scale = grid.scale_idx() as u8;
     }
     module.sanitize();
     Ok(module)
@@ -1139,6 +1215,54 @@ mod tests {
         let bytes = encode_project(&plain).unwrap();
         let loaded = parse_project(&bytes).unwrap();
         assert!(loaded.instruments[0].samples[0].generator.is_none());
+    }
+
+    #[test]
+    fn project_cscl_custom_scales_roundtrip_with_scal_and_grid() {
+        let mut m = Module::new(8);
+        m.custom_scales
+            .push(CustomScale::from_intervals("ACID TRIT", &[0, 3, 6, 7, 10]));
+        let custom_idx = JAM_SCALES.len();
+        m.grids = vec![GridDevice {
+            name: "ACID".into(),
+            base_channel: 0,
+            columns: vec![1],
+            notes: vec![37],
+            scale_root: 0,
+            scale: 0,
+        }];
+        m.set_song_scale(2, custom_idx, true);
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"CSCL"));
+        assert!(bytes.windows(4).any(|w| w == b"SCAL"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.custom_scales, m.custom_scales);
+        assert_eq!(loaded.scale_root_pc(), 2);
+        assert_eq!(loaded.scale_idx(), custom_idx);
+        assert!(loaded.scale_lock);
+        assert_eq!(loaded.grids[0].scale_idx(), custom_idx);
+    }
+
+    #[test]
+    fn project_scal_chunk_roundtrips_and_syncs_grids() {
+        let mut m = Module::new(8);
+        m.grids = vec![GridDevice {
+            name: "ACID".into(),
+            base_channel: 0,
+            columns: vec![1],
+            notes: vec![37],
+            scale_root: 0,
+            scale: 0,
+        }];
+        m.set_song_scale(5, 3, true); // F DORIAN, locked
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"SCAL"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.scale_root_pc(), 5);
+        assert_eq!(loaded.scale_idx(), 3);
+        assert!(loaded.scale_lock);
+        assert_eq!(loaded.grids[0].scale_root_pc(), 5);
+        assert_eq!(loaded.grids[0].scale_idx(), 3);
     }
 
     #[test]

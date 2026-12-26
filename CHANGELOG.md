@@ -6,6 +6,111 @@ Highlights and license footer).
 
 ## Unreleased
 
+## v1.0.3 (2026-12-26)
+
+Major workflow, UI polish, `F12 SONG`, `MATRIX`, `JAM` (Tiers 1–3), Master FX
+DC blocker, and `Midnight Acid` mastering release.
+
+- **`JAM` Live Clip & Stem Launcher overhaul (Tiers 1–3):**
+  - **Color-coded clip tiles** using `pattern_color`, left accent bars, `*`
+    override badge, active-channel dot strip, live bottom progress bar, and
+    `NEXT IN Xr` quantize countdown.
+  - **Launch Quantization (`Q:PAT` / `16r` / `32r` / `NOW`, `Shift+Q`)** and
+    **`LOOP` / `SEQ` auto-chain (`Shift+C`)** in the audio engine with wait-free
+    `jam_launch_seq` telemetry.
+  - **Capture Performance (`CAP`, `Shift+R` / `APPLY`, `Shift+A` / `CLR`):**
+    records live clip launches into a temporary sequence and commits them to
+    song orders (undoable, preserving lane overrides).
+  - **`STEMS` mode (`Tab`):** scene × channel live mute/launch matrix with VU
+    bars, horizontal/vertical scrolling, and `ALL ON` unmute button.
+  - **Clickable 2×4 `SCALE PADS`** strip in the right `JAM` panel (one octave in
+    the locked root/scale).
+  - **`Ctrl+1–0`** queues clips 01–10 on the current page (`Ctrl+Shift+1–0`
+    launches immediately), leaving the full two-octave tracker piano keyboard
+    untouched.
+- **`MATRIX` (Song Arranger) full slot workflow:**
+  - **Double-click `SLOT`** column to start playback from that slot (or jump
+    immediately while playing), with `>` playing marker and auto-follow.
+  - **Vertical scrollbar** for long songs (`ARR_SCROLL_*`), wheel scroll pausing
+    follow, and `ensure_arranger_visible()` after every slot edit.
+  - **Compact grouped header toolbar:** `+New` (empty pattern slot, `Ctrl+Shift+N`),
+    `Dup` (`Insert`/`Ctrl+D`), `Del` (`Ctrl+Delete`), `Up`/`Dn` (`Ctrl+Up/Down`),
+    `Copy` (`Ctrl+C`), `Cut` (`Ctrl+X`), `Paste` overwrite (`Ctrl+V`) /
+    paste-insert (`Ctrl+Shift+V`), `Pick`, `To Pat`, `Save`, plus live `CLIP`
+    readout in the Inspector.
+  - **Right-click `SLOT` context menu** with all 10 actions (Play, New Empty,
+    Duplicate, Copy, Cut, Paste, Paste Below, Move Up, Move Down, Delete).
+  - Fixed `SLOT` header overlapping `CH01` (`ARR_GUTTER` 30 → 38).
+- **`F12 SONG` (refocused from `F12 ORDERS`):**
+  - Replaced the duplicated order list with **Pattern Usage (`PATTERNS XX (Y used)`)**
+    counting **effective channel-lane usage** (respecting `*Pxx` and `OFF`
+    overrides), with double-click to open any pattern straight in `F2 PATTERN`.
+  - Added `Matrix`, `New Pat`, `Info`, `Exp MOD`, `Exp WAV`, and `Pat WAV` song
+    action buttons; fixed tight `Restart ord` label spacing; updated Inspector
+    (`SCREEN SONG`) and contextual `F1` help (`PATTERN USAGE`, `SONG ACTIONS`).
+- **Master FX Rack polish & DSP:**
+  - Added a zero-allocation **~15 Hz DC blocker** after the Drive/Crush stage in
+    `src/master_fx.rs` to eliminate asymmetric saturation DC buildup before
+    Delay, Reverb, and the limiter.
+  - Added header **`?`** contextual help button, dedicated `HelpTarget::MasterFx`
+    `F1` topic, global **`Ctrl+Shift+E`** shortcut, clickable `MFX ON/OFF` in the
+    `MODULE` deck, in-modal shortcuts (`B`/`M`, `1`/`2`/`3`, `S`, `[`/`]`), and
+    `--dialog masterfx` CLI option.
+- **Mastered `Midnight Acid` default demo (`demos/midnight_acid.loomtrak`):**
+  - Rebalanced all 12 instruments (taming overpowering `Loom3 Bass`, lifting
+    kick/clap/snare/hats/riser, carving low-mid mud from `Warm Pad`), widened
+    stereo panning (low end kept mono), added `G24` global volume headroom
+    preserving 100% of Loom3 accents, tightened `I06` acid patch, and opened up
+    `MasterFx`. Improved from `-6.6 LUFS / 2.2 LU / ~2,200 near-ceiling hits /
+    +0.0176 DC` to **`-12.2 LUFS / 4.2 LU / 0 limiter hits / 0 hard clips /
+    +0.0023 DC`** (+11.2 dB brilliance, +12.8 dB air).
+- **UI & consistency fixes across editors:**
+  - Fixed `"EXPORT AS PROTRACKER MOD"` typo, swapped `F12` `"selected order"` /
+    `"step = 4 rows"` labels, Sample Editor `LOOP start+length` readout, clipped
+    empty-instrument deck text, truncated drum-kit blurbs in `GRID SETUP` (incl.
+    `LO-FI`), zero-pixel gap between `BUFFER` and `REC OFFSET` in Audio Monitor,
+    and stale `LOOM3`/`RESEED` copy in dialogs.
+  - Moved `Sound Lab` waveform metadata above the preview box and right-aligned
+    `INIT [I]`/`RESEED [R]` away from engine tabs.
+  - Added vertical scrollbars to **Song / Songs in Folder** and **Grid Column
+    Instrument Picker**.
+  - Added `v` chevron on the song-title well, kept primary transport label as
+    `PLAY` (color-tinted on `GRID`/selection loop), replaced duplicate `ORD` in
+    `MODULE` deck with `MFX ON/OFF`, removed duplicate `REC`/`UNDO`/`REDO` from
+    Pattern toolbar, unified sample `VOL`/`FIN`/`PAN`/`REL` formatting, clarified
+    sidebar `INSTRUMENTS 80 +3G`, suppressed duplicate `[GR]` badges on expanded
+    group member channels, shortened `GRID` status hint, and added opposite-lane
+    lock dots on `LOOM3 ACID` `CUT`/`RES` bars.
+- **Unified song-level scale, 16 built-in scales & Custom Scale Editor:**
+  - Unified `scale_root`, `scale`, and `scale_lock` on `Module` across
+    `F2 PATTERN`, `JAM`, `F4 GRID`, `LOOM3 ACID`, `F12 SONG`, and `MIDI`
+    audition/live recording, persisted in `.loomtrak` (`SCAL` + `CSCL` chunks).
+  - Expanded built-in scales from 6 to **16** (preserving indices `0..=5`,
+    adding `PHRYGIAN`, `LYDIAN`, `MIXOLYDIAN`, `LOCRIAN`, `HARM MIN`,
+    `MEL MIN`, `BLUES`, `HIRAJOSHI`, `WHOLE TONE`, `DIMINISHED`).
+  - Added up to **16 custom scales** per song with a dedicated **Custom Scale
+    Editor** modal (accessible from `F12 SONG` → `EDIT SCALES` or any scale
+    popup's `EDIT SCALES...`): `+ NEW`, `DUP`, `DEL`, inline `RENAME`, `USE`,
+    interactive 12-note toggle/audition pads, built-in preset copier, `ALL`,
+    `CLR`, `INVERT`, and `HEAR`.
+  - Unified all scale selectors onto a single Chord-Type-style scrollable popup
+    (`PATTERN` drop-up, `JAM`, `SONG`, `GRID`), added `LOCK`/root/scale
+    controls to the Pattern toolbar, `< >` root steppers and safe `FREE PADS`
+    to `JAM`, `[` / `]` octave stepping in `JAM` and `LOOM3 ACID`, and
+    scale-step `-1`/`+1` transpose + root-relative octave palette in
+    `LOOM3 ACID`.
+- **Pattern `CH` / group header live solo & `GR` badge fix:**
+  - Clicking a `CH` header or channel group header (e.g. `DRUMS`) in
+    `F2 PATTERN` **while playing** now keeps the selection frame and exclusively
+    solos (and unmutes) that channel or group; clicking it again un-solos back
+    to all channels.
+  - Fixed the hidden `GR` badge hitbox (`x = 37..55`) on expanded group
+    member `CH` headers so clicking over their VU meters no longer jumps into
+    `F4 GRID`.
+- **Docs, screenshots & tests:** refreshed screenshots in
+  `assets/screenshots/`, updated README, docs, and static MkDocs site; tests:
+  **381 passing (219 library + 162 UI)**.
+
 ## v1.0.2 (2026-12-25)
 
 Follow-up release fixing the v1.0.1 CI/release build and playback issues.

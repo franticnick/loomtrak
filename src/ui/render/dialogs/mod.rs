@@ -52,6 +52,9 @@ pub(super) fn draw_modal(
         Dialog::AudioMonitor => draw_audio_monitor_modal(f, app, eng, spots),
         Dialog::AudioDevices(state) => draw_audio_devices_modal(f, app, state, spots),
         Dialog::MasterFx => master_fx::draw_master_fx_modal(f, app, eng, spots),
+        Dialog::ScaleEditor(state) => {
+            scale_editor::draw_scale_editor_modal(f, app, eng, state, spots)
+        }
     }
 }
 
@@ -60,6 +63,7 @@ mod file_browser;
 mod fx_assist_modal;
 mod info;
 mod master_fx;
+mod scale_editor;
 mod sound_lab;
 pub(in crate::ui) use master_fx::{
     master_fx_knob_at, master_fx_knob_value, set_master_fx_knob_value, MASTER_FX_KNOBS,
@@ -202,6 +206,7 @@ pub(super) fn draw_grid_picker_modal(
     let lw = w - 20;
     let row_h = 14;
     let lh = visible as i32 * row_h;
+    let list_w = if total > visible { lw - 10 } else { lw };
     f.fill(lx, ly, lw, lh, 0x000008);
     f.rect(lx, ly, lw, lh, PANEL_LINE_DIM);
     for i in 0..visible {
@@ -213,7 +218,7 @@ pub(super) fn draw_grid_picker_modal(
         let selected = idx == state.selected;
         let is_current = current == Some((idx + 1) as u8);
         let bg = if selected { CURSOR_BG } else { 0x000008 };
-        f.fill(lx + 1, ry, lw - 2, row_h - 1, bg);
+        f.fill(lx + 1, ry, list_w - 2, row_h - 1, bg);
         if is_current {
             f.text(lx + 5, ry + 3, "*", if selected { YELLOW } else { LCYAN });
         }
@@ -244,7 +249,17 @@ pub(super) fn draw_grid_picker_modal(
             DGRAY
         };
         f.text_lim(lx + 17, ry + 3, &text, col, 56);
-        spot(spots, lx, ry, lw - 2, row_h, Action::GridPickColumn(idx));
+        spot(
+            spots,
+            lx,
+            ry,
+            list_w - 2,
+            row_h,
+            Action::GridPickColumn(idx),
+        );
+    }
+    if total > visible {
+        f.scrollbar_v(lx + lw - 8, ly + 1, 7, lh - 2, total, visible, scroll);
     }
     f.text(
         x + 10,
@@ -328,7 +343,7 @@ pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
     f.text(
         ix,
         y + h - 20,
-        "1 Synth  2 Drum  3 FX  4 SID    Esc cancel",
+        "1 Synth  2 Drum  3 FX  4 SID  5 LOOM3  Esc cancel",
         0x88AACC,
     );
 }

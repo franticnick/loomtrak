@@ -219,6 +219,27 @@ fn draw_group_lane_meters(
     }
 }
 
+/// Returns `(grid_idx, is_acid)` when channel `ch` should show an inline
+/// `GR`/`L3` badge in its Pattern header (hidden when its expanded group
+/// header already owns the GRID badge).
+pub(in crate::ui) fn pattern_channel_grid_badge(
+    module: &Module,
+    ch: usize,
+) -> Option<(usize, bool)> {
+    let gidx = crate::grid::grid_index_at_channel(module, ch)?;
+    let ch_group = module
+        .channel_group_at(ch)
+        .and_then(|gi| module.channel_groups.get(gi))
+        .filter(|g| !g.collapsed);
+    if ch_group.and_then(|g| crate::grid::overlapping_grid(module, g.start, g.count, None))
+        == Some(gidx)
+    {
+        return None;
+    }
+    let is_acid = crate::grid::grid_is_acid(module, &module.grids[gidx]);
+    Some((gidx, is_acid))
+}
+
 pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
     let group_levels = group_activity_levels(eng, module);
@@ -235,10 +256,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         let x = PAT_GUTTER + slot as i32 * PAT_CELL_W;
         match lane {
             PatternLane::Channel(ch) => {
-                let grid_badge = crate::grid::grid_index_at_channel(module, ch).map(|gidx| {
-                    let is_acid = crate::grid::grid_is_acid(module, &module.grids[gidx]);
-                    (gidx, is_acid)
-                });
+                let show_ch_badge = pattern_channel_grid_badge(module, ch);
                 if let Some(gi) = module.channel_group_at(ch) {
                     if module.channel_groups.get(gi).is_some_and(|g| !g.collapsed) {
                         let accent = group_accent(gi);
@@ -257,7 +275,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                             mix_rgb(accent, BLACK, 0.25),
                         );
                     }
-                } else if let Some((_gidx, is_acid)) = grid_badge {
+                } else if let Some((_gidx, is_acid)) = show_ch_badge {
                     let accent = if is_acid { 0xFF8833 } else { LCYAN };
                     f.fill(
                         x,
@@ -283,7 +301,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 } else {
                     module.lane_ref(header_slot, ch)
                 };
-                if let Some((gidx, is_acid)) = grid_badge {
+                if let Some((gidx, is_acid)) = show_ch_badge {
                     let accent = if is_acid { 0xFF8833 } else { LCYAN };
                     let bg = if is_acid { 0x331600 } else { 0x062834 };
                     let tag = if is_acid { "L3" } else { "GR" };
@@ -300,7 +318,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                         Action::GridOpenAt(gidx),
                     );
                 }
-                let compact_vu = grid_badge.is_some();
+                let compact_vu = show_ch_badge.is_some();
                 if !matches!(lane_ref, LaneRef::Primary) {
                     let (label, col) = match lane_ref {
                         LaneRef::Off => ("OFF".to_string(), LRED),
@@ -453,7 +471,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     let pat_idx = app.current_pattern_index(module);
     let Some(pat) = module.pattern_at(pat_idx) else {
         f.text_center(MAIN_W / 2, 240, "Empty pattern", DGRAY);
-        draw_pattern_toolbar(f, app, spots);
+        draw_pattern_toolbar(f, app, module, spots);
         draw_pattern_channel_bar(f, app, module);
         return;
     };
@@ -786,7 +804,7 @@ pub(super) fn draw_pattern(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         app.scroll_row,
     );
     draw_pattern_selection_frame(f, app, module, view_top, row_px, spots);
-    draw_pattern_toolbar(f, app, spots);
+    draw_pattern_toolbar(f, app, module, spots);
     draw_pattern_channel_bar(f, app, module);
 }
 
@@ -852,7 +870,12 @@ pub(super) fn pat_toolbar_button(
     spot(spots, x, y, w, PAT_TOOLBAR_H, action);
 }
 
-pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {
+pub(super) fn draw_pattern_toolbar(
+    f: &mut Frame,
+    app: &App,
+    module: &Module,
+    spots: &mut Vec<Hotspot>,
+) {
     let y = PAT_TOOLBAR_Y;
     f.fill(0, y, MAIN_W, PAT_TOOLBAR_H, 0x000014);
     f.hline(0, y, MAIN_W, PANEL_LINE_DIM);
@@ -881,17 +904,6 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         Action::TogglePatternWrap,
     );
     x += 44;
-    pat_toolbar_button(
-        f,
-        spots,
-        x,
-        36,
-        "REC",
-        app.live_record,
-        1,
-        Action::ToggleRecord,
-    );
-    x += 38;
     let cp_label = format!("CP:{}", app.copy_scope.short_label());
     pat_toolbar_button(
         f,
@@ -924,7 +936,7 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         0,
         Action::ChordTypeMenu,
     );
-    x = PAT_CHORD_TYPE_BTN_X + PAT_CHORD_TYPE_BTN_W + 4;
+    x = PAT_CHORD_TYPE_BTN_X + PAT_CHORD_TYPE_BTN_W + 6;
     let edit_label = if app.edit_mode { "EDIT ON" } else { "EDIT OFF" };
     pat_toolbar_button(
         f,
@@ -936,41 +948,19 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         2,
         Action::ToggleEditMode,
     );
-    x += 70;
-    pat_toolbar_button(
-        f,
-        spots,
-        x,
-        38,
-        "UNDO",
-        false,
-        if app.can_undo() { 0 } else { 3 },
-        Action::Undo,
-    );
-    x += 40;
-    pat_toolbar_button(
-        f,
-        spots,
-        x,
-        38,
-        "REDO",
-        false,
-        if app.can_redo() { 0 } else { 3 },
-        Action::Redo,
-    );
-    x += 40;
+    x += 74;
     let has_sel = app.pattern_sel.is_some_and(|sel| !sel.is_single_cell());
     pat_toolbar_button(
         f,
         spots,
         x,
-        68,
+        72,
         "PLAY SEL",
         false,
         if has_sel { 0 } else { 3 },
         Action::PlaySelection,
     );
-    let sel_x = x + 72;
+    let sel_x = x + 80;
     let sel_txt = match app.pattern_sel {
         Some(sel) => {
             let (r0, r1, c0, c1) = sel.bounds();
@@ -978,11 +968,131 @@ pub(super) fn draw_pattern_toolbar(f: &mut Frame, app: &App, spots: &mut Vec<Hot
         }
         None => "SEL --".to_string(),
     };
-    let max_chars = ((MAIN_W - sel_x - 2) / 8).max(1) as usize;
+    let scale_lock_x = 572;
+    let max_chars = ((scale_lock_x - sel_x - 2) / 8).max(1) as usize;
     f.text_lim(sel_x, y + 1, &sel_txt, DGRAY, max_chars);
+    let lock_tint = if module.scale_snaps() { 2 } else { 0 };
+    pat_toolbar_button(
+        f,
+        spots,
+        scale_lock_x,
+        38,
+        "LOCK",
+        module.scale_lock,
+        lock_tint,
+        Action::JamScaleLockToggle,
+    );
+    let root_label = JAM_ROOT_NAMES[module.scale_root_pc() as usize];
+    pat_toolbar_button(
+        f,
+        spots,
+        612,
+        22,
+        root_label,
+        module.scale_snaps(),
+        0,
+        Action::JamRootCycle,
+    );
+    pat_toolbar_button(
+        f,
+        spots,
+        PAT_SCALE_BTN_X,
+        PAT_SCALE_BTN_W,
+        &module.scale_short(),
+        module.scale_snaps()
+            || (app.jam_scale_menu_open && app.scale_menu_anchor == Some(ScaleMenuAnchor::Pattern)),
+        0,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Pattern),
+    );
     if app.chord_type_menu_open {
         draw_chord_type_menu(f, app, spots);
     }
+    if app.jam_scale_menu_open && app.scale_menu_anchor == Some(ScaleMenuAnchor::Pattern) {
+        draw_scale_menu(f, app, module, ScaleMenuAnchor::Pattern, None, spots);
+    }
+}
+
+/// Shared Chord-Type-style scrollable scale selector popup used by Pattern,
+/// Jam, Song, and Grid. Includes built-in scales, custom scales, and a pinned
+/// button to open the Custom Scale Editor modal.
+pub(super) fn draw_scale_menu(
+    f: &mut Frame,
+    app: &App,
+    module: &Module,
+    anchor: ScaleMenuAnchor,
+    grid_popup: Option<(i32, i32)>,
+    spots: &mut Vec<Hotspot>,
+) {
+    let total = module.scale_count();
+    let visible = SCALE_MENU_VISIBLE.min(total.max(1));
+    let scroll = app.scale_menu_scroll.min(total.saturating_sub(visible));
+    let (x, y, w, h) = scale_menu_rect(anchor, total, grid_popup);
+    f.fill(x + 2, y + 2, w, h, 0x000004);
+    f.fill(x, y, w, h, 0x00081A);
+    f.rect(x, y, w, h, WHITE);
+    f.fill(x + 1, y + 1, w - 2, SCALE_MENU_HEADER_H - 1, PANEL_HEAD);
+    f.text(x + 6, y + 3, "SCALE", YELLOW);
+    let current = module.scale_idx();
+    let counter = format!("{}/{}", current + 1, total);
+    let cw = counter.chars().count() as i32 * 8;
+    f.text(x + w - cw - 4, y + 3, &counter, LBLUE);
+    for vis in 0..visible {
+        let idx = scroll + vis;
+        if idx >= total {
+            break;
+        }
+        let (rx, ry, rw, rh) = scale_menu_item_rect(anchor, total, vis, grid_popup);
+        let hovered = app.jam_scale_menu_hover == Some(idx);
+        let selected = current == idx;
+        let is_custom = module.is_custom_scale(idx);
+        let bg = if hovered {
+            0x1B4076
+        } else if selected {
+            0x1B2A55
+        } else {
+            0x000818
+        };
+        let border = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else {
+            PANEL_LINE_DIM
+        };
+        let fg = if hovered {
+            WHITE
+        } else if selected {
+            YELLOW
+        } else if is_custom {
+            LCYAN
+        } else {
+            LGRAY
+        };
+        f.fill(rx, ry, rw, rh - 1, bg);
+        f.rect(rx, ry, rw, rh - 1, border);
+        if selected {
+            f.text(rx + 4, ry + 3, "*", YELLOW);
+        } else if is_custom {
+            f.text(rx + 4, ry + 3, "+", LCYAN);
+        }
+        let name = module.scale_name_at(idx);
+        f.text_lim(rx + 14, ry + 3, &name, fg, ((rw - 18) / 8).max(1) as usize);
+        spot(spots, rx, ry, rw, rh, Action::JamScaleSelect(idx));
+    }
+    if total > SCALE_MENU_VISIBLE {
+        f.scrollbar_v(
+            x + w - 8,
+            y + SCALE_MENU_HEADER_H + 1,
+            7,
+            visible as i32 * SCALE_MENU_ROW_H,
+            total,
+            visible,
+            scroll,
+        );
+    }
+    let (ex, ey, ew, eh) = scale_menu_edit_rect(anchor, total, grid_popup);
+    f.button(ex, ey, ew, eh, "EDIT SCALES...", LCYAN, 0x001E34, false);
+    spot(spots, ex, ey, ew, eh, Action::OpenScaleEditor);
 }
 
 fn draw_chord_type_menu(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {

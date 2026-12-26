@@ -6,8 +6,13 @@ impl App {
     /// `received` is when the input thread delivered the note (for record
     /// timing); `None` means it arrived just now.
     pub(super) fn midi_note_on_at(&mut self, midi_note: u8, received: Option<Instant>) {
-        let Some(xm_note) = midi_note_to_xm(midi_note) else {
+        let Some(raw_xm_note) = midi_note_to_xm(midi_note) else {
             return;
+        };
+        let xm_note = if matches!(self.screen, Screen::Jam | Screen::Pattern | Screen::Grid) {
+            self.lock().module.snap_note(raw_xm_note)
+        } else {
+            raw_xm_note
         };
         let was_down = self.midi_keys_down.contains(&midi_note);
         self.midi_keys_down.retain(|&n| n != midi_note);
@@ -89,25 +94,23 @@ impl App {
         let Some(xm_note) = midi_note_to_xm(midi_note) else {
             return;
         };
-        let note = if self.screen == Screen::Jam {
-            let snapped = if self.jam_scale_lock {
-                snap_note_to_scale(xm_note, self.jam_root, self.jam_scale)
+        let note = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            let note = if matches!(self.screen, Screen::Jam | Screen::Pattern | Screen::Grid) {
+                eng.module.snap_note(xm_note)
             } else {
                 xm_note
             };
-            self.jam_last_note = Some(snapped);
-            snapped
-        } else {
-            xm_note
-        };
-        {
-            let __engine_arc = Arc::clone(&self.engine);
-            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
             if self.screen == Screen::Sample {
                 eng.preview_sample_on(self.selected_instrument, self.selected_sample, note);
             } else {
                 eng.preview_note_on(self.selected_instrument, note);
             }
+            note
+        };
+        if self.screen == Screen::Jam {
+            self.jam_last_note = Some(note);
         }
         self.sample_preview_active = false;
         self.preview_active = true;

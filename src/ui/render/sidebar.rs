@@ -156,12 +156,8 @@ fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &m
             .min(total_instruments.saturating_sub(visible))
     };
     let title = if has_groups {
-        format!(
-            "INSTRUMENTS LN {:02X}-{:02X}/{:02X}",
-            scroll + 1,
-            (scroll + visible).min(total_lanes),
-            total_lanes
-        )
+        let gcount = module.instrument_groups.len();
+        format!("INSTRUMENTS {:02X} +{}G", total_instruments, gcount)
     } else {
         format!(
             "INSTRUMENTS {:02X}-{:02X}/{:02X}",
@@ -783,7 +779,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 ));
                 if let Some(s) = i.samples.get(app.selected_sample) {
                     info.push(format!(
-                        "SMP {:02X}  {} fr  {} bit  VOL {:02X}",
+                        "SMP {:02X}  {} fr  {} bit  VOL {}",
                         app.selected_sample,
                         s.data.len(),
                         s.bits,
@@ -859,8 +855,8 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 if module.linear() { "XM" } else { "PT" }
             ));
             &[
-                "Ins/Del add/remove order",
-                "Ctrl+Up/Down move order",
+                "Dbl-click pattern opens F2",
+                "MATRIX arranges slots/lanes",
                 "Ctrl+M exports ProTracker MOD",
                 "F5/F6/F7 playback",
             ]
@@ -881,10 +877,22 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 slot, total, primary
             ));
             info.push(format!("LANE CH{:02X} -> {}", ch + 1, lane_txt));
+            let clip_txt = match &app.arranger_clip {
+                Some(clip) => {
+                    let ovr = clip
+                        .lanes
+                        .iter()
+                        .filter(|l| !matches!(l, LaneRef::Primary))
+                        .count();
+                    format!("P{:02X}({}o)", clip.primary, ovr)
+                }
+                None => "--".to_string(),
+            };
             info.push(format!(
-                "OVERRIDES {}  CHANNELS {}",
+                "OVR {}  CH {}  CLIP {}",
                 module.arranger_override_count(),
-                module.channels
+                module.channels,
+                clip_txt
             ));
             info.push(format!(
                 "STORE: {}",
@@ -901,24 +909,24 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                 }
             ));
             &[
-                "Enter/click picks lane source",
-                "Del primary  O off",
-                "Ins +slot  Ctrl+Del -slot",
+                "Dbl-click/RClick SLOT menu",
+                "Ctrl+C/X/V slot  +Shift ins",
+                "Ins dup  Ctrl+Del -slot",
+                "Ctrl+Up/Dn move  U to pat",
                 "Ctrl+Shift+S save project",
-                "Ctrl+Shift+M this arranger",
             ]
         }
         Screen::Jam => {
             let total = module.orders.len().max(1);
             let pages = app.jam_page_count(total);
             let page = app.jam_page.min(pages - 1);
-            let scale_name = JAM_SCALES[app.jam_scale % JAM_SCALES.len()].0;
-            let root_name = JAM_ROOT_NAMES[(app.jam_root % 12) as usize];
+            let scale_name = module.scale_name();
+            let root_name = JAM_ROOT_NAMES[module.scale_root_pc() as usize];
             info.push(format!(
                 "SCALE {} {}  LOCK {}",
                 root_name,
                 scale_name,
-                if app.jam_scale_lock { "ON" } else { "OFF" }
+                if module.scale_lock { "ON" } else { "OFF" }
             ));
             info.push(format!(
                 "PAGE {}/{}  CLIPS {}  NEXT {}",
@@ -1039,7 +1047,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         Screen::Pattern => "PATTERN",
         Screen::Instrument => "INSTRUMENT",
         Screen::Sample => "SAMPLE",
-        Screen::Orders => "ORDERS",
+        Screen::Orders => "SONG",
         Screen::Arranger => "ARRANGER",
         Screen::Grid => "GRID",
         Screen::Jam => "LIVE JAM",

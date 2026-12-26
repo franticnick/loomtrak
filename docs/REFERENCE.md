@@ -51,7 +51,7 @@ GUI options (mainly for testing and documentation):
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | grid | jam | help | tutorial | vis
---dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
+--dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | masterfx | notes | help
 --theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
                          royal-blue | graphite-orange | steel-teal | lagoon | high-contrast
 --mute-audio             Do not open an audio device
@@ -1207,32 +1207,32 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
 
 ### Live Jam (`Ctrl+J` / `JAM` tab)
 
-- **Grid:** up to 40 clips per page (4 columns × 10 rows), one clip per order/arranger slot; event counts reflect resolved lanes.
-  Each card shows order number, pattern number, row count and event count.
-  - **Click** a clip: if Jam is stopped, starts playing that order immediately;
-    if Jam is already playing, the clip is **queued** for the next pattern
-    boundary (shown yellow `QUEUED (NEXT)`).
-  - **Shift+click** a clip: launches it immediately.
-  - States: playing clips are red `PLAYING`, the queued clip has a yellow
-    border, and the selected clip `PLAY` will launch from is blue-bordered.
-- **Right panel:** `PLAY` starts the selected clip, `STOP` stops; `PAGE n/m`
-  and `<<`/`>>` page through long songs; `NEXT` shows the queued clip or `--`.
-- **Jam behavior:** Jam loops the current order on itself. At the end of the
-  pattern (or earlier if the pattern has a break/jump), it switches to the
-  queued order if one exists, otherwise it restarts the current clip. Pattern
-  loops (`E6x`) still work inside the clip. Switching to the Pattern screen
-  while Jam plays follows the playing clip when playback follow is on.
-- **Scale lock:** `LOCK` toggles scale snapping, `ROOT` cycles C…B, and the
-  scale button (`v`/`^`) opens a dropdown of `CHROMATIC`, `MINOR`, `MAJOR`,
-  `DORIAN`, `PENTA MIN`, `PENTA MAJ` (hover highlights, click selects and
-  closes; Up/Down + Enter and Esc work; clicking outside closes without
-  launching a clip). Piano keys (`Z S X D C V G B H N J M`, `Q 2 W 3 E R 5 T 6 Y 7 U`)
-  preview the selected instrument snapped to the nearest scale note (ties
-  prefer the lower note when lock is on). The `NOTE` line shows the last note
-  played. The key octave is shared with the Pattern editor (`[`/`]`).
-- **Keys:** `Space` play/stop, `Enter` launch selected clip now, `Up`/`Down`
-  select clip, `Left`/`Right` previous/next page, `Esc` stops/leaves via global
-  behaviour. Mouse wheel over the grid or panel also pages clips.
+- **Top performance strip:** `CLIPS`/`STEMS` (`Tab`), Launch Quantize
+  `Q:PAT`/`16r`/`32r`/`NOW` (`Shift+Q`), `LOOP`/`SEQ` auto-chain (`Shift+C`),
+  and Capture Performance `CAP` (`Shift+R`) + `APPLY` (`Shift+A`) / `CLR`.
+  In `STEMS` mode, `ALL ON` clears all channel mutes/solos.
+- **Clips grid (`CLIPS`):** up to 40 colour-coded clips per page (4×10), one
+  per order/arranger slot, with left pattern-colour bar, `*` override badge,
+  active-channel dot strip, live horizontal progress bar (`PLAY XX/YY`), and
+  `NEXT IN Xr` quantize countdown.
+  - **Click** a clip: if stopped, starts immediately; if playing, queues it for
+    the active quantize boundary (`PAT`/`16r`/`32r`/`NOW`).
+  - **Shift+click** or `Shift+Enter`: launches immediately.
+  - **`Ctrl+1–0`**: queues clips 01–10 on the current page (`Ctrl+Shift+1–0`
+    launches immediately), leaving the full two-octave piano keyboard intact.
+- **Stems matrix (`STEMS`, `Tab`):** scene × channel live mute/launch matrix
+  (8 visible channels, horizontal `Left`/`Right` or `Shift+wheel`, vertical
+  wheel). Click `SCENE` gutter to queue/launch a scene; click `CHxx` headers
+  or stem cells on the playing scene to mute/unmute live with VU indicators.
+- **Right panel & Scale Pads:** `PLAY`/`STOP`, `PAGE n/m`, `NEXT` with
+  countdown, `LOCK`/`ROOT`/scale dropdown (`CHROMATIC`, `MINOR`, `MAJOR`,
+  `DORIAN`, `PENTA MIN`, `PENTA MAJ`), `NOTE` readout, and a clickable **2×4
+  `SCALE PADS`** strip (one octave in the locked scale). Piano keys
+  (`Z S X D C V G B H N J M`, `Q 2 W 3 E R 5 T 6 Y 7 U`) remain active.
+- **Capture Performance:** armed `CAP` records every launched clip via
+  wait-free `jam_launch_seq` telemetry (without mutating orders mid-set);
+  `APPLY` replaces song orders with the captured sequence (preserving lane
+  overrides, undoable).
 
 ![Live Jam clip launcher](../assets/screenshots/jam.png)
 
@@ -1617,7 +1617,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 350 tests: 201 library unit + 150 UI integration
+cargo test                 # 381 tests: 219 library unit + 162 UI integration
 cargo build --release
 ```
 

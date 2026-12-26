@@ -51,9 +51,10 @@ impl App {
                 } else {
                     Self::active_grid_index(&eng.module, self.grid_index).map(|gi| {
                         let grid = &eng.module.grids[gi];
-                        let notes = scale_notes_in_two_octaves(
+                        let mask = eng.module.scale_mask_at(grid.scale_idx());
+                        let notes = scale_notes_in_two_octaves_mask(
                             grid.scale_root_pc(),
-                            grid.scale_idx(),
+                            mask,
                             popup.octave,
                         );
                         grid_note_popup_size(notes.len())

@@ -70,7 +70,13 @@ impl App {
                                 let eng = self.lock();
                                 (slot_x + 37..slot_x + 55)
                                     .contains(&x)
-                                    .then(|| crate::grid::grid_index_at_channel(&eng.module, ch))
+                                    .then(|| {
+                                        crate::ui::render::pattern_channel_grid_badge(
+                                            &eng.module,
+                                            ch,
+                                        )
+                                        .map(|(gidx, _)| gidx)
+                                    })
                                     .flatten()
                             };
                             if let Some(gidx) = grid_jump {
@@ -93,11 +99,42 @@ impl App {
                                 self.pattern_drag_active = false;
                                 self.pattern_drag_moved = false;
                                 self.pattern_row_drag = false;
-                                self.set_status(format!(
-                                    "Selected track CH{:02} ({} rows) - Ctrl+C copy",
-                                    ch + 1,
-                                    rows
-                                ));
+                                let solo_status = {
+                                    let mut eng = self.lock();
+                                    if eng.transport_playing() {
+                                        let ch_count = eng.module.channels.min(MAX_CHANNELS);
+                                        let already_sole = eng.solo[ch]
+                                            && eng
+                                                .solo
+                                                .iter()
+                                                .take(ch_count)
+                                                .enumerate()
+                                                .all(|(i, &s)| i == ch || !s);
+                                        eng.solo.fill(false);
+                                        if already_sole {
+                                            Some(format!(
+                                                "Selected CH{:02} - all channels playing",
+                                                ch + 1
+                                            ))
+                                        } else {
+                                            eng.solo[ch] = true;
+                                            eng.mute[ch] = false;
+                                            Some(format!(
+                                                "Solo CH{:02} (click again for all channels)",
+                                                ch + 1
+                                            ))
+                                        }
+                                    } else {
+                                        None
+                                    }
+                                };
+                                self.set_status(solo_status.unwrap_or_else(|| {
+                                    format!(
+                                        "Selected track CH{:02} ({} rows) - Ctrl+C copy",
+                                        ch + 1,
+                                        rows
+                                    )
+                                }));
                             }
                         }
                     }

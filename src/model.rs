@@ -124,39 +124,139 @@ pub fn effect_from_char(c: char) -> Option<u8> {
     }
 }
 
-/// Scale intervals (semitones above the root) offered by Jam scale-lock and
-/// the GRID note/scale picker.
-pub const JAM_SCALES: [(&str, &[i32]); 6] = [
+/// Scale intervals (semitones above the root) offered by Jam, Pattern, Song,
+/// and the GRID note/scale picker. Indices `0..=5` are preserved for backward
+/// compatibility with existing `.loomtrak` projects.
+pub const JAM_SCALES: [(&str, &[i32]); 16] = [
     ("CHROMATIC", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     ("MINOR", &[0, 2, 3, 5, 7, 8, 10]),
     ("MAJOR", &[0, 2, 4, 5, 7, 9, 11]),
     ("DORIAN", &[0, 2, 3, 5, 7, 9, 10]),
     ("PENTA MIN", &[0, 3, 5, 7, 10]),
     ("PENTA MAJ", &[0, 2, 4, 7, 9]),
+    ("PHRYGIAN", &[0, 1, 3, 5, 7, 8, 10]),
+    ("LYDIAN", &[0, 2, 4, 6, 7, 9, 11]),
+    ("MIXOLYDIAN", &[0, 2, 4, 5, 7, 9, 10]),
+    ("LOCRIAN", &[0, 1, 3, 5, 6, 8, 10]),
+    ("HARM MIN", &[0, 2, 3, 5, 7, 8, 11]),
+    ("MEL MIN", &[0, 2, 3, 5, 7, 9, 11]),
+    ("BLUES", &[0, 3, 5, 6, 7, 10]),
+    ("HIRAJOSHI", &[0, 2, 3, 7, 8]),
+    ("WHOLE TONE", &[0, 2, 4, 6, 8, 10]),
+    ("DIMINISHED", &[0, 2, 3, 5, 6, 8, 9, 11]),
 ];
 pub const JAM_ROOT_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
 /// Compact scale labels for tight UI buttons.
-pub const JAM_SCALE_SHORT: [&str; 6] = ["CHR", "MIN", "MAJ", "DOR", "P-MIN", "P-MAJ"];
+pub const JAM_SCALE_SHORT: [&str; 16] = [
+    "CHR", "MIN", "MAJ", "DOR", "P-MIN", "P-MAJ", "PHR", "LYD", "MIX", "LOC", "H-MIN", "M-MIN",
+    "BLUES", "HIRA", "WHOLE", "DIM",
+];
 
-/// Snap an XM note byte (1..=96) to the nearest note of a scale rooted at
-/// `root` (0 = C). Ties prefer the lower note; out-of-range notes are skipped.
-pub fn snap_note_to_scale(note: u8, root: u8, scale_idx: usize) -> u8 {
+pub const MAX_CUSTOM_SCALES: usize = 16;
+pub const MAX_SCALE_NAME_CHARS: usize = 12;
+
+/// User-defined musical scale stored in `.loomtrak` projects (`CSCL` chunk).
+/// `mask` bit `i` (0..=11) enables semitone `i` above the root; bit 0 (root) is
+/// always kept set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomScale {
+    pub name: String,
+    pub mask: u16,
+}
+
+impl CustomScale {
+    pub fn from_intervals(name: impl Into<String>, intervals: &[i32]) -> Self {
+        Self {
+            name: name.into(),
+            mask: mask_from_intervals(intervals),
+        }
+        .sanitized()
+    }
+
+    pub fn sanitized(mut self) -> Self {
+        self.name = self
+            .name
+            .trim()
+            .chars()
+            .take(MAX_SCALE_NAME_CHARS)
+            .collect::<String>();
+        if self.name.is_empty() {
+            self.name = "CUSTOM".to_string();
+        }
+        self.mask = (self.mask & 0x0FFF) | 1;
+        self
+    }
+
+    pub fn has_semitone(&self, semi: u8) -> bool {
+        semi < 12 && (self.mask & (1u16 << semi)) != 0
+    }
+
+    pub fn toggle_semitone(&mut self, semi: u8) {
+        if semi == 0 || semi >= 12 {
+            self.mask |= 1;
+            return;
+        }
+        self.mask ^= 1u16 << semi;
+        self.mask = (self.mask & 0x0FFF) | 1;
+    }
+
+    pub fn note_count(&self) -> usize {
+        (self.mask & 0x0FFF).count_ones() as usize
+    }
+
+    pub fn intervals(&self) -> Vec<i32> {
+        mask_to_intervals(self.mask)
+    }
+
+    pub fn short_name(&self) -> String {
+        let s: String = self
+            .name
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .take(5)
+            .collect();
+        if s.is_empty() {
+            "CUST".to_string()
+        } else {
+            s.to_ascii_uppercase()
+        }
+    }
+}
+
+pub fn mask_from_intervals(intervals: &[i32]) -> u16 {
+    let mut mask = 1u16;
+    for &iv in intervals {
+        let pc = iv.rem_euclid(12) as u8;
+        mask |= 1u16 << pc;
+    }
+    mask
+}
+
+pub fn mask_to_intervals(mask: u16) -> Vec<i32> {
+    let m = (mask & 0x0FFF) | 1;
+    (0..12).filter(|&i| (m & (1u16 << i)) != 0).collect()
+}
+
+/// Snap an XM note byte (1..=96) to the nearest note of a scale described by
+/// semitone bitmask `mask` rooted at `root` (0 = C). Ties prefer the lower note.
+pub fn snap_note_to_mask(note: u8, root: u8, mask: u16) -> u8 {
     if note == 0 || note >= NOTE_OFF {
         return note;
     }
-    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    let m = (mask & 0x0FFF) | 1;
+    if m == 0x0FFF {
+        return note;
+    }
     let pc = (note as i32 - 1).rem_euclid(12);
     let root = (root % 12) as i32;
     for d in 0..=6 {
         let deltas: &[i32] = if d == 0 { &[0] } else { &[-d, d] };
         for &delta in deltas {
             let npc = (pc + delta).rem_euclid(12);
-            if intervals
-                .iter()
-                .any(|&iv| (root + iv).rem_euclid(12) == npc)
-            {
+            let rel = (npc - root).rem_euclid(12) as u8;
+            if (m & (1u16 << rel)) != 0 {
                 let new_note = note as i32 + delta;
                 if (1..=96).contains(&new_note) {
                     return new_note as u8;
@@ -167,34 +267,52 @@ pub fn snap_note_to_scale(note: u8, root: u8, scale_idx: usize) -> u8 {
     note
 }
 
-/// Notes (1..=96) of a scale in the two octaves starting at C-`octave`.
-/// The octave is clamped so the range stays inside the XM note range.
-pub fn scale_notes_in_two_octaves(root: u8, scale_idx: usize, octave: u8) -> Vec<u8> {
+/// Notes (1..=96) of a semitone-mask scale in the two octaves starting at C-`octave`.
+pub fn scale_notes_in_two_octaves_mask(root: u8, mask: u16, octave: u8) -> Vec<u8> {
     let octave = octave.min(6);
     let start = 1 + octave as i32 * 12;
     let end = (start + 24).min(97);
-    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    let m = (mask & 0x0FFF) | 1;
     let root = (root % 12) as i32;
     (start..end)
         .filter_map(|n| {
             let pc = (n - 1).rem_euclid(12);
-            intervals
-                .iter()
-                .any(|&iv| (root + iv).rem_euclid(12) == pc)
-                .then_some(n as u8)
+            let rel = (pc - root).rem_euclid(12) as u8;
+            ((m & (1u16 << rel)) != 0).then_some(n as u8)
         })
         .collect()
 }
 
-/// Check whether a note byte belongs to a scale rooted at `root`.
-pub fn note_in_scale(note: u8, root: u8, scale_idx: usize) -> bool {
+/// Check whether a note byte belongs to a semitone-mask scale rooted at `root`.
+pub fn note_in_scale_mask(note: u8, root: u8, mask: u16) -> bool {
     if note == 0 || note >= NOTE_OFF {
         return false;
     }
-    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    let m = (mask & 0x0FFF) | 1;
     let pc = (note as i32 - 1).rem_euclid(12);
     let root = (root % 12) as i32;
-    intervals.iter().any(|&iv| (root + iv).rem_euclid(12) == pc)
+    let rel = (pc - root).rem_euclid(12) as u8;
+    (m & (1u16 << rel)) != 0
+}
+
+/// Snap an XM note byte (1..=96) to the nearest note of a built-in scale rooted at
+/// `root` (0 = C). Ties prefer the lower note; out-of-range notes are skipped.
+pub fn snap_note_to_scale(note: u8, root: u8, scale_idx: usize) -> u8 {
+    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    snap_note_to_mask(note, root, mask_from_intervals(intervals))
+}
+
+/// Notes (1..=96) of a built-in scale in the two octaves starting at C-`octave`.
+/// The octave is clamped so the range stays inside the XM note range.
+pub fn scale_notes_in_two_octaves(root: u8, scale_idx: usize, octave: u8) -> Vec<u8> {
+    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    scale_notes_in_two_octaves_mask(root, mask_from_intervals(intervals), octave)
+}
+
+/// Check whether a note byte belongs to a built-in scale rooted at `root`.
+pub fn note_in_scale(note: u8, root: u8, scale_idx: usize) -> bool {
+    let (_, intervals) = JAM_SCALES[scale_idx % JAM_SCALES.len()];
+    note_in_scale_mask(note, root, mask_from_intervals(intervals))
 }
 
 /// Render a pattern note byte (`0` = empty, `1..=96` = C-0..B-7, `97` = off).
@@ -1155,15 +1273,25 @@ impl GridDevice {
     }
 
     pub fn scale_idx(&self) -> usize {
-        (self.scale as usize).min(JAM_SCALES.len().saturating_sub(1))
+        (self.scale as usize).min(JAM_SCALES.len() + MAX_CUSTOM_SCALES - 1)
     }
 
     pub fn scale_name(&self) -> &'static str {
-        JAM_SCALES[self.scale_idx()].0
+        let idx = self.scale_idx();
+        if idx < JAM_SCALES.len() {
+            JAM_SCALES[idx].0
+        } else {
+            "CUSTOM"
+        }
     }
 
     pub fn scale_short(&self) -> &'static str {
-        JAM_SCALE_SHORT[self.scale_idx().min(JAM_SCALE_SHORT.len() - 1)]
+        let idx = self.scale_idx();
+        if idx < JAM_SCALE_SHORT.len() {
+            JAM_SCALE_SHORT[idx]
+        } else {
+            "CUST"
+        }
     }
 
     /// True when a non-chromatic scale is active (piano keys snap to it).
@@ -1171,9 +1299,18 @@ impl GridDevice {
         self.scale_idx() != 0
     }
 
-    /// Snap a note byte to this GRID's selected scale. Chromatic leaves it as-is.
+    /// Snap a note byte using an explicit semitone mask (supports custom scales).
+    pub fn snap_note_with_mask(&self, mask: u16, note: u8) -> u8 {
+        if self.scale_snaps() && (mask & 0x0FFF) != 0x0FFF {
+            snap_note_to_mask(note, self.scale_root_pc(), mask)
+        } else {
+            note
+        }
+    }
+
+    /// Snap a note byte to this GRID's selected built-in scale. Chromatic leaves it as-is.
     pub fn snap_note(&self, note: u8) -> u8 {
-        if self.scale_snaps() {
+        if self.scale_snaps() && self.scale_idx() < JAM_SCALES.len() {
             snap_note_to_scale(note, self.scale_root_pc(), self.scale_idx())
         } else {
             note
@@ -1305,6 +1442,13 @@ pub struct Module {
     pub grids: Vec<GridDevice>,
     /// Retro Send/Master FX bus (Drive/Crush + Ping-Pong Delay + Stereo Reverb).
     pub master_fx: MasterFx,
+    /// Song-level scale key (0=C .. 11=B), scale index into `JAM_SCALES` +
+    /// `custom_scales`, and optional lock/snap toggle shared across windows.
+    pub scale_root: u8,
+    pub scale: u8,
+    pub scale_lock: bool,
+    /// User-defined scales stored in `.loomtrak` (`CSCL` chunk).
+    pub custom_scales: Vec<CustomScale>,
     pub path: Option<PathBuf>,
     pub modified: bool,
 }
@@ -1339,6 +1483,10 @@ impl Module {
             instrument_groups: Vec::new(),
             grids: Vec::new(),
             master_fx: MasterFx::default(),
+            scale_root: 0,
+            scale: 0,
+            scale_lock: false,
+            custom_scales: Vec::new(),
             path: None,
             modified: false,
         }
@@ -1354,6 +1502,101 @@ impl Module {
         } else {
             self.flags &= !1;
         }
+    }
+
+    pub fn scale_root_pc(&self) -> u8 {
+        self.scale_root % 12
+    }
+
+    pub fn scale_count(&self) -> usize {
+        JAM_SCALES.len() + self.custom_scales.len()
+    }
+
+    pub fn is_custom_scale(&self, idx: usize) -> bool {
+        idx >= JAM_SCALES.len() && idx < self.scale_count()
+    }
+
+    pub fn scale_idx(&self) -> usize {
+        (self.scale as usize).min(self.scale_count().saturating_sub(1))
+    }
+
+    pub fn scale_name_at(&self, idx: usize) -> String {
+        if idx < JAM_SCALES.len() {
+            JAM_SCALES[idx].0.to_string()
+        } else if let Some(c) = self.custom_scales.get(idx - JAM_SCALES.len()) {
+            c.name.clone()
+        } else {
+            JAM_SCALES[0].0.to_string()
+        }
+    }
+
+    pub fn scale_short_at(&self, idx: usize) -> String {
+        if idx < JAM_SCALE_SHORT.len() {
+            JAM_SCALE_SHORT[idx].to_string()
+        } else if let Some(c) = self.custom_scales.get(idx - JAM_SCALES.len()) {
+            c.short_name()
+        } else {
+            JAM_SCALE_SHORT[0].to_string()
+        }
+    }
+
+    pub fn scale_mask_at(&self, idx: usize) -> u16 {
+        if idx < JAM_SCALES.len() {
+            mask_from_intervals(JAM_SCALES[idx].1)
+        } else if let Some(c) = self.custom_scales.get(idx - JAM_SCALES.len()) {
+            (c.mask & 0x0FFF) | 1
+        } else {
+            0x0FFF
+        }
+    }
+
+    pub fn scale_intervals_at(&self, idx: usize) -> Vec<i32> {
+        mask_to_intervals(self.scale_mask_at(idx))
+    }
+
+    pub fn scale_name(&self) -> String {
+        self.scale_name_at(self.scale_idx())
+    }
+
+    pub fn scale_short(&self) -> String {
+        self.scale_short_at(self.scale_idx())
+    }
+
+    pub fn scale_mask(&self) -> u16 {
+        self.scale_mask_at(self.scale_idx())
+    }
+
+    /// True when song-level scale lock is armed and a non-chromatic scale is selected.
+    pub fn scale_snaps(&self) -> bool {
+        self.scale_lock && (self.scale_mask() & 0x0FFF) != 0x0FFF
+    }
+
+    /// Snap an XM note byte (1..=96) to the song-level scale when lock is active.
+    pub fn snap_note(&self, note: u8) -> u8 {
+        if self.scale_snaps() {
+            snap_note_to_mask(note, self.scale_root_pc(), self.scale_mask())
+        } else {
+            note
+        }
+    }
+
+    /// Snap an XM note byte to a GRID's scale (supports custom scales).
+    pub fn grid_snap_note(&self, grid: &GridDevice, note: u8) -> u8 {
+        let mask = self.scale_mask_at(grid.scale_idx());
+        grid.snap_note_with_mask(mask, note)
+    }
+
+    /// Update the song-level scale and keep all GRID devices synchronized.
+    pub fn set_song_scale(&mut self, root: u8, scale: usize, lock: bool) {
+        let count = self.scale_count().max(1);
+        self.scale_root = root % 12;
+        self.scale = (scale % count) as u8;
+        self.scale_lock = lock;
+        for grid in &mut self.grids {
+            grid.scale_root = self.scale_root;
+            grid.scale = self.scale;
+        }
+        self.modified = true;
     }
 
     pub fn song_length(&self) -> usize {
@@ -2140,7 +2383,7 @@ impl Module {
                 }
             }
             grid.scale_root %= 12;
-            if grid.scale as usize >= JAM_SCALES.len() {
+            if grid.scale as usize >= JAM_SCALES.len() + MAX_CUSTOM_SCALES {
                 grid.scale = 0;
             }
         }
@@ -2202,7 +2445,21 @@ impl Module {
         self.sanitize_arranger();
         self.sanitize_channel_groups();
         self.sanitize_instrument_groups();
+        self.custom_scales.truncate(MAX_CUSTOM_SCALES);
+        for cs in &mut self.custom_scales {
+            *cs = cs.clone().sanitized();
+        }
         self.sanitize_grids();
+        let max_scales = self.scale_count();
+        self.scale_root %= 12;
+        if self.scale as usize >= max_scales {
+            self.scale = 0;
+        }
+        for grid in &mut self.grids {
+            if grid.scale as usize >= max_scales {
+                grid.scale = 0;
+            }
+        }
         self.restart_pos = self
             .restart_pos
             .min(self.orders.len().saturating_sub(1) as u16);

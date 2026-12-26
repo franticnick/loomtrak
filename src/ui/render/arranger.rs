@@ -21,31 +21,38 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
     f.hline(0, ARR_COLHEAD_Y - 1, MAIN_W, PANEL_LINE);
     f.text(6, ARR_HEADER_Y + 2, "ARRANGER", YELLOW);
     f.text_lim(
-        78,
+        76,
         ARR_HEADER_Y + 2,
-        &format!(
-            "SLOT {:02X}/{:02X} P{:02X} O{:02X}",
-            slot,
-            orders.max(1),
-            primary,
-            overrides
-        ),
+        &format!("SLOT {:02X}/{:02X}", slot, orders.max(1)),
         LBLUE,
-        19,
+        11,
     );
+    let _ = (primary, overrides);
     let by = ARR_HEADER_Y + 1;
     let bh = 12;
-    let buttons: [(&str, i32, i32, Action); 7] = [
-        ("+Slot", 240, 44, Action::OrderAdd),
-        ("-Slot", 288, 44, Action::OrderRemove),
-        ("Up", 336, 30, Action::OrderMoveUp),
-        ("Down", 370, 40, Action::OrderMoveDown),
-        ("Pick", 414, 36, Action::ArrangerPickLane),
-        ("To Pat", 454, 52, Action::ArrangerMaterializeSlot),
-        ("Save Proj", 510, 76, Action::SaveProject),
+    let has_clip = app.arranger_clip.is_some();
+    let buttons: [(&str, i32, i32, Action, bool); 11] = [
+        ("+New", 166, 40, Action::ArrangerInsertNewSlot, false),
+        ("Dup", 208, 34, Action::OrderAdd, false),
+        ("Del", 244, 34, Action::OrderRemove, false),
+        ("Up", 280, 26, Action::OrderMoveUp, false),
+        ("Dn", 308, 26, Action::OrderMoveDown, false),
+        ("Copy", 341, 42, Action::ArrangerCopySlot, false),
+        ("Cut", 385, 34, Action::ArrangerCutSlot, false),
+        ("Paste", 421, 50, Action::ArrangerPasteSlot, has_clip),
+        ("Pick", 478, 42, Action::ArrangerPickLane, false),
+        ("To Pat", 522, 58, Action::ArrangerMaterializeSlot, false),
+        ("Save", 582, 48, Action::SaveProject, false),
     ];
-    for (label, bx, bw, action) in buttons {
-        f.button(bx, by, bw, bh, label, LGRAY, 0x000066, false);
+    f.vline(337, by + 1, bh - 2, PANEL_LINE_DIM);
+    f.vline(474, by + 1, bh - 2, PANEL_LINE_DIM);
+    for (label, bx, bw, action, active) in buttons {
+        let fg = if matches!(action, Action::ArrangerPasteSlot) && !has_clip {
+            DGRAY
+        } else {
+            LGRAY
+        };
+        f.button(bx, by, bw, bh, label, fg, 0x000066, active);
         spot(spots, bx, by, bw, bh, action);
     }
 
@@ -77,12 +84,17 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         );
     }
 
-    let scroll = visible_scroll_offset(app.arr_scroll, slot, orders.max(1), ARR_VISIBLE);
     let playing_order = if eng.playing && matches!(eng.mode, PlayMode::Song | PlayMode::Jam) {
         Some(eng.song_pos)
     } else {
         None
     };
+    let mut scroll = visible_scroll_offset(app.arr_scroll, slot, orders.max(1), ARR_VISIBLE);
+    if app.follow_playback {
+        if let Some(po) = playing_order {
+            scroll = visible_scroll_offset(scroll, po, orders.max(1), ARR_VISIBLE);
+        }
+    }
     for vis in 0..ARR_VISIBLE {
         let s_idx = scroll + vis;
         if s_idx >= orders {
@@ -100,12 +112,13 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         } else {
             0x000008
         };
-        f.fill(0, y, MAIN_W, ARR_ROW_H, row_bg);
+        f.fill(0, y, ARR_SCROLL_X, ARR_ROW_H, row_bg);
         if play {
             f.fill(0, y, 2, ARR_ROW_H, LRED);
+            f.text(2, y + 6, ">", YELLOW);
         }
         f.text(
-            8,
+            11,
             y + 6,
             &format!("{:02X}", s_idx),
             if play || selected_slot { YELLOW } else { LGRAY },
@@ -163,5 +176,78 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         }
     }
 
+    f.scrollbar_v(
+        ARR_SCROLL_X,
+        ARR_SCROLL_Y,
+        ARR_SCROLL_W,
+        ARR_SCROLL_H,
+        orders,
+        ARR_VISIBLE,
+        scroll,
+    );
+
     draw_pattern_channel_bar(f, app, module);
+    if let Some((menu_slot, px, py)) = app.arr_slot_menu {
+        draw_arranger_slot_menu(f, app, menu_slot, px, py, spots);
+    }
+}
+
+pub(super) fn draw_arranger_slot_menu(
+    f: &mut Frame,
+    app: &App,
+    slot: usize,
+    px: i32,
+    py: i32,
+    spots: &mut Vec<Hotspot>,
+) {
+    let (x, y, w, h) = arr_slot_menu_rect(px, py);
+    f.fill(x + 2, y + 2, w, h, 0x000004);
+    f.fill(x, y, w, h, 0x00081A);
+    f.rect(x, y, w, h, YELLOW);
+    f.fill(x + 1, y + 1, w - 2, ARR_SLOT_MENU_HEADER_H - 1, PANEL_HEAD);
+    f.text(x + 6, y + 3, &format!("SLOT {:02X}", slot), YELLOW);
+    let has_clip = app.arranger_clip.is_some();
+    let labels: [(&str, bool); ARR_SLOT_MENU_COUNT] = [
+        ("Play Slot", true),
+        ("New Empty Slot", true),
+        ("Duplicate Slot", true),
+        ("Copy       ^C", true),
+        ("Cut        ^X", true),
+        ("Paste      ^V", has_clip),
+        ("Paste Below", has_clip),
+        ("Move Up    ^Up", true),
+        ("Move Down  ^Dn", true),
+        ("Delete    ^Del", true),
+    ];
+    for (idx, (label, enabled)) in labels.iter().enumerate() {
+        let ry = y + ARR_SLOT_MENU_HEADER_H + idx as i32 * ARR_SLOT_MENU_ROW_H;
+        let hovered = app.arr_slot_menu_hover == Some(idx);
+        let bg = if hovered && *enabled {
+            0x1B4076
+        } else if idx % 2 == 0 {
+            0x0E1C33
+        } else {
+            0x0A1628
+        };
+        f.fill(x + 1, ry, w - 2, ARR_SLOT_MENU_ROW_H, bg);
+        if hovered && *enabled {
+            f.rect(x + 1, ry, w - 2, ARR_SLOT_MENU_ROW_H, WHITE);
+        }
+        let fg = if !enabled {
+            DGRAY
+        } else if hovered {
+            YELLOW
+        } else {
+            LGRAY
+        };
+        f.text_lim(x + 6, ry + 3, label, fg, ((w - 12) / 8) as usize);
+        spot(
+            spots,
+            x + 1,
+            ry,
+            w - 2,
+            ARR_SLOT_MENU_ROW_H,
+            Action::ArrangerSlotMenuAction(idx),
+        );
+    }
 }

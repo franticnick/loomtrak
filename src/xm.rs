@@ -537,6 +537,10 @@ fn parse_xm_inner(data: &[u8], notes: &mut Vec<String>) -> Result<Module> {
         instrument_groups: Vec::new(),
         grids: Vec::new(),
         master_fx: crate::model::MasterFx::default(),
+        scale_root: 0,
+        scale: 0,
+        scale_lock: false,
+        custom_scales: Vec::new(),
         path: None,
         modified: false,
     };

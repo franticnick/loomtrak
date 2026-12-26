@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 1.0.2](https://img.shields.io/badge/version-1.0.2-informational.svg)](Cargo.toml)
-[![Tests: 366 passing](https://img.shields.io/badge/tests-366%20passing-brightgreen.svg)](#testing)
+[![Version 1.0.3](https://img.shields.io/badge/version-1.0.3-informational.svg)](Cargo.toml)
+[![Tests: 381 passing](https://img.shields.io/badge/tests-381%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -397,10 +397,13 @@ mode.
   duplicating whole patterns; **To Pat** materializes a slot into a new pattern.
   Lanes play in Song, Jam and WAV renders; native **`.loomtrak` projects**
   preserve them non-destructively, while XM/MOD export flattens them.
-- **Live Jam clip launcher (`Ctrl+J`)** — paginated clip grid (40 clips/page)
-  with queued/playing/selected states, immediate launch (`Shift+click`), and
-  optional scale lock for previewing notes on the piano keys (the scale button
-  opens a dropdown of all six scales).
+- **Live Jam clip & stem launcher (`Ctrl+J`)** — color-coded clip grid (40
+  clips/page) with live progress bars, `NEXT IN Xr` quantize countdown,
+  active-channel dots, **`Q:PAT/16r/32r/NOW`** launch quantization (`Shift+Q`),
+  **`LOOP`/`SEQ`** auto-chain (`Shift+C`), **Capture Performance**
+  (`CAP`/`APPLY`/`CLR`, `Shift+R`/`Shift+A`), **`STEMS`** scene × channel live
+  mute/launch matrix (`Tab`), clickable 2×4 **`SCALE PADS`**, and `Ctrl+1–0`
+  clip hotkeys (`Ctrl+Shift+1–0` launches immediately).
 - **Visualizer (`Ctrl+K` / `VIS` tab)** — zero-crossing-triggered
   **oscilloscopes for every channel** (click one to mute it), a 40-band **LED
   spectrum analyzer** (2048-point FFT, 30 Hz–18 kHz, falling peak caps), and a
@@ -425,16 +428,19 @@ mode.
   and the status bar; unsaved changes are confirmed first). If a song is playing
   when you step or pick, the new song starts playing too (same Song/Pattern/Jam
   mode; paused or stopped stays silent).
-- **Instant order jumps** — while playing, double-click an order in the deck
-  ORDER list or the F12 Orders screen to switch playback immediately: Song
-  jumps to that order from row 0, Pattern loop switches to that order's
-  pattern, and Jam launches the slot. Single click still selects and pauses
-  follow; stopped double-click only selects. The expanded deck ORDER panel
-  uses the full right side of the deck as a compact MATRIX-style lane grid
-  (`Pxx` primary, `*Pxx` override, `OFF`) with a horizontal scrollbar for wide
-  modules; left-click a lane cell to increment its pattern number, right-click
-  to decrement it. Footer buttons `+`/`-` (add/remove order), `N` (new pattern
-  + order) and `P-`/`P+` (assign previous/next pattern) remain available.
+- **Instant order jumps & `F12 SONG` / `MATRIX`** — **`F12 SONG`** focuses on
+  song settings, exports, and **Pattern Usage** (counting effective lane
+  usage; double-click opens a pattern in `F2`). **`MATRIX`** (`Ctrl+Shift+M`)
+  owns all slot/order/lane arranging with double-click `SLOT` play, vertical
+  scrollbar, `+New`/`Dup`/`Del`/`Up`/`Dn`/`Copy`/`Cut`/`Paste`/`Paste Below`,
+  and a right-click `SLOT` menu. While playing, double-click an order in the
+  deck `ORDER` list or `MATRIX` `SLOT` column to jump immediately. The
+  expanded deck ORDER panel uses the full right side of the deck as a compact
+  MATRIX-style lane grid (`Pxx` primary, `*Pxx` override, `OFF`) with a
+  horizontal scrollbar for wide modules; left-click a lane cell to increment
+  its pattern number, right-click to decrement it. Footer buttons `+`/`-`
+  (add/remove order), `N` (new pattern + order) and `P-`/`P+` (assign
+  previous/next pattern) remain available.
 - **Files & export** — load XM, 31-sample ProTracker MOD, Scream Tracker 3
   **S3M**, Impulse Tracker **IT** (including IT 2.14/2.15 compressed samples),
   Commodore 64 **SID/PSID** files and `.loomtrak` projects; S3M/IT/SID are
@@ -582,7 +588,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 350 tests: 201 unit + 150 UI integration
+cargo test                     # 381 tests: 219 unit + 162 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -640,7 +646,7 @@ GUI options (mainly for testing and documentation):
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | grid | jam | help | tutorial | vis
---dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | notes | help
+--dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | masterfx | notes | help
 --theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
                          royal-blue | graphite-orange | steel-teal | lagoon
 --mute-audio             Do not open an audio device
@@ -760,7 +766,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 350 tests: 201 library unit tests + 150 UI integration tests
+cargo test          # 381 tests: 219 library unit tests + 162 UI integration tests
 cargo test --release
 cargo build --release
 ```

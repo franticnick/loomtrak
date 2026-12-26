@@ -160,9 +160,15 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
     if audio {
         let preview = state.preview_sample();
         let wx = rx + 10;
-        let wy = ry + 12;
+        let wy = ry + 14;
         let ww = rw - 20;
-        let wh = 86;
+        let wh = 84;
+        f.text(
+            wx,
+            ry + 3,
+            &format!("{} FR  AUDIO SAMPLE", preview.data.len()),
+            0x6688AA,
+        );
         f.fill(wx, wy, ww, wh, SCOPE_BG);
         f.rect(wx, wy, ww, wh, PANEL_LINE);
         draw_waveform_view(
@@ -175,12 +181,6 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             None,
             LCYAN,
             true,
-        );
-        f.text(
-            wx + 5,
-            wy + 4,
-            &format!("{} FR  AUDIO SAMPLE", preview.data.len()),
-            0x6688AA,
         );
         f.text_lim(
             rx + 10,
@@ -211,7 +211,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         f.text_lim(
             rx + 10,
             ry + 150,
-            "NEW INSTRUMENT: start a Synth, Drum, FX or SID sound.",
+            "NEW INSTRUMENT: Synth, Drum, FX, SID or Loom3.",
             DGRAY,
             64,
         );
@@ -257,8 +257,14 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         }
         let can_switch = state.can_switch_model();
         let init_col = if can_switch { LGRAY } else { DGRAY };
+        let has_reseed = !matches!(state.model(), SoundModel::Sid | SoundModel::Acid);
+        let init_x = if has_reseed {
+            rx + rw - 6 - 86 - 4 - 70
+        } else {
+            rx + rw - 6 - 70
+        };
         f.button(
-            rx + 262,
+            init_x,
             ry + 4,
             70,
             14,
@@ -267,10 +273,11 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             0x000066,
             false,
         );
-        spot(spots, rx + 262, ry + 4, 70, 14, Action::SoundLabInit);
-        if !matches!(state.model(), SoundModel::Sid | SoundModel::Acid) {
+        spot(spots, init_x, ry + 4, 70, 14, Action::SoundLabInit);
+        if has_reseed {
+            let reseed_x = rx + rw - 6 - 86;
             f.button(
-                rx + 338,
+                reseed_x,
                 ry + 4,
                 86,
                 14,
@@ -279,7 +286,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
                 0x000066,
                 false,
             );
-            spot(spots, rx + 338, ry + 4, 86, 14, Action::SoundLabReseed);
+            spot(spots, reseed_x, ry + 4, 86, 14, Action::SoundLabReseed);
         }
 
         let context_line = match target {
@@ -352,6 +359,19 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         } else {
             "PRESET"
         };
+        let preview = state.preview_sample();
+        let loop_txt = if state.model() == SoundModel::Sid {
+            "SID LIVE"
+        } else if state.model() == SoundModel::Acid {
+            "LOOM3 LIVE"
+        } else if preview.loop_type == LoopType::None {
+            "ONE-SHOT"
+        } else {
+            "LOOP"
+        };
+        let meta = format!("{} FR  {}", preview.data.len(), loop_txt);
+        let meta_w = meta.chars().count() as i32 * 8;
+        let meta_x = rx + rw - 10 - meta_w;
         f.text_lim(
             rx + 10,
             ry + 32,
@@ -362,11 +382,11 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
                 state.model().label()
             ),
             model_col,
-            64,
+            ((meta_x - (rx + 16)) / 8).max(16) as usize,
         );
+        f.text(meta_x, ry + 32, &meta, 0x6688AA);
 
-        // Waveform preview.
-        let preview = state.preview_sample();
+        // Waveform preview (kept clear of overlaid text).
         let wx = rx + 10;
         let wy = ry + 44;
         let ww = rw - 20;
@@ -383,21 +403,6 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             None,
             model_col,
             true,
-        );
-        let loop_txt = if state.model() == SoundModel::Sid {
-            "SID LIVE"
-        } else if state.model() == SoundModel::Acid {
-            "LOOM3 LIVE"
-        } else if preview.loop_type == LoopType::None {
-            "ONE-SHOT"
-        } else {
-            "LOOP"
-        };
-        f.text(
-            wx + 5,
-            wy + 4,
-            &format!("{} FR  {}", preview.data.len(), loop_txt),
-            0x6688AA,
         );
 
         // Every Sound Lab engine gets a dedicated retro faceplate with rotary
@@ -523,15 +528,19 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
     let hint = if audio {
         "Enter=Sample editor  N=New instrument  A=Add generated layer  Space=preview  Esc=close"
     } else {
-        match target {
-            SoundLabTarget::EditSample { .. } => {
+        let reseed_ok = !matches!(state.model(), SoundModel::Sid | SoundModel::Acid);
+        match (target, reseed_ok) {
+            (SoundLabTarget::EditSample { .. }, _) => {
                 "Up/Dn preset  Tab  L/R adjust  Enter=apply  Shift+Enter=new  Ctrl+Enter=layer  Space=preview"
             }
-            SoundLabTarget::EditSid { .. } => {
-                "Up/Dn preset  Tab  L/R adjust  Enter=apply  Shift+Enter=new  I=init  Space=preview  R=reseed"
+            (SoundLabTarget::EditSid { .. }, _) => {
+                "Up/Dn preset  Tab  L/R adjust  Enter=apply  Shift+Enter=new  I=init  Space=preview"
             }
-            _ => {
+            (_, true) => {
                 "Up/Dn preset  Tab  L/R adj  Enter=create  Shift+Enter=new  I=init  R=reseed  Space=preview"
+            }
+            (_, false) => {
+                "Up/Dn preset  Tab  L/R adjust  Enter=create  Shift+Enter=new  I=init  Space=preview"
             }
         }
     };

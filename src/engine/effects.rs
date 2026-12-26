@@ -1242,14 +1242,49 @@ impl Engine {
             self.row = row;
             return !staying;
         }
+        // Quantized mid-pattern Jam clip switching (16r / 32r / NOW).
+        if self.mode == PlayMode::Jam && row < rows && !self.pos_jump_flag {
+            if let Some(target) = self.queued_jam_order {
+                let fire = match self.jam_quantize {
+                    JamQuantize::Immediate => true,
+                    JamQuantize::Bar16 => row % 16 == 0,
+                    JamQuantize::Bar32 => row % 32 == 0,
+                    JamQuantize::Pattern => false,
+                };
+                if fire {
+                    let len = self.module.orders.len().max(1);
+                    let target = target.min(len - 1);
+                    self.queued_jam_order = None;
+                    self.song_pos = target;
+                    self.pattern_index = self.module.pattern_for_order(target);
+                    self.row = 0;
+                    self.pos_jump_flag = false;
+                    self.break_row = None;
+                    self.jump_order = None;
+                    self.pattern_loop_jump = None;
+                    self.pattern_delay_pending = 0;
+                    self.pattern_delay_repeat = 0;
+                    self.jam_launch_seq = self.jam_launch_seq.wrapping_add(1);
+                    for ch in self.channels.iter_mut() {
+                        ch.pattern_loop_count = 0;
+                        ch.pattern_loop_start = 0;
+                    }
+                    return true;
+                }
+            }
+        }
         if row >= rows || self.pos_jump_flag {
             if self.mode == PlayMode::Jam {
                 let len = self.module.orders.len().max(1);
-                let target = self
-                    .queued_jam_order
-                    .take()
-                    .unwrap_or(self.song_pos)
-                    .min(len - 1);
+                let queued = self.queued_jam_order.take();
+                let target = if let Some(q) = queued {
+                    q.min(len - 1)
+                } else if self.jam_auto_chain {
+                    (self.song_pos + 1) % len
+                } else {
+                    self.song_pos.min(len - 1)
+                };
+                let changed = target != self.song_pos || queued.is_some();
                 self.song_pos = target;
                 self.pattern_index = self.module.pattern_for_order(target);
                 self.row = 0;
@@ -1259,6 +1294,9 @@ impl Engine {
                 self.pattern_loop_jump = None;
                 self.pattern_delay_pending = 0;
                 self.pattern_delay_repeat = 0;
+                if changed {
+                    self.jam_launch_seq = self.jam_launch_seq.wrapping_add(1);
+                }
                 for ch in self.channels.iter_mut() {
                     ch.pattern_loop_count = 0;
                     ch.pattern_loop_start = 0;

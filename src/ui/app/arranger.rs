@@ -284,7 +284,233 @@ impl App {
         drop(eng);
         self.record_module_undo_labeled(before, "add order");
         self.selected_order = insert_at;
-        self.set_status("Added order");
+        self.ensure_arranger_visible();
+        self.set_status("Duplicated slot");
+    }
+
+    pub fn insert_new_arranger_slot(&mut self) {
+        let (insert_at, new_pat) = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            if eng.module.orders.len() >= MAX_ORDERS {
+                drop(eng);
+                self.set_status("Order list is full (256)");
+                return;
+            }
+            if eng.module.patterns.len() >= MAX_PATTERNS {
+                drop(eng);
+                self.set_status("Pattern bank is full (256)");
+                return;
+            }
+            let cur_slot = self.selected_order.min(eng.module.orders.len() - 1);
+            let cur_pat = eng.module.pattern_for_order(cur_slot);
+            let rows = eng
+                .module
+                .pattern_at(cur_pat)
+                .map(|p| p.rows)
+                .unwrap_or(DEFAULT_ROWS);
+            let channels = eng.module.channels.max(1);
+            let before = eng.module.clone();
+            let new_pat = eng.module.patterns.len();
+            eng.module.patterns.push(Pattern::new(rows, channels));
+            let insert_at = (cur_slot + 1).min(eng.module.orders.len());
+            eng.module.arranger_insert_slot(insert_at, None);
+            eng.module.orders.insert(insert_at, new_pat as u16);
+            eng.module.sanitize_arranger();
+            eng.module.modified = true;
+            drop(eng);
+            self.record_module_undo_labeled(before, "insert new slot");
+            (insert_at, new_pat)
+        };
+        self.selected_order = insert_at;
+        self.ensure_arranger_visible();
+        self.set_status(format!(
+            "Inserted new slot {:02X} (empty P{:02X})",
+            insert_at, new_pat
+        ));
+    }
+
+    pub fn play_arranger_slot(&mut self, slot_row: usize) {
+        let running = {
+            let eng = self.lock();
+            eng.transport_playing() && !eng.paused
+        };
+        if running {
+            self.jump_to_order(slot_row);
+        } else {
+            self.clear_live_record_state();
+            self.follow_playback = true;
+            let (slot_row, pat) = {
+                let arc = Arc::clone(&self.engine);
+                let mut eng = arc.lock().unwrap_or_else(|p| p.into_inner());
+                let slot = slot_row.min(eng.module.orders.len().saturating_sub(1));
+                let pat = eng.module.pattern_for_order(slot);
+                eng.stop();
+                eng.play_song(slot, 0);
+                (slot, pat)
+            };
+            self.select_arranger_slot(slot_row);
+            self.set_status(format!(
+                "Playing from slot {:02X} (pattern {:02X})",
+                slot_row, pat
+            ));
+        }
+    }
+
+    pub fn copy_arranger_slot(&mut self) {
+        let (slot, clip, ovr) = {
+            let eng = self.lock();
+            if eng.module.orders.is_empty() {
+                return;
+            }
+            let slot = self.selected_order.min(eng.module.orders.len() - 1);
+            let primary = eng.module.orders[slot];
+            let channels = eng.module.channels.max(1);
+            let lanes: Vec<LaneRef> = (0..channels)
+                .map(|ch| eng.module.lane_ref(slot, ch))
+                .collect();
+            let ovr = lanes
+                .iter()
+                .filter(|l| !matches!(l, LaneRef::Primary))
+                .count();
+            (slot, ArrangerSlotClip { primary, lanes }, ovr)
+        };
+        let primary = clip.primary;
+        self.arranger_clip = Some(clip);
+        self.set_status(format!(
+            "Copied slot {:02X} (P{:02X}, {} ovr)",
+            slot, primary, ovr
+        ));
+    }
+
+    pub fn cut_arranger_slot(&mut self) {
+        self.copy_arranger_slot();
+        let len = self.lock().module.orders.len();
+        if len <= 1 {
+            self.set_status("Copied slot (song must keep at least one slot)");
+            return;
+        }
+        let idx = self.selected_order.min(len - 1);
+        let before = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            let before = eng.module.clone();
+            eng.module.arranger_remove_slot(idx);
+            eng.module.orders.remove(idx);
+            eng.module.sanitize_arranger();
+            if eng.module.restart_pos as usize >= eng.module.orders.len() {
+                eng.module.restart_pos = 0;
+            }
+            eng.module.modified = true;
+            before
+        };
+        self.record_module_undo_labeled(before, "cut slot");
+        let new_len = self.lock().module.orders.len();
+        self.selected_order = idx.min(new_len.saturating_sub(1));
+        self.clamp_all();
+        self.ensure_arranger_visible();
+        self.set_status(format!("Cut slot {:02X}", idx));
+    }
+
+    pub fn paste_arranger_slot(&mut self) {
+        let Some(clip) = self.arranger_clip.clone() else {
+            self.set_status("No slot copied - press Ctrl+C or Copy first");
+            return;
+        };
+        let (slot, primary) = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            if eng.module.orders.is_empty() || eng.module.patterns.is_empty() {
+                return;
+            }
+            let slot = self.selected_order.min(eng.module.orders.len() - 1);
+            let n_pats = eng.module.patterns.len();
+            let primary = (clip.primary as usize).min(n_pats - 1) as u16;
+            let before = eng.module.clone();
+            eng.module.orders[slot] = primary;
+            let channels = eng.module.channels.max(1);
+            for ch in 0..channels {
+                let lane = match clip.lanes.get(ch).copied().unwrap_or(LaneRef::Primary) {
+                    LaneRef::Pattern(p) if (p as usize) >= n_pats => LaneRef::Primary,
+                    other => other,
+                };
+                eng.module.set_lane_ref(slot, ch, lane);
+            }
+            eng.module.sanitize_arranger();
+            eng.module.modified = true;
+            drop(eng);
+            self.record_module_undo_labeled(before, "paste slot");
+            (slot, primary)
+        };
+        self.set_status(format!("Pasted into slot {:02X} (P{:02X})", slot, primary));
+    }
+
+    pub fn paste_insert_arranger_slot(&mut self) {
+        let Some(clip) = self.arranger_clip.clone() else {
+            self.set_status("No slot copied - press Ctrl+C or Copy first");
+            return;
+        };
+        let (insert_at, primary) = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            if eng.module.orders.len() >= MAX_ORDERS {
+                drop(eng);
+                self.set_status("Order list is full (256)");
+                return;
+            }
+            if eng.module.patterns.is_empty() {
+                return;
+            }
+            let n_pats = eng.module.patterns.len();
+            let primary = (clip.primary as usize).min(n_pats - 1) as u16;
+            let cur_slot = self.selected_order.min(eng.module.orders.len() - 1);
+            let insert_at = (cur_slot + 1).min(eng.module.orders.len());
+            let before = eng.module.clone();
+            eng.module.arranger_insert_slot(insert_at, None);
+            eng.module.orders.insert(insert_at, primary);
+            let channels = eng.module.channels.max(1);
+            for ch in 0..channels {
+                let lane = match clip.lanes.get(ch).copied().unwrap_or(LaneRef::Primary) {
+                    LaneRef::Pattern(p) if (p as usize) >= n_pats => LaneRef::Primary,
+                    other => other,
+                };
+                eng.module.set_lane_ref(insert_at, ch, lane);
+            }
+            eng.module.sanitize_arranger();
+            eng.module.modified = true;
+            drop(eng);
+            self.record_module_undo_labeled(before, "paste-insert slot");
+            (insert_at, primary)
+        };
+        self.selected_order = insert_at;
+        self.ensure_arranger_visible();
+        self.set_status(format!(
+            "Pasted slot {:02X} below (P{:02X})",
+            insert_at, primary
+        ));
+    }
+
+    pub fn run_arranger_slot_menu_action(&mut self, idx: usize) {
+        let slot = self
+            .arr_slot_menu
+            .map(|(s, _, _)| s)
+            .unwrap_or(self.selected_order);
+        self.arr_slot_menu = None;
+        self.arr_slot_menu_hover = None;
+        self.select_arranger_slot(slot);
+        match idx {
+            0 => self.play_arranger_slot(slot),
+            1 => self.insert_new_arranger_slot(),
+            2 => self.add_order(),
+            3 => self.copy_arranger_slot(),
+            4 => self.cut_arranger_slot(),
+            5 => self.paste_arranger_slot(),
+            6 => self.paste_insert_arranger_slot(),
+            7 => self.move_order(-1),
+            8 => self.move_order(1),
+            9 => self.remove_order(),
+            _ => {}
+        }
     }
 
     pub fn remove_order(&mut self) {
@@ -314,6 +540,7 @@ impl App {
         };
         self.selected_order = idx.min(new_len.saturating_sub(1));
         self.clamp_all();
+        self.ensure_arranger_visible();
         self.set_status("Removed order");
     }
 
@@ -338,6 +565,7 @@ impl App {
         drop(eng);
         self.record_module_undo_labeled(before, "move order");
         self.selected_order = ni as usize;
+        self.ensure_arranger_visible();
     }
 
     pub fn change_order_pattern(&mut self, delta: i32) {
@@ -528,25 +756,36 @@ impl App {
             let eng = a.lock().unwrap_or_else(|p| p.into_inner());
             eng.playing && eng.mode == PlayMode::Jam
         };
-        if already_jam && !immediate {
+        if already_jam && !immediate && self.jam_quantize != crate::engine::JamQuantize::Immediate {
             let a = Arc::clone(&self.engine);
             let mut eng = a.lock().unwrap_or_else(|p| p.into_inner());
+            eng.jam_quantize = self.jam_quantize;
+            eng.jam_auto_chain = self.jam_auto_chain;
             eng.queue_jam_order(target);
             drop(eng);
             let pat = self.lock().module.pattern_for_order(target);
             self.set_status(format!(
-                "Queued clip {:02X} (pattern {:02X}) for next pattern boundary",
-                target, pat
+                "Queued clip {:02X} (P{:02X}) at next {}",
+                target,
+                pat,
+                self.jam_quantize.label()
             ));
         } else {
             let a = Arc::clone(&self.engine);
             let mut eng = a.lock().unwrap_or_else(|p| p.into_inner());
+            eng.jam_quantize = self.jam_quantize;
+            eng.jam_auto_chain = self.jam_auto_chain;
             eng.stop();
             eng.play_jam(target);
+            let seq = eng.jam_launch_seq;
             drop(eng);
             self.selected_order = target;
             self.jam_page = (target / JAM_PER_PAGE).min(pages - 1);
             self.follow_playback = true;
+            if self.jam_capture && self.jam_captured.len() < MAX_ORDERS {
+                self.jam_captured.push(target);
+                self.jam_last_launch_seq = seq;
+            }
             let pat = self.lock().module.pattern_for_order(target);
             self.set_status(format!(
                 "Jam: playing clip {:02X} (pattern {:02X})",
@@ -555,18 +794,92 @@ impl App {
         }
     }
 
-    /// Preview a note in the Jam screen using the scale-lock settings.
-    pub fn jam_preview_note(&mut self, raw_note: u8) {
-        let note = if self.jam_scale_lock {
-            snap_note_to_scale(raw_note, self.jam_root, self.jam_scale)
-        } else {
-            raw_note
+    /// Poll engine launch transitions to record live clip changes when Capture
+    /// Performance is armed.
+    pub fn jam_poll_capture(&mut self) {
+        if !self.jam_capture {
+            return;
+        }
+        let (playing_jam, seq, pos) = {
+            let eng = self.lock();
+            (
+                eng.playing && eng.mode == PlayMode::Jam,
+                eng.jam_launch_seq,
+                eng.song_pos,
+            )
         };
-        self.jam_last_note = Some(note);
+        if playing_jam && seq != self.jam_last_launch_seq {
+            self.jam_last_launch_seq = seq;
+            if self.jam_captured.len() < MAX_ORDERS {
+                self.jam_captured.push(pos);
+            }
+        }
+    }
+
+    /// Commit the captured Jam clip sequence as the song's order list
+    /// (undoable, preserving each source slot's arranger lane overrides).
+    pub fn jam_commit_capture(&mut self) {
+        if self.jam_captured.is_empty() {
+            self.set_status("No Jam clips captured yet - toggle CAP ON and play clips");
+            return;
+        }
+        let captured = self.jam_captured.clone();
+        let count = {
+            let arc = Arc::clone(&self.engine);
+            let mut eng = arc.lock().unwrap_or_else(|p| p.into_inner());
+            let old_orders = eng.module.orders.clone();
+            if old_orders.is_empty() {
+                return;
+            }
+            let before = eng.module.clone();
+            let channels = eng.module.channels.max(1);
+            let old_lanes: Vec<Vec<LaneRef>> = (0..old_orders.len())
+                .map(|slot| {
+                    (0..channels)
+                        .map(|ch| eng.module.lane_ref(slot, ch))
+                        .collect()
+                })
+                .collect();
+            let mut new_orders = Vec::with_capacity(captured.len().min(MAX_ORDERS));
+            let mut new_sources = Vec::with_capacity(captured.len().min(MAX_ORDERS));
+            for &src in captured.iter().take(MAX_ORDERS) {
+                let s = src.min(old_orders.len() - 1);
+                new_orders.push(old_orders[s]);
+                new_sources.push(s);
+            }
+            eng.module.orders = new_orders;
+            eng.module.arranger_sync();
+            for (dst, src) in new_sources.iter().enumerate() {
+                for (ch, &lane) in old_lanes[*src].iter().enumerate() {
+                    eng.module.set_lane_ref(dst, ch, lane);
+                }
+            }
+            eng.module.sanitize_arranger();
+            if eng.module.restart_pos as usize >= eng.module.orders.len() {
+                eng.module.restart_pos = 0;
+            }
+            eng.module.modified = true;
+            let count = eng.module.orders.len();
+            drop(eng);
+            self.record_module_undo_labeled(before, "capture jam performance");
+            count
+        };
+        self.jam_capture = false;
+        self.jam_captured.clear();
+        self.selected_order = 0;
+        self.set_status(format!(
+            "Committed {count} captured Jam clip(s) to song orders"
+        ));
+    }
+
+    /// Preview a note in the Jam screen using the shared song scale-lock settings.
+    pub fn jam_preview_note(&mut self, raw_note: u8) {
         let a = Arc::clone(&self.engine);
         let mut eng = a.lock().unwrap_or_else(|p| p.into_inner());
+        let note = eng.module.snap_note(raw_note);
         eng.preview_note_on(self.selected_instrument, note);
         drop(eng);
+        self.jam_last_note = Some(note);
         self.sample_preview_active = false;
         self.preview_active = true;
         self.preview_note = Some(note);

@@ -113,7 +113,12 @@ impl App {
                 g.columns.get(col).map(|_| g.root_note(col))
             });
             let applied = grid_idx
-                .and_then(|idx| eng.module.grids.get(idx).map(|g| g.snap_note(note)))
+                .and_then(|idx| {
+                    eng.module
+                        .grids
+                        .get(idx)
+                        .map(|g| eng.module.grid_snap_note(g, note))
+                })
                 .unwrap_or(note);
             let before = eng.module.clone();
             let res = match grid_idx {
@@ -159,7 +164,7 @@ impl App {
                 let col = self.grid_col.min(total_cols - 1);
                 let paint = Self::resolve_grid_paint(&eng.module, grid_idx, self.grid_paint, col)
                     .unwrap_or(1);
-                let snapped = eng.module.grids[grid_idx].snap_note(note);
+                let snapped = eng.module.grid_snap_note(&eng.module.grids[grid_idx], note);
                 Some((
                     grid_idx,
                     pat_idx,

@@ -253,17 +253,17 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     for (ki, kit) in KITS.iter().enumerate() {
         let cx = x0 + ki as i32 * 131;
         let cw = 126;
-        let ch = 48;
+        let ch = 50;
         f.fill(cx, cards_y, cw, ch, 0x000C1C);
         f.rect(cx, cards_y, cw, ch, PANEL_LINE_DIM);
-        f.text(cx + 6, cards_y + 5, kit.name, YELLOW);
-        for (li, line) in wrap_text(kit.blurb, 14).iter().take(2).enumerate() {
-            f.text(cx + 6, cards_y + 18 + li as i32 * 10, line, LGRAY);
+        f.text(cx + 6, cards_y + 4, kit.name, YELLOW);
+        for (li, line) in wrap_text(kit.blurb, 14).iter().take(3).enumerate() {
+            f.text(cx + 6, cards_y + 16 + li as i32 * 10, line, LGRAY);
         }
         spot(spots, cx, cards_y, cw, ch, Action::GridCreateKit(ki));
     }
 
-    let acid_y = cards_y + 48 + 12;
+    let acid_y = cards_y + 50 + 10;
     if acid_y + 52 <= GRID_PANEL_Y + GRID_PANEL_H - 4 {
         let acid_title = "ACID BASS SEQUENCER";
         f.text(x0, acid_y, acid_title, 0xFF8833);
@@ -409,7 +409,9 @@ fn draw_grid_note_picker_popup(
     else {
         return;
     };
-    let notes = scale_notes_in_two_octaves(grid.scale_root_pc(), grid.scale_idx(), popup.octave);
+    let scale_mask = module.scale_mask_at(grid.scale_idx());
+    let scale_name = module.scale_name_at(grid.scale_idx());
+    let notes = scale_notes_in_two_octaves_mask(grid.scale_root_pc(), scale_mask, popup.octave);
     if notes.is_empty() {
         return;
     }
@@ -421,7 +423,7 @@ fn draw_grid_note_picker_popup(
     f.fill(px, py, w, h, 0x00081A);
     f.rect(px, py, w, h, YELLOW);
     let root_name = JAM_ROOT_NAMES[grid.scale_root_pc() as usize];
-    let title = format!("NOTE & SCALE  {} {}", root_name, grid.scale_name());
+    let title = format!("NOTE & SCALE  {} {}", root_name, scale_name);
     f.fill(px + 1, py + 1, w - 2, GRID_NOTE_POPUP_TITLE_H - 2, 0x000044);
     f.text(px + 5, py + 3, &title, YELLOW);
     let x = px + GRID_NOTE_POPUP_PAD;
@@ -454,8 +456,9 @@ fn draw_grid_note_picker_popup(
     draw_popup_dropdown(
         f,
         controls.scale_val,
-        grid.scale_name(),
-        popup.scale_menu_open,
+        &scale_name,
+        popup.scale_menu_open
+            || (app.jam_scale_menu_open && app.scale_menu_anchor == Some(ScaleMenuAnchor::Grid)),
     );
     spot(
         spots,
@@ -510,7 +513,7 @@ fn draw_grid_note_picker_popup(
     let selected_note = app
         .grid_paint_note
         .filter(|n| (1..=96).contains(n))
-        .map(|n| grid.snap_note(n));
+        .map(|n| module.grid_snap_note(grid, n));
     let follow_root = grid.root_note(sel_col);
     for (i, &note) in notes.iter().enumerate() {
         let (nx, ny, nw, nh) = grid_note_popup_note_rect(px, py, i);
@@ -560,40 +563,10 @@ fn draw_grid_note_picker_popup(
         "Hover=hear  Click=pick  AUTO=root",
         DGRAY,
     );
-    if popup.scale_menu_open {
-        let (mx, my, mw, mh) = grid_note_scale_menu_rect(px, py);
-        f.fill(mx + 1, my + 1, mw - 2, mh - 2, 0x000008);
-        f.rect(mx, my, mw, mh, YELLOW);
-        for (idx, (name, _)) in JAM_SCALES.iter().enumerate() {
-            let (rx, ry, rw, rh) = grid_note_scale_menu_item_rect(px, py, idx);
-            let hovered = popup.scale_hover == Some(idx);
-            let selected = grid.scale_idx() == idx;
-            let bg = if hovered {
-                0x1B4076
-            } else if selected {
-                0x1B2A55
-            } else {
-                0x000818
-            };
-            let border = if hovered {
-                WHITE
-            } else if selected {
-                YELLOW
-            } else {
-                PANEL_LINE_DIM
-            };
-            let fg = if hovered {
-                WHITE
-            } else if selected {
-                YELLOW
-            } else {
-                LGRAY
-            };
-            f.fill(rx, ry, rw, rh, bg);
-            f.rect(rx, ry, rw, rh, border);
-            f.text_lim(rx + 4, ry + 2, name, fg, ((rw - 8) / 8) as usize);
-            spot(spots, rx, ry, rw, rh, Action::GridNoteScaleSelect(idx));
-        }
+    if popup.scale_menu_open
+        || (app.jam_scale_menu_open && app.scale_menu_anchor == Some(ScaleMenuAnchor::Grid))
+    {
+        draw_scale_menu(f, app, module, ScaleMenuAnchor::Grid, Some((px, py)), spots);
     }
 }
 
@@ -696,6 +669,7 @@ fn draw_grid_editor(
     spot(spots, x0 + 50, by, 52, 14, Action::GridColumnRemove);
     f.button(x0 + 106, by, 42, 14, "PICK", LGRAY, 0x000066, false);
     spot(spots, x0 + 106, by, 42, 14, Action::GridColumnPick(sel_col));
+    f.vline(x0 + 150, by + 2, 10, PANEL_LINE_DIM);
     f.button(x0 + 152, by, 54, 14, "< PAGE", LGRAY, 0x000066, false);
     spot(spots, x0 + 152, by, 54, 14, Action::GridPagePrev);
     f.text(x0 + 212, by + 3, &format!("{}/{}", page + 1, pages), YELLOW);
@@ -703,6 +677,7 @@ fn draw_grid_editor(
     spot(spots, x0 + 242, by, 54, 14, Action::GridPageNext);
     f.button(x0 + 300, by, 62, 14, "NEW PAT", LGRAY, 0x000066, false);
     spot(spots, x0 + 300, by, 62, 14, Action::NewPattern);
+    f.vline(x0 + 364, by + 2, 10, PANEL_LINE_DIM);
     f.button(
         x0 + 366,
         by,
@@ -722,17 +697,17 @@ fn draw_grid_editor(
             if n == NOTE_OFF {
                 NOTE_OFF
             } else {
-                grid.snap_note(n)
+                module.grid_snap_note(grid, n)
             }
         })
         .unwrap_or_else(|| grid.root_note(sel_col));
     let note_label = if paint_note_val == NOTE_OFF {
-        format!("NOTE OFF {}", grid.scale_short())
+        format!("NOTE OFF {}", module.scale_short_at(grid.scale_idx()))
     } else {
         format!(
             "NOTE {} {}",
             note_to_string(paint_note_val),
-            grid.scale_short()
+            module.scale_short_at(grid.scale_idx())
         )
     };
     f.button(
@@ -1290,7 +1265,7 @@ fn draw_grid_acid(
     let scale_lbl = format!(
         "{} {}",
         JAM_ROOT_NAMES[grid.scale_root_pc() as usize],
-        grid.scale_short()
+        module.scale_short_at(grid.scale_idx())
     );
     f.button(
         scale_x,
@@ -1715,7 +1690,13 @@ fn draw_grid_acid(
         } else {
             step_data.lock_cutoff
         };
+        let other_lock = if lock_is_res {
+            step_data.lock_cutoff.is_some()
+        } else {
+            step_data.lock_res.is_some()
+        };
         let lock_col = if lock_is_res { LCYAN } else { acid_accent };
+        let other_col = if lock_is_res { acid_accent } else { LCYAN };
         let blocked = is_hit && step_data.accent && step_data.slide;
         f.fill(sx, ACID_LOCK_Y, ACID_STEP_W, ACID_LOCK_H, base_bg);
         f.rect(
@@ -1749,6 +1730,11 @@ fn draw_grid_acid(
             );
         } else {
             f.text_center(sx + ACID_STEP_W / 2, ACID_LOCK_Y + 24, "--", 0x334055);
+        }
+        // Corner indicator showing the hidden lane (RES when viewing CUT, or
+        // CUT when viewing RES) also has a lock on this step.
+        if !blocked && other_lock {
+            f.fill(sx + ACID_STEP_W - 5, ACID_LOCK_Y + 2, 3, 3, other_col);
         }
     }
 

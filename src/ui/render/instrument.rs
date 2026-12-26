@@ -368,7 +368,8 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
     } else if ins.samples.is_empty() {
         f.text(328, 168, "No layers in this instrument yet.", DGRAY);
         f.text(328, 180, "Import audio, or press New to", DGRAY);
-        f.text(328, 192, "choose Synth, Drum, FX or SID.", DGRAY);
+        f.text(328, 192, "choose Synth, Drum, FX, SID or", DGRAY);
+        f.text(328, 204, "LOOM3.", DGRAY);
     } else {
         for i in 0..ins.samples.len().min(MAX_SAMPLES_PER_INSTRUMENT) {
             let col = i / INS_LIST_ROWS;

@@ -257,12 +257,20 @@ impl App {
     /// order inside that list's visible window and synchronizing the other
     /// order-list scroll fields so thumbnails and views stay consistent.
     pub fn apply_order_scroll(&mut self, target: ScrollTarget, offset: usize) {
+        if target == ScrollTarget::OrdersMain {
+            let total = self.lock().module.patterns.len();
+            if total == 0 {
+                return;
+            }
+            self.order_scroll = offset.min(total.saturating_sub(ORDERS_VISIBLE));
+            return;
+        }
         let len = self.lock().module.orders.len();
         if len == 0 {
             return;
         }
         let visible = match target {
-            ScrollTarget::OrdersMain => ORDERS_VISIBLE,
+            ScrollTarget::ArrangerRows => ARR_VISIBLE,
             ScrollTarget::DeckOrders => DECK_ORDER_VISIBLE,
             _ => return,
         };
@@ -282,6 +290,7 @@ impl App {
         };
         match target {
             ScrollTarget::OrdersMain => self.order_scroll = s,
+            ScrollTarget::ArrangerRows => self.arr_scroll = s,
             ScrollTarget::DeckOrders => self.deck_order_scroll = s,
             _ => {}
         }

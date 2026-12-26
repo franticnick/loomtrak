@@ -244,8 +244,8 @@ impl App {
                     Some(n) => n,
                 };
                 let octave = ((resolved.saturating_sub(1)) / 12).min(6);
-                let notes =
-                    scale_notes_in_two_octaves(grid.scale_root_pc(), grid.scale_idx(), octave);
+                let mask = eng.module.scale_mask_at(grid.scale_idx());
+                let notes = scale_notes_in_two_octaves_mask(grid.scale_root_pc(), mask, octave);
                 let (w, h) = grid_note_popup_size(notes.len());
                 let px = (GRID_NOTE_BTN_X + GRID_NOTE_BTN_W / 2 - w / 2)
                     .clamp(4, (MAIN_W - w - 4).max(4));
@@ -285,7 +285,7 @@ impl App {
 
     /// Snap the explicit paint note to the active GRID scale after a key/scale
     /// change (no-op when following the column root or the scale is chromatic).
-    pub(super) fn grid_resnap_paint_note(&mut self) {
+    pub(in crate::ui::app) fn grid_resnap_paint_note(&mut self) {
         let snapped = {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index)
@@ -293,7 +293,7 @@ impl App {
                 .and_then(|g| {
                     self.grid_paint_note
                         .filter(|n| (1..=96).contains(n))
-                        .map(|n| g.snap_note(n))
+                        .map(|n| eng.module.grid_snap_note(g, n))
                 })
         };
         if let Some(n) = snapped {
@@ -311,7 +311,7 @@ impl App {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index)
                 .and_then(|gi| eng.module.grids.get(gi))
-                .map(|g| g.snap_note(note))
+                .map(|g| eng.module.grid_snap_note(g, note))
                 .unwrap_or(note)
         };
         self.grid_paint_note = Some(snapped);
@@ -341,7 +341,7 @@ impl App {
                 (gi, grid.scale_root_pc(), grid.scale_idx())
             })
         };
-        let Some((grid_idx, old_root, scale_idx)) = info else {
+        let Some((_grid_idx, old_root, scale_idx)) = info else {
             return;
         };
         let new_root = ((old_root as i32 + delta).rem_euclid(12)) as u8;
@@ -351,10 +351,8 @@ impl App {
         let before = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            if let Some(grid) = eng.module.grids.get_mut(grid_idx) {
-                grid.scale_root = new_root;
-            }
-            eng.module.modified = true;
+            let lock = eng.module.scale_lock;
+            eng.module.set_song_scale(new_root, scale_idx, lock);
             before
         };
         self.record_module_undo_labeled(before, "GRID key");
@@ -366,27 +364,27 @@ impl App {
             p.scale_hover = None;
         }
         self.stop_preview_if_active();
+        let scale_name = self.lock().module.scale_name_at(scale_idx);
         self.set_status(format!(
             "GRID key: {} {}",
-            JAM_ROOT_NAMES[new_root as usize], JAM_SCALES[scale_idx].0
+            JAM_ROOT_NAMES[new_root as usize], scale_name
         ));
     }
 
-    /// Open/close the note picker's scale dropdown.
+    /// Open/close the note picker's scale dropdown (uses the unified popup).
     pub fn grid_note_scale_menu_toggle(&mut self) {
-        let Some(p) = self.grid_note_picker.as_mut() else {
-            return;
-        };
-        p.scale_menu_open = !p.scale_menu_open;
-        p.scale_hover = None;
-        p.hover = None;
-        self.grid_last_click = None;
         self.stop_preview_if_active();
+        if let Some(p) = self.grid_note_picker.as_mut() {
+            p.scale_menu_open = false;
+            p.scale_hover = None;
+            p.hover = None;
+        }
+        self.execute_action(Action::ScaleMenuToggle(ScaleMenuAnchor::Grid));
     }
 
     /// Pick scale index `idx` from the note picker's dropdown.
     pub fn grid_note_scale_select(&mut self, idx: usize) {
-        if idx >= JAM_SCALES.len() {
+        if idx >= self.lock().module.scale_count() {
             return;
         }
         self.grid_note_scale_set(idx);
@@ -397,32 +395,46 @@ impl App {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index).map(|gi| {
                 let grid = &eng.module.grids[gi];
-                (gi, grid.scale_root_pc(), grid.scale_idx())
+                (
+                    gi,
+                    grid.scale_root_pc(),
+                    grid.scale_idx(),
+                    eng.module.scale_count(),
+                )
             })
         };
-        let Some((grid_idx, root, old_scale)) = info else {
+        let Some((_grid_idx, root, old_scale, count)) = info else {
             return;
         };
-        let new_scale = (scale % JAM_SCALES.len()) as u8;
+        let new_scale = (scale % count.max(1)) as u8;
         if new_scale as usize == old_scale {
+            self.scale_menu_anchor = None;
+            self.jam_scale_menu_open = false;
+            self.jam_scale_menu_hover = None;
             if let Some(p) = self.grid_note_picker.as_mut() {
                 p.scale_menu_open = false;
                 p.scale_hover = None;
             }
             return;
         }
-        let before = {
+        let (before, name) = {
             let mut eng = self.lock();
             let before = eng.module.clone();
-            if let Some(grid) = eng.module.grids.get_mut(grid_idx) {
-                grid.scale = new_scale;
-            }
-            eng.module.modified = true;
-            before
+            let lock = if new_scale != 0 {
+                true
+            } else {
+                eng.module.scale_lock
+            };
+            eng.module.set_song_scale(root, new_scale as usize, lock);
+            let name = eng.module.scale_name_at(new_scale as usize);
+            (before, name)
         };
         self.record_module_undo_labeled(before, "GRID scale");
         self.grid_last_click = None;
         self.grid_resnap_paint_note();
+        self.scale_menu_anchor = None;
+        self.jam_scale_menu_open = false;
+        self.jam_scale_menu_hover = None;
         if let Some(p) = self.grid_note_picker.as_mut() {
             p.hover = None;
             p.scale_menu_open = false;
@@ -431,21 +443,21 @@ impl App {
         self.stop_preview_if_active();
         self.set_status(format!(
             "GRID scale: {} {}",
-            JAM_ROOT_NAMES[root as usize], JAM_SCALES[new_scale as usize].0
+            JAM_ROOT_NAMES[root as usize], name
         ));
     }
 
-    /// Cycle the active GRID's scale (chromatic, minor, major, dorian, ...).
+    /// Cycle the active GRID's scale (built-in + custom).
     pub fn grid_note_scale_step(&mut self, delta: i32) {
-        let old_scale = {
+        let info = {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index)
-                .map(|gi| eng.module.grids[gi].scale_idx())
+                .map(|gi| (eng.module.grids[gi].scale_idx(), eng.module.scale_count()))
         };
-        let Some(old_scale) = old_scale else {
+        let Some((old_scale, count)) = info else {
             return;
         };
-        let new_scale = ((old_scale as i32 + delta).rem_euclid(JAM_SCALES.len() as i32)) as usize;
+        let new_scale = ((old_scale as i32 + delta).rem_euclid(count.max(1) as i32)) as usize;
         self.grid_note_scale_set(new_scale);
     }
 
@@ -513,11 +525,8 @@ impl App {
                 Self::active_grid_index(&eng.module, self.grid_index)
                     .map(|gi| {
                         let grid = &eng.module.grids[gi];
-                        scale_notes_in_two_octaves(
-                            grid.scale_root_pc(),
-                            grid.scale_idx(),
-                            popup.octave,
-                        )
+                        let mask = eng.module.scale_mask_at(grid.scale_idx());
+                        scale_notes_in_two_octaves_mask(grid.scale_root_pc(), mask, popup.octave)
                     })
                     .unwrap_or_default()
             }

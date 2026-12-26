@@ -101,9 +101,10 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
                 s.data.len(),
                 s.loop_type.label(),
                 s.loop_start,
-                end
+                s.loop_length
             )
         };
+        let _ = end;
         f.text_lim(428, 163, &info, LGRAY, 26);
     } else {
         f.text(428, 163, "No sample selected", DGRAY);
@@ -504,8 +505,8 @@ pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
                 ix,
                 iy + 48,
                 &format!(
-                    "Volume {:02X}  Finetune {}  Panning {:02X}  Bits {}  RelNote {}",
-                    s.volume, s.finetune, s.panning, s.bits, s.rel_note
+                    "Volume {}  Finetune {:02X}h  Panning {}  Bits {}  RelNote {}",
+                    s.volume, s.finetune as u8, s.panning, s.bits, s.rel_note
                 ),
                 LGRAY,
                 60,

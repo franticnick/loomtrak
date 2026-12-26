@@ -319,6 +319,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             "songlist" | "songs" => app.open_song_list(),
             "audio" | "audiomonitor" | "monitor" => app.open_audio_monitor(),
             "audiodevices" | "devices" => app.open_audio_devices(),
+            "masterfx" | "master-fx" | "mfx" => app.execute_action(app::Action::OpenMasterFx),
             "notes" | "importnotes" => app.open_import_notes(),
             "tools" | "patterntools" => {
                 app.screen = Screen::Pattern;
@@ -538,6 +539,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.poll_wav_export();
         let export_finished = was_exporting && app.wav_export.is_none();
         let io_changed = app.poll_background_io();
+        app.jam_poll_capture();
         let ui_mutated = audio_changed
             || io_changed
             || had_drop

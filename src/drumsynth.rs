@@ -254,7 +254,7 @@ pub static KITS: [KitDef; 5] = [
     },
     KitDef {
         name: "LO-FI",
-        blurb: "dusty, crunchy, sampled-off-tape feel",
+        blurb: "dusty, crunchy, tape feel",
         grit: 8,
         voices: [
             [5, 5, 8, 4, 9, 12],

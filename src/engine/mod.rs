@@ -432,6 +432,53 @@ struct RowPreview {
     frames_left: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JamQuantize {
+    Pattern,
+    Bar16,
+    Bar32,
+    Immediate,
+}
+
+impl JamQuantize {
+    pub fn next(self) -> Self {
+        match self {
+            JamQuantize::Pattern => JamQuantize::Bar16,
+            JamQuantize::Bar16 => JamQuantize::Bar32,
+            JamQuantize::Bar32 => JamQuantize::Immediate,
+            JamQuantize::Immediate => JamQuantize::Pattern,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            JamQuantize::Pattern => "PAT",
+            JamQuantize::Bar16 => "16r",
+            JamQuantize::Bar32 => "32r",
+            JamQuantize::Immediate => "NOW",
+        }
+    }
+
+    /// Number of rows until the next launch boundary from `row` inside a
+    /// pattern of length `rows`.
+    pub fn rows_until_switch(self, row: usize, rows: usize) -> usize {
+        let rows = rows.max(1);
+        let row = row.min(rows.saturating_sub(1));
+        match self {
+            JamQuantize::Immediate => 1,
+            JamQuantize::Bar16 => {
+                let next = ((row / 16) + 1) * 16;
+                next.min(rows).saturating_sub(row)
+            }
+            JamQuantize::Bar32 => {
+                let next = ((row / 32) + 1) * 32;
+                next.min(rows).saturating_sub(row)
+            }
+            JamQuantize::Pattern => rows.saturating_sub(row),
+        }
+    }
+}
+
 pub struct Engine {
     pub module: TrackedModule,
     pub mix_rate: u32,
@@ -439,8 +486,15 @@ pub struct Engine {
     /// Transport is active but frozen in place (see `toggle_pause`).
     pub paused: bool,
     pub mode: PlayMode,
-    /// Order queued in Jam mode to start at the next pattern boundary.
+    /// Order queued in Jam mode to start at the next launch boundary.
     pub queued_jam_order: Option<usize>,
+    /// Launch quantization grid for queued Jam clips.
+    pub jam_quantize: JamQuantize,
+    /// When true in Jam mode, finished clips advance to the next order
+    /// automatically instead of looping in place.
+    pub jam_auto_chain: bool,
+    /// Monotonic counter incremented whenever Jam switches to a new clip.
+    pub jam_launch_seq: u32,
     /// When true, song playback stops when it would leave the last order.
     pub stop_at_end: bool,
     /// GRID preview: only channels covered by the active GRID instrument are audible.
@@ -601,6 +655,7 @@ impl Engine {
         self.paused = s.paused;
         self.mode = s.mode;
         self.queued_jam_order = s.queued_jam_order;
+        self.jam_launch_seq = s.jam_launch_seq;
         self.preview_grid_only = s.preview_grid_only;
         self.preview_grid_channels = s.preview_grid_channels;
         self.preview_channels = s.preview_channels;
@@ -703,6 +758,9 @@ impl Engine {
             paused: false,
             mode: PlayMode::Song,
             queued_jam_order: None,
+            jam_quantize: JamQuantize::Pattern,
+            jam_auto_chain: false,
+            jam_launch_seq: 0,
             stop_at_end: false,
             preview_grid_only: false,
             preview_grid_channels: None,
@@ -1250,6 +1308,7 @@ impl Engine {
         self.tick = 0;
         self.preview = None;
         self.queued_jam_order = None;
+        self.jam_launch_seq = self.jam_launch_seq.wrapping_add(1);
         self.run_tick_zero(true);
         self.frames_left = self.tick_duration_frames();
     }

@@ -67,12 +67,13 @@ impl App {
                 if raw > 96 {
                     return;
                 }
-                let note = raw as u8;
-                {
+                let note = {
                     let __engine_arc = Arc::clone(&self.engine);
                     let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    let note = eng.module.snap_note(raw as u8);
                     eng.preview_note_on(self.selected_instrument, note);
-                }
+                    note
+                };
                 self.sample_preview_active = false;
                 self.preview_active = true;
                 self.preview_note = Some(note);
@@ -269,13 +270,13 @@ impl App {
                 if raw > 96 {
                     return;
                 }
-                let note = raw as u8;
-                // Audition the note.
-                {
+                let note = {
                     let __engine_arc = Arc::clone(&self.engine);
                     let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    let note = eng.module.snap_note(raw as u8);
                     eng.preview_note_on(self.selected_instrument, note);
-                }
+                    note
+                };
                 self.sample_preview_active = false;
                 self.preview_active = true;
                 self.preview_note = Some(note);

@@ -4,39 +4,59 @@ use super::*;
 
 pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
-    let total = module.orders.len();
-    // Left list panel.
+    let total_orders = module.orders.len();
+    let total_pats = module.patterns.len();
+    let cur_pat_idx = app.current_pattern_index(module);
+
+    // Count how many order slots actually reference each pattern on at least
+    // one effective channel lane (respecting per-channel *Pxx / OFF overrides).
+    let mut pat_counts = vec![0usize; total_pats];
+    let ch_count = module.channels.max(1);
+    for slot in 0..total_orders {
+        let primary = module.pattern_for_order(slot);
+        let mut slot_uses = Vec::new();
+        for ch in 0..ch_count {
+            let eff = match module.lane_ref(slot, ch) {
+                LaneRef::Primary => Some(primary),
+                LaneRef::Pattern(p) => Some(p as usize),
+                LaneRef::Off => None,
+            };
+            if let Some(p) = eff {
+                if p < total_pats && !slot_uses.contains(&p) {
+                    slot_uses.push(p);
+                }
+            }
+        }
+        for p in slot_uses {
+            pat_counts[p] += 1;
+        }
+    }
+    let used_pats = pat_counts.iter().filter(|&&c| c > 0).count();
+
+    // Left pane: Pattern usage & quick jump (order arranging lives in MATRIX).
     f.fill(4, 145, 244, 378, PANEL_BG);
     f.rect(4, 145, 244, 378, PANEL_LINE);
-    f.text(10, 148, &format!("ORDER LIST ({:02X})", total), LBLUE);
+    f.text(
+        10,
+        148,
+        &format!("PATTERNS {:02X} ({} used)", total_pats, used_pats),
+        LBLUE,
+    );
     let visible = ORDERS_VISIBLE;
-    let mut scroll = app.order_scroll.min(total.saturating_sub(visible));
-    let ensure = |s: &mut usize, idx: usize| {
-        if idx < *s {
-            *s = idx;
-        } else if idx >= *s + visible {
-            *s = idx + 1 - visible;
-        }
-    };
-    ensure(&mut scroll, app.selected_order.min(total.saturating_sub(1)));
-    let playing_order = if eng.playing && matches!(eng.mode, PlayMode::Song | PlayMode::Jam) {
-        Some(eng.song_pos)
+    let scroll = app.order_scroll.min(total_pats.saturating_sub(visible));
+    let playing_pat = if eng.playing {
+        Some(eng.pattern_index)
     } else {
         None
     };
-    if let Some(po) = playing_order {
-        if app.follow_playback {
-            ensure(&mut scroll, po);
-        }
-    }
     for i in 0..visible {
-        let oi = scroll + i;
-        if oi >= total {
+        let pi = scroll + i;
+        if pi >= total_pats {
             break;
         }
         let ry = ORDERS_LIST_Y + i as i32 * ORDERS_ROW_H;
-        let sel = oi == app.selected_order;
-        let play = playing_order == Some(oi);
+        let sel = pi == cur_pat_idx;
+        let play = playing_pat == Some(pi);
         let bg = if play {
             PLAY_BG
         } else if sel {
@@ -51,11 +71,16 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         if play {
             f.fill(8, ry, 2, ORDERS_ROW_H, LRED);
         }
-        let pat_idx = module.orders[oi] as usize;
         let (rows, events) = module
-            .pattern_at(pat_idx)
+            .pattern_at(pi)
             .map(|p| (p.rows, p.cells.iter().filter(|c| !c.is_empty()).count()))
             .unwrap_or((0, 0));
+        let count = pat_counts.get(pi).copied().unwrap_or(0);
+        let usage = if count == 0 {
+            "unused".to_string()
+        } else {
+            format!("x{count:<2}")
+        };
         let marker = if play {
             ">"
         } else if sel {
@@ -64,24 +89,25 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
             " "
         };
         let txt = format!(
-            "{} {:02X} PAT {:02X} {:3}r {:4}ev",
-            marker, oi, pat_idx, rows, events
+            "{} P{:02X} {:3}r {:4}ev {}",
+            marker, pi, rows, events, usage
         );
-        f.text_lim(
-            11,
-            ry + 2,
-            &txt,
-            if play || sel { YELLOW } else { LGRAY },
-            ((row_w - 6) / 8) as usize,
-        );
-        spot(spots, 8, ry, row_w, ORDERS_ROW_H, Action::OrderSelect(oi));
+        let fg = if play || sel {
+            YELLOW
+        } else if count == 0 {
+            DGRAY
+        } else {
+            pattern_color(pi)
+        };
+        f.text_lim(11, ry + 2, &txt, fg, ((row_w - 6) / 8) as usize);
+        spot(spots, 8, ry, row_w, ORDERS_ROW_H, Action::PatternSelect(pi));
     }
     f.scrollbar_v(
         ORDERS_SCROLL_X,
         ORDERS_SCROLL_Y,
         ORDERS_SCROLL_W,
         ORDERS_SCROLL_H,
-        total,
+        total_pats,
         visible,
         scroll,
     );
@@ -151,7 +177,7 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         f,
         spots,
         244,
-        "Restart order",
+        "Restart ord",
         format!("{:02X}", module.restart_pos),
         Action::RestartDec,
         Action::RestartInc,
@@ -175,24 +201,22 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     spot(spots, 368, 262, 112, 14, Action::ToggleLinear);
     f.text(494, 265, "click to switch", DGRAY);
 
-    // Order actions.
+    // Song & export actions (order slot arranging lives in MATRIX).
     let ay = 286;
-    f.button(258, ay, 42, 16, "+Ord", LGRAY, 0x000066, false);
-    spot(spots, 258, ay, 42, 16, Action::OrderAdd);
-    f.button(304, ay, 42, 16, "-Ord", LGRAY, 0x000066, false);
-    spot(spots, 304, ay, 42, 16, Action::OrderRemove);
-    f.button(350, ay, 34, 16, "Up", LGRAY, 0x000066, false);
-    spot(spots, 350, ay, 34, 16, Action::OrderMoveUp);
-    f.button(388, ay, 42, 16, "Down", LGRAY, 0x000066, false);
-    spot(spots, 388, ay, 42, 16, Action::OrderMoveDown);
-    f.button(434, ay, 42, 16, "New", LGRAY, 0x000066, false);
-    spot(spots, 434, ay, 42, 16, Action::NewPattern);
-    f.button(480, ay, 66, 16, "Exp MOD", LGRAY, 0x000066, false);
-    spot(spots, 480, ay, 66, 16, Action::ExportMod);
-    f.button(550, ay, 66, 16, "Exp WAV", LGRAY, 0x000066, false);
-    spot(spots, 550, ay, 66, 16, Action::ExportWav);
+    f.button(258, ay, 58, 16, "Matrix", LCYAN, 0x001830, false);
+    spot(spots, 258, ay, 58, 16, Action::Tab(Screen::Arranger));
+    f.button(320, ay, 66, 16, "New Pat", LGRAY, 0x000066, false);
+    spot(spots, 320, ay, 66, 16, Action::NewPattern);
+    f.button(390, ay, 44, 16, "Info", LGRAY, 0x000066, false);
+    spot(spots, 390, ay, 44, 16, Action::SongInfo);
+    f.button(438, ay, 66, 16, "Exp MOD", LGRAY, 0x000066, false);
+    spot(spots, 438, ay, 66, 16, Action::ExportMod);
+    f.button(508, ay, 66, 16, "Exp WAV", LGRAY, 0x000066, false);
+    spot(spots, 508, ay, 66, 16, Action::ExportWav);
+    f.button(578, ay, 66, 16, "Pat WAV", LGRAY, 0x000066, false);
+    spot(spots, 578, ay, 66, 16, Action::ExportPatternWav);
 
-    let cur_order = app.selected_order.min(total.saturating_sub(1));
+    let cur_order = app.selected_order.min(total_orders.saturating_sub(1));
     let cur_pat = module.orders.get(cur_order).copied().unwrap_or(0) as usize;
     let cur_rows = module.pattern_at(cur_pat).map(|p| p.rows).unwrap_or(0);
     draw_stepper(
@@ -213,8 +237,8 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         Action::RowsDec,
         Action::RowsInc,
     );
-    f.text(494, 313, "step = 4 rows", DGRAY);
-    f.text(494, 331, "selected order", DGRAY);
+    f.text(494, 313, "selected order", DGRAY);
+    f.text(494, 331, "step = 4 rows", DGRAY);
 
     // Transport buttons.
     let ty = 350;
@@ -255,15 +279,115 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     );
 
     f.hline(258, 388, MAIN_W - 4 - 258 - 8, PANEL_LINE_DIM);
-    f.text(258, 396, "ENGINE & EXPORT NOTES", YELLOW);
-    let notes = [
-        "Engine: XM linear or ProTracker Amiga periods.",
-        "MOD export: 4 channels, 31 samples, 64 rows.",
-        "Samples convert to 8-bit; bad FX are warned.",
-        "Over-limit orders/patterns are clamped.",
-        "Deck ORDER list jumps fast; wheel scrolls.",
-    ];
-    for (i, line) in notes.iter().enumerate() {
-        f.text_lim(258, 412 + i as i32 * 12, line, 0x6688AA, 46);
+    f.text(258, 396, "SONG SCALE", YELLOW);
+    let root_pc = module.scale_root_pc();
+    let root_name = JAM_ROOT_NAMES[root_pc as usize];
+    let scale_open =
+        app.jam_scale_menu_open && app.scale_menu_anchor == Some(ScaleMenuAnchor::Song);
+    let sy = SONG_SCALE_BTN_Y;
+    f.button(258, sy, 48, 14, "LOCK", LGRAY, 0x000066, module.scale_lock);
+    spot(spots, 258, sy, 48, 14, Action::JamScaleLockToggle);
+    f.button(312, sy, 16, 14, "<", LGRAY, 0x000066, false);
+    spot(spots, 312, sy, 16, 14, Action::JamRootStep(-1));
+    f.fill(330, sy, 32, 14, BLACK);
+    f.rect(330, sy, 32, 14, PANEL_LINE_DIM);
+    f.text_center(346, sy + 2, root_name, YELLOW);
+    f.button(364, sy, 16, 14, ">", LGRAY, 0x000066, false);
+    spot(spots, 364, sy, 16, 14, Action::JamRootStep(1));
+
+    let s_label = format!(
+        "{} {}",
+        take_chars(&module.scale_name(), 12),
+        if scale_open { "^" } else { "v" }
+    );
+    f.button(
+        SONG_SCALE_BTN_X,
+        sy,
+        SONG_SCALE_BTN_W,
+        SONG_SCALE_BTN_H,
+        &s_label,
+        WHITE,
+        0x000066,
+        scale_open || module.scale_snaps(),
+    );
+    spot(
+        spots,
+        SONG_SCALE_BTN_X,
+        sy,
+        SONG_SCALE_BTN_W,
+        SONG_SCALE_BTN_H,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Song),
+    );
+    f.button(522, sy, 114, 14, "EDIT SCALES", LCYAN, 0x001E34, false);
+    spot(spots, 522, sy, 114, 14, Action::OpenScaleEditor);
+
+    // Compact 12-note strip showing the active song scale.
+    let mask = module.scale_mask();
+    let ky = sy + 22;
+    let kw = 29;
+    let kh = 18;
+    for semi in 0..12u8 {
+        let kx = 258 + semi as i32 * (kw + 2);
+        let pc = (root_pc as usize + semi as usize) % 12;
+        let on = (mask & (1u16 << semi)) != 0;
+        let is_root = semi == 0;
+        let bg = if is_root {
+            0x0E3A4E
+        } else if on {
+            0x284014
+        } else {
+            0x0A101C
+        };
+        let border = if is_root {
+            LCYAN
+        } else if on {
+            YELLOW
+        } else {
+            PANEL_LINE_DIM
+        };
+        f.fill(kx, ky, kw, kh, bg);
+        f.rect(kx, ky, kw, kh, border);
+        f.text_center(
+            kx + kw / 2,
+            ky + 5,
+            JAM_ROOT_NAMES[pc],
+            if is_root {
+                LCYAN
+            } else if on {
+                YELLOW
+            } else {
+                0x445566
+            },
+        );
+    }
+
+    let hint_y = ky + 28;
+    f.text_lim(
+        258,
+        hint_y,
+        &format!(
+            "Shared by PAT/JAM/GRID/MIDI  ({} custom)",
+            module.custom_scales.len()
+        ),
+        0x6688AA,
+        48,
+    );
+    f.text_lim(
+        258,
+        hint_y + 14,
+        "Dbl-click a pattern on the left to open in F2.",
+        0x557799,
+        48,
+    );
+    f.text_lim(
+        258,
+        hint_y + 28,
+        "Slot arranging lives in MATRIX (Ctrl+Shift+M).",
+        0x557799,
+        48,
+    );
+
+    if scale_open {
+        draw_scale_menu(f, app, module, ScaleMenuAnchor::Song, None, spots);
     }
 }

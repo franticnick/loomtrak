@@ -105,6 +105,7 @@ pub(super) struct AudioSnapshot {
     pub(super) paused: bool,
     pub(super) mode: PlayMode,
     pub(super) queued_jam_order: Option<usize>,
+    pub(super) jam_launch_seq: u32,
     pub(super) preview_grid_only: bool,
     pub(super) preview_grid_channels: Option<(usize, usize)>,
     pub(super) preview_channels: Option<(usize, usize)>,
@@ -158,6 +159,7 @@ impl AudioSnapshot {
             paused: eng.paused,
             mode: eng.mode,
             queued_jam_order: eng.queued_jam_order,
+            jam_launch_seq: eng.jam_launch_seq,
             preview_grid_only: eng.preview_grid_only,
             preview_grid_channels: eng.preview_grid_channels,
             preview_channels: eng.preview_channels,
@@ -213,6 +215,7 @@ impl AudioSnapshot {
         self.paused = eng.paused;
         self.mode = eng.mode;
         self.queued_jam_order = eng.queued_jam_order;
+        self.jam_launch_seq = eng.jam_launch_seq;
         self.preview_grid_only = eng.preview_grid_only;
         self.preview_grid_channels = eng.preview_grid_channels;
         self.preview_channels = eng.preview_channels;

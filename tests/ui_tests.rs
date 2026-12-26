@@ -15,12 +15,12 @@ use loomtrak::ui::context_help::{self, ContextHelpState, HelpTarget};
 use loomtrak::ui::fb::{LGREEN, LRED, SCREEN_H, SCREEN_W, WHITE, YELLOW};
 use loomtrak::ui::fx_assist;
 use loomtrak::ui::layout::{
-    ARR_CELL_W, ARR_GUTTER, ARR_ROWS_Y, ARR_ROW_H, DECK_ORDER_SCROLL_H, DECK_ORDER_SCROLL_X,
-    DECK_ORDER_SCROLL_Y, DECK_ORDER_VISIBLE, FILE_SCROLL_H, FILE_SCROLL_X, FILE_SCROLL_Y,
-    LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y, LANE_PICKER_VISIBLE,
-    ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE, PATTERN_ROWS_SCROLL_H,
-    PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W,
-    PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_ROW_H, PAT_SCROLL_Y,
+    ScaleMenuAnchor, ARR_CELL_W, ARR_GUTTER, ARR_ROWS_Y, ARR_ROW_H, DECK_ORDER_SCROLL_H,
+    DECK_ORDER_SCROLL_X, DECK_ORDER_SCROLL_Y, DECK_ORDER_VISIBLE, FILE_SCROLL_H, FILE_SCROLL_X,
+    FILE_SCROLL_Y, LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y,
+    LANE_PICKER_VISIBLE, ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE,
+    PATTERN_ROWS_SCROLL_H, PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X,
+    PAT_CH_TRACK_W, PAT_CH_TRACK_X, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_ROW_H, PAT_SCROLL_Y,
     PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
     SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE,
     SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H,
@@ -1188,15 +1188,13 @@ fn jam_screen_clip_launcher_queue_launch_and_scale_lock() {
     // F# (55) is one semitone from both F and G; ties prefer the lower note, F.
     assert_eq!(snap_note_to_scale(55, 0, minor), 54);
     // Jam preview with scale lock: upper-octave C# key snaps to C-5.
-    app.jam_scale_lock = true;
-    app.jam_root = 0;
-    app.jam_scale = minor;
+    app.lock().module.set_song_scale(0, minor, true);
     app.octave = 4;
     app.handle_keys(&[Key::Key2], false, false);
     assert_eq!(app.jam_last_note, Some(61));
     assert!(app.preview_active);
     // Scale lock off previews the raw key.
-    app.jam_scale_lock = false;
+    app.lock().module.scale_lock = false;
     app.handle_keys(&[Key::Key2], false, false);
     assert_eq!(app.jam_last_note, Some(62));
     app.execute_action(Action::Stop);
@@ -1207,27 +1205,33 @@ fn jam_scale_button_opens_dropdown_and_selects_scale() {
     let mut app = make_app(build_demo_song());
     app.execute_action(Action::Tab(Screen::Jam));
     let scales = loomtrak::model::JAM_SCALES;
-    assert_eq!(
-        app.jam_scale,
-        scales.iter().position(|s| s.0 == "MINOR").unwrap()
-    );
+    let minor = scales.iter().position(|s| s.0 == "MINOR").unwrap();
+    app.lock().module.set_song_scale(0, minor, true);
+    assert_eq!(app.lock().module.scale_idx(), minor);
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
-    assert!(spots.iter().any(|h| h.action == Action::JamScaleMenu));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::ScaleMenuToggle(ScaleMenuAnchor::Jam)));
     assert!(!spots
         .iter()
         .any(|h| matches!(h.action, Action::JamScaleSelect(_))));
 
-    // Clicking the scale button opens the full dropdown instead of cycling.
-    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    // Clicking the scale button opens the unified scrollable popup.
+    assert!(click_spot(
+        &mut app,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Jam)
+    ));
     assert!(app.jam_scale_menu_open);
+    assert_eq!(app.scale_menu_anchor, Some(ScaleMenuAnchor::Jam));
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
-    for idx in 0..scales.len() {
+    let visible = loomtrak::ui::layout::SCALE_MENU_VISIBLE.min(scales.len());
+    for idx in 0..visible {
         assert!(
             spots
                 .iter()
@@ -1235,6 +1239,7 @@ fn jam_scale_button_opens_dropdown_and_selects_scale() {
             "Jam scale row {idx} missing"
         );
     }
+    assert!(spots.iter().any(|h| h.action == Action::OpenScaleEditor));
 
     // Hovering a row tracks it; clicking MAJOR selects and closes the menu.
     let row = spots
@@ -1246,12 +1251,12 @@ fn jam_scale_button_opens_dropdown_and_selects_scale() {
     assert_eq!(app.jam_scale_menu_hover, Some(2));
     let major = scales.iter().position(|s| s.0 == "MAJOR").unwrap();
     assert!(click_spot(&mut app, Action::JamScaleSelect(major)));
-    assert_eq!(app.jam_scale, major);
+    assert_eq!(app.lock().module.scale_idx(), major);
     assert!(!app.jam_scale_menu_open);
     assert!(app
         .status_message()
         .unwrap_or("")
-        .contains("Jam scale: MAJOR"));
+        .contains("Scale: C MAJOR"));
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
@@ -1261,20 +1266,29 @@ fn jam_scale_button_opens_dropdown_and_selects_scale() {
         .any(|h| matches!(h.action, Action::JamScaleSelect(_))));
 
     // Keyboard navigation: Down moves highlight, Enter chooses, Esc closes.
-    assert!(click_spot(&mut app, Action::JamScaleMenu));
-    let start = app.jam_scale;
+    assert!(click_spot(
+        &mut app,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Jam)
+    ));
+    let start = app.lock().module.scale_idx();
     app.handle_keys(&[Key::Down], false, false);
     assert_eq!(app.jam_scale_menu_hover, Some((start + 1) % scales.len()));
     app.handle_keys(&[Key::Enter], false, false);
-    assert_eq!(app.jam_scale, (start + 1) % scales.len());
+    assert_eq!(app.lock().module.scale_idx(), (start + 1) % scales.len());
     assert!(!app.jam_scale_menu_open);
-    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    assert!(click_spot(
+        &mut app,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Jam)
+    ));
     app.handle_keys(&[Key::Escape], false, false);
     assert!(!app.jam_scale_menu_open);
     assert_eq!(app.screen, Screen::Jam);
 
     // Clicking outside the dropdown closes it without launching a clip.
-    assert!(click_spot(&mut app, Action::JamScaleMenu));
+    assert!(click_spot(
+        &mut app,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Jam)
+    ));
     let clip = {
         let (_, spots) = {
             let eng = app.lock();
@@ -1774,7 +1788,13 @@ fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
     app.handle_mouse(470, 60, false, false, Some((0.0, -1.0)));
     assert_eq!(app.selected_order, 1);
 
-    // Orders screen vertical scrollbar, track jump + thumb drag back up.
+    // F12 SONG pattern-usage vertical scrollbar, track jump + thumb drag back up.
+    {
+        let mut eng = app.lock();
+        while eng.module.patterns.len() < 70 {
+            eng.module.patterns.push(Pattern::new(64, 4));
+        }
+    }
     app.screen = Screen::Orders;
     let ox = ORDERS_SCROLL_X + 3;
     app.handle_mouse(
@@ -1792,8 +1812,6 @@ fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
         None,
     );
     assert!(app.order_scroll > 0);
-    assert!(app.selected_order >= app.order_scroll);
-    assert!(app.selected_order < app.order_scroll + ORDERS_VISIBLE);
     let (thumb_top, _) = loomtrak::ui::layout::vscroll_thumb(
         ORDERS_SCROLL_Y,
         ORDERS_SCROLL_H,
@@ -1803,7 +1821,6 @@ fn scrollbars_click_drag_for_files_orders_pattern_and_lane_picker() {
     );
     drag_scrollbar_down_up(&mut app, ox, thumb_top + 3, ORDERS_SCROLL_Y + 2);
     assert_eq!(app.order_scroll, 0);
-    assert!(app.selected_order < ORDERS_VISIBLE);
 
     // ---- Pattern rows vertical scrollbar --------------------------------
     let mut m = Module::new(4);
@@ -7095,14 +7112,14 @@ fn global_undo_redo_buttons_and_mixed_pattern_module_history() {
     app.handle_mouse(rx, ry, false, false, None);
     assert_eq!(app.lock().module.instruments[0].sample_map[0], 1);
 
-    // Pattern toolbar also exposes Undo/Redo buttons on the Pattern screen.
+    // Undo/Redo remain accessible from the persistent Inspector on Pattern screen.
     app.screen = Screen::Pattern;
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
-    assert!(spots.iter().any(|h| h.action == Action::Undo && h.x < 640));
-    assert!(spots.iter().any(|h| h.action == Action::Redo && h.x < 640));
+    assert!(spots.iter().any(|h| h.action == Action::Undo && h.x >= 686));
+    assert!(spots.iter().any(|h| h.action == Action::Redo && h.x >= 686));
 
     // Destructive sample operation is undoable and redoable.
     app.screen = Screen::Sample;
@@ -9377,18 +9394,18 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xbf821b92a3a50424),
-        ("instrument", 0xbd21a1ea7fbf5767),
-        ("sample", 0x3d78c933d70eef09),
-        ("orders", 0xebeac3843e8b756d),
-        ("arranger", 0x6633f9bdee72e3b7),
-        ("jam", 0x60117489a0db3baf),
-        ("help", 0x1302ab91c2a8a276),
-        ("tutorial", 0x0380e2e3c307d46b),
-        ("visualizer", 0xa215ec0a22bb2948),
-        ("dialog_song_info", 0x423fd989efbd8946),
-        ("dialog_import_notes", 0x86ff31d92efc8aaf),
-        ("context_help_pattern", 0x23cc3f58df2b8604),
+        ("pattern", 0x3a5ffae4a9a642aa),
+        ("instrument", 0x3334ece33e426b05),
+        ("sample", 0xc9db4cbe62149c21),
+        ("orders", 0x5b139f80937f4600),
+        ("arranger", 0x366aa2b2fab153e9),
+        ("jam", 0xd3b626e31d1e4094),
+        ("help", 0x3714fc65f467789c),
+        ("tutorial", 0x0d0136dc13fddee1),
+        ("visualizer", 0x9a4df30e6200904e),
+        ("dialog_song_info", 0xe3a7e83f3140e7e1),
+        ("dialog_import_notes", 0x8ad8a28b7d776b74),
+        ("context_help_pattern", 0x62c4e5ed2664f3c7),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -11714,18 +11731,20 @@ fn grid_note_picker_scale_dropdown_selects_scale() {
         .iter()
         .any(|h| matches!(h.action, Action::GridNoteScaleSelect(_))));
 
-    // Clicking the SCALE value ("MINOR") opens the dropdown list.
+    // Clicking the SCALE value opens the unified scrollable scale dropdown.
     assert!(click_spot(&mut app, Action::GridNoteScaleMenu));
-    assert!(app.grid_note_picker.is_some_and(|p| p.scale_menu_open));
+    assert!(app.jam_scale_menu_open);
+    assert_eq!(app.scale_menu_anchor, Some(ScaleMenuAnchor::Grid));
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
     };
-    for idx in 0..loomtrak::model::JAM_SCALES.len() {
+    let visible = loomtrak::ui::layout::SCALE_MENU_VISIBLE.min(loomtrak::model::JAM_SCALES.len());
+    for idx in 0..visible {
         assert!(
             spots
                 .iter()
-                .any(|h| h.action == Action::GridNoteScaleSelect(idx)),
+                .any(|h| h.action == Action::JamScaleSelect(idx)),
             "scale dropdown row {idx} missing"
         );
     }
@@ -11733,11 +11752,11 @@ fn grid_note_picker_scale_dropdown_selects_scale() {
     // Hovering a dropdown row highlights it without auditioning notes.
     let row = spots
         .iter()
-        .find(|h| h.action == Action::GridNoteScaleSelect(4))
+        .find(|h| h.action == Action::JamScaleSelect(4))
         .cloned()
         .expect("penta min row");
     app.handle_mouse(row.x + row.w / 2, row.y + row.h / 2, false, false, None);
-    assert_eq!(app.grid_note_picker.and_then(|p| p.scale_hover), Some(4));
+    assert_eq!(app.jam_scale_menu_hover, Some(4));
     assert!(!app.sample_preview_active);
 
     // Clicking MAJOR selects it, closes the dropdown, keeps the picker open,
@@ -11746,16 +11765,15 @@ fn grid_note_picker_scale_dropdown_selects_scale() {
         .iter()
         .position(|s| s.0 == "MAJOR")
         .unwrap();
-    assert!(click_spot(&mut app, Action::GridNoteScaleSelect(major)));
+    assert!(click_spot(&mut app, Action::JamScaleSelect(major)));
     {
         let eng = app.lock();
         let grid = &eng.module.grids[0];
         assert_eq!(grid.scale_idx(), major);
         assert_eq!(grid.scale_name(), "MAJOR");
     }
-    let popup = app.grid_note_picker.expect("picker remains open");
-    assert!(!popup.scale_menu_open);
-    assert_eq!(popup.scale_hover, None);
+    assert!(app.grid_note_picker.is_some());
+    assert!(!app.jam_scale_menu_open);
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
@@ -11765,9 +11783,9 @@ fn grid_note_picker_scale_dropdown_selects_scale() {
 
     // Clicking the value again toggles the dropdown closed again.
     assert!(click_spot(&mut app, Action::GridNoteScaleMenu));
-    assert!(app.grid_note_picker.is_some_and(|p| p.scale_menu_open));
+    assert!(app.jam_scale_menu_open);
     assert!(click_spot(&mut app, Action::GridNoteScaleMenu));
-    assert!(app.grid_note_picker.is_some_and(|p| !p.scale_menu_open));
+    assert!(!app.jam_scale_menu_open);
 }
 
 #[test]
@@ -14512,4 +14530,634 @@ fn audio_monitor_offers_buffer_size_buttons_and_b_cycles() {
     // with no live stream only a successful change writes it.
     let saved = loomtrak::ui::settings::Settings::load(app.settings_path.as_ref().unwrap());
     assert!(saved.and_then(|s| s.audio_buffer).is_none());
+}
+
+#[test]
+fn master_fx_help_button_topic_and_keyboard_shortcuts() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Pattern;
+
+    // Ctrl+Shift+E opens Master FX Rack from anywhere.
+    app.handle_keys(&[Key::E], true, true);
+    assert!(matches!(app.dialog, Some(Dialog::MasterFx)));
+
+    // Header exposes '?' contextual help button targeting HelpTarget::MasterFx.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::OpenContextHelp));
+    app.open_context_help();
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(loomtrak::ui::context_help::HelpTarget::MasterFx)
+    );
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.context_help.is_none());
+    assert!(matches!(app.dialog, Some(Dialog::MasterFx)));
+
+    // B toggles master bypass, 1/2/3 toggle stages, S toggles delay sync,
+    // and ] cycles presets.
+    let was_enabled = app.lock().module.master_fx.enabled;
+    app.handle_keys(&[Key::B], false, false);
+    assert_eq!(app.lock().module.master_fx.enabled, !was_enabled);
+
+    let was_drive = app.lock().module.master_fx.drive_on;
+    app.handle_keys(&[Key::Key1], false, false);
+    assert_eq!(app.lock().module.master_fx.drive_on, !was_drive);
+
+    let was_delay = app.lock().module.master_fx.delay_on;
+    app.handle_keys(&[Key::Key2], false, false);
+    assert_eq!(app.lock().module.master_fx.delay_on, !was_delay);
+
+    let was_reverb = app.lock().module.master_fx.reverb_on;
+    app.handle_keys(&[Key::Key3], false, false);
+    assert_eq!(app.lock().module.master_fx.reverb_on, !was_reverb);
+
+    let was_sync = app.lock().module.master_fx.delay_sync;
+    app.handle_keys(&[Key::S], false, false);
+    assert_eq!(app.lock().module.master_fx.delay_sync, !was_sync);
+
+    let before_fx = app.lock().module.master_fx.clone();
+    app.handle_keys(&[Key::RightBracket], false, false);
+    assert_ne!(app.lock().module.master_fx, before_fx);
+
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn arranger_slot_double_click_plays_and_vertical_scrollbar_scrolls() {
+    let mut m = build_demo_song();
+    // Extend past ARR_VISIBLE (17) so vertical scrolling engages.
+    while m.orders.len() < 24 {
+        m.orders.push(0);
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Arranger;
+
+    let slot_x = 12;
+    let row_y = |vis: i32| ARR_ROWS_Y + vis * ARR_ROW_H + ARR_ROW_H / 2;
+
+    // Stopped double-click on SLOT 03 starts song playback from slot 03.
+    app.handle_mouse(slot_x, row_y(3), true, false, None);
+    app.handle_mouse(slot_x, row_y(3), false, false, None);
+    assert!(!app.lock().playing);
+    assert_eq!(app.selected_order, 3);
+    app.handle_mouse(slot_x, row_y(3), true, false, None);
+    app.handle_mouse(slot_x, row_y(3), false, false, None);
+    {
+        let eng = app.lock();
+        assert!(eng.playing);
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert_eq!(eng.song_pos, 3);
+    }
+
+    // Single click on SLOT 05 while playing selects and pauses follow.
+    app.handle_mouse(slot_x, row_y(5), true, false, None);
+    app.handle_mouse(slot_x, row_y(5), false, false, None);
+    assert_eq!(app.selected_order, 5);
+    assert!(!app.follow_playback);
+    assert_eq!(app.lock().song_pos, 3);
+
+    // Second click on SLOT 05 (double-click) jumps playback to slot 05.
+    app.handle_mouse(slot_x, row_y(5), true, false, None);
+    app.handle_mouse(slot_x, row_y(5), false, false, None);
+    assert_eq!(app.lock().song_pos, 5);
+    assert!(app.follow_playback);
+
+    // Clicking the bottom of the vertical scrollbar scrolls past ARR_VISIBLE
+    // without opening the lane picker dialog.
+    let sb_x = loomtrak::ui::layout::ARR_SCROLL_X + 3;
+    let sb_bottom_y = loomtrak::ui::layout::ARR_SCROLL_Y + loomtrak::ui::layout::ARR_SCROLL_H - 6;
+    app.handle_mouse(sb_x, sb_bottom_y, true, false, None);
+    app.handle_mouse(sb_x, sb_bottom_y, false, false, None);
+    assert!(app.dialog.is_none());
+    assert!(
+        app.arr_scroll > 0,
+        "expected arr_scroll > 0, got {}",
+        app.arr_scroll
+    );
+    assert!(
+        app.selected_order >= app.arr_scroll,
+        "selected_order {} should be visible at arr_scroll {}",
+        app.selected_order,
+        app.arr_scroll
+    );
+    assert!(!app.follow_playback);
+}
+
+#[test]
+fn arranger_insert_new_copy_cut_paste_and_slot_menu() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Arranger;
+    let init_orders = app.lock().module.orders.len();
+    let init_pats = app.lock().module.patterns.len();
+
+    // Give slot 01 a distinct lane override (*P02 on ch 0, OFF on ch 1).
+    {
+        let mut eng = app.lock();
+        eng.module.set_lane_ref(1, 0, LaneRef::Pattern(2));
+        eng.module.set_lane_ref(1, 1, LaneRef::Off);
+    }
+    app.select_arranger_slot(1);
+
+    // Ctrl+C copies primary pattern + overrides.
+    app.handle_keys(&[Key::C], false, true);
+    assert!(app.arranger_clip.is_some());
+
+    // Ctrl+Shift+N inserts a brand-new EMPTY pattern slot at 02 (no overrides).
+    app.handle_keys(&[Key::N], true, true);
+    assert_eq!(app.selected_order, 2);
+    assert_eq!(app.lock().module.orders.len(), init_orders + 1);
+    assert_eq!(app.lock().module.patterns.len(), init_pats + 1);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.lane_ref(2, 0), LaneRef::Primary);
+        assert_eq!(eng.module.lane_ref(2, 1), LaneRef::Primary);
+        let p_idx = eng.module.pattern_for_order(2);
+        assert!(eng.module.patterns[p_idx]
+            .cells
+            .iter()
+            .all(|c| c.is_empty()));
+    }
+
+    // Ctrl+V pastes slot 01 (primary + overrides) over slot 02.
+    app.handle_keys(&[Key::V], false, true);
+    {
+        let eng = app.lock();
+        assert_eq!(
+            eng.module.pattern_for_order(2),
+            eng.module.pattern_for_order(1)
+        );
+        assert_eq!(eng.module.lane_ref(2, 0), LaneRef::Pattern(2));
+        assert_eq!(eng.module.lane_ref(2, 1), LaneRef::Off);
+    }
+
+    // Ctrl+Shift+V paste-inserts below at slot 03.
+    app.handle_keys(&[Key::V], true, true);
+    assert_eq!(app.selected_order, 3);
+    assert_eq!(app.lock().module.orders.len(), init_orders + 2);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.lane_ref(3, 0), LaneRef::Pattern(2));
+        assert_eq!(eng.module.lane_ref(3, 1), LaneRef::Off);
+    }
+
+    // Ctrl+X cuts slot 03 (removes it and keeps clipboard).
+    app.handle_keys(&[Key::X], false, true);
+    assert_eq!(app.lock().module.orders.len(), init_orders + 1);
+    assert!(app.arranger_clip.is_some());
+
+    // Undo restores the cut slot.
+    app.do_undo();
+    assert_eq!(app.lock().module.orders.len(), init_orders + 2);
+
+    // Ctrl+D duplicates current slot.
+    app.handle_keys(&[Key::D], false, true);
+    assert_eq!(app.lock().module.orders.len(), init_orders + 3);
+
+    // Right-click on SLOT column opens context menu; Esc closes it.
+    app.handle_mouse_right(12, ARR_ROWS_Y + 6, true);
+    app.handle_mouse_right(12, ARR_ROWS_Y + 6, false);
+    assert!(app.arr_slot_menu.is_some());
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.arr_slot_menu.is_none());
+
+    // All new header toolbar actions are rendered as hotspots.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for act in [
+        Action::ArrangerInsertNewSlot,
+        Action::OrderAdd,
+        Action::OrderRemove,
+        Action::OrderMoveUp,
+        Action::OrderMoveDown,
+        Action::ArrangerCopySlot,
+        Action::ArrangerCutSlot,
+        Action::ArrangerPasteSlot,
+        Action::ArrangerPickLane,
+        Action::ArrangerMaterializeSlot,
+    ] {
+        assert!(spots.iter().any(|h| h.action == act), "missing {:?}", act);
+    }
+}
+
+#[test]
+fn song_screen_pattern_usage_counts_effective_lanes() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Orders;
+    // Override every channel of slot 01 from P01 to *P02 so P01 is truly unused.
+    {
+        let mut eng = app.lock();
+        let chs = eng.module.channels;
+        for ch in 0..chs {
+            eng.module.set_lane_ref(1, ch, LaneRef::Pattern(2));
+        }
+    }
+    let (frame, _) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    // Compare against a clean render where P01 is still referenced: pixels differ
+    // because P01 switches to dim "unused" and the header count drops by 1.
+    let mut app_used = make_app(build_demo_song());
+    app_used.screen = Screen::Orders;
+    let (frame_used, _) = {
+        let eng = app_used.lock();
+        render::render(&app_used, &eng)
+    };
+    assert_ne!(frame.px, frame_used.px);
+
+    // Single-click selects the pattern on F12 SONG; double-click opens F2 PATTERN.
+    app_used.execute_action(Action::PatternSelect(2));
+    assert_eq!(app_used.screen, Screen::Orders);
+    assert_eq!(app_used.current_pattern_index(&app_used.lock().module), 2);
+    app_used.execute_action(Action::PatternSelect(2));
+    assert_eq!(app_used.screen, Screen::Pattern);
+    assert_eq!(app_used.current_pattern_index(&app_used.lock().module), 2);
+}
+
+#[test]
+fn jam_tiers_quantize_chain_capture_stems_and_pads() {
+    use loomtrak::engine::JamQuantize;
+
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Jam;
+
+    // 1. Top toolbar hotspots + clickable 2x4 scale pads are rendered.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for act in [
+        Action::JamViewToggle,
+        Action::JamQuantizeCycle,
+        Action::JamAutoChainToggle,
+        Action::JamCaptureToggle,
+    ] {
+        assert!(spots.iter().any(|h| h.action == act), "missing {:?}", act);
+    }
+    let pad_count = spots
+        .iter()
+        .filter(|h| matches!(h.action, Action::JamPadNote(_)))
+        .count();
+    assert_eq!(pad_count, 8);
+
+    // Clicking a pad plays a scale-locked note preview.
+    let pad_action = spots
+        .iter()
+        .find_map(|h| match h.action {
+            Action::JamPadNote(n) => Some(Action::JamPadNote(n)),
+            _ => None,
+        })
+        .unwrap();
+    app.execute_action(pad_action);
+    assert!(app.jam_last_note.is_some());
+
+    // 2. Launch Quantize cycle + rows_until_switch math.
+    assert_eq!(app.jam_quantize, JamQuantize::Pattern);
+    assert_eq!(JamQuantize::Bar16.rows_until_switch(5, 64), 11);
+    assert_eq!(JamQuantize::Bar32.rows_until_switch(10, 64), 22);
+    assert_eq!(JamQuantize::Immediate.rows_until_switch(10, 64), 1);
+    app.handle_keys(&[Key::Q], true, false);
+    assert_eq!(app.jam_quantize, JamQuantize::Bar16);
+    assert_eq!(app.lock().jam_quantize, JamQuantize::Bar16);
+
+    // 3. Auto-chain toggle (LOOP -> SEQ) via Shift+C.
+    assert!(!app.jam_auto_chain);
+    app.handle_keys(&[Key::C], true, false);
+    assert!(app.jam_auto_chain);
+    assert!(app.lock().jam_auto_chain);
+
+    // 4. Capture Performance: arm CAP, launch clips via 1-0 hotkeys, commit to orders, undo.
+    let orig_orders = app.lock().module.orders.clone();
+    app.handle_keys(&[Key::R], true, false);
+    assert!(app.jam_capture);
+    app.handle_keys(&[Key::Key3], true, true); // immediate clip 02
+    app.handle_keys(&[Key::Key1], true, true); // immediate clip 00
+    app.handle_keys(&[Key::Key2], true, true); // immediate clip 01
+    assert_eq!(app.jam_captured, vec![2, 0, 1]);
+    app.handle_keys(&[Key::A], true, false); // commit captured sequence
+    assert!(!app.jam_capture);
+    assert!(app.jam_captured.is_empty());
+    assert_eq!(
+        app.lock().module.orders,
+        vec![orig_orders[2], orig_orders[0], orig_orders[1]]
+    );
+    app.do_undo();
+    assert_eq!(app.lock().module.orders, orig_orders);
+
+    // 5. STEMS mode: Tab switches to scene x channel mute matrix; clicking cell on playing
+    //    scene toggles mute live, and ALL ON clears mutes.
+    app.handle_keys(&[Key::Tab], false, false);
+    assert!(app.jam_stems_mode);
+    app.jam_clip(0, true);
+    let (_, stem_spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(stem_spots.iter().any(|h| h.action == Action::JamUnmuteAll));
+    assert!(stem_spots
+        .iter()
+        .any(|h| h.action == Action::JamStemLaunch(0, 0)));
+    app.execute_action(Action::JamStemLaunch(0, 0));
+    assert!(app.lock().mute[0]);
+    app.execute_action(Action::JamUnmuteAll);
+    assert!(!app.lock().mute[0]);
+}
+
+#[test]
+fn unified_song_scale_syncs_pattern_grid_jam_and_midi() {
+    let mut app = make_app(build_demo_song());
+    // Create a GRID so we can verify GRID <-> JAM <-> PATTERN stay synced.
+    app.execute_action(Action::Tab(Screen::Grid));
+    app.create_grid_loom3_acid();
+    let minor = loomtrak::model::JAM_SCALES
+        .iter()
+        .position(|s| s.0 == "MINOR")
+        .unwrap();
+    let major = loomtrak::model::JAM_SCALES
+        .iter()
+        .position(|s| s.0 == "MAJOR")
+        .unwrap();
+    // Creating LOOM3 ACID initialized the song scale to C Minor (locked).
+    assert_eq!(app.lock().module.scale_root_pc(), 0);
+    assert_eq!(app.lock().module.scale_idx(), minor);
+    assert!(app.lock().module.scale_lock);
+
+    // Changing scale in Jam updates both module and GRID.
+    app.execute_action(Action::Tab(Screen::Jam));
+    app.execute_action(Action::JamRootStep(2)); // D
+    app.execute_action(Action::JamScaleSelect(major));
+    assert_eq!(app.lock().module.scale_root_pc(), 2);
+    assert_eq!(app.lock().module.scale_idx(), major);
+    assert_eq!(app.lock().module.grids[0].scale_root_pc(), 2);
+    assert_eq!(app.lock().module.grids[0].scale_idx(), major);
+
+    // Octave [ / ] work in Jam.
+    let oct0 = app.octave;
+    app.handle_keys(&[Key::RightBracket], false, false);
+    assert_eq!(app.octave, (oct0 + 1).min(7));
+    app.handle_keys(&[Key::LeftBracket], false, false);
+    assert_eq!(app.octave, oct0);
+
+    // Pattern step entry & toolbar controls share the song scale.
+    app.execute_action(Action::Tab(Screen::Pattern));
+    app.lock().module.set_song_scale(0, minor, true);
+    app.cursor_channel = 0;
+    app.cursor_row = 0;
+    app.cursor_pos = 0;
+    app.edit_mode = true;
+    app.octave = 4;
+    // Key2 = C#-5 (62), which snaps to C-5 (61) in C Minor when locked.
+    app.handle_keys(&[Key::Key2], false, false);
+    let note = {
+        let eng = app.lock();
+        eng.module.patterns[0].get(0, 0, eng.module.channels).note
+    };
+    assert_eq!(note, 61);
+    // Unlocking allows chromatic C#-5 (62).
+    assert!(click_spot(&mut app, Action::JamScaleLockToggle));
+    assert!(!app.lock().module.scale_lock);
+    app.cursor_row = 1;
+    app.handle_keys(&[Key::Key2], false, false);
+    let note = {
+        let eng = app.lock();
+        eng.module.patterns[0].get(1, 0, eng.module.channels).note
+    };
+    assert_eq!(note, 62);
+    // Re-lock and verify Pattern MIDI preview snaps too.
+    assert!(click_spot(&mut app, Action::JamScaleLockToggle));
+    app.handle_midi_event(loomtrak::midi::MidiEvent::NoteOn {
+        channel: 0,
+        note: 73, // C#5 -> XM 62 -> snaps to C-5 (61)
+        velocity: 100,
+    });
+    assert_eq!(app.preview_note, Some(61));
+    app.execute_action(Action::Stop);
+
+    // High-octave Jam pads stay unique (never duplicate B-7).
+    app.execute_action(Action::Tab(Screen::Jam));
+    app.lock().module.set_song_scale(11, minor, true); // B Minor
+    app.octave = 6;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let pad_notes: Vec<u8> = spots
+        .iter()
+        .filter_map(|h| match h.action {
+            Action::JamPadNote(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pad_notes.len(), 8);
+    let mut uniq = pad_notes.clone();
+    uniq.sort_unstable();
+    uniq.dedup();
+    assert_eq!(uniq.len(), 8, "JAM pads must stay distinct: {pad_notes:?}");
+}
+
+#[test]
+fn custom_scale_editor_and_unified_popups_work_everywhere() {
+    let mut app = make_app(build_demo_song());
+    assert!(loomtrak::model::JAM_SCALES.len() >= 16);
+
+    // F12 SONG exposes SONG SCALE and opens the Custom Scale Editor.
+    app.execute_action(Action::Tab(Screen::Orders));
+    assert!(click_spot(&mut app, Action::OpenScaleEditor));
+    assert!(matches!(app.dialog, Some(Dialog::ScaleEditor(_))));
+
+    // Create a custom scale, clear it to root-only, then add semitone 6 (tritone).
+    assert!(click_spot(&mut app, Action::ScaleEditorNew));
+    assert_eq!(app.lock().module.custom_scales.len(), 1);
+    let custom_idx = loomtrak::model::JAM_SCALES.len();
+    assert_eq!(app.lock().module.scale_idx(), custom_idx);
+    assert!(click_spot(&mut app, Action::ScaleEditorClear));
+    assert!(click_spot(&mut app, Action::ScaleEditorToggleSemi(6)));
+    // Rename via keyboard typing while editing_name is active.
+    assert!(click_spot(&mut app, Action::ScaleEditorRenameToggle)); // off
+    assert!(click_spot(&mut app, Action::ScaleEditorRenameToggle)); // on
+    for _ in 0..12 {
+        app.handle_keys(&[Key::Backspace], false, false);
+    }
+    app.handle_keys(&[Key::T, Key::R, Key::I], true, false);
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.lock().module.custom_scales[0].name, "TRI");
+    assert_eq!(app.lock().module.custom_scales[0].intervals(), vec![0, 6]);
+    assert!(click_spot(&mut app, Action::ScaleEditorClose));
+    assert!(app.dialog.is_none());
+
+    // Pattern toolbar opens the unified Chord-Type-style scale popup.
+    app.execute_action(Action::Tab(Screen::Pattern));
+    assert!(click_spot(
+        &mut app,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Pattern)
+    ));
+    assert!(app.jam_scale_menu_open);
+    assert_eq!(app.scale_menu_anchor, Some(ScaleMenuAnchor::Pattern));
+    // Verify Pattern snaps to the custom root+tritone scale: D-4 (51) snaps to C-4 (49).
+    assert!(click_spot(
+        &mut app,
+        Action::ScaleMenuToggle(ScaleMenuAnchor::Pattern)
+    ));
+    app.lock().module.set_song_scale(0, custom_idx, true);
+    app.cursor_channel = 0;
+    app.cursor_row = 0;
+    app.cursor_pos = 0;
+    app.edit_mode = true;
+    app.octave = 4;
+    // Verify Pattern snaps to the custom root+tritone scale:
+    // Key::W is upper-octave D-5 (63) -> snaps to C-5 (61).
+    app.handle_keys(&[Key::W], false, false);
+    let note = {
+        let eng = app.lock();
+        eng.module.patterns[0].get(0, 0, eng.module.channels).note
+    };
+    assert_eq!(note, 61);
+    // Key::T is upper-octave F#-5 (67) -> stays 67 because semitone 6 is enabled.
+    app.cursor_row = 1;
+    app.handle_keys(&[Key::T], false, false);
+    let note = {
+        let eng = app.lock();
+        eng.module.patterns[0].get(1, 0, eng.module.channels).note
+    };
+    assert_eq!(note, 67);
+}
+
+#[test]
+fn grouped_channel_header_click_selects_track_instead_of_opening_grid() {
+    let mut app = make_app(build_demo_song());
+    app.execute_action(Action::Tab(Screen::Grid));
+    app.create_grid_from_kit(0);
+    app.execute_action(Action::Tab(Screen::Pattern));
+
+    // Find the first expanded member channel lane inside the kit's group.
+    let (slot, ch) = {
+        let eng = app.lock();
+        let grid = &eng.module.grids[0];
+        let target_ch = grid.base_channel;
+        let lanes = eng.module.pattern_lanes();
+        let slot = lanes
+            .iter()
+            .position(|l| matches!(l, PatternLane::Channel(c) if *c == target_ch))
+            .expect("grouped channel visible");
+        (slot, target_ch)
+    };
+    app.scroll_channel = slot;
+    let click_x = PAT_GUTTER + 44;
+    let click_y = PAT_HEADER_Y + loomtrak::ui::layout::PAT_HEADER_H / 2;
+    app.handle_mouse(click_x, click_y, true, false, None);
+    assert_eq!(
+        app.screen,
+        Screen::Pattern,
+        "hidden GR badge zone must not open GRID"
+    );
+    assert_eq!(app.cursor_channel, ch);
+    assert!(app.pattern_sel.is_some());
+}
+
+#[test]
+fn clicking_channel_header_while_playing_exclusively_solos_channel() {
+    let mut app = make_app(build_demo_song());
+    app.execute_action(Action::Tab(Screen::Pattern));
+    let click_ch = |app: &mut App, slot: usize| {
+        let x = PAT_GUTTER + slot as i32 * PAT_CELL_W + 20;
+        let y = PAT_HEADER_Y + loomtrak::ui::layout::PAT_HEADER_H / 2;
+        app.handle_mouse(x, y, true, false, None);
+        app.handle_mouse(x, y, false, false, None);
+    };
+
+    // When stopped, clicking CH02 selects without soloing.
+    click_ch(&mut app, 1);
+    assert_eq!(app.cursor_channel, 1);
+    assert!(!app.lock().solo[1]);
+
+    // While playing (even if CH02 was muted), clicking CH02 exclusively solos & unmutes CH02.
+    {
+        let mut eng = app.lock();
+        eng.mute[1] = true;
+        eng.play_pattern(0, 0);
+    }
+    click_ch(&mut app, 1);
+    {
+        let eng = app.lock();
+        assert!(eng.solo[1]);
+        assert!(!eng.mute[1]);
+        assert!(!eng.solo[0]);
+        assert!(eng.is_muted_by_user(0));
+        assert!(!eng.is_muted_by_user(1));
+    }
+
+    // Clicking CH03 switches exclusive solo to CH03.
+    click_ch(&mut app, 2);
+    {
+        let eng = app.lock();
+        assert!(!eng.solo[1]);
+        assert!(eng.solo[2]);
+        assert!(eng.is_muted_by_user(1));
+        assert!(!eng.is_muted_by_user(2));
+    }
+
+    // Clicking CH03 again un-solos back to all channels playing.
+    click_ch(&mut app, 2);
+    {
+        let eng = app.lock();
+        assert!(eng.solo.iter().take(eng.module.channels).all(|&s| !s));
+        assert!(!eng.is_muted_by_user(0));
+        assert!(!eng.is_muted_by_user(2));
+    }
+    app.execute_action(Action::Stop);
+}
+
+#[test]
+fn clicking_channel_group_header_while_playing_exclusively_solos_group() {
+    let mut app = make_app(build_demo_song());
+    app.execute_action(Action::Tab(Screen::Grid));
+    app.create_grid_from_kit(0);
+    app.execute_action(Action::Tab(Screen::Pattern));
+
+    let (start, end) = {
+        let eng = app.lock();
+        let g = &eng.module.channel_groups[0];
+        (g.start, (g.start + g.count).min(eng.module.channels))
+    };
+
+    // Stopped: selecting group does not solo.
+    app.execute_action(Action::GroupSelect(0));
+    assert!(app.lock().solo.iter().all(|&s| !s));
+
+    // Playing (even with a member muted): selecting group exclusively solos & unmutes group.
+    {
+        let mut eng = app.lock();
+        eng.mute[start] = true;
+        eng.play_pattern(0, 0);
+    }
+    app.execute_action(Action::GroupSelect(0));
+    {
+        let eng = app.lock();
+        assert!(!eng.mute[start]);
+        for ch in 0..eng.module.channels {
+            let in_group = (start..end).contains(&ch);
+            assert_eq!(eng.solo[ch], in_group, "solo mismatch on ch {ch}");
+            assert_eq!(
+                eng.is_muted_by_user(ch),
+                !in_group,
+                "mute state mismatch on ch {ch}"
+            );
+        }
+    }
+
+    // Clicking the same group again un-solos back to all channels playing.
+    app.execute_action(Action::GroupSelect(0));
+    {
+        let eng = app.lock();
+        assert!(eng.solo.iter().take(eng.module.channels).all(|&s| !s));
+        assert!(!eng.is_muted_by_user(0));
+        assert!(!eng.is_muted_by_user(start));
+    }
+    app.execute_action(Action::Stop);
 }

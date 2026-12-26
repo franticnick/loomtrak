@@ -262,12 +262,58 @@ impl App {
 
     // ---- Live Jam keys ------------------------------------------------------
 
-    pub(super) fn handle_jam_key(&mut self, key: Key, _shift: bool, ctrl: bool) {
+    pub(super) fn handle_jam_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        let order_len = self.lock().module.orders.len().max(1);
         if ctrl {
+            // Ctrl+1..0 queue clips 01..10 on the current page (Ctrl+Shift launches immediately),
+            // leaving the full two-octave tracker piano keyboard (incl. 2/3/5/6/7/9/0) untouched.
+            let slot = match key {
+                Key::Key1 => Some(0),
+                Key::Key2 => Some(1),
+                Key::Key3 => Some(2),
+                Key::Key4 => Some(3),
+                Key::Key5 => Some(4),
+                Key::Key6 => Some(5),
+                Key::Key7 => Some(6),
+                Key::Key8 => Some(7),
+                Key::Key9 => Some(8),
+                Key::Key0 => Some(9),
+                _ => None,
+            };
+            if let Some(s) = slot {
+                let target = self.jam_page * JAM_PER_PAGE + s;
+                if target < order_len {
+                    self.jam_clip(target, shift);
+                }
+            }
             return;
         }
-        let order_len = self.lock().module.orders.len().max(1);
+        if shift {
+            match key {
+                Key::Q => {
+                    self.execute_action(Action::JamQuantizeCycle);
+                    return;
+                }
+                Key::C => {
+                    self.execute_action(Action::JamAutoChainToggle);
+                    return;
+                }
+                Key::R => {
+                    self.execute_action(Action::JamCaptureToggle);
+                    return;
+                }
+                Key::A => {
+                    self.execute_action(Action::JamCaptureCommit);
+                    return;
+                }
+                _ => {}
+            }
+        }
         match key {
+            Key::Tab => {
+                self.execute_action(Action::JamViewToggle);
+                return;
+            }
             Key::Space => {
                 let playing_jam = {
                     let a = Arc::clone(&self.engine);
@@ -283,7 +329,7 @@ impl App {
             }
             Key::Enter => {
                 let o = self.selected_order;
-                self.execute_action(Action::JamLaunch(o));
+                self.jam_clip(o, shift);
                 return;
             }
             Key::Up | Key::Down => {
@@ -306,11 +352,31 @@ impl App {
                 return;
             }
             Key::Left => {
-                self.execute_action(Action::JamPagePrev);
+                if self.jam_stems_mode {
+                    self.scroll_channel = self.scroll_channel.saturating_sub(1);
+                } else {
+                    self.execute_action(Action::JamPagePrev);
+                }
                 return;
             }
             Key::Right => {
-                self.execute_action(Action::JamPageNext);
+                if self.jam_stems_mode {
+                    let chs = self.lock().module.channels;
+                    let max_scroll = chs.saturating_sub(JAM_STEMS_COLS);
+                    self.scroll_channel = (self.scroll_channel + 1).min(max_scroll);
+                } else {
+                    self.execute_action(Action::JamPageNext);
+                }
+                return;
+            }
+            Key::LeftBracket => {
+                self.octave = self.octave.saturating_sub(1);
+                self.set_status(format!("Jam octave {}", self.octave));
+                return;
+            }
+            Key::RightBracket => {
+                self.octave = (self.octave + 1).min(7);
+                self.set_status(format!("Jam octave {}", self.octave));
                 return;
             }
             _ => {}
@@ -429,6 +495,14 @@ impl App {
                 Key::S if shift => self.grid_acid_toggle_slide(self.grid_row),
                 Key::PageUp => self.grid_page_step(-1),
                 Key::PageDown => self.grid_page_step(1),
+                Key::LeftBracket => {
+                    self.octave = self.octave.saturating_sub(1);
+                    self.set_status(format!("ACID note octave {}", self.octave));
+                }
+                Key::RightBracket => {
+                    self.octave = (self.octave + 1).min(7);
+                    self.set_status(format!("ACID note octave {}", self.octave));
+                }
                 Key::Tab => self.grid_cycle_grid(if shift { -1 } else { 1 }),
                 _ => {
                     if let Some(semi) = piano_key_semitone(key) {

@@ -95,7 +95,7 @@ pub fn centered_scroll_origin(play_row: usize, progress: f32) -> (i32, i32) {
 pub const PAT_TOOLBAR_Y: i32 = PAT_ROWS_Y + PAT_VISIBLE_ROWS as i32 * PAT_ROW_H;
 pub const PAT_TOOLBAR_H: i32 = 10;
 /// Chord-type button in the Pattern toolbar (opens the drop-up menu).
-pub const PAT_CHORD_TYPE_BTN_X: i32 = 322;
+pub const PAT_CHORD_TYPE_BTN_X: i32 = 284;
 pub const PAT_CHORD_TYPE_BTN_W: i32 = 62;
 /// Pattern selector button in the top tabs row (Pattern screen) and the
 /// drop-down pattern list anchored beneath it.
@@ -456,33 +456,156 @@ pub fn grid_note_popup_hit(px: i32, py: i32, count: usize, mx: i32, my: i32) -> 
     })
 }
 
-/// Scale dropdown inside the GRID note picker: 6 scales, one row each.
-pub const GRID_NOTE_SCALE_MENU_ROW_H: i32 = 13;
+/// Anchor used by the unified Chord-Type-style scale popup menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScaleMenuAnchor {
+    Pattern,
+    Jam,
+    Song,
+    Grid,
+}
+
+pub const PAT_SCALE_BTN_X: i32 = 636;
+pub const PAT_SCALE_BTN_W: i32 = 48;
+pub const SONG_SCALE_BTN_X: i32 = 388;
+pub const SONG_SCALE_BTN_Y: i32 = 414;
+pub const SONG_SCALE_BTN_W: i32 = 128;
+pub const SONG_SCALE_BTN_H: i32 = 14;
+
+pub const SCALE_MENU_W: i32 = 140;
+pub const SCALE_MENU_HEADER_H: i32 = 14;
+pub const SCALE_MENU_ROW_H: i32 = 14;
+pub const SCALE_MENU_VISIBLE: usize = 10;
+pub const SCALE_MENU_FOOTER_H: i32 = 16;
+
+pub fn scale_menu_rect(
+    anchor: ScaleMenuAnchor,
+    total: usize,
+    grid_popup: Option<(i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    let rows = total.clamp(1, SCALE_MENU_VISIBLE) as i32;
+    let h = SCALE_MENU_HEADER_H + 1 + rows * SCALE_MENU_ROW_H + 1 + SCALE_MENU_FOOTER_H;
+    let w = SCALE_MENU_W;
+    let (x, y) = match anchor {
+        ScaleMenuAnchor::Pattern => {
+            let x = (PAT_SCALE_BTN_X + PAT_SCALE_BTN_W - w).clamp(2, MAIN_W - w - 2);
+            let y = (PAT_TOOLBAR_Y - h - 2).clamp(TOP_H + 2, STATUS_Y - h - 2);
+            (x, y)
+        }
+        ScaleMenuAnchor::Jam => {
+            let x = (JAM_PANEL_X + JAM_PANEL_W - w - 4).clamp(2, MAIN_W - w - 2);
+            let below = JAM_PANEL_Y + 138 + 14 + 2;
+            let y = if below + h <= STATUS_Y - 2 {
+                below
+            } else {
+                (JAM_PANEL_Y + 138 - h - 2).max(TOP_H + 2)
+            };
+            (x, y)
+        }
+        ScaleMenuAnchor::Song => {
+            let x = SONG_SCALE_BTN_X.clamp(2, MAIN_W - w - 2);
+            let y = (SONG_SCALE_BTN_Y - h - 2).clamp(TOP_H + 2, STATUS_Y - h - 2);
+            (x, y)
+        }
+        ScaleMenuAnchor::Grid => {
+            let (px, py) = grid_popup.unwrap_or((160, 180));
+            let controls = grid_note_popup_controls(px, py);
+            let (vx, vy, _vw, vh) = controls.scale_val;
+            let x = vx.clamp(4, MAIN_W - w - 4);
+            let below = vy + vh + 1;
+            let y = if below + h <= STATUS_Y - 2 {
+                below
+            } else {
+                (vy - h - 2).max(TOP_H + 2)
+            };
+            (x, y)
+        }
+    };
+    (x, y, w, h)
+}
+
+pub fn scale_menu_item_rect(
+    anchor: ScaleMenuAnchor,
+    total: usize,
+    vis_index: usize,
+    grid_popup: Option<(i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    let (mx, my, mw, _mh) = scale_menu_rect(anchor, total, grid_popup);
+    let scrollbar_pad = if total > SCALE_MENU_VISIBLE { 8 } else { 0 };
+    (
+        mx + 1,
+        my + SCALE_MENU_HEADER_H + 1 + vis_index as i32 * SCALE_MENU_ROW_H,
+        mw - 2 - scrollbar_pad,
+        SCALE_MENU_ROW_H,
+    )
+}
+
+pub fn scale_menu_edit_rect(
+    anchor: ScaleMenuAnchor,
+    total: usize,
+    grid_popup: Option<(i32, i32)>,
+) -> (i32, i32, i32, i32) {
+    let (mx, my, mw, mh) = scale_menu_rect(anchor, total, grid_popup);
+    (
+        mx + 2,
+        my + mh - SCALE_MENU_FOOTER_H + 1,
+        mw - 4,
+        SCALE_MENU_FOOTER_H - 3,
+    )
+}
+
+pub fn scale_menu_hit_row(
+    anchor: ScaleMenuAnchor,
+    total: usize,
+    scroll: usize,
+    grid_popup: Option<(i32, i32)>,
+    mx: i32,
+    my: i32,
+) -> Option<usize> {
+    let (x, y, w, h) = scale_menu_rect(anchor, total, grid_popup);
+    if mx < x || mx >= x + w || my < y || my >= y + h {
+        return None;
+    }
+    let rows = total.clamp(1, SCALE_MENU_VISIBLE) as i32;
+    let rows_y = y + SCALE_MENU_HEADER_H + 1;
+    let rows_end = rows_y + rows * SCALE_MENU_ROW_H;
+    if my < rows_y || my >= rows_end {
+        return None;
+    }
+    let vis = ((my - rows_y) / SCALE_MENU_ROW_H) as usize;
+    let idx = scroll + vis;
+    (idx < total).then_some(idx)
+}
+
+/// Scale dropdown inside the GRID note picker: uses the unified scrollable popup.
+pub const GRID_NOTE_SCALE_MENU_ROW_H: i32 = SCALE_MENU_ROW_H;
 
 pub fn grid_note_scale_menu_rect(px: i32, py: i32) -> (i32, i32, i32, i32) {
-    let controls = grid_note_popup_controls(px, py);
-    let (vx, vy, vw, vh) = controls.scale_val;
-    let rows = crate::model::JAM_SCALES.len() as i32;
-    (vx, vy + vh + 1, vw, rows * GRID_NOTE_SCALE_MENU_ROW_H + 2)
+    scale_menu_rect(
+        ScaleMenuAnchor::Grid,
+        crate::model::JAM_SCALES.len(),
+        Some((px, py)),
+    )
 }
 
 pub fn grid_note_scale_menu_item_rect(px: i32, py: i32, index: usize) -> (i32, i32, i32, i32) {
-    let (mx, my, mw, _mh) = grid_note_scale_menu_rect(px, py);
-    (
-        mx + 1,
-        my + 1 + index as i32 * GRID_NOTE_SCALE_MENU_ROW_H,
-        mw - 2,
-        GRID_NOTE_SCALE_MENU_ROW_H,
+    scale_menu_item_rect(
+        ScaleMenuAnchor::Grid,
+        crate::model::JAM_SCALES.len(),
+        index,
+        Some((px, py)),
     )
 }
 
 pub fn grid_note_scale_menu_hit(px: i32, py: i32, mx: i32, my: i32) -> Option<usize> {
-    let (x, y, w, h) = grid_note_scale_menu_rect(px, py);
-    if mx < x || mx >= x + w || my < y || my >= y + h {
-        return None;
-    }
-    let idx = ((my - y - 1).max(0) / GRID_NOTE_SCALE_MENU_ROW_H) as usize;
-    (idx < crate::model::JAM_SCALES.len()).then_some(idx)
+    scale_menu_hit_row(
+        ScaleMenuAnchor::Grid,
+        crate::model::JAM_SCALES.len(),
+        0,
+        Some((px, py)),
+        mx,
+        my,
+    )
 }
 
 // GRID sound palette popup (opened by right-clicking the GRID editor).
@@ -700,47 +823,76 @@ pub const JAM_PER_PAGE: usize = JAM_COLS * JAM_ROWS;
 pub const JAM_PANEL_X: i32 = 558;
 pub const JAM_PANEL_Y: i32 = 150;
 pub const JAM_PANEL_W: i32 = 122;
-pub const JAM_PANEL_H: i32 = 290;
+pub const JAM_PANEL_H: i32 = 342;
+pub const JAM_STEMS_VISIBLE_ROWS: usize = 11;
+pub const JAM_STEMS_GUTTER_W: i32 = 66;
+pub const JAM_STEMS_HEADER_Y: i32 = 166;
+pub const JAM_STEMS_HEADER_H: i32 = 18;
+pub const JAM_STEMS_ROWS_Y: i32 = 186;
+pub const JAM_STEMS_ROW_H: i32 = 26;
+pub const JAM_STEMS_COLS: usize = 8;
+pub const JAM_STEMS_COL_W: i32 = 58;
 
 /// Scale dropdown opened from the JAM panel's scale button.
-pub const JAM_SCALE_MENU_ROW_H: i32 = 14;
+pub const JAM_SCALE_MENU_ROW_H: i32 = SCALE_MENU_ROW_H;
 
 pub fn jam_scale_menu_rect() -> (i32, i32, i32, i32) {
-    let x = JAM_PANEL_X + 6;
-    let y = JAM_PANEL_Y + 138 + 14 + 2;
-    let w = JAM_PANEL_W - 12;
-    let h = crate::model::JAM_SCALES.len() as i32 * JAM_SCALE_MENU_ROW_H + 2;
-    (x, y, w, h)
+    scale_menu_rect(ScaleMenuAnchor::Jam, crate::model::JAM_SCALES.len(), None)
 }
 
 pub fn jam_scale_menu_item_rect(index: usize) -> (i32, i32, i32, i32) {
-    let (mx, my, mw, _mh) = jam_scale_menu_rect();
-    (
-        mx + 1,
-        my + 1 + index as i32 * JAM_SCALE_MENU_ROW_H,
-        mw - 2,
-        JAM_SCALE_MENU_ROW_H,
+    scale_menu_item_rect(
+        ScaleMenuAnchor::Jam,
+        crate::model::JAM_SCALES.len(),
+        index,
+        None,
     )
 }
 
 pub fn jam_scale_menu_hit(mx: i32, my: i32) -> Option<usize> {
-    let (x, y, w, h) = jam_scale_menu_rect();
-    if mx < x || mx >= x + w || my < y || my >= y + h {
-        return None;
-    }
-    let idx = ((my - y - 1).max(0) / JAM_SCALE_MENU_ROW_H) as usize;
-    (idx < crate::model::JAM_SCALES.len()).then_some(idx)
+    scale_menu_hit_row(
+        ScaleMenuAnchor::Jam,
+        crate::model::JAM_SCALES.len(),
+        0,
+        None,
+        mx,
+        my,
+    )
 }
 
 // Song Arranger screen.
-pub const ARR_GUTTER: i32 = 30;
-pub const ARR_CELL_W: i32 = 81;
+pub const ARR_GUTTER: i32 = 38;
+pub const ARR_CELL_W: i32 = 80;
 pub const ARR_VIEW_CHANNELS: usize = 8;
 pub const ARR_HEADER_Y: i32 = 144;
 pub const ARR_COLHEAD_Y: i32 = 160;
 pub const ARR_ROWS_Y: i32 = 170;
 pub const ARR_ROW_H: i32 = 20;
 pub const ARR_VISIBLE: usize = 17;
+pub const ARR_SCROLL_X: i32 = MAIN_W - 8;
+pub const ARR_SCROLL_Y: i32 = ARR_ROWS_Y;
+pub const ARR_SCROLL_W: i32 = 7;
+pub const ARR_SCROLL_H: i32 = ARR_VISIBLE as i32 * ARR_ROW_H;
+pub const ARR_SLOT_MENU_W: i32 = 160;
+pub const ARR_SLOT_MENU_HEADER_H: i32 = 14;
+pub const ARR_SLOT_MENU_ROW_H: i32 = 14;
+pub const ARR_SLOT_MENU_COUNT: usize = 10;
+
+pub fn arr_slot_menu_rect(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    let h = ARR_SLOT_MENU_HEADER_H + ARR_SLOT_MENU_COUNT as i32 * ARR_SLOT_MENU_ROW_H + 2;
+    let cx = x.clamp(2, (MAIN_W - ARR_SLOT_MENU_W - 2).max(2));
+    let cy = y.clamp(CONTENT_Y, (STATUS_Y - h - 2).max(CONTENT_Y));
+    (cx, cy, ARR_SLOT_MENU_W, h)
+}
+
+pub fn arr_slot_menu_hit(px: i32, py: i32, mx: i32, my: i32) -> Option<usize> {
+    let (x, y, w, h) = arr_slot_menu_rect(px, py);
+    if mx < x || mx >= x + w || my < y + ARR_SLOT_MENU_HEADER_H || my >= y + h - 1 {
+        return None;
+    }
+    let idx = ((my - (y + ARR_SLOT_MENU_HEADER_H)) / ARR_SLOT_MENU_ROW_H) as usize;
+    (idx < ARR_SLOT_MENU_COUNT).then_some(idx)
+}
 pub const LANE_PICKER_VISIBLE: usize = 12;
 pub const LANE_PICKER_ROW_H: i32 = 16;
 /// Folder song picker (opened from the top-bar song title).

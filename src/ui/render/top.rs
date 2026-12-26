@@ -107,7 +107,7 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         TOP_TITLE_H,
         LBLUE,
     );
-    f.set_clip(142, TOP_TITLE_Y + 1, TOP_TITLE_W - 4, TOP_TITLE_H - 2);
+    f.set_clip(142, TOP_TITLE_Y + 1, TOP_TITLE_W - 18, TOP_TITLE_H - 2);
     let name_w = name.chars().count() as i32 * 8;
     let star_w = if module.modified { 8 } else { 0 };
     let off = if app.reduced_motion {
@@ -115,7 +115,7 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     } else {
         title_scroll_offset(
             name_w + star_w,
-            200,
+            186,
             app.title_scroll_epoch.elapsed().as_secs_f32(),
         )
     };
@@ -127,6 +127,8 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         f.text(tx + name_w, 4, "*", LRED);
     }
     f.reset_clip();
+    // Subtle chevron signals that the song title opens the file/folder menu.
+    f.text(TOP_TITLE_X + TOP_TITLE_W - 12, 4, "v", LCYAN);
     spot(
         spots,
         TOP_TITLE_X,
@@ -145,14 +147,14 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     let transport_playing = eng.transport_playing();
     let song_active = transport_playing && eng.mode == PlayMode::Song && !eng.paused;
     let pat_active = transport_playing && eng.mode == PlayMode::Pattern && !eng.paused;
-    let play_label = if app.screen == Screen::Grid {
-        "GRID"
+    let (play_label, play_fg) = if app.screen == Screen::Grid {
+        ("PLAY", LCYAN)
     } else if app.screen == Screen::Pattern && app.pattern_sel_loop {
-        "SEL"
+        ("PLAY", YELLOW)
     } else {
-        "PLAY"
+        ("PLAY", LGRAY)
     };
-    f.button(392, 2, 60, 12, play_label, LGRAY, 0x000066, song_active);
+    f.button(392, 2, 60, 12, play_label, play_fg, 0x000066, song_active);
     spot(spots, 392, 2, 60, 12, Action::PlaySong);
     f.button(456, 2, 48, 12, "PTN", LGRAY, 0x000066, pat_active);
     spot(spots, 456, 2, 48, 12, Action::PlayPattern);
@@ -340,10 +342,10 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
     let y3 = y + 24;
     if let Some(s) = smp {
         let parts: [(String, u32); 4] = [
-            (format!("VOL {}", hex(s.volume as u32, 2)), LGRAY),
-            (format!(" FIN {}", hex(s.finetune as u8 as u32, 2)), LGRAY),
-            (format!(" PAN {}", hex(s.panning as u32, 2)), LGRAY),
-            (format!(" REL {}", hex(s.rel_note as u8 as u32, 2)), LGRAY),
+            (format!("VOL{}", s.volume), LGRAY),
+            (format!(" FIN{:02X}h", s.finetune as u8), LGRAY),
+            (format!(" PAN{}", s.panning), LGRAY),
+            (format!(" REL{}", s.rel_note), LGRAY),
         ];
         draw_parts_owned(f, 6, y3, &parts);
         let loop_txt = match s.loop_type {
@@ -354,7 +356,7 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         let line4 = format!("LEN {:5}  LOOP {}", s.data.len(), loop_txt);
         f.text_lim(6, y3 + 10, &line4, LGRAY, 27);
     } else {
-        f.text(6, y3, "No sample in this instrument", DGRAY);
+        f.text(6, y3, "No sample in slot", DGRAY);
     }
 
     // Mini envelope graph + waveform preview.
@@ -509,13 +511,32 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         &[
             ("TIME ".into(), DGRAY),
             (format!("{:02}:{:02}", mm, ss), WHITE),
-            ("  ORD ".into(), DGRAY),
+            ("  MFX ".into(), DGRAY),
             (
-                format!("{:02X}/{:02X}", disp_order, module.orders.len()),
-                LCYAN,
+                if module.master_fx.enabled {
+                    "ON".into()
+                } else {
+                    "OFF".into()
+                },
+                if module.master_fx.enabled {
+                    0xFF8833
+                } else {
+                    DGRAY
+                },
+            ),
+            (
+                if app.live_record {
+                    " REC".into()
+                } else if app.edit_mode {
+                    " EDIT".into()
+                } else {
+                    "".into()
+                },
+                if app.live_record { LRED } else { YELLOW },
             ),
         ],
     );
+    spot(spots, 320, my + 31, 62, 12, Action::OpenMasterFx);
     // Master scope
     let sx = 228;
     let sy = 72;
@@ -710,7 +731,7 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         (Screen::Pattern, "F2 PATTERN"),
         (Screen::Instrument, "F3 INST"),
         (Screen::Grid, "F4 GRID"),
-        (Screen::Orders, "F12 ORDERS"),
+        (Screen::Orders, "F12 SONG"),
         (Screen::Arranger, "MATRIX"),
         (Screen::Jam, "JAM"),
         (Screen::Visualizer, "VIS"),
@@ -899,9 +920,7 @@ pub(super) fn draw_status(f: &mut Frame, app: &App, eng: &Engine) {
         Screen::Orders => "Up/Dn order  L/R pattern  Ins/Del add/rm  dbl-click play",
         Screen::Arranger => "Enter pick  Del prim  O off  Ins +slot  U new pat  Ctrl+Del -slot",
         Screen::Jam => "Space play/stop  Enter launch  Click=queue  Shift+click=now",
-        Screen::Grid => {
-            "Space play  Enter paint  Click=step  Play=grid  F6=full pattern  I=pick  Ins=+col  Del=-last  Pg=page"
-        }
+        Screen::Grid => "Space play  Enter paint  F6 pat  I pick  Ins +col  Del -last  Pg page",
         Screen::Help => "F2/F3 editors  F12 Orders  F9 Open  F10 Save  F11 Export",
         Screen::Tutorial => "Left/Right lessons  Enter next  Esc exit  Ctrl+T tour",
         Screen::Visualizer => "Click scope=mute  Deck SCOPE=spectrum  Ctrl+K VIS",

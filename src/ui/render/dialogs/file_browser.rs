@@ -10,7 +10,7 @@ pub(in crate::ui::render) fn file_mode_title(mode: FileMode) -> &'static str {
         FileMode::SaveProject => "SAVE LOOMTRAK PROJECT",
         FileMode::ExportWav => "EXPORT SONG TO WAV",
         FileMode::ExportPatternWav => "EXPORT CURRENT PATTERN TO WAV",
-        FileMode::ExportMod => "EXPORT AS PROTRAKER MOD",
+        FileMode::ExportMod => "EXPORT AS PROTRACKER MOD",
         FileMode::ImportSample => "IMPORT AUDIO SAMPLE",
     }
 }

@@ -24,6 +24,7 @@ mod instrument;
 mod jam;
 mod orders;
 mod pattern;
+pub(in crate::ui) use pattern::pattern_channel_grid_badge;
 mod sample;
 mod sidebar;
 mod top;

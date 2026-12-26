@@ -110,9 +110,13 @@ impl App {
             }
         }
         if self.jam_scale_menu_open {
-            let count = JAM_SCALES.len();
+            let (count, cur_scale) = {
+                let eng = self.lock();
+                (eng.module.scale_count(), eng.module.scale_idx())
+            };
             match key {
                 Key::Escape => {
+                    self.scale_menu_anchor = None;
                     self.jam_scale_menu_open = false;
                     self.jam_scale_menu_hover = None;
                     return;
@@ -120,13 +124,18 @@ impl App {
                 Key::Up | Key::Down => {
                     let cur = self
                         .jam_scale_menu_hover
-                        .unwrap_or(self.jam_scale.min(count.saturating_sub(1)));
+                        .unwrap_or(cur_scale.min(count.saturating_sub(1)));
                     let next = if key == Key::Up {
                         (cur + count.saturating_sub(1)) % count.max(1)
                     } else {
                         (cur + 1) % count.max(1)
                     };
                     self.jam_scale_menu_hover = Some(next);
+                    if next < self.scale_menu_scroll {
+                        self.scale_menu_scroll = next;
+                    } else if next >= self.scale_menu_scroll + SCALE_MENU_VISIBLE {
+                        self.scale_menu_scroll = next + 1 - SCALE_MENU_VISIBLE;
+                    }
                     return;
                 }
                 Key::Enter => {
@@ -136,8 +145,38 @@ impl App {
                     return;
                 }
                 _ => {
+                    self.scale_menu_anchor = None;
                     self.jam_scale_menu_open = false;
                     self.jam_scale_menu_hover = None;
+                }
+            }
+        }
+        if self.arr_slot_menu.is_some() {
+            let count = ARR_SLOT_MENU_COUNT;
+            match key {
+                Key::Escape => {
+                    self.arr_slot_menu = None;
+                    self.arr_slot_menu_hover = None;
+                    return;
+                }
+                Key::Up | Key::Down => {
+                    let cur = self.arr_slot_menu_hover.unwrap_or(0).min(count - 1);
+                    let next = if key == Key::Up {
+                        (cur + count - 1) % count
+                    } else {
+                        (cur + 1) % count
+                    };
+                    self.arr_slot_menu_hover = Some(next);
+                    return;
+                }
+                Key::Enter => {
+                    let idx = self.arr_slot_menu_hover.unwrap_or(0);
+                    self.run_arranger_slot_menu_action(idx);
+                    return;
+                }
+                _ => {
+                    self.arr_slot_menu = None;
+                    self.arr_slot_menu_hover = None;
                 }
             }
         }
@@ -335,6 +374,10 @@ impl App {
                 self.open_sound_lab();
                 return;
             }
+            if shift && key == Key::E {
+                self.execute_action(Action::OpenMasterFx);
+                return;
+            }
             if key == Key::J {
                 self.execute_action(Action::Tab(Screen::Jam));
                 return;
@@ -448,6 +491,35 @@ impl App {
                     }
                     Key::Left | Key::Right => {
                         self.grid_mirror_selection();
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            if self.screen == Screen::Arranger {
+                match key {
+                    Key::C => {
+                        self.execute_action(Action::ArrangerCopySlot);
+                        return;
+                    }
+                    Key::X => {
+                        self.execute_action(Action::ArrangerCutSlot);
+                        return;
+                    }
+                    Key::V if shift => {
+                        self.execute_action(Action::ArrangerPasteInsertSlot);
+                        return;
+                    }
+                    Key::V => {
+                        self.execute_action(Action::ArrangerPasteSlot);
+                        return;
+                    }
+                    Key::D if !shift => {
+                        self.execute_action(Action::OrderAdd);
+                        return;
+                    }
+                    Key::N if shift => {
+                        self.execute_action(Action::ArrangerInsertNewSlot);
                         return;
                     }
                     _ => {}

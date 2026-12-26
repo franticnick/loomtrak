@@ -92,7 +92,7 @@ loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
 |---|---|
 | `--screenshot FILE.ppm` | Render the initial screen (or open dialog) to a binary PPM and exit; needs no display |
 | `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `grid`, `jam`, `help`, `tutorial`, `vis` |
-| `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio`, `notes`, `help` |
+| `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio`, `masterfx`, `notes`, `help` |
 | `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`, `high-contrast`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
 | `--mute-audio` | Do not open an audio device (testing/headless) |
 | `--no-midi` | Do not connect MIDI input ports |

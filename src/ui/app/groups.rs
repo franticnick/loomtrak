@@ -81,25 +81,61 @@ impl App {
 
     pub fn select_channel_group(&mut self, idx: usize) {
         let info = {
-            let eng = self.lock();
+            let mut eng = self.lock();
             eng.module
                 .channel_groups
                 .get(idx)
                 .map(|g| (g.name.clone(), g.start, g.count, g.collapsed))
+                .map(|(name, start, count, collapsed)| {
+                    let solo_status = if eng.transport_playing() {
+                        let ch_count = eng.module.channels.min(MAX_CHANNELS);
+                        let end = start.saturating_add(count).min(ch_count);
+                        let start_c = start.min(ch_count);
+                        if start_c < end {
+                            let already_sole =
+                                eng.solo.iter().take(ch_count).enumerate().all(|(i, &s)| {
+                                    let in_group = (start_c..end).contains(&i);
+                                    s == in_group
+                                });
+                            eng.solo.fill(false);
+                            if already_sole {
+                                Some(format!("Group '{}' - all channels playing", name))
+                            } else {
+                                for ch in start_c..end {
+                                    eng.solo[ch] = true;
+                                    eng.mute[ch] = false;
+                                }
+                                Some(format!(
+                                    "Solo group '{}' CH{:02}-CH{:02} (click again for all channels)",
+                                    name,
+                                    start + 1,
+                                    start + count
+                                ))
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    (name, start, count, collapsed, solo_status)
+                })
         };
-        let Some((name, start, count, collapsed)) = info else {
+        let Some((name, start, count, collapsed, solo_status)) = info else {
             self.selected_group = None;
             return;
         };
         self.selected_group = Some(idx);
         self.clear_pattern_block();
-        self.set_status(format!(
-            "Group '{}' CH{:02}-CH{:02} ({}) - Enter fold/expand, R rename, Del ungroup",
-            name,
-            start + 1,
-            start + count,
-            if collapsed { "collapsed" } else { "expanded" }
-        ));
+        self.set_status(solo_status.unwrap_or_else(|| {
+            format!(
+                "Group '{}' CH{:02}-CH{:02} ({}) - Enter fold/expand, R rename, Del ungroup",
+                name,
+                start + 1,
+                start + count,
+                if collapsed { "collapsed" } else { "expanded" }
+            )
+        }));
     }
 
     pub fn toggle_channel_group(&mut self, idx: usize) {

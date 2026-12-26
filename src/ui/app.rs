@@ -40,6 +40,7 @@ mod layers;
 mod pattern_tools_ops;
 mod playback;
 mod samples;
+mod scale_editor;
 mod sound_lab_ops;
 mod undo;
 
@@ -542,10 +543,40 @@ pub enum Action {
     JamPageNext,
     /// Open/close the Live Jam scale dropdown.
     JamScaleMenu,
-    /// Choose scale index `idx` (into `JAM_SCALES`) from the Jam dropdown.
+    /// Open/close the unified scale popup menu anchored to a screen.
+    ScaleMenuToggle(ScaleMenuAnchor),
+    /// Choose scale index `idx` (built-in or custom) from the scale popup.
     JamScaleSelect(usize),
     JamRootCycle,
+    JamRootStep(i32),
+    SongScaleStep(i32),
     JamScaleLockToggle,
+    /// Open the Custom Scale Editor dialog (from SONG or any scale popup).
+    OpenScaleEditor,
+    ScaleEditorSelect(usize),
+    ScaleEditorNew,
+    ScaleEditorDuplicate,
+    ScaleEditorDelete,
+    ScaleEditorRenameToggle,
+    ScaleEditorToggleSemi(u8),
+    ScaleEditorPresetStep(i32),
+    ScaleEditorCopyPreset,
+    ScaleEditorAll,
+    ScaleEditorClear,
+    ScaleEditorInvert,
+    ScaleEditorUse,
+    ScaleEditorPreview,
+    ScaleEditorClose,
+    JamViewToggle,
+    JamQuantizeCycle,
+    JamAutoChainToggle,
+    JamCaptureToggle,
+    JamCaptureCommit,
+    JamCaptureClear,
+    JamPadNote(u8),
+    JamStemLaunch(usize, usize),
+    JamStemToggleMute(usize),
+    JamUnmuteAll,
     FileEntry(usize),
     FileUp,
     FileConfirm,
@@ -575,6 +606,13 @@ pub enum Action {
     ArrangerClearLane,
     ArrangerOffLane,
     ArrangerMaterializeSlot,
+    ArrangerInsertNewSlot,
+    ArrangerCopySlot,
+    ArrangerCutSlot,
+    ArrangerPasteSlot,
+    ArrangerPasteInsertSlot,
+    ArrangerPlaySlot(usize),
+    ArrangerSlotMenuAction(usize),
     LanePickChoose(usize),
     LanePickCancel,
     SongInfo,
@@ -907,6 +945,30 @@ pub enum Dialog {
     AudioDevices(AudioDevicesState),
     /// Retro rotary-knob Master FX Rack modal (Drive/Crush + Delay + Reverb).
     MasterFx,
+    /// Custom Scale Editor dialog (create/edit/delete user scales + 12-note pad strip).
+    ScaleEditor(ScaleEditorState),
+}
+
+/// Interactive state for the Custom Scale Editor modal dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScaleEditorState {
+    pub selected: Option<usize>,
+    pub scroll: usize,
+    pub preset_idx: usize,
+    pub editing_name: bool,
+    pub last_semi: Option<u8>,
+}
+
+impl Default for ScaleEditorState {
+    fn default() -> Self {
+        Self {
+            selected: None,
+            scroll: 0,
+            preset_idx: 1, // MINOR
+            editing_name: false,
+            last_semi: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1418,11 +1480,18 @@ pub enum DragState {
     WaveLoop { anchor: usize },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArrangerSlotClip {
+    pub primary: u16,
+    pub lanes: Vec<LaneRef>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollTarget {
     PatternRows,
     FileList,
     OrdersMain,
+    ArrangerRows,
     SidebarInstruments,
     DeckOrders,
     LanePicker,
@@ -1529,13 +1598,19 @@ pub struct App {
     pub copy_scope: CopyScope,
     /// Live Jam clip launcher state.
     pub jam_page: usize,
-    pub jam_scale: usize,
-    pub jam_root: u8,
-    pub jam_scale_lock: bool,
+    pub jam_quantize: crate::engine::JamQuantize,
+    pub jam_auto_chain: bool,
+    pub jam_stems_mode: bool,
+    pub jam_stems_scroll: usize,
+    pub jam_capture: bool,
+    pub jam_captured: Vec<usize>,
+    pub jam_last_launch_seq: u32,
     pub jam_last_note: Option<u8>,
-    /// Live Jam scale dropdown state.
+    /// Unified scale popup dropdown state (shared by Pattern, Jam, Song, Grid).
+    pub scale_menu_anchor: Option<ScaleMenuAnchor>,
     pub jam_scale_menu_open: bool,
     pub jam_scale_menu_hover: Option<usize>,
+    pub scale_menu_scroll: usize,
     pub selected_instrument: u8,
     pub selected_sample: usize,
     pub inst_list_scroll: usize,
@@ -1630,6 +1705,9 @@ pub struct App {
 
     // Song Arranger viewport (vertical slot scroll; channels reuse scroll_channel)
     pub arr_scroll: usize,
+    pub arranger_clip: Option<ArrangerSlotClip>,
+    pub arr_slot_menu: Option<(usize, i32, i32)>,
+    pub arr_slot_menu_hover: Option<usize>,
     /// Last guided-tutorial lesson index (persists across Ctrl+T toggles).
     pub tutorial_step: usize,
 
@@ -1756,6 +1834,8 @@ pub struct App {
 
     /// Last order-row click (order index, timestamp) for double-click jumps.
     last_order_click: Option<(usize, Instant)>,
+    pub(in crate::ui) last_arr_slot_click: Option<(usize, Instant)>,
+    pub(in crate::ui) last_pattern_list_click: Option<(usize, Instant)>,
 
     /// Last instrument-group header click (group index, timestamp) for
     /// double-click renaming directly from the sidebar INSTRUMENTS list.
@@ -1838,12 +1918,18 @@ impl App {
             instrument_drag: None,
             copy_scope: CopyScope::All,
             jam_page: 0,
-            jam_scale: 1,
-            jam_root: 0,
-            jam_scale_lock: true,
+            jam_quantize: crate::engine::JamQuantize::Pattern,
+            jam_auto_chain: false,
+            jam_stems_mode: false,
+            jam_stems_scroll: 0,
+            jam_capture: false,
+            jam_captured: Vec::new(),
+            jam_last_launch_seq: 0,
             jam_last_note: None,
+            scale_menu_anchor: None,
             jam_scale_menu_open: false,
             jam_scale_menu_hover: None,
+            scale_menu_scroll: 0,
             selected_instrument: 1,
             selected_sample: 0,
             inst_list_scroll: 0,
@@ -1894,6 +1980,9 @@ impl App {
             fx_assist_preview_deadline: None,
             wav_export: None,
             arr_scroll: 0,
+            arranger_clip: None,
+            arr_slot_menu: None,
+            arr_slot_menu_hover: None,
             tutorial_step: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -1956,6 +2045,8 @@ impl App {
             text_callback_active: false,
             hover_hint: None,
             last_order_click: None,
+            last_arr_slot_click: None,
+            last_pattern_list_click: None,
             last_instrument_group_click: None,
             last_instrument_click: None,
             last_layer_click: None,
@@ -2075,7 +2166,26 @@ impl App {
             Action::Tab(Screen::Grid) => "GRID step sequencer (F4 / Ctrl+Shift+B)",
             Action::Tab(Screen::Orders) => "Order list (F12)",
             Action::Tab(Screen::Arranger) => "Song Arranger lane matrix (Ctrl+Shift+M)",
-            Action::Tab(Screen::Jam) => "Live Jam clip launcher (Ctrl+J)",
+            Action::ArrangerInsertNewSlot => "Insert a new empty pattern slot below",
+            Action::ArrangerCopySlot => "Copy selected slot and lane overrides (Ctrl+C)",
+            Action::ArrangerCutSlot => "Cut selected slot and lane overrides (Ctrl+X)",
+            Action::ArrangerPasteSlot => "Paste copied slot over selected slot (Ctrl+V)",
+            Action::ArrangerPasteInsertSlot => "Insert copied slot below cursor (Ctrl+Shift+V)",
+            Action::ArrangerPlaySlot(_) => "Play from this slot",
+            Action::ArrangerSlotMenuAction(_) => "Run slot action",
+            Action::Tab(Screen::Jam) => "Live Jam clip & stem launcher (Ctrl+J)",
+            Action::JamViewToggle => "Switch between CLIPS launcher and STEMS matrix (Tab)",
+            Action::JamQuantizeCycle => {
+                "Cycle clip launch quantize: PAT / 16r / 32r / NOW (Shift+Q)"
+            }
+            Action::JamAutoChainToggle => "Toggle LOOP current clip vs SEQ auto-chain (Shift+C)",
+            Action::JamCaptureToggle => "Record live clip launches to capture a song (Shift+R)",
+            Action::JamCaptureCommit => "Apply captured Jam sequence to song orders (Shift+A)",
+            Action::JamCaptureClear => "Clear captured Jam sequence",
+            Action::JamPadNote(_) => "Play this scale-locked pad note",
+            Action::JamStemLaunch(_, _) => "Queue scene or toggle stem mute when playing",
+            Action::JamStemToggleMute(_) => "Mute or unmute this channel stem",
+            Action::JamUnmuteAll => "Unmute all channels",
             Action::Tab(Screen::Visualizer) => "Scopes & spectrum analyzer (Ctrl+K)",
             Action::Tab(Screen::Help) => "Full manual & shortcut reference",
             Action::Tab(Screen::Tutorial) => "Guided tutorial (Ctrl+T)",
@@ -2158,6 +2268,7 @@ impl App {
         self.midi_sustain = false;
         self.mixer_drag = None;
         self.fx_drag = None;
+        self.scale_menu_anchor = None;
         self.jam_scale_menu_open = false;
         self.jam_scale_menu_hover = None;
         self.chord_type_menu_open = false;

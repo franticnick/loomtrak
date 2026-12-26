@@ -38,6 +38,8 @@ pub enum HelpTarget {
     AudioMonitor,
     /// Output device picker (Audio Monitor, D).
     AudioDevices,
+    /// Master FX Rack (Drive/Crush, Ping-Pong Delay, Stereo Reverb).
+    MasterFx,
     Confirm,
     Prompt,
     Message,
@@ -85,6 +87,7 @@ impl HelpTarget {
         HelpTarget::ImportNotes,
         HelpTarget::AudioMonitor,
         HelpTarget::AudioDevices,
+        HelpTarget::MasterFx,
         HelpTarget::Confirm,
         HelpTarget::Prompt,
         HelpTarget::Message,
@@ -135,7 +138,8 @@ impl HelpTarget {
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
             Dialog::AudioDevices(_) => HelpTarget::AudioDevices,
-            Dialog::MasterFx => HelpTarget::AudioMonitor,
+            Dialog::MasterFx => HelpTarget::MasterFx,
+            Dialog::ScaleEditor(_) => HelpTarget::Jam,
         }
     }
 
@@ -377,7 +381,7 @@ static PATTERN_ITEMS: &[HelpItem] = &[
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
     i("Tabs / PAT picker", "Editors: F2 Pattern, F3 Inst, F4 GRID, F12 Orders, MATRIX, JAM. On Pattern, PAT xx v picker: +NEW/DEL, Space marks."),
     i("Pattern grid", "Rows x channels (8 visible); follow band. Amber=EDIT, red=REC. Click or move cursor Up/Down for note+FX preview stopped/paused; drag cells/row numbers for a selection (Loop?+F5 loops); header selects track; PLAY SEL/right-click plays block."),
-    i("Toolbar & channel bar", "TOOLS, STEP, WRAP, REC, CP, CHORD, EDIT, UNDO/REDO, PLAY SEL; bar scrolls channels."),
+    i("Toolbar & channel bar", "TOOLS, STEP, WRAP, CP, CHORD, EDIT, PLAY SEL; bar scrolls channels (REC top bar, UNDO/REDO Inspector)."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
     i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master + FX button (Master FX Rack). AUDIO strip: DSP/peak/limiter."),
     i("Inspector", "Live state, selection, clipboard, follow, tools and UNDO/REDO buttons with counts."),
@@ -437,7 +441,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",
     },
     HelpDetail {
-        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), REC, CP (copy scope), CHORD + chord type, EDIT/JAZZ (Ctrl+Space), UNDO/REDO, PLAY SEL and channel paging arrows. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID. For ChipTune/SID voices, effect Yxx sets pulse width and Zxx sets filter cutoff (FX Assist SID category); they are live/.loomtrak automation and bake to the patch in XM/MOD exports.",
+        body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), CP (copy scope), CHORD + chord type, EDIT/JAZZ (Ctrl+Space), PLAY SEL and the selection size readout. REC lives in the top bar; UNDO/REDO live in the Inspector footer. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID. For ChipTune/SID voices, effect Yxx sets pulse width and Zxx sets filter cutoff (FX Assist SID category); they are live/.loomtrak automation and bake to the patch in XM/MOD exports.",
         steps: &[
             "Click PLAY SEL to audition just the selected rows/channels.",
             "Tick Loop? on the selection frame, then press F5 to loop-preview that block with other channels filtered out.",
@@ -761,23 +765,23 @@ static ORDERS_BLOCKS: &[HelpBlock] = &[
         "TOP BAR / DECK / TABS",
         Tone::Header,
     ),
-    b(0.00, 0.19, 0.32, 0.72, "ORDER LIST", Tone::Panel),
+    b(0.00, 0.19, 0.32, 0.72, "PATTERN USAGE", Tone::Panel),
     b(0.34, 0.19, 0.32, 0.11, "NAME", Tone::Accent),
     b(0.34, 0.31, 0.32, 0.20, "TIMING/ENG", Tone::Panel),
-    b(0.34, 0.52, 0.32, 0.12, "ORD ACTIONS", Tone::Accent),
+    b(0.34, 0.52, 0.32, 0.12, "SONG ACTIONS", Tone::Accent),
     b(0.34, 0.65, 0.32, 0.15, "PAT + PLAY", Tone::Panel),
     b(0.34, 0.81, 0.32, 0.10, "EXPORT NOTES", Tone::Panel),
     b(0.715, 0.00, 0.285, 0.93, "SIDEBAR", Tone::Sidebar),
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static ORDERS_ITEMS: &[HelpItem] = &[
-    i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck summary; F12 opens this Orders screen. Click the song title for song actions and the folder picker."),
-    i("Order list", "Slots show order, pattern, rows, events; * selected, > playing. Click/wheel; double-click while playing jumps (Song), loops the pattern (Pattern) or launches (Jam)."),
+    i("Top bar / deck / tabs", "Transport, engine badge, tabs and deck ORDER mini-matrix; F12 opens this Song screen. Click the song title for song actions and the folder picker."),
+    i("Pattern usage list", "Every pattern in the module with row/event counts and effective lane usage (xN or unused). Double-click to open in F2 PATTERN."),
     i("Name", "Song name and Rename Module button. XM/MOD store 20 chars; .loomtrak projects keep the full name."),
     i("Timing & engine", "Channels/Speed/BPM/Restart steppers; click the engine button (or top badge) to switch XM linear / PT Amiga."),
-    i("Order actions", "+Ord / -Ord add or remove slots; Up/Down reorder; New creates a pattern; Exp MOD / Exp WAV open exporters."),
+    i("Song & export actions", "Matrix jumps to slot/lane arranging; New Pat creates a pattern; Info opens Song Info; Exp MOD / Exp WAV / Pat WAV export."),
     i("Pattern + transport", "Order pattern assigns Pxx to the selected slot; Pattern rows changes by 4; Play Song/Pattern/From Cursor."),
-    i("Engine & export notes", "MOD export: 4 channels, 31 samples, 64 rows, 8-bit samples, warnings for unsupported effects; limits clamp."),
+    i("Engine & export notes", "Slot/order arranging lives in MATRIX; MOD export: 4 ch, 31 smp, 64 rows, 8-bit; .loomtrak keeps lanes, FX & groups."),
     i("Sidebar", "Orders stay in the deck list and this F12 screen; sidebar shows Instruments, Mixer faders/M/S/MSTR and Inspector."),
     i("Status bar", "Hints and recent messages; right side shows selected order/pattern information."),
 ];
@@ -900,8 +904,8 @@ static ARRANGER_BLOCKS: &[HelpBlock] = &[
 ];
 static ARRANGER_ITEMS: &[HelpItem] = &[
     i("Top bar / deck / tabs", "Transport, song header, tabs and sidebar remain live while arranging; Ctrl+Shift+M opens Matrix."),
-    i("Arranger actions", "+Slot/-Slot add/remove slots; Up/Down move; Pick edits the selected lane; To Pat bakes the slot's lanes into a new pattern; Save Proj writes .loomtrak."),
-    i("Matrix grid", "Row = song slot/order, column = channel. Pxx slot's primary pattern; *Pxx borrowed pattern; OFF silenced. Red = playing."),
+    i("Arranger actions", "+New inserts a blank pattern slot; Dup clones the slot; Del removes; Up/Dn move; Copy/Cut/Paste copy full lanes; Pick edits a lane; To Pat bakes a slot; Save writes .loomtrak."),
+    i("Matrix grid", "Row = song slot/order, column = channel. Pxx primary; *Pxx borrowed; OFF silenced. Double-click SLOT to play; right-click SLOT for menu; right scrollbar scrolls long songs."),
     i("Channel bar", "< > arrows, track click and thumb drag scroll 8 visible channels of up to 32; shared with the Pattern screen."),
     i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector stay available; F1 help sits above and preserves edits."),
     i("Status bar", "Hints and messages; inspector shows selected slot, primary pattern, current lane and store format."),
@@ -995,7 +999,7 @@ static JAM_ITEMS: &[HelpItem] = &[
     i("Top bar / deck / tabs", "Transport, song header and tabs; Ctrl+J opens Jam from anywhere outside a dialog."),
     i("Clip grid", "40 clips/page = song orders/slots. Click queues the clip for the next pattern boundary; Shift+click launches now."),
     i("Jam panel", "STATE/CLIP/NEXT readout, PLAY/STOP, page << >> and current preview note; tips at the bottom."),
-    i("Scale lock", "LOCK snaps previews to root + scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj); click the scale button (v) for a dropdown; octave is shared."),
+    i("Scale lock", "Shared song-level scale & LOCK toggle (persisted in .loomtrak); snaps JAM, PATTERN, GRID, and MIDI notes. Octave is shared ([ / ])."),
     i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector stay live while Jam plays."),
     i("Status bar", "Hints and messages; selected clip/scale summary."),
 ];
@@ -1038,14 +1042,14 @@ static JAM_DETAILS: &[HelpDetail] = &[
         tip: "Queueing another clip before the boundary replaces the pending NEXT clip.",
     },
     HelpDetail {
-        body: "Scale lock snaps piano-key previews in Jam to the chosen root and scale (Chromatic, Minor, Major, Dorian, Penta Min/Maj) using the shared octave. Toggle LOCK on/off, click ROOT to cycle C..B, and click the scale button (v) to choose a scale from a dropdown; watch the preview note readout.",
+        body: "Scale lock is song-level (persisted in .loomtrak) and shared across JAM, PATTERN, GRID, and MIDI preview/live recording. Toggle LOCK on/off, use < / > (or click the root) for C..B, and click the scale button (v) for the dropdown (Chromatic, Minor, Major, Dorian, Penta Min/Maj). In LOCK mode the pads show scale notes; when unlocked or Chromatic they show free chromatic pads.",
         steps: &[
-            "Enable LOCK and pick a root.",
+            "Enable LOCK and pick a root with < / >.",
             "Click the scale button (v) and click a scale; Up/Down + Enter and Esc also work.",
-            "Use [ / ] or the octave controls to shift the shared octave.",
-            "Play piano keys to hear only notes in the selected scale.",
+            "Use [ / ] to shift the shared octave.",
+            "Play piano keys, MIDI, or pads to hear notes snapped to the song scale.",
         ],
-        tip: "Scale lock affects Jam auditions; it does not rewrite existing pattern notes.",
+        tip: "Scale lock affects live input/auditions and syncs with GRID and PATTERN; it never rewrites existing pattern notes.",
     },
     HelpDetail {
         body: "The sidebar stays live in Jam: INSTRUMENTS selects/previews sounds, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR shows selected clip/scale context plus undo/redo.",
@@ -1920,6 +1924,44 @@ static PROMPT_KEYS: &[HelpKey] = &[
     k("?", "Open this help"),
 ];
 
+static MASTER_FX_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.14,
+        "MASTER FX HEADER / BYPASS / ?",
+        Tone::Header,
+    ),
+    b(
+        0.00,
+        0.18,
+        1.00,
+        0.14,
+        "PRESETS: OFF..ACID SPACE",
+        Tone::Accent,
+    ),
+    b(0.00, 0.36, 0.32, 0.50, "1 DRIVE / CRUSH", Tone::Panel),
+    b(0.34, 0.36, 0.32, 0.50, "2 PING-PONG DELAY", Tone::Panel),
+    b(0.68, 0.36, 0.32, 0.50, "3 STEREO REVERB", Tone::Panel),
+];
+static MASTER_FX_ITEMS: &[HelpItem] = &[
+    i("Master FX bypass", "Header FX ON/OFF (or B) bypasses the entire rack cleanly. Press Ctrl+Shift+E from anywhere or click FX on the MSTR bar to open."),
+    i("Presets", "Six one-click presets (OFF, TAPE WARM, DUB ECHO, DARK HALL, CRUNCH BUS, ACID SPACE). [ and ] cycle presets."),
+    i("Drive / Crush (1)", "Asymmetric saturation, bit depth (4-16 b), sample-rate hold (1-16x), and post-drive tone filter."),
+    i("Ping-Pong Delay (2)", "Tempo-synced (S toggles SYNC/FREE) stereo ping-pong delay with feedback, damping tone and wet/dry mix."),
+    i("Stereo Reverb (3)", "Schroeder/Moorer stereo reverb with room size, damping, pre-delay and mix. Tails ring naturally on stop."),
+];
+static MASTER_FX_KEYS: &[HelpKey] = &[
+    k("Ctrl+Shift+E", "Open Master FX anywhere"),
+    k("B / M", "Toggle master bypass"),
+    k("1 / 2 / 3", "Toggle Drive/Delay/Reverb"),
+    k("S", "Toggle delay SYNC/FREE"),
+    k("[ / ]", "Previous / next preset"),
+    k("Space / Esc", "Play/pause / close"),
+    k("Drag / Wheel", "Turn rotary knobs"),
+];
+
 static MESSAGE_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.00, 1.00, 0.16, "MESSAGE HEADER + ?", Tone::Header),
     b(
@@ -1981,9 +2023,9 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             keys: SAMPLE_KEYS,
         },
         HelpTarget::Orders => HelpTopic {
-            title: "ORDERS & SONG SETTINGS",
-            tagline: "Arrange the order list and song header",
-            summary: "Build the song sequence, assign patterns, tune channels/speed/BPM/restart, switch the period engine and launch exports from one screen.",
+            title: "SONG SETTINGS & PATTERNS",
+            tagline: "Tempo, engine, exports and pattern usage",
+            summary: "Tune channels/speed/BPM/restart, switch the period engine, browse pattern usage (click to open in F2) and launch exports. Use MATRIX (Ctrl+Shift+M) to arrange order slots and lanes.",
             blocks: ORDERS_BLOCKS,
             items: ORDERS_ITEMS,
             keys: ORDERS_KEYS,
@@ -1998,8 +2040,8 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         },
         HelpTarget::Jam => HelpTopic {
             title: "LIVE JAM",
-            tagline: "Launch and queue clips on the fly",
-            summary: "A clip is an order/slot. Queue clips to switch at the next pattern boundary or launch immediately; add optional scale lock to play in key. Mute/solo and mixer faders stay live.",
+            tagline: "Color-coded clip & stem launcher with quantize",
+            summary: "Launch clips on PAT/16r/32r/NOW boundaries, chain sequences (LOOP/SEQ), capture live sets into song orders (CAP -> APPLY), toggle STEMS mode for per-channel live muting, and jam on the clickable scale-locked pad strip.",
             blocks: JAM_BLOCKS,
             items: JAM_ITEMS,
             keys: JAM_KEYS,
@@ -2077,7 +2119,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             keys: FILE_KEYS,
         },
         HelpTarget::FileExportMod => HelpTopic {
-            title: "EXPORT AS PROTRAKER MOD",
+            title: "EXPORT AS PROTRACKER MOD",
             tagline: "Write a 4-channel 31-sample MOD",
             summary: FILE_MOD_SUMMARY,
             blocks: FILE_BLOCKS,
@@ -2171,6 +2213,14 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             blocks: AUDIO_DEVICES_BLOCKS,
             items: AUDIO_DEVICES_ITEMS,
             keys: AUDIO_DEVICES_KEYS,
+        },
+        HelpTarget::MasterFx => HelpTopic {
+            title: "MASTER FX RACK",
+            tagline: "Stereo Drive/Crush, Ping-Pong Delay & Reverb",
+            summary: "Master bus effects processed immediately before the lookahead limiter so live playback and WAV exports match identically. Stored in .loomtrak (MFX1).",
+            blocks: MASTER_FX_BLOCKS,
+            items: MASTER_FX_ITEMS,
+            keys: MASTER_FX_KEYS,
         },
         HelpTarget::Confirm => HelpTopic {
             title: "CONFIRM ACTION",

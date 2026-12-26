@@ -91,7 +91,7 @@ pause/resume, and **`F8`** to stop.
     (wraps across patterns; equal to the order's primary pattern resets to
     primary; `OFF` enters at the first/last pattern). Edits are undoable.
 - **Tabs:** `F2 PATTERN`, `F3 INST` (instrument + mixed LAYERS + sample child
-  editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 ORDERS`, `MATRIX` (Song Arranger), `JAM` (Live Jam),
+  editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 SONG` (Song settings & pattern usage), `MATRIX` (Song Arranger), `JAM` (Live Jam),
   and `VIS` (Visualizer, `Ctrl+K`). The full cheat-sheet **MANUAL** lives inside
   **`? F1`** (`MANUAL` footer button); the guided tour is on **`Ctrl+T`**.
 - **Main editor (left, 686 px logical):** the active screen.
@@ -117,7 +117,7 @@ pause/resume, and **`F8`** to stop.
     instrument after confirmation (samples, sample map and envelopes; pattern
     notes keep their instrument numbers and the removal is undoable). With a
     group header selected, **-** asks you to select an instrument first. Order
-    navigation lives in the deck **ORDER** list and the full `F12 ORDERS`
+    navigation lives in the deck **ORDER** list, `MATRIX`, and `F12 SONG`
     screen.
   - **AUDIO strip** — compact always-visible monitor between Instruments and
     Mixer: smoothed DSP load bar/percent, held pre-limiter peak (`-inf`/whole
@@ -1295,20 +1295,28 @@ Notes:
 
 ## 8. Live Jam (`Ctrl+J` / `JAM`)
 
-- 40 clips per page in a 4×10 grid; one clip per order/arranger slot, showing
-  order, pattern, rows and resolved event count.
+- **Color-coded clip grid (`CLIPS`):** 40 clips per page in a 4×10 grid; each
+  tile uses its pattern's colour, shows a `*` badge for `MATRIX` lane
+  overrides, an active-channel dot strip, a live progress bar while playing,
+  and a `NEXT IN Xr` quantize countdown when queued.
+- **Launch Quantize (`Shift+Q`):** cycle `PAT`, `16r` (1 bar), `32r` (2 bars),
+  or `NOW` for tight mid-pattern switches.
+- **Auto-Chain (`Shift+C`):** toggle `LOOP` (stay on current clip) vs `SEQ`
+  (advance sequentially to the next clip).
+- **Capture Performance (`CAP`, `Shift+R` / `APPLY`, `Shift+A` / `CLR`):**
+  record launched clips into a live sequence, then commit them undoably into
+  the song's orders (preserving lane overrides).
+- **`STEMS` view (`Tab`):** scene × channel live mute/launch matrix with live
+  VU bars, horizontal/vertical scrolling, and `ALL ON` unmute button.
 - **Click** a clip: if stopped, plays it now; if Jam is already playing, it is
-  queued for the next pattern boundary (yellow `QUEUED`).
-- **Shift+click** launches it immediately. `Space` plays/stops; `Enter` launches
-  the selected clip; `Left`/`Right` page.
-- Jam loops the current clip (pattern loops like `E6x` still work) and switches
-  to the queued clip at the pattern boundary.
-- **Scale Lock:** `LOCK` on/off, `ROOT` cycles C–B, and clicking the scale
-  button (`v`) opens a dropdown of Chromatic, Minor, Major, Dorian, Penta Min
-  and Penta Maj — click a row to choose (Up/Down + Enter and Esc also work).
-  Piano keys preview the selected instrument snapped to the scale (octave
-  shared with Pattern `[`/`]`).
-- Right panel shows state, clip, queued next clip, page controls, tips.
+  queued for the next quantize boundary (`NEXT IN Xr`). **Shift+click** or
+  `Shift+Enter` launches immediately. `Ctrl+1–0` queues clips 01–10 on the
+  current page (`Ctrl+Shift+1–0` launches now), leaving the full two-octave
+  tracker piano keyboard untouched.
+- **Scale Lock & Pads:** `LOCK` on/off, `ROOT` cycles C–B, and the scale
+  dropdown picks Chromatic, Minor, Major, Dorian, Penta Min or Penta Maj. Use
+  piano keys *or* the clickable 2×4 **`SCALE PADS`** strip in the right panel
+  to jam notes in key.
 
 ---
 
@@ -1579,7 +1587,7 @@ loomtrak version                                      Show version
 ```
 
 GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|grid|jam|help|tutorial|vis`,
-`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help`,
+`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|masterfx|notes|help`,
 `--theme NAME`, `--mute-audio`, `--scale 1|2`.
 
 ---

@@ -47,6 +47,29 @@ impl App {
                     self.grid_open_palette_popup(x, y);
                 }
             }
+            Screen::Arranger => {
+                if self.arr_slot_menu.is_some() {
+                    self.arr_slot_menu = None;
+                    self.arr_slot_menu_hover = None;
+                } else if (0..ARR_GUTTER).contains(&x)
+                    && y >= ARR_ROWS_Y
+                    && y < ARR_ROWS_Y + ARR_VISIBLE as i32 * ARR_ROW_H
+                {
+                    let orders = self.lock().module.orders.len();
+                    let scroll = visible_scroll_offset(
+                        self.arr_scroll,
+                        self.selected_order,
+                        orders.max(1),
+                        ARR_VISIBLE,
+                    );
+                    let slot_row = scroll + ((y - ARR_ROWS_Y) / ARR_ROW_H) as usize;
+                    if slot_row < orders {
+                        self.select_arranger_slot(slot_row);
+                        self.arr_slot_menu = Some((slot_row, x, y));
+                        self.arr_slot_menu_hover = Some(0);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -179,6 +202,25 @@ impl App {
             return;
         }
 
+        if self.dialog.is_none() && self.context_help.is_none() && self.screen == Screen::Arranger {
+            if let Some((_, px, py)) = self.arr_slot_menu {
+                let hit = arr_slot_menu_hit(px, py, x, y);
+                if self.arr_slot_menu_hover != hit {
+                    self.arr_slot_menu_hover = hit;
+                }
+                if clicked {
+                    if let Some(idx) = hit {
+                        self.run_arranger_slot_menu_action(idx);
+                    } else {
+                        self.arr_slot_menu = None;
+                        self.arr_slot_menu_hover = None;
+                    }
+                }
+                self.mouse_prev_down = down;
+                return;
+            }
+        }
+
         if self.dialog.is_none()
             && self.context_help.is_none()
             && self.screen == Screen::Pattern
@@ -206,20 +248,26 @@ impl App {
 
         if self.dialog.is_none()
             && self.context_help.is_none()
-            && self.screen == Screen::Jam
             && self.jam_scale_menu_open
+            && self.scale_menu_anchor.is_some()
         {
-            let hit = jam_scale_menu_hit(x, y);
+            let anchor = self.scale_menu_anchor.unwrap();
+            let total = self.lock().module.scale_count();
+            let grid_pos = self.grid_note_picker.map(|p| (p.x, p.y));
+            let hit = scale_menu_hit_row(anchor, total, self.scale_menu_scroll, grid_pos, x, y);
             if self.jam_scale_menu_hover != hit {
                 self.jam_scale_menu_hover = hit;
             }
             if clicked {
-                let action = self.hotspot_at(x, y);
-                match action {
-                    Some(Action::JamScaleMenu) | Some(Action::JamScaleSelect(_)) => {
-                        self.execute_action(action.unwrap());
+                match self.hotspot_at(x, y) {
+                    Some(action @ Action::JamScaleMenu)
+                    | Some(action @ Action::ScaleMenuToggle(_))
+                    | Some(action @ Action::JamScaleSelect(_))
+                    | Some(action @ Action::OpenScaleEditor) => {
+                        self.execute_action(action);
                     }
                     _ => {
+                        self.scale_menu_anchor = None;
                         self.jam_scale_menu_open = false;
                         self.jam_scale_menu_hover = None;
                     }
@@ -859,18 +907,42 @@ impl App {
                         if self.screen != Screen::Orders {
                             return None;
                         }
+                        let (pats, cur_pat) = {
+                            let eng = self.lock();
+                            (
+                                eng.module.patterns.len().max(1),
+                                self.current_pattern_index(&eng.module),
+                            )
+                        };
                         let visible = ORDERS_VISIBLE;
-                        let offset = visible_scroll_offset(
-                            self.order_scroll,
-                            self.selected_order,
-                            orders,
-                            visible,
-                        );
+                        let offset =
+                            visible_scroll_offset(self.order_scroll, cur_pat, pats, visible);
                         Some((
                             ORDERS_SCROLL_X,
                             ORDERS_SCROLL_Y,
                             ORDERS_SCROLL_W,
                             ORDERS_SCROLL_H,
+                            pats,
+                            visible,
+                            offset,
+                        ))
+                    }
+                    ScrollTarget::ArrangerRows => {
+                        if self.screen != Screen::Arranger {
+                            return None;
+                        }
+                        let visible = ARR_VISIBLE;
+                        let offset = visible_scroll_offset(
+                            self.arr_scroll,
+                            self.selected_order,
+                            orders,
+                            visible,
+                        );
+                        Some((
+                            ARR_SCROLL_X,
+                            ARR_SCROLL_Y,
+                            ARR_SCROLL_W,
+                            ARR_SCROLL_H,
                             orders,
                             visible,
                             offset,
@@ -931,6 +1003,7 @@ impl App {
             ScrollTarget::SoundLabPresets,
             ScrollTarget::PatternRows,
             ScrollTarget::OrdersMain,
+            ScrollTarget::ArrangerRows,
             ScrollTarget::SidebarInstruments,
             ScrollTarget::DeckOrders,
         ] {
@@ -955,7 +1028,7 @@ impl App {
                 };
                 self.set_pattern_rows_scroll_from_bar(offset, rows);
             }
-            ScrollTarget::OrdersMain | ScrollTarget::DeckOrders => {
+            ScrollTarget::OrdersMain | ScrollTarget::ArrangerRows | ScrollTarget::DeckOrders => {
                 self.apply_order_scroll(target, offset);
             }
             ScrollTarget::SidebarInstruments => {
@@ -1141,7 +1214,7 @@ impl App {
             return;
         }
         if clicked
-            && (0..MAIN_W).contains(&x)
+            && (0..ARR_SCROLL_X).contains(&x)
             && y >= ARR_ROWS_Y
             && y < ARR_ROWS_Y + ARR_VISIBLE as i32 * ARR_ROW_H
         {
@@ -1154,8 +1227,22 @@ impl App {
             let slot_row = scroll + ((y - ARR_ROWS_Y) / ARR_ROW_H) as usize;
             if slot_row < orders {
                 if x < ARR_GUTTER {
-                    self.select_arranger_slot(slot_row);
+                    let now = Instant::now();
+                    let double = self.last_arr_slot_click.take().is_some_and(|(s, t)| {
+                        s == slot_row && now.duration_since(t) <= Duration::from_millis(400)
+                    });
+                    if double {
+                        self.play_arranger_slot(slot_row);
+                    } else {
+                        self.last_arr_slot_click = Some((slot_row, now));
+                        if self.lock().transport_playing() && self.follow_playback {
+                            self.follow_playback = false;
+                            self.set_status(FOLLOW_PAUSED_HINT);
+                        }
+                        self.select_arranger_slot(slot_row);
+                    }
                 } else {
+                    self.last_arr_slot_click = None;
                     let col = ((x - ARR_GUTTER) / ARR_CELL_W) as usize;
                     let ch = self.scroll_channel + col;
                     if col < ARR_VIEW_CHANNELS && ch < channels {
@@ -1186,10 +1273,22 @@ impl App {
             }
             return;
         }
+        if self.dialog.is_none() && self.jam_scale_menu_open {
+            if sy != 0.0 {
+                let total = self.lock().module.scale_count();
+                let max_scroll = total.saturating_sub(SCALE_MENU_VISIBLE);
+                if sy > 0.0 {
+                    self.scale_menu_scroll = self.scale_menu_scroll.saturating_sub(1);
+                } else {
+                    self.scale_menu_scroll = (self.scale_menu_scroll + 1).min(max_scroll);
+                }
+            }
+            return;
+        }
         if self.dialog.is_none()
             && (self.theme_menu_open
                 || self.chord_type_menu_open
-                || self.jam_scale_menu_open
+                || self.arr_slot_menu.is_some()
                 || self.grid_note_picker.is_some()
                 || self.grid_palette_popup.is_some())
         {
@@ -1545,20 +1644,31 @@ impl App {
                 let _ = channels;
             }
             Screen::Orders => {
+                if x < 250 {
+                    let total = self.lock().module.patterns.len();
+                    let max_scroll = total.saturating_sub(ORDERS_VISIBLE);
+                    self.order_scroll =
+                        (self.order_scroll as i32 + 3 * dir).clamp(0, max_scroll as i32) as usize;
+                } else {
+                    let len = self.lock().module.orders.len();
+                    if len > 0 {
+                        if self.lock().transport_playing() && self.follow_playback {
+                            self.follow_playback = false;
+                            self.set_status(FOLLOW_PAUSED_HINT);
+                        }
+                        let n = (self.selected_order as i32 + 3 * dir).clamp(0, len as i32 - 1)
+                            as usize;
+                        self.select_order(n);
+                    }
+                }
+            }
+            Screen::Arranger => {
                 let len = self.lock().module.orders.len();
                 if len > 0 {
                     if self.lock().transport_playing() && self.follow_playback {
                         self.follow_playback = false;
                         self.set_status(FOLLOW_PAUSED_HINT);
                     }
-                    let n =
-                        (self.selected_order as i32 + 3 * dir).clamp(0, len as i32 - 1) as usize;
-                    self.select_order(n);
-                }
-            }
-            Screen::Arranger => {
-                let len = self.lock().module.orders.len();
-                if len > 0 {
                     let n =
                         (self.selected_order as i32 + 3 * dir).clamp(0, len as i32 - 1) as usize;
                     self.select_arranger_slot(n);
@@ -1568,11 +1678,25 @@ impl App {
                 self.grid_page_step(if dir > 0 { 1 } else { -1 });
             }
             Screen::Jam => {
-                self.execute_action(if dir > 0 {
-                    Action::JamPageNext
+                if self.jam_stems_mode {
+                    if shift {
+                        let chs = self.lock().module.channels;
+                        let max_ch = chs.saturating_sub(JAM_STEMS_COLS);
+                        self.scroll_channel =
+                            (self.scroll_channel as i32 + dir).clamp(0, max_ch as i32) as usize;
+                    } else {
+                        let len = self.lock().module.orders.len();
+                        let max_s = len.saturating_sub(JAM_STEMS_VISIBLE_ROWS);
+                        self.jam_stems_scroll =
+                            (self.jam_stems_scroll as i32 + dir).clamp(0, max_s as i32) as usize;
+                    }
                 } else {
-                    Action::JamPagePrev
-                });
+                    self.execute_action(if dir > 0 {
+                        Action::JamPageNext
+                    } else {
+                        Action::JamPagePrev
+                    });
+                }
             }
             Screen::Instrument
                 // Wheel over the sample list cycles the instrument; elsewhere cycle sample.

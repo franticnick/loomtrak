@@ -271,10 +271,13 @@ pub(super) fn draw_master_fx_modal(
     let bpm_txt = format!("BPM {}", eng.module.bpm);
     f.text(on_x + 98, MFX_Y + 8, &bpm_txt, LCYAN);
 
+    let close_w = 90;
+    let q_x = MFX_X + MFX_W - 24;
+    let close_x = q_x - 6 - close_w;
     f.button(
-        MFX_X + MFX_W - 102,
+        close_x,
         MFX_Y + 5,
-        90,
+        close_w,
         14,
         "CLOSE [Esc]",
         LGRAY,
@@ -283,12 +286,14 @@ pub(super) fn draw_master_fx_modal(
     );
     spot(
         spots,
-        MFX_X + MFX_W - 102,
+        close_x,
         MFX_Y + 5,
-        90,
+        close_w,
         14,
         Action::MasterFxClose,
     );
+    f.button(q_x, MFX_Y + 5, 16, 14, "?", LGRAY, 0x000066, false);
+    spot(spots, q_x, MFX_Y + 5, 16, 14, Action::OpenContextHelp);
 
     // Preset strip.
     let py = MFX_Y + 32;
@@ -427,13 +432,13 @@ pub(super) fn draw_master_fx_modal(
     f.text_center(
         MFX_X + MFX_W / 2,
         fy + 2,
-        "Drag knobs up/down or scroll wheel   Space = play/pause   Esc = close",
+        "Drag/wheel knobs  B bypass  1-3 stages  S sync  [ ] preset  Space play  F1 help",
         LGRAY,
     );
     f.text_center(
         MFX_X + MFX_W / 2,
         fy + 16,
-        "Saved in .loomtrak (MFX1)   Applied identically to live playback & WAV export",
+        "Saved in .loomtrak (MFX1)   Ctrl+Shift+E opens anywhere   Matches WAV export",
         DGRAY,
     );
 }

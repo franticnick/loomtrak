@@ -398,7 +398,9 @@ impl App {
         let (before, snapped) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
-            let snapped = eng.module.grids[gi].snap_note(note.clamp(1, 96));
+            let snapped = eng
+                .module
+                .grid_snap_note(&eng.module.grids[gi], note.clamp(1, 96));
             let mut cur = grid::read_acid_step(&eng.module, gi, pat_idx, col, page, step);
             cur.gate = AcidGate::Hit;
             cur.note = snapped;
@@ -428,11 +430,11 @@ impl App {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
             let mut cur = grid::read_acid_step(&eng.module, gi, pat_idx, col, page, step);
-            let grid_ref = &eng.module.grids[gi];
+            let grid_clone = eng.module.grids[gi].clone();
             let base = if cur.gate == AcidGate::Hit {
                 cur.note
             } else {
-                grid_ref.root_note(col)
+                grid_clone.root_note(col)
             };
             let next = if delta_semis.abs() == 12 {
                 (base as i32 + delta_semis).clamp(1, 96) as u8
@@ -440,7 +442,7 @@ impl App {
                 let mut n = (base as i32 + delta_semis.signum()).clamp(1, 96) as u8;
                 let mut guard = 0;
                 while guard < 12 {
-                    let s = grid_ref.snap_note(n);
+                    let s = eng.module.grid_snap_note(&grid_clone, n);
                     if s != base {
                         n = s;
                         break;
@@ -670,17 +672,30 @@ impl App {
         let Some((gi, _col, pat_idx, page, _)) = self.grid_acid_context() else {
             return;
         };
-        let (before, changed) = {
+        let (before, changed, scale_step) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
+            let scale_step = semis.abs() != 12
+                && eng
+                    .module
+                    .grids
+                    .get(gi)
+                    .is_some_and(GridDevice::scale_snaps);
             let changed = grid::transpose_acid_page(&mut eng.module, gi, pat_idx, page, semis);
-            (before, changed)
+            (before, changed, scale_step)
         };
         if changed > 0 {
             if let Some(before) = before {
                 self.push_undo_labeled(pat_idx, &before, "acid transpose");
             }
-            self.set_status(format!("Transposed acid page {:+} st", semis));
+            if scale_step {
+                self.set_status(format!(
+                    "Transposed acid page {:+} scale step",
+                    semis.signum()
+                ));
+            } else {
+                self.set_status(format!("Transposed acid page {:+} st", semis));
+            }
         }
     }
 

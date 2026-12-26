@@ -126,6 +126,7 @@ impl App {
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::AudioDevices(_) => self.handle_audio_devices_key(key),
+            Dialog::ScaleEditor(_) => self.handle_scale_editor_key(key, shift, ctrl),
             Dialog::MasterFx => match key {
                 Key::Escape => {
                     self.master_fx_knob_drag = None;
@@ -137,6 +138,29 @@ impl App {
                         self.execute_action(Action::PauseResume);
                     } else {
                         self.execute_action(Action::PlaySong);
+                    }
+                }
+                Key::B | Key::M => self.execute_action(Action::MasterFxToggle),
+                Key::Key1 => self.execute_action(Action::MasterFxStageToggle(0)),
+                Key::Key2 => self.execute_action(Action::MasterFxStageToggle(1)),
+                Key::Key3 => self.execute_action(Action::MasterFxStageToggle(2)),
+                Key::S => self.execute_action(Action::MasterFxDelaySyncToggle),
+                Key::LeftBracket | Key::RightBracket => {
+                    let presets = crate::master_fx::master_fx_presets();
+                    if !presets.is_empty() {
+                        let cur = {
+                            let eng = self.lock();
+                            presets
+                                .iter()
+                                .position(|(_, p)| p == &eng.module.master_fx)
+                                .unwrap_or(0)
+                        };
+                        let next = if key == Key::LeftBracket {
+                            (cur + presets.len() - 1) % presets.len()
+                        } else {
+                            (cur + 1) % presets.len()
+                        };
+                        self.execute_action(Action::MasterFxPreset(next));
                     }
                 }
                 _ => {}
@@ -823,6 +847,73 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    fn handle_scale_editor_key(&mut self, key: Key, shift: bool, ctrl: bool) {
+        let editing_name = matches!(
+            self.dialog.as_ref(),
+            Some(Dialog::ScaleEditor(st)) if st.editing_name
+        );
+        if editing_name {
+            match key {
+                Key::Enter | Key::Escape => {
+                    if let Some(Dialog::ScaleEditor(st)) = self.dialog.as_mut() {
+                        st.editing_name = false;
+                    }
+                    let sel = match self.dialog.as_ref() {
+                        Some(Dialog::ScaleEditor(st)) => st.selected,
+                        _ => None,
+                    };
+                    if let Some(idx) = sel {
+                        let mut eng = self.lock();
+                        if let Some(cs) = eng.module.custom_scales.get_mut(idx) {
+                            *cs = cs.clone().sanitized();
+                        }
+                    }
+                }
+                Key::Backspace => self.scale_editor_name_backspace(),
+                _ => {
+                    if !ctrl {
+                        if let Some(c) = key_to_char(key, shift) {
+                            if !c.is_control() {
+                                self.scale_editor_name_push(c);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        match key {
+            Key::Escape | Key::Enter => self.execute_action(Action::ScaleEditorClose),
+            Key::Up | Key::Down => {
+                let len = self.lock().module.custom_scales.len();
+                if len == 0 {
+                    return;
+                }
+                let next = match self.dialog.as_ref() {
+                    Some(Dialog::ScaleEditor(st)) => {
+                        let cur = st.selected.unwrap_or(0).min(len - 1);
+                        if key == Key::Up {
+                            (cur + len - 1) % len
+                        } else {
+                            (cur + 1) % len
+                        }
+                    }
+                    _ => 0,
+                };
+                self.scale_editor_select(next);
+            }
+            Key::LeftBracket => {
+                self.octave = self.octave.saturating_sub(1);
+                self.set_status(format!("Scale preview octave {}", self.octave));
+            }
+            Key::RightBracket => {
+                self.octave = (self.octave + 1).min(7);
+                self.set_status(format!("Scale preview octave {}", self.octave));
+            }
+            _ => {}
         }
     }
 

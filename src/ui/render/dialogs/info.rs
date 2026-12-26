@@ -9,7 +9,7 @@ pub(in crate::ui::render) fn draw_audio_monitor_modal(
     spots: &mut Vec<Hotspot>,
 ) {
     let w = 600;
-    let h = 372;
+    let h = 378;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
     modal_frame(f, spots, x, y, w, h, "AUDIO MONITOR & LIMITER");
@@ -222,37 +222,37 @@ pub(in crate::ui::render) fn draw_audio_monitor_modal(
 
     // Live-recorded MIDI notes are moved back by the output latency plus
     // this offset, so notes played by ear land where they were heard.
-    f.text(x + 14, y + 277, "REC OFFSET", DGRAY);
-    f.button(x + 100, y + 272, 40, 16, "-5", WHITE, 0x000044, false);
+    f.text(x + 14, y + 281, "REC OFFSET", DGRAY);
+    f.button(x + 100, y + 276, 40, 16, "-5", WHITE, 0x000044, false);
     spot(
         spots,
         x + 100,
-        y + 272,
+        y + 276,
         40,
         16,
         Action::AudioRecordOffset(-5),
     );
-    f.button(x + 144, y + 272, 40, 16, "+5", WHITE, 0x000044, false);
+    f.button(x + 144, y + 276, 40, 16, "+5", WHITE, 0x000044, false);
     spot(
         spots,
         x + 144,
-        y + 272,
+        y + 276,
         40,
         16,
         Action::AudioRecordOffset(5),
     );
-    f.button(x + 188, y + 272, 44, 16, "0", WHITE, 0x000044, false);
+    f.button(x + 188, y + 276, 44, 16, "0", WHITE, 0x000044, false);
     spot(
         spots,
         x + 188,
-        y + 272,
+        y + 276,
         44,
         16,
         Action::AudioRecordOffsetReset,
     );
     f.text_lim(
         x + 240,
-        y + 277,
+        y + 281,
         &app.midi_record_offset_label(),
         if app.midi_record_offset_ms == 0 {
             DGRAY
@@ -286,18 +286,18 @@ pub(in crate::ui::render) fn draw_audio_monitor_modal(
     } else {
         ("Headroom looks healthy - no clipping detected.", LGREEN)
     };
-    f.text_lim(x + 14, y + 298, warning, warn_col, 71);
+    f.text_lim(x + 14, y + 302, warning, warn_col, 71);
 
     f.text_lim(
         x + 14,
-        y + 318,
+        y + 320,
         "DSP: engine render / buffer. PEAK: held pre-limiter, 8x/s refresh.",
         0x557799,
         71,
     );
     f.text_lim(
         x + 14,
-        y + 328,
+        y + 330,
         "L: limiter-limited frames. C: hard-clipped frames when limiter is OFF.",
         0x557799,
         71,
@@ -305,7 +305,7 @@ pub(in crate::ui::render) fn draw_audio_monitor_modal(
 
     f.text_lim(
         x + 14,
-        y + 350,
+        y + 354,
         "L lim  <> ceil  M mstr  R reset  D dev  B buf  -/+ offset",
         0x446688,
         ((w - 14 - 92) / 8) as usize,
@@ -793,6 +793,7 @@ pub(in crate::ui::render) fn draw_song_list_modal(
     let ly = y + 84;
     let lw = w - 20;
     let lh = visible as i32 * SONG_LIST_ROW_H;
+    let list_w = if total > visible { lw - 10 } else { lw };
     f.fill(lx, ly, lw, lh, 0x000008);
     f.rect(lx, ly, lw, lh, PANEL_LINE_DIM);
     if total == 0 {
@@ -813,7 +814,7 @@ pub(in crate::ui::render) fn draw_song_list_modal(
         let selected = idx == state.selected;
         let current = state.current == Some(idx);
         let bg = if selected { CURSOR_BG } else { 0x000008 };
-        f.fill(lx + 1, ry, lw - 2, SONG_LIST_ROW_H - 1, bg);
+        f.fill(lx + 1, ry, list_w - 2, SONG_LIST_ROW_H - 1, bg);
         if current {
             f.text(lx + 5, ry + 5, "*", if selected { YELLOW } else { LCYAN });
         }
@@ -829,16 +830,19 @@ pub(in crate::ui::render) fn draw_song_list_modal(
             ry + 5,
             &state.names[idx],
             col,
-            ((lw - 24) / 8) as usize,
+            ((list_w - 24) / 8) as usize,
         );
         spot(
             spots,
             lx,
             ry,
-            lw - 2,
+            list_w - 2,
             SONG_LIST_ROW_H,
             Action::SongListOpen(idx),
         );
+    }
+    if total > visible {
+        f.scrollbar_v(lx + lw - 8, ly + 1, 7, lh - 2, total, visible, scroll);
     }
     f.text(x + 10, y + h - 22, "Enter open  Up/Down  Esc", 0x6688AA);
     f.button(

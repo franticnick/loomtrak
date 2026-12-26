@@ -1208,6 +1208,33 @@ fn jam_mode_loops_clip_and_switches_on_queue() {
     assert_eq!((e.song_pos, e.row), (0, 0));
 }
 
+#[test]
+fn jam_quantize_bar16_and_auto_chain_switch_clips() {
+    let mut m = Module::new(4);
+    m.speed = 1;
+    m.orders = vec![0, 1];
+    m.patterns = vec![Pattern::new(64, 4), Pattern::new(64, 4)];
+    let mut e = Engine::new(m, 44100);
+    e.jam_quantize = JamQuantize::Bar16;
+    e.play_jam(0);
+    assert_eq!((e.song_pos, e.row), (0, 0));
+    e.queue_jam_order(1);
+    for _ in 0..15 {
+        e.advance_tick();
+    }
+    assert_eq!((e.song_pos, e.row), (0, 15));
+    e.advance_tick(); // hits row 16 -> switches mid-pattern to clip 1
+    assert_eq!((e.song_pos, e.row), (1, 0));
+    assert_eq!(e.queued_jam_order, None);
+
+    // Auto-chain advances to clip 0 at end of clip 1 without queuing.
+    e.jam_auto_chain = true;
+    for _ in 0..64 {
+        e.advance_tick();
+    }
+    assert_eq!((e.song_pos, e.row), (0, 0));
+}
+
 /// The last 48 non-zero samples before silence are small: the fade is
 /// far lower than any audible signal level.
 fn assert_ends_quietly(buf: &[f32]) {

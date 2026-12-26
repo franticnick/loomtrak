@@ -51,7 +51,7 @@ impl App {
         if !(1..=96).contains(&note) {
             return None;
         }
-        Some(grid.snap_note(note))
+        Some(module.grid_snap_note(grid, note))
     }
 
     pub(super) fn grid_sample_for_note(module: &Module, instrument: u8, note: u8) -> Option<usize> {
