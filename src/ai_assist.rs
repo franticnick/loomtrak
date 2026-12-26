@@ -564,7 +564,7 @@ where
         .and_then(|t| t.get("predicted_per_second"))
         .and_then(Json::as_f64)
         .filter(|&v| v > 0.0)
-        .unwrap_or_else(|| tokens as f64 / elapsed);
+        .unwrap_or(tokens as f64 / elapsed);
     Ok(RoundStats {
         message: msg,
         tokens,
