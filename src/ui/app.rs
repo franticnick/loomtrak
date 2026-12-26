@@ -29,8 +29,8 @@ use super::visualizer::VisState;
 mod actions;
 mod ai_assist_ops;
 pub use ai_assist_ops::{
-    AiAssistState, AiChatEntry, AiField, AiTab, AiWorkerEvent, AI_LOG_VISIBLE, AI_PROVIDER_PRESETS,
-    AI_STARTER_PROMPTS,
+    AiAssistState, AiChatEntry, AiField, AiTab, AiWorkerEvent, AI_LOG_VISIBLE, AI_MODAL_H,
+    AI_MODAL_W, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
 };
 mod arranger;
 mod autosave;

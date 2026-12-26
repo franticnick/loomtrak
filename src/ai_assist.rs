@@ -599,8 +599,13 @@ where
         .call_tool("get_song_summary", &Json::obj(vec![]))
         .unwrap_or(Json::Null)
         .to_json_string();
+    let fx_codes: String = crate::ui::fx_assist::defs()
+        .iter()
+        .map(|d| format!("{}:{}", d.code, d.name))
+        .collect::<Vec<_>>()
+        .join(", ");
     let system_prompt = format!(
-        "You are LoomTrak AI Assist inside a retro XM/MOD/SID/LOOM3 tracker. Use the provided tools to inspect or edit the song cleanly. Current song summary: {summary}. Respond concisely after finishing edits."
+        "You are LoomTrak AI Assist inside a retro XM/MOD/SID/LOOM3 tracker. Use the provided tools to inspect or edit the song cleanly. Current song summary: {summary}. Tracker FX codes (call list_effects for details): {fx_codes}. Respond concisely after finishing edits."
     );
     let mut messages = vec![
         Json::obj(vec![
@@ -700,7 +705,9 @@ where
                 "get_song_summary"
                     | "list_scales"
                     | "list_instruments"
+                    | "get_instrument"
                     | "list_presets"
+                    | "list_effects"
                     | "get_pattern"
                     | "get_matrix_orders"
                     | "get_master_fx"

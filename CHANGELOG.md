@@ -4,6 +4,42 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.0.6 (2026-12-26)
+
+Expanded MCP studio control (**42 tools**), sound-design tools, custom sample
+import, FX-code awareness, and draggable AI Assist dialog.
+
+- **Sound design & sample import MCP tools (`src/agent_api.rs`):**
+  - Added **`get_instrument`**, **`set_loom3_params`** (`waveform`, `tuning`,
+    `cutoff`, `resonance`, `env_mod`, `decay`, `accent`, `drive` with auto
+    re-render), **`set_instrument_params`** (mix/envelope + Sound Lab
+    synth/drum/FX knobs with exact `CTL_*` bounds and auto re-render), and
+    **`set_sid_patch`** (live ChipTune/SID patches).
+  - Added **`import_sample`** (WAV/MP3/FLAC via `audiofile::load_audio_file`
+    with pitch-preserving `rel_note`/`finetune`, optional looping and layer
+    mode) and **`list_effects`** (full `fx_assist::defs()` catalog `0..Z`,
+    `E1..EE`, `X1`/`X2`, `Y`/`Z` LOOM3).
+  - Completed `set_master_fx` JSON schema and returned `instrument_slot` from
+    `create_loom3_acid`.
+  - Injected a compact dynamic FX-code cheat sheet into the built-in AI Assist
+    system prompt (`src/ai_assist.rs`).
+- **Full studio & live GUI MCP tools (`src/agent_tools_ext.rs`, `src/ui/app/ai_assist_ops.rs`):**
+  - Added **`set_instrument_envelope`** (`vol_env`/`pan_env` breakpoints,
+    sustain/loop flags, `vibrato`), **`clone_pattern`**, **`transform_pattern`**
+    (`transpose` + scale snap, `scale_velocity`, `humanize`, `rotate`, `clear`,
+    `euclidean`, `resize`), **`edit_sample`** (`dc_remove`, trim, reverse,
+    fade-in/out, normalize, loop points, `sample_map`), **`set_groups`**,
+    **`apply_master_fx_preset`**, **`export_stems`**, windowed
+    `analyze_audio` (`start_order`), and `restart_pos` in `set_song_meta`.
+  - Added live GUI **`set_mixer`** (`global_volume`, `master_volume`, `swing`,
+    `restart_pos`, limiter, per-channel vol/mute/solo), **`transport`**
+    (`play_song`, `play_pattern`, `stop`, `pause`, `jump_order`,
+    `switch_screen`, mute/solo), and real live GUI **`undo` / `redo`** wiring.
+- **Draggable AI Assist dialog:** drag anywhere on the title bar (leaving `?`
+  clickable); clamped inside the viewport and remembers its position during the
+  session.
+- **Tests:** **397 passing (236 library + 161 UI)**.
+
 ## v1.0.5 (2026-12-26)
 
 AI Assist, live MCP server, Welcome dialog, static CDN updater, dynamic JAM

@@ -333,6 +333,11 @@ impl App {
                 self.mouse_prev_down = down;
                 return;
             }
+            if matches!(self.dialog, Some(Dialog::AiAssist)) {
+                self.handle_ai_assist_mouse(x, y, down, clicked, released);
+                self.mouse_prev_down = down;
+                return;
+            }
             if clicked {
                 if let Some(action) = self.hotspot_at(x, y) {
                     match action {
@@ -802,6 +807,38 @@ impl App {
                 }
             }
             self.master_fx_knob_drag = None;
+        }
+    }
+
+    pub(super) fn handle_ai_assist_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) {
+        if clicked {
+            let (wx, wy, ww, _) = self.ai_state.modal_rect();
+            // Drag from the modal title bar (leave the top-right `?` help button clickable).
+            if x >= wx && x < wx + ww - 22 && y >= wy && y < wy + 18 {
+                self.ai_state.drag = Some((x - wx, y - wy));
+                return;
+            }
+            if let Some(action) = self.hotspot_at(x, y) {
+                self.execute_action(action);
+            }
+            return;
+        }
+        if down {
+            if let Some((dx, dy)) = self.ai_state.drag {
+                let max_x = (crate::ui::SCREEN_W as i32 - crate::ui::app::AI_MODAL_W).max(0);
+                let max_y = (crate::ui::SCREEN_H as i32 - crate::ui::app::AI_MODAL_H).max(0);
+                self.ai_state.pos = Some(((x - dx).clamp(0, max_x), (y - dy).clamp(0, max_y)));
+            }
+        }
+        if released {
+            self.ai_state.drag = None;
         }
     }
 

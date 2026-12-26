@@ -1324,7 +1324,7 @@ Notes:
 
 See [AI Assist, MCP Server, Welcome & Updates](AI_AND_MCP.md) for the built-in
 **AI** panel (`Ctrl+Shift+I`), the `loomtrak mcp [--live | --file PATH | --new]`
-server (26 tools), the startup **Welcome** dialog (templates & recovery), and
+server (42 tools), the startup **Welcome** dialog (templates & recovery), and
 the SHA-256-verified **`latest.json`** update checker.
 
 ---

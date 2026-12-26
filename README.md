@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 1.0.5](https://img.shields.io/badge/version-1.0.5-informational.svg)](Cargo.toml)
-[![Tests: 393 passing](https://img.shields.io/badge/tests-393%20passing-brightgreen.svg)](#testing)
+[![Version 1.0.6](https://img.shields.io/badge/version-1.0.6-informational.svg)](Cargo.toml)
+[![Tests: 397 passing](https://img.shields.io/badge/tests-397%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -589,7 +589,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 393 tests: 233 unit + 160 UI integration
+cargo test                     # 397 tests: 236 unit + 161 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -767,7 +767,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 393 tests: 233 library unit tests + 160 UI integration tests
+cargo test          # 397 tests: 236 library unit tests + 161 UI integration tests
 cargo test --release
 cargo build --release
 ```

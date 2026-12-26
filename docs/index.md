@@ -28,7 +28,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v1.0.5</span>
+<span class="lt-pill">v1.0.6</span>
 </div>
 
 </div>
@@ -117,7 +117,7 @@ discoverable.
     ---
 
     Drive LoomTrak from external agents via **`loomtrak mcp [--live | --file | --new]`**
-    (26 music-semantic tools, loopback-authenticated live bridge) or chat inside
+    (42 music-semantic tools, loopback-authenticated live bridge) or chat inside
     the built-in retro VGA **AI Assist** panel with OpenAI-compatible APIs and
     one-click **Ollama / llama.cpp / LM Studio** discovery. Includes the
     startup **Welcome dialog** with 4 templates and a SHA-256-verified

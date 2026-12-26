@@ -10,6 +10,8 @@ use crate::ai_assist::{self, AiConfig, AiProgress, AiTurnResult, DiscoveredModel
 use crate::json::Json;
 
 pub const AI_LOG_VISIBLE: usize = 16;
+pub const AI_MODAL_W: i32 = 684;
+pub const AI_MODAL_H: i32 = 436;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiTab {
@@ -52,7 +54,24 @@ pub struct AiAssistState {
     pub progress: Option<AiProgress>,
     pub last_stats: Option<String>,
     pub live_tools_logged: bool,
+    /// Optional top-left position when the user drags the AI Assist dialog.
+    pub pos: Option<(i32, i32)>,
+    /// Active title-bar drag offset `(mouse_x - win_x, mouse_y - win_y)`.
+    pub drag: Option<(i32, i32)>,
     pub log: Vec<AiChatEntry>,
+}
+
+impl AiAssistState {
+    /// Current modal rectangle `(x, y, w, h)`, clamped inside the viewport.
+    pub fn modal_rect(&self) -> (i32, i32, i32, i32) {
+        let max_x = (crate::ui::SCREEN_W as i32 - AI_MODAL_W).max(0);
+        let max_y = (crate::ui::SCREEN_H as i32 - AI_MODAL_H).max(0);
+        let (x, y) = self.pos.unwrap_or((
+            (crate::ui::SCREEN_W as i32 - AI_MODAL_W) / 2,
+            (crate::ui::SCREEN_H as i32 - AI_MODAL_H) / 2,
+        ));
+        (x.clamp(0, max_x), y.clamp(0, max_y), AI_MODAL_W, AI_MODAL_H)
+    }
 }
 
 const AI_INTRO_CONFIGURED: &str = "Ask me to compose, edit patterns, switch scales, add LOOM3 acid, or analyze your mix. Every edit is 1-click undoable (Ctrl+Z).";
@@ -75,6 +94,8 @@ impl Default for AiAssistState {
             progress: None,
             last_stats: None,
             live_tools_logged: false,
+            pos: None,
+            drag: None,
             log: vec![AiChatEntry {
                 role: "AI",
                 text: if configured {
@@ -119,39 +140,83 @@ impl App {
                 "ping" => Ok(Json::obj(vec![("pong", Json::Bool(true))])),
                 "tools/call" => {
                     let name = req.tool_name.unwrap_or_default();
-                    let is_read = matches!(
-                        name.as_str(),
-                        "get_song_summary"
-                            | "list_scales"
-                            | "list_instruments"
-                            | "list_presets"
-                            | "get_pattern"
-                            | "get_matrix_orders"
-                            | "get_master_fx"
-                            | "analyze_audio"
-                    );
-                    let (before, res) = {
-                        let eng = self.lock();
-                        let before = eng.module.clone();
-                        let mut session = AgentSession::new(before.clone());
-                        let res = session.call_tool(&name, &req.arguments);
-                        (before, res.map(|v| (v, session.module)))
-                    };
-                    match res {
-                        Ok((val, updated)) => {
-                            if !is_read {
-                                {
-                                    let mut eng = self.lock();
-                                    eng.set_module(updated);
-                                }
-                                self.record_module_undo_labeled(before, "MCP edit");
+                    let args = req.arguments;
+                    // Live-GUI-only tools wired directly into the open App/Engine.
+                    match name.as_str() {
+                        "undo" => {
+                            if !self.undo.is_empty() {
+                                self.do_undo();
                                 self.clamp_all();
-                                self.set_status(format!("MCP live: {name}"));
+                                self.set_status("MCP live: undo");
+                                changed = true;
+                                Ok(Json::obj(vec![("undone", Json::Bool(true))]))
+                            } else {
+                                Err("GUI undo stack is empty".into())
+                            }
+                        }
+                        "redo" => {
+                            if !self.redo.is_empty() {
+                                self.do_redo();
+                                self.clamp_all();
+                                self.set_status("MCP live: redo");
+                                changed = true;
+                                Ok(Json::obj(vec![("redone", Json::Bool(true))]))
+                            } else {
+                                Err("GUI redo stack is empty".into())
+                            }
+                        }
+                        "transport" => {
+                            let r = self.mcp_live_transport(&args);
+                            if r.is_ok() {
                                 changed = true;
                             }
-                            Ok(val)
+                            r
                         }
-                        Err(e) => Err(e),
+                        "set_mixer" => {
+                            let r = self.mcp_live_set_mixer(&args);
+                            if r.is_ok() {
+                                changed = true;
+                            }
+                            r
+                        }
+                        _ => {
+                            let is_read = matches!(
+                                name.as_str(),
+                                "get_song_summary"
+                                    | "list_scales"
+                                    | "list_instruments"
+                                    | "get_instrument"
+                                    | "list_presets"
+                                    | "list_effects"
+                                    | "get_pattern"
+                                    | "get_matrix_orders"
+                                    | "get_master_fx"
+                                    | "analyze_audio"
+                            );
+                            let (before, res) = {
+                                let eng = self.lock();
+                                let before = eng.module.clone();
+                                let mut session = AgentSession::new(before.clone());
+                                let res = session.call_tool(&name, &args);
+                                (before, res.map(|v| (v, session.module)))
+                            };
+                            match res {
+                                Ok((val, updated)) => {
+                                    if !is_read {
+                                        {
+                                            let mut eng = self.lock();
+                                            eng.set_module(updated);
+                                        }
+                                        self.record_module_undo_labeled(before, "MCP edit");
+                                        self.clamp_all();
+                                        self.set_status(format!("MCP live: {name}"));
+                                        changed = true;
+                                    }
+                                    Ok(val)
+                                }
+                                Err(e) => Err(e),
+                            }
+                        }
                     }
                 }
                 other => Err(format!("unknown live MCP method: {other}")),
@@ -159,6 +224,152 @@ impl App {
             let _ = req.reply.send(reply);
         }
         changed
+    }
+
+    fn mcp_live_transport(&mut self, args: &Json) -> Result<Json, String> {
+        let act = args
+            .get("action")
+            .and_then(Json::as_str)
+            .ok_or("missing 'action'")?
+            .trim()
+            .to_ascii_lowercase();
+        match act.as_str() {
+            "play_song" => {
+                let order = args.get("order").and_then(Json::as_usize).unwrap_or(0);
+                let mut eng = self.lock();
+                let ord = order.min(eng.module.orders.len().saturating_sub(1));
+                eng.play_song(ord, 0);
+            }
+            "play_pattern" => {
+                let pat = args.get("pattern").and_then(Json::as_usize).unwrap_or(0);
+                let mut eng = self.lock();
+                let p = pat.min(eng.module.patterns.len().saturating_sub(1));
+                eng.play_pattern(p, 0);
+            }
+            "stop" => self.execute_action(Action::Stop),
+            "pause" => self.execute_action(Action::PauseResume),
+            "jump_order" => {
+                let order = args.get("order").and_then(Json::as_usize).unwrap_or(0);
+                let mut eng = self.lock();
+                let ord = order.min(eng.module.orders.len().saturating_sub(1));
+                eng.play_song(ord, 0);
+            }
+            "switch_screen" => {
+                let s = args
+                    .get("screen")
+                    .and_then(Json::as_str)
+                    .unwrap_or("pattern")
+                    .to_ascii_lowercase();
+                let scr = match s.as_str() {
+                    "pattern" | "pat" => Screen::Pattern,
+                    "instrument" | "inst" => Screen::Instrument,
+                    "sample" | "smp" => Screen::Sample,
+                    "song" | "orders" => Screen::Orders,
+                    "matrix" | "arranger" => Screen::Arranger,
+                    "grid" => Screen::Grid,
+                    "jam" => Screen::Jam,
+                    "vis" | "visualizer" => Screen::Visualizer,
+                    other => return Err(format!("unknown screen '{other}'")),
+                };
+                self.execute_action(Action::Tab(scr));
+            }
+            "mute" => {
+                let ch = args
+                    .get("ch")
+                    .and_then(Json::as_usize)
+                    .ok_or("missing 'ch'")?;
+                let mut eng = self.lock();
+                if ch >= eng.module.channels {
+                    return Err(format!("channel {ch} out of range"));
+                }
+                let next = args
+                    .get("enabled")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(!eng.mute[ch]);
+                eng.mute[ch] = next;
+            }
+            "solo" => {
+                let ch = args
+                    .get("ch")
+                    .and_then(Json::as_usize)
+                    .ok_or("missing 'ch'")?;
+                let mut eng = self.lock();
+                if ch >= eng.module.channels {
+                    return Err(format!("channel {ch} out of range"));
+                }
+                let next = args
+                    .get("enabled")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(!eng.solo[ch]);
+                for c in 0..eng.module.channels {
+                    eng.solo[c] = next && c == ch;
+                }
+            }
+            "unsolo_all" => {
+                let mut eng = self.lock();
+                eng.solo.fill(false);
+            }
+            other => return Err(format!("unknown transport action '{other}'")),
+        }
+        self.set_status(format!("MCP live: transport {act}"));
+        Ok(Json::obj(vec![
+            ("action", Json::str(act)),
+            ("ok", Json::Bool(true)),
+        ]))
+    }
+
+    fn mcp_live_set_mixer(&mut self, args: &Json) -> Result<Json, String> {
+        let mut eng = self.lock();
+        if let Some(gv) = args.get("global_volume").and_then(Json::as_u64) {
+            eng.set_global_volume(gv.min(64) as u8);
+        }
+        if let Some(mv) = args.get("master_volume").and_then(Json::as_u64) {
+            eng.set_master_volume(mv.min(100) as u8);
+        }
+        if let Some(sw) = args.get("swing").and_then(Json::as_u64) {
+            eng.swing = sw.clamp(20, 80) as u8;
+        }
+        if let Some(rp) = args.get("restart_pos").and_then(Json::as_u64) {
+            let max_ord = eng.module.orders.len().saturating_sub(1);
+            eng.module.restart_pos = (rp as usize).min(max_ord) as u16;
+            eng.module.modified = true;
+        }
+        if let Some(le) = args.get("limiter_enabled").and_then(Json::as_bool) {
+            eng.set_limiter_enabled(le);
+        }
+        if let Some(cdb) = args.get("limiter_ceiling_db").and_then(Json::as_f64) {
+            let lin = 10.0f32.powf((cdb.clamp(-12.0, 0.0) / 20.0) as f32);
+            eng.set_limiter_ceiling(lin);
+        }
+        if let Some(chs) = args.get("channels").and_then(Json::as_array) {
+            let n = eng.module.channels;
+            for item in chs {
+                let Some(ch) = item.get("ch").and_then(Json::as_usize) else {
+                    continue;
+                };
+                if ch >= n {
+                    continue;
+                }
+                if let Some(vol) = item.get("volume").and_then(Json::as_u64) {
+                    eng.set_channel_volume(ch, vol.min(100) as u8);
+                }
+                if let Some(m) = item.get("mute").and_then(Json::as_bool) {
+                    eng.mute[ch] = m;
+                }
+                if let Some(s) = item.get("solo").and_then(Json::as_bool) {
+                    eng.solo[ch] = s;
+                }
+            }
+        }
+        let summary = Json::obj(vec![
+            ("global_volume", Json::int(eng.global_volume as i64)),
+            ("master_volume", Json::int(eng.master_volume as i64)),
+            ("swing", Json::int(eng.swing as i64)),
+            ("restart_pos", Json::int(eng.module.restart_pos as i64)),
+        ]);
+        drop(eng);
+        self.set_status("MCP live: set_mixer");
+        Ok(summary)
     }
 
     pub fn open_ai_assist(&mut self) {

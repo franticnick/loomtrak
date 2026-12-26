@@ -1,15 +1,16 @@
 //! In-app retro VGA AI Assist modal (`CHAT` + `SETTINGS` with local discovery).
 
 use super::*;
-use crate::ui::app::{AiField, AiTab, AI_LOG_VISIBLE, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS};
+use crate::ui::app::{
+    AiField, AiTab, AI_LOG_VISIBLE, AI_MODAL_H, AI_MODAL_W, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
+};
 
-const AI_W: i32 = 684;
-const AI_H: i32 = 436;
+const AI_W: i32 = AI_MODAL_W;
+const AI_H: i32 = AI_MODAL_H;
 
 pub(super) fn draw_ai_assist_modal(f: &mut Frame, app: &App, spots: &mut Vec<Hotspot>) {
     let st = &app.ai_state;
-    let x = (SCREEN_W as i32 - AI_W) / 2;
-    let y = (SCREEN_H as i32 - AI_H) / 2;
+    let (x, y, _, _) = st.modal_rect();
     let title = if st.configured {
         format!("AI ASSIST   [{}]", take_chars(&st.config.model, 24))
     } else {

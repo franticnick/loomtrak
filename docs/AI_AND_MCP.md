@@ -9,7 +9,7 @@ GUI), a **startup Welcome dialog** with templates, and a lightweight
 
 ## 1. MCP Server (`loomtrak mcp`)
 
-LoomTrak exposes **26 music-semantic tools** over standard JSON-RPC 2.0 MCP
+LoomTrak exposes **42 music-semantic tools** over standard JSON-RPC 2.0 MCP
 (`stdio`), letting external agents (Antigravity, Claude Desktop, Cursor, Codex,
 etc.) inspect songs, compose patterns with readable note names (`C-3`, `F#4`,
 `OFF`), manage scales, build `GRID`/`LOOM3 ACID` riffs, dial in `Master FX`,
@@ -75,11 +75,13 @@ for headless editing.
 | **Inspect** | `get_song_summary` | BPM, speed, channels, scale, patterns, orders, grids, FX state |
 | | `list_scales` | All 16 built-in scales plus custom scales in this song |
 | | `list_instruments` | Instrument slots, names, sample/SID/acid flags |
+| | `get_instrument` | Inspect 1-based slot mix, envelopes, and LOOM3/Sound Lab/SID knobs |
 | | `list_presets` | Search built-in Sound Lab synth/drum presets |
+| | `list_effects` | All tracker FX codes (`0..Z`, `E1..EE`, `X1/X2`, `Y/Z` LOOM3) |
 | | `get_pattern` | Non-empty cells with readable note names (`C-4`, `OFF`, etc.) |
 | | `get_matrix_orders` | Song order slots and per-channel `*Pxx` / `OFF` overrides |
 | | `get_master_fx` | All Master FX bus parameters |
-| | `analyze_audio` | Offline render → peak/RMS/crest dB, DC, clips, stereo width/correlation, 6-band FFT energy, spectral centroid & per-channel levels |
+| | `analyze_audio` | Offline render (optional `start_order`) → peak/RMS/crest dB, DC, clips, stereo width/correlation, 6-band FFT energy, spectral centroid & per-channel levels |
 | **Song & Scale** | `new_song` | Create a fresh module (`channels`, `name`, `bpm`, `speed`) |
 | | `load_song` | Load `.loomtrak`, `.xm`, `.mod`, `.s3m`, `.it`, or `.sid` |
 | | `save_song` | Save lossless `.loomtrak` or `.xm` |
@@ -94,10 +96,23 @@ for headless editing.
 | | `create_loom3_acid` | Create a `LOOM3 ACID` instrument + GRID (optional starter riff) |
 | | `generate_acid_line` | Generate a 16-step acid bassline in the active scale |
 | | `set_instrument_synth` | Populate a 1-based slot from a Sound Lab preset |
+| | `set_instrument_params` | Edit mix/envelope & Sound Lab synth/drum/FX knobs (auto re-renders) |
+| | `set_loom3_params` | Tune LOOM3 waveform, cutoff, resonance, env mod, decay, accent & drive |
+| | `set_sid_patch` | Create or edit a live ChipTune/SID patch on a 1-based slot |
+| | `set_instrument_envelope` | Set `vol_env`/`pan_env` breakpoints, sustain/loop flags & vibrato |
+| | `import_sample` | Import a WAV, MP3, or FLAC audio file into a 1-based slot (optional loop) |
+| | `edit_sample` | DC remove, trim, reverse, fade in/out, normalize, loop points & `sample_map` |
+| | `clone_pattern` | Duplicate a pattern into a new slot (optionally insert into orders) |
+| | `transform_pattern` | Transpose, scale velocity, humanize, rotate, clear, Euclidean, or resize |
+| | `set_groups` | Create/replace sidebar `channel_groups` and `instrument_groups` |
+| | `apply_master_fx_preset` | List or apply built-in Master FX presets |
+| | `set_mixer` | Set `global_volume`, `master_volume`, `swing`, `restart_pos`, limiter & channel vol/mute/solo (`--live`) |
+| | `transport` | Live GUI `play_song`/`play_pattern`/`stop`/`pause`/`jump_order`/`switch_screen`/mute/solo |
 | | `set_master_fx` | Configure Drive/Crush, Ping-Pong Delay, and Stereo Reverb |
 | **Export / Undo** | `export_wav` | Render and save a 16-bit stereo WAV |
+| | `export_stems` | Bounce individual active channel WAV stems |
 | | `export_mod` | Export as a 4-channel ProTracker MOD |
-| | `undo` | Revert the last AI/MCP edit |
+| | `undo` / `redo` | Revert/re-apply edits (wired to real GUI undo/redo stack in `--live` mode) |
 
 ---
 

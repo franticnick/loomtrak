@@ -9339,10 +9339,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0x0e327df611ff235b),
         ("arranger", 0x702034cd4bccf35a),
         ("jam", 0x7e5b9e1378f8d018),
-        ("help", 0x3b1c3c2724e357bb),
+        ("help", 0x9e280fb6e891e3e6),
         ("tutorial", 0x6d03b1030d865672),
         ("visualizer", 0x9fd2d5738bc57085),
-        ("dialog_song_info", 0xf41f7ff9179b613f),
+        ("dialog_song_info", 0xc915753b4ee5bd0e),
         ("dialog_import_notes", 0x8ad8a28b7d776b74),
         ("context_help_pattern", 0x62c4e5ed2664f3c7),
     ];
@@ -14889,4 +14889,24 @@ fn ai_assist_accepts_text_callback_input_in_chat_and_settings() {
     let url_chars: Vec<char> = "http://localhost:11434/v1".chars().collect();
     app.handle_text_chars(&url_chars);
     assert_eq!(app.ai_state.config.base_url, "http://localhost:11434/v1");
+}
+
+#[test]
+fn ai_assist_dialog_is_draggable_and_clamped() {
+    let mut app = make_app(build_demo_song());
+    app.open_ai_assist();
+    let (wx, wy, ww, wh) = app.ai_state.modal_rect();
+    // Grab the title bar and drag toward the top-left corner.
+    app.handle_mouse(wx + 40, wy + 8, true, false, None);
+    assert!(app.ai_state.drag.is_some());
+    app.handle_mouse(0, 0, true, false, None);
+    let (nx, ny, _, _) = app.ai_state.modal_rect();
+    assert_eq!((nx, ny), (0, 0));
+    // Drag past bottom-right corner: stays clamped inside the viewport.
+    app.handle_mouse(2000, 2000, true, false, None);
+    let (cx, cy, _, _) = app.ai_state.modal_rect();
+    assert_eq!((cx, cy), (960 - ww, 540 - wh));
+    // Release stops dragging.
+    app.handle_mouse(2000, 2000, false, false, None);
+    assert!(app.ai_state.drag.is_none());
 }

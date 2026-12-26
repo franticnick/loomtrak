@@ -41,7 +41,7 @@ impl AgentSession {
         Self::new(Module::new(channels.clamp(2, MAX_CHANNELS)))
     }
 
-    fn push_undo(&mut self, label: impl Into<String>) {
+    pub(crate) fn push_undo(&mut self, label: impl Into<String>) {
         if self.undo_stack.len() >= MAX_UNDO {
             self.undo_stack.remove(0);
         }
@@ -54,7 +54,9 @@ impl AgentSession {
             "get_song_summary" => Ok(self.get_song_summary()),
             "list_scales" => Ok(self.list_scales()),
             "list_instruments" => Ok(self.list_instruments(args)),
+            "get_instrument" => self.get_instrument(args),
             "list_presets" => Ok(self.list_presets(args)),
+            "list_effects" => Ok(self.list_effects(args)),
             "get_pattern" => self.get_pattern(args),
             "get_matrix_orders" => Ok(self.get_matrix_orders()),
             "get_master_fx" => Ok(self.get_master_fx()),
@@ -73,10 +75,24 @@ impl AgentSession {
             "create_loom3_acid" => self.create_loom3_acid(args),
             "generate_acid_line" => self.generate_acid_line(args),
             "set_instrument_synth" => self.set_instrument_synth(args),
+            "set_instrument_params" => self.set_instrument_params(args),
+            "set_loom3_params" => self.set_loom3_params(args),
+            "set_sid_patch" => self.set_sid_patch(args),
+            "import_sample" => self.import_sample(args),
             "set_master_fx" => self.set_master_fx(args),
             "export_wav" => self.export_wav(args),
             "export_mod" => self.export_mod(args),
+            "export_stems" => self.export_stems(args),
+            "set_instrument_envelope" => self.set_instrument_envelope(args),
+            "clone_pattern" => self.clone_pattern(args),
+            "transform_pattern" => self.transform_pattern(args),
+            "edit_sample" => self.edit_sample(args),
+            "set_groups" => self.set_groups(args),
+            "apply_master_fx_preset" => self.apply_master_fx_preset(args),
+            "set_mixer" => self.set_mixer_headless(args),
+            "transport" => Err("transport requires --live GUI mode".into()),
             "undo" => self.undo(),
+            "redo" => Err("redo requires --live GUI mode".into()),
             _ => Err(format!("unknown tool: {name}")),
         }
     }
@@ -208,6 +224,50 @@ impl AgentSession {
         Json::Array(out)
     }
 
+    fn list_effects(&self, args: &Json) -> Json {
+        let code_filter = args
+            .get("code")
+            .and_then(Json::as_str)
+            .map(|s| s.trim().to_ascii_uppercase());
+        let cat_filter = args
+            .get("category")
+            .and_then(Json::as_str)
+            .map(|s| s.trim().to_ascii_lowercase());
+        let items: Vec<Json> = crate::ui::fx_assist::defs()
+            .iter()
+            .filter(|d| {
+                if let Some(ref c) = code_filter {
+                    if !d.code.eq_ignore_ascii_case(c) {
+                        return false;
+                    }
+                }
+                if let Some(ref cat) = cat_filter {
+                    if !d.category.to_ascii_lowercase().contains(cat) {
+                        return false;
+                    }
+                }
+                true
+            })
+            .map(|d| {
+                let mut fields = vec![
+                    ("code", Json::str(d.code)),
+                    ("name", Json::str(d.name)),
+                    ("category", Json::str(d.category)),
+                    ("desc", Json::str(d.desc)),
+                    (
+                        "default_param_hex",
+                        Json::str(format!("{:02X}", d.default_param)),
+                    ),
+                ];
+                if let Some(hi) = d.fixed_hi {
+                    fields.push(("fixed_hi_hex", Json::str(format!("{hi:X}"))));
+                }
+                Json::obj(fields)
+            })
+            .collect();
+        Json::Array(items)
+    }
+
     fn get_pattern(&self, args: &Json) -> Result<Json, String> {
         let pat_idx = args
             .get("pattern")
@@ -293,7 +353,7 @@ impl AgentSession {
         Json::Array(slots)
     }
 
-    fn get_master_fx(&self) -> Json {
+    pub(crate) fn get_master_fx(&self) -> Json {
         let fx = &self.module.master_fx;
         Json::obj(vec![
             ("enabled", Json::Bool(fx.enabled)),
@@ -328,13 +388,18 @@ impl AgentSession {
             .and_then(Json::as_f64)
             .unwrap_or(8.0)
             .clamp(0.5, 30.0);
+        let start_order = args
+            .get("start_order")
+            .and_then(Json::as_usize)
+            .unwrap_or(0)
+            .min(self.module.orders.len().saturating_sub(1));
         let max_frames = (seconds * rate as f64) as usize;
         let ch_count = self.module.channels.min(MAX_CHANNELS);
 
         // Single offline render pass capturing overall stereo stats + per-channel VU.
         let mut eng = Engine::new(self.module.clone(), rate);
         eng.stop_at_end = true;
-        eng.play_song(0, 0);
+        eng.play_song(start_order, 0);
 
         let mut interleaved: Vec<f32> = Vec::with_capacity(max_frames.min(rate as usize * 30) * 2);
         let mut buf = [0.0f32; 2 * 1024];
@@ -647,6 +712,10 @@ impl AgentSession {
         }
         if let Some(speed) = args.get("speed").and_then(Json::as_u64) {
             self.module.speed = (speed as u16).clamp(1, 31);
+        }
+        if let Some(rp) = args.get("restart_pos").and_then(Json::as_u64) {
+            self.module.restart_pos =
+                (rp as usize).min(self.module.orders.len().saturating_sub(1)) as u16;
         }
         if let Some(linear) = args.get("linear").and_then(Json::as_bool) {
             self.module.set_linear(linear);
@@ -1027,8 +1096,16 @@ impl AgentSession {
             let pat = self.module.pattern_for_order(0);
             let _ = grid::generate_acid_line(&mut self.module, idx, pat, 0, seed);
         }
+        let mut ins_slot = None;
+        if let Some(g) = self.module.grids.get(idx) {
+            ins_slot = g.columns.first().copied().map(|s| s as i64);
+        }
         Ok(Json::obj(vec![
             ("grid_index", Json::int(idx as i64)),
+            (
+                "instrument_slot",
+                ins_slot.map(Json::int).unwrap_or(Json::Null),
+            ),
             ("channels", Json::int(self.module.channels as i64)),
         ]))
     }
@@ -1094,6 +1171,490 @@ impl AgentSession {
         Ok(Json::obj(vec![
             ("slot", Json::int(slot as i64)),
             ("preset", Json::str(info.name)),
+        ]))
+    }
+
+    fn get_instrument(&self, args: &Json) -> Result<Json, String> {
+        let slot = args
+            .get("slot")
+            .and_then(Json::as_usize)
+            .ok_or("missing 1-based 'slot'")?;
+        if slot == 0 || slot > MAX_INSTRUMENTS {
+            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
+        }
+        let ins = &self.module.instruments[slot - 1];
+        let mut fields = vec![
+            ("slot", Json::int(slot as i64)),
+            ("name", Json::str(&ins.name)),
+            ("fadeout", Json::int(ins.fadeout as i64)),
+            ("sample_count", Json::int(ins.samples.len() as i64)),
+            ("vol_env_enabled", Json::Bool(ins.vol_env.enabled())),
+            ("pan_env_enabled", Json::Bool(ins.pan_env.enabled())),
+        ];
+        if let Some(smp) = ins.samples.first() {
+            fields.push(("volume", Json::int(smp.volume as i64)));
+            fields.push(("panning", Json::int(smp.panning as i64)));
+            fields.push(("finetune", Json::int(smp.finetune as i64)));
+            fields.push(("relative_note", Json::int(smp.rel_note as i64)));
+            fields.push(("frames", Json::int(smp.data.len() as i64)));
+            if let Some(gen) = smp.generator.as_deref() {
+                fields.push(("model", Json::str(format!("{:?}", gen.model))));
+                if gen.model == crate::synth::SoundModel::Acid {
+                    let a = &gen.acid;
+                    fields.push((
+                        "loom3",
+                        Json::obj(vec![
+                            (
+                                "waveform",
+                                Json::str(if a.waveform == 0 { "saw" } else { "square" }),
+                            ),
+                            ("tuning", Json::int(a.tuning as i64)),
+                            ("cutoff", Json::int(a.cutoff as i64)),
+                            ("resonance", Json::int(a.resonance as i64)),
+                            ("env_mod", Json::int(a.env_mod as i64)),
+                            ("decay", Json::int(a.decay as i64)),
+                            ("accent", Json::int(a.accent as i64)),
+                            ("drive", Json::int(a.drive as i64)),
+                        ]),
+                    ));
+                } else if gen.model == crate::synth::SoundModel::Synth {
+                    fields.push((
+                        "synth",
+                        Json::obj(vec![
+                            ("waveform", Json::int(gen.waveform as i64)),
+                            ("looped", Json::Bool(gen.looped)),
+                            ("brightness", Json::int(gen.brightness as i64)),
+                            ("pulse_width", Json::int(gen.pulse_width as i64)),
+                            ("sub_mix", Json::int(gen.sub_mix as i64)),
+                            ("attack_ms", Json::int(gen.attack_ms as i64)),
+                            ("decay_pct", Json::int(gen.decay_pct as i64)),
+                            ("synth_length_ms", Json::int(gen.synth_length_ms as i64)),
+                        ]),
+                    ));
+                } else if gen.model == crate::synth::SoundModel::Drum {
+                    fields.push((
+                        "drum",
+                        Json::obj(vec![
+                            ("drum_pitch_start", Json::int(gen.drum_pitch_start as i64)),
+                            ("drum_pitch_end", Json::int(gen.drum_pitch_end as i64)),
+                            ("drum_pitch_decay", Json::int(gen.drum_pitch_decay as i64)),
+                            ("drum_length_ms", Json::int(gen.drum_length_ms as i64)),
+                            ("drum_body_decay", Json::int(gen.drum_body_decay as i64)),
+                            ("noise_mix", Json::int(gen.noise_mix as i64)),
+                            ("noise_decay", Json::int(gen.noise_decay as i64)),
+                            ("noise_tone", Json::int(gen.noise_tone as i64)),
+                            ("click", Json::int(gen.click as i64)),
+                        ]),
+                    ));
+                } else if gen.model == crate::synth::SoundModel::Fx {
+                    fields.push((
+                        "fx",
+                        Json::obj(vec![
+                            ("fx_duration_ms", Json::int(gen.fx_duration_ms as i64)),
+                            ("fx_start_hz", Json::int(gen.fx_start_hz as i64)),
+                            ("fx_end_hz", Json::int(gen.fx_end_hz as i64)),
+                            ("fx_tone_mix", Json::int(gen.fx_tone_mix as i64)),
+                            ("fx_filter", Json::int(gen.fx_filter as i64)),
+                        ]),
+                    ));
+                }
+            }
+        }
+        if let Some(sid) = ins.sid.as_ref() {
+            fields.push((
+                "sid",
+                Json::obj(vec![
+                    ("model", Json::int(sid.model as i64)),
+                    ("clock", Json::int(sid.clock as i64)),
+                    ("waveform", Json::int(sid.waveform as i64)),
+                    ("pulse_width", Json::int(sid.pulse_width as i64)),
+                    ("attack", Json::int(sid.attack as i64)),
+                    ("decay", Json::int(sid.decay as i64)),
+                    ("sustain", Json::int(sid.sustain as i64)),
+                    ("release", Json::int(sid.release as i64)),
+                    ("cutoff", Json::int(sid.cutoff as i64)),
+                    ("resonance", Json::int(sid.resonance as i64)),
+                    ("filter_mode", Json::int(sid.filter_mode as i64)),
+                    ("filter_env_amount", Json::int(sid.filter_env_amount as i64)),
+                    ("filter_env_decay", Json::int(sid.filter_env_decay as i64)),
+                    ("pwm_rate", Json::int(sid.pwm_rate as i64)),
+                    ("pwm_depth", Json::int(sid.pwm_depth as i64)),
+                ]),
+            ));
+        }
+        Ok(Json::obj(fields))
+    }
+
+    fn set_loom3_params(&mut self, args: &Json) -> Result<Json, String> {
+        let slot = args
+            .get("slot")
+            .and_then(Json::as_usize)
+            .ok_or("missing 1-based 'slot'")?;
+        if slot == 0 || slot > MAX_INSTRUMENTS {
+            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
+        }
+        let wave_opt = if let Some(v) = args.get("waveform") {
+            if let Some(s) = v.as_str() {
+                match s.trim().to_ascii_lowercase().as_str() {
+                    "saw" | "sawtooth" => Some(0u8),
+                    "square" | "sq" => Some(1u8),
+                    _ => {
+                        return Err(format!(
+                            "invalid LOOM3 waveform '{s}' (use 'saw' or 'square')"
+                        ))
+                    }
+                }
+            } else if let Some(n) = v.as_u64() {
+                Some((n.min(1)) as u8)
+            } else {
+                return Err("'waveform' must be 'saw', 'square', 0, or 1".into());
+            }
+        } else {
+            None
+        };
+        let is_acid = self.module.instruments[slot - 1]
+            .samples
+            .first()
+            .and_then(|s| s.generator.as_deref())
+            .is_some_and(|g| g.model == crate::synth::SoundModel::Acid);
+        if !is_acid {
+            return Err(format!(
+                "instrument {slot} is not a LOOM3 ACID instrument (call create_loom3_acid first)"
+            ));
+        }
+        self.push_undo("AI: tweak LOOM3 params");
+        let ins = &mut self.module.instruments[slot - 1];
+        let smp = &mut ins.samples[0];
+        let (vol, pan, fine, rel, smp_name) = (
+            smp.volume,
+            smp.panning,
+            smp.finetune,
+            smp.rel_note,
+            smp.name.clone(),
+        );
+        let mut params = *smp.generator.clone().unwrap();
+        if let Some(w) = wave_opt {
+            params.acid.waveform = w;
+        }
+        if let Some(v) = args.get("tuning").and_then(Json::as_i64) {
+            params.acid.tuning = v.clamp(-24, 24) as i8;
+        }
+        if let Some(v) = args.get("cutoff").and_then(Json::as_u64) {
+            params.acid.cutoff = v.min(100) as u8;
+        }
+        if let Some(v) = args.get("resonance").and_then(Json::as_u64) {
+            params.acid.resonance = v.min(100) as u8;
+        }
+        if let Some(v) = args.get("env_mod").and_then(Json::as_u64) {
+            params.acid.env_mod = v.min(100) as u8;
+        }
+        if let Some(v) = args.get("decay").and_then(Json::as_u64) {
+            params.acid.decay = v.min(100) as u8;
+        }
+        if let Some(v) = args.get("accent").and_then(Json::as_u64) {
+            params.acid.accent = v.min(100) as u8;
+        }
+        if let Some(v) = args.get("drive").and_then(Json::as_u64) {
+            params.acid.drive = v.min(100) as u8;
+        }
+        let mut rebuilt = generate_sound(&params, &smp_name);
+        rebuilt.volume = vol;
+        rebuilt.panning = pan;
+        rebuilt.finetune = fine;
+        rebuilt.rel_note = rel;
+        rebuilt.generator = Some(Box::new(params));
+        *smp = rebuilt;
+        self.module.modified = true;
+        self.get_instrument(&Json::obj(vec![("slot", Json::int(slot as i64))]))
+    }
+
+    fn set_instrument_params(&mut self, args: &Json) -> Result<Json, String> {
+        let slot = args
+            .get("slot")
+            .and_then(Json::as_usize)
+            .ok_or("missing 1-based 'slot'")?;
+        if slot == 0 || slot > MAX_INSTRUMENTS {
+            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
+        }
+        if self.module.instruments[slot - 1].samples.is_empty()
+            && self.module.instruments[slot - 1].sid.is_none()
+        {
+            return Err(format!("instrument slot {slot} is empty"));
+        }
+        self.push_undo("AI: edit instrument params");
+        let ins = &mut self.module.instruments[slot - 1];
+        if let Some(name) = args.get("name").and_then(Json::as_str) {
+            ins.name = name.chars().take(22).collect();
+        }
+        if let Some(v) = args.get("fadeout").and_then(Json::as_u64) {
+            ins.fadeout = v.min(32_768) as u16;
+        }
+        if let Some(v) = args.get("vol_env_enabled").and_then(Json::as_bool) {
+            if v {
+                ins.vol_env.flags |= crate::model::EnvelopeFlag::On as u8;
+            } else {
+                ins.vol_env.flags &= !(crate::model::EnvelopeFlag::On as u8);
+            }
+        }
+        if let Some(v) = args.get("pan_env_enabled").and_then(Json::as_bool) {
+            if v {
+                ins.pan_env.flags |= crate::model::EnvelopeFlag::On as u8;
+            } else {
+                ins.pan_env.flags &= !(crate::model::EnvelopeFlag::On as u8);
+            }
+        }
+        if let Some(smp) = ins.samples.first_mut() {
+            let mut gen_dirty = false;
+            let mut next_gen = smp.generator.clone();
+            if let Some(gen) = next_gen.as_deref_mut() {
+                macro_rules! set_u8 {
+                    ($key:expr, $field:expr, $max:expr) => {
+                        if let Some(v) = args.get($key).and_then(Json::as_u64) {
+                            $field = v.min($max) as u8;
+                            gen_dirty = true;
+                        }
+                    };
+                }
+                macro_rules! set_u16 {
+                    ($key:expr, $field:expr, $min:expr, $max:expr) => {
+                        if let Some(v) = args.get($key).and_then(Json::as_u64) {
+                            $field = v.clamp($min, $max) as u16;
+                            gen_dirty = true;
+                        }
+                    };
+                }
+                set_u8!("waveform", gen.waveform, 4);
+                if let Some(v) = args.get("looped").and_then(Json::as_bool) {
+                    gen.looped = v;
+                    gen_dirty = true;
+                }
+                if let Some(v) = args.get("brightness").and_then(Json::as_u64) {
+                    gen.brightness = v.clamp(1, 16) as u8;
+                    gen_dirty = true;
+                }
+                if let Some(v) = args.get("pulse_width").and_then(Json::as_u64) {
+                    gen.pulse_width = v.clamp(5, 95) as u8;
+                    gen_dirty = true;
+                }
+                set_u8!("sub_mix", gen.sub_mix, 64);
+                set_u16!("attack_ms", gen.attack_ms, 0, 300);
+                set_u8!("decay_pct", gen.decay_pct, 100);
+                set_u16!("synth_length_ms", gen.synth_length_ms, 40, 2_000);
+                set_u16!("drum_pitch_start", gen.drum_pitch_start, 20, 2_000);
+                set_u16!("drum_pitch_end", gen.drum_pitch_end, 20, 1_000);
+                set_u16!("drum_pitch_decay", gen.drum_pitch_decay, 5, 1_000);
+                set_u16!("drum_length_ms", gen.drum_length_ms, 20, 2_000);
+                set_u16!("drum_body_decay", gen.drum_body_decay, 5, 2_000);
+                set_u8!("noise_mix", gen.noise_mix, 100);
+                set_u16!("noise_decay", gen.noise_decay, 5, 2_000);
+                set_u8!("noise_tone", gen.noise_tone, 100);
+                set_u8!("click", gen.click, 64);
+                set_u16!("fx_duration_ms", gen.fx_duration_ms, 100, 2_000);
+                set_u16!("fx_start_hz", gen.fx_start_hz, 40, 4_000);
+                set_u16!("fx_end_hz", gen.fx_end_hz, 40, 4_000);
+                set_u8!("fx_tone_mix", gen.fx_tone_mix, 64);
+                if let Some(v) = args.get("fx_filter").and_then(Json::as_u64) {
+                    gen.fx_filter = v.clamp(5, 100) as u8;
+                    gen_dirty = true;
+                }
+            }
+            if gen_dirty {
+                let (vol, pan, fine, rel, smp_name) = (
+                    smp.volume,
+                    smp.panning,
+                    smp.finetune,
+                    smp.rel_note,
+                    smp.name.clone(),
+                );
+                let params = *next_gen.unwrap();
+                let mut rebuilt = generate_sound(&params, &smp_name);
+                rebuilt.volume = vol;
+                rebuilt.panning = pan;
+                rebuilt.finetune = fine;
+                rebuilt.rel_note = rel;
+                rebuilt.generator = Some(Box::new(params));
+                *smp = rebuilt;
+            }
+            if let Some(v) = args.get("volume").and_then(Json::as_u64) {
+                smp.volume = v.min(64) as u8;
+            }
+            if let Some(v) = args.get("panning").and_then(Json::as_u64) {
+                smp.panning = v.min(255) as u8;
+            }
+            if let Some(v) = args.get("finetune").and_then(Json::as_i64) {
+                smp.finetune = v.clamp(-128, 127) as i8;
+            }
+            if let Some(v) = args.get("relative_note").and_then(Json::as_i64) {
+                smp.rel_note = v.clamp(-96, 95) as i8;
+            }
+        }
+        self.module.modified = true;
+        self.get_instrument(&Json::obj(vec![("slot", Json::int(slot as i64))]))
+    }
+
+    fn set_sid_patch(&mut self, args: &Json) -> Result<Json, String> {
+        let slot = args
+            .get("slot")
+            .and_then(Json::as_usize)
+            .ok_or("missing 1-based 'slot'")?;
+        if slot == 0 || slot > MAX_INSTRUMENTS {
+            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
+        }
+        self.push_undo("AI: edit SID patch");
+        let ins = &mut self.module.instruments[slot - 1];
+        let mut sid = ins.sid.unwrap_or_default();
+        if let Some(v) = args.get("model").and_then(Json::as_u64) {
+            sid.model = v.min(1) as u8;
+        }
+        if let Some(v) = args.get("clock").and_then(Json::as_u64) {
+            sid.clock = v.min(1) as u8;
+        }
+        if let Some(v) = args.get("waveform").and_then(Json::as_u64) {
+            sid.waveform = v.min(7) as u8;
+        }
+        if let Some(v) = args.get("pulse_width").and_then(Json::as_u64) {
+            sid.pulse_width = v.clamp(1, 99) as u8;
+        }
+        if let Some(v) = args.get("attack").and_then(Json::as_u64) {
+            sid.attack = v.min(15) as u8;
+        }
+        if let Some(v) = args.get("decay").and_then(Json::as_u64) {
+            sid.decay = v.min(15) as u8;
+        }
+        if let Some(v) = args.get("sustain").and_then(Json::as_u64) {
+            sid.sustain = v.min(15) as u8;
+        }
+        if let Some(v) = args.get("release").and_then(Json::as_u64) {
+            sid.release = v.min(15) as u8;
+        }
+        if let Some(v) = args.get("cutoff").and_then(Json::as_u64) {
+            sid.cutoff = v.min(2047) as u16;
+        }
+        if let Some(v) = args.get("resonance").and_then(Json::as_u64) {
+            sid.resonance = v.min(15) as u8;
+        }
+        if let Some(v) = args.get("filter_mode").and_then(Json::as_u64) {
+            sid.filter_mode = v.min(4) as u8;
+        }
+        if let Some(v) = args.get("filter_env_amount").and_then(Json::as_i64) {
+            sid.filter_env_amount = v.clamp(-100, 100) as i16;
+        }
+        if let Some(v) = args.get("filter_env_decay").and_then(Json::as_u64) {
+            sid.filter_env_decay = v.min(255) as u8;
+        }
+        if let Some(v) = args.get("pwm_rate").and_then(Json::as_u64) {
+            sid.pwm_rate = v.min(255) as u8;
+        }
+        if let Some(v) = args.get("pwm_depth").and_then(Json::as_u64) {
+            sid.pwm_depth = v.min(100) as u8;
+        }
+        if let Some(name) = args.get("name").and_then(Json::as_str) {
+            ins.name = name.chars().take(22).collect();
+        } else if ins.name.is_empty() {
+            ins.name = "SID Patch".into();
+        }
+        ins.sid = Some(sid);
+        self.module.modified = true;
+        self.get_instrument(&Json::obj(vec![("slot", Json::int(slot as i64))]))
+    }
+
+    fn import_sample(&mut self, args: &Json) -> Result<Json, String> {
+        let slot = args
+            .get("slot")
+            .and_then(Json::as_usize)
+            .ok_or("missing 1-based 'slot'")?;
+        if slot == 0 || slot > MAX_INSTRUMENTS {
+            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
+        }
+        let path_str = args
+            .get("path")
+            .and_then(Json::as_str)
+            .ok_or("missing 'path' (WAV, MP3 or FLAC file)")?;
+        let path = PathBuf::from(path_str);
+        if !path.is_file() {
+            return Err(format!("audio file not found: {}", path.display()));
+        }
+        let audio = crate::audiofile::load_audio_file(&path).map_err(|e| e.to_string())?;
+        let default_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Sample");
+        let name: String = args
+            .get("name")
+            .and_then(Json::as_str)
+            .unwrap_or(default_name)
+            .chars()
+            .take(22)
+            .collect();
+        let mut smp = crate::audiofile::audio_to_sample(&audio, &name);
+        let frames = smp.data.len();
+        if let Some(lm) = args.get("loop_mode").and_then(Json::as_str) {
+            let lt = match lm.trim().to_ascii_lowercase().as_str() {
+                "none" | "off" => crate::model::LoopType::None,
+                "forward" | "fwd" | "loop" => crate::model::LoopType::Forward,
+                "pingpong" | "bidi" | "ping-pong" => crate::model::LoopType::PingPong,
+                other => {
+                    return Err(format!(
+                        "invalid loop_mode '{other}' (use 'none', 'forward', or 'pingpong')"
+                    ))
+                }
+            };
+            smp.loop_type = lt;
+            if !matches!(lt, crate::model::LoopType::None) && frames > 0 {
+                let start = args
+                    .get("loop_start")
+                    .and_then(Json::as_u64)
+                    .map(|v| (v as usize).min(frames.saturating_sub(1)))
+                    .unwrap_or(0);
+                let max_len = frames.saturating_sub(start);
+                let len = args
+                    .get("loop_length")
+                    .and_then(Json::as_u64)
+                    .map(|v| (v as usize).clamp(1, max_len.max(1)))
+                    .unwrap_or(max_len);
+                smp.loop_start = start as u32;
+                smp.loop_length = len as u32;
+            } else {
+                smp.loop_start = 0;
+                smp.loop_length = 0;
+            }
+        }
+        if let Some(v) = args.get("volume").and_then(Json::as_u64) {
+            smp.volume = v.min(64) as u8;
+        }
+        if let Some(v) = args.get("panning").and_then(Json::as_u64) {
+            smp.panning = v.min(255) as u8;
+        }
+        let as_layer = args.get("layer").and_then(Json::as_bool).unwrap_or(false);
+        self.push_undo("AI: import sample");
+        let loop_mode = match smp.loop_type {
+            crate::model::LoopType::None => "none",
+            crate::model::LoopType::Forward => "forward",
+            crate::model::LoopType::PingPong => "pingpong",
+        };
+        let (ls, ll, rel, fine) = (smp.loop_start, smp.loop_length, smp.rel_note, smp.finetune);
+        let ins = &mut self.module.instruments[slot - 1];
+        if as_layer && !ins.samples.is_empty() {
+            ins.samples.push(smp);
+        } else {
+            let mut new_ins = Instrument::default();
+            new_ins.name = name.clone();
+            new_ins.sample_map = [0; 96];
+            new_ins.samples.push(smp);
+            *ins = new_ins;
+        }
+        self.module.modified = true;
+        Ok(Json::obj(vec![
+            ("slot", Json::int(slot as i64)),
+            ("name", Json::str(name)),
+            ("source", Json::str(path.to_string_lossy().to_string())),
+            ("sample_rate", Json::int(audio.sample_rate as i64)),
+            ("frames", Json::int(frames as i64)),
+            ("loop_mode", Json::str(loop_mode)),
+            ("loop_start", Json::int(ls as i64)),
+            ("loop_length", Json::int(ll as i64)),
+            ("rel_note", Json::int(rel as i64)),
+            ("finetune", Json::int(fine as i64)),
         ]))
     }
 
@@ -1362,6 +1923,10 @@ pub fn tool_definitions() -> Json {
                     prop("number", "Max seconds to render (0.5..30, default 8)."),
                 ),
                 ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                (
+                    "start_order",
+                    prop("integer", "Optional 0-based order slot to start rendering from."),
+                ),
             ],
             vec![],
         ),
@@ -1569,6 +2134,21 @@ pub fn tool_definitions() -> Json {
             vec![],
         ),
         tool_def(
+            "get_instrument",
+            "Inspect an instrument slot (1-based): mix fields, envelopes, and LOOM3/Sound Lab/SID patch knobs.",
+            vec![("slot", prop("integer", "1-based instrument slot."))],
+            vec!["slot"],
+        ),
+        tool_def(
+            "list_effects",
+            "List all LoomTrak tracker effect codes (0..Z, E1..EE, X1/X2, Y/Z LOOM3 cutoff/res) with descriptions and defaults.",
+            vec![
+                ("code", prop("string", "Optional exact code filter (e.g. 'Z', 'E9', 'A').")),
+                ("category", prop("string", "Optional category substring filter.")),
+            ],
+            vec![],
+        ),
+        tool_def(
             "set_instrument_synth",
             "Populate an instrument slot (1-based) from a Sound Lab preset.",
             vec![
@@ -1579,15 +2159,116 @@ pub fn tool_definitions() -> Json {
             vec!["slot", "preset"],
         ),
         tool_def(
+            "set_instrument_params",
+            "Edit instrument mix/envelope settings (volume, panning, finetune, relative_note, fadeout) and Sound Lab synth/drum/FX generator knobs (auto re-renders sample).",
+            vec![
+                ("slot", prop("integer", "1-based instrument slot.")),
+                ("name", prop("string", "Instrument name (max 22 chars).")),
+                ("volume", prop("integer", "Sample volume 0..64.")),
+                ("panning", prop("integer", "Sample panning 0..255.")),
+                ("finetune", prop("integer", "Finetune -128..127.")),
+                ("relative_note", prop("integer", "Relative note offset -96..95.")),
+                ("fadeout", prop("integer", "Key-off fadeout 0..32768.")),
+                ("vol_env_enabled", prop("boolean", "Enable volume envelope.")),
+                ("pan_env_enabled", prop("boolean", "Enable panning envelope.")),
+                ("brightness", prop("integer", "Synth harmonics 1..16.")),
+                ("pulse_width", prop("integer", "Synth pulse width 5..95.")),
+                ("sub_mix", prop("integer", "Synth sub oscillator mix 0..64.")),
+                ("attack_ms", prop("integer", "Synth attack ms 0..300.")),
+                ("decay_pct", prop("integer", "Synth decay percent 0..100.")),
+                ("drum_pitch_start", prop("integer", "Drum start pitch Hz 20..2000.")),
+                ("drum_pitch_end", prop("integer", "Drum end pitch Hz 20..1000.")),
+                ("drum_pitch_decay", prop("integer", "Drum pitch decay ms 5..1000.")),
+                ("drum_body_decay", prop("integer", "Drum body decay ms 5..2000.")),
+                ("noise_mix", prop("integer", "Drum noise mix 0..100.")),
+                ("noise_decay", prop("integer", "Drum noise decay ms 5..2000.")),
+                ("noise_tone", prop("integer", "Drum noise tone 0..100.")),
+                ("click", prop("integer", "Drum transient click 0..64.")),
+                ("fx_duration_ms", prop("integer", "FX duration ms 100..2000.")),
+                ("fx_start_hz", prop("integer", "FX start Hz 40..4000.")),
+                ("fx_end_hz", prop("integer", "FX end Hz 40..4000.")),
+                ("fx_tone_mix", prop("integer", "FX tone mix 0..64.")),
+                ("fx_filter", prop("integer", "FX filter 5..100.")),
+            ],
+            vec!["slot"],
+        ),
+        tool_def(
+            "set_loom3_params",
+            "Tune a LOOM3 ACID instrument (waveform, tuning, cutoff, resonance, env_mod, decay, accent, drive) and re-render its patch sample.",
+            vec![
+                ("slot", prop("integer", "1-based LOOM3 instrument slot.")),
+                ("waveform", prop("string", "'saw' or 'square' (or 0/1).")),
+                ("tuning", prop("integer", "Semitone tuning -24..24.")),
+                ("cutoff", prop("integer", "Filter cutoff 0..100.")),
+                ("resonance", prop("integer", "Filter resonance 0..100.")),
+                ("env_mod", prop("integer", "Filter env modulation 0..100.")),
+                ("decay", prop("integer", "Filter env decay 0..100.")),
+                ("accent", prop("integer", "Accent depth 0..100.")),
+                ("drive", prop("integer", "Overdrive 0..100.")),
+            ],
+            vec!["slot"],
+        ),
+        tool_def(
+            "set_sid_patch",
+            "Create or edit a live ChipTune/SID patch on a 1-based instrument slot.",
+            vec![
+                ("slot", prop("integer", "1-based instrument slot.")),
+                ("name", prop("string", "Optional instrument name.")),
+                ("model", prop("integer", "0=6581, 1=8580.")),
+                ("clock", prop("integer", "0=PAL, 1=NTSC.")),
+                ("waveform", prop("integer", "0..7 (TRI..NOISE).")),
+                ("pulse_width", prop("integer", "Pulse width 1..99.")),
+                ("attack", prop("integer", "Attack nibble 0..15.")),
+                ("decay", prop("integer", "Decay nibble 0..15.")),
+                ("sustain", prop("integer", "Sustain nibble 0..15.")),
+                ("release", prop("integer", "Release nibble 0..15.")),
+                ("cutoff", prop("integer", "11-bit filter cutoff 0..2047.")),
+                ("resonance", prop("integer", "Resonance nibble 0..15.")),
+                ("filter_mode", prop("integer", "0=off,1=LP,2=BP,3=HP,4=notch.")),
+                ("filter_env_amount", prop("integer", "Filter env sweep -100..100.")),
+                ("filter_env_decay", prop("integer", "Filter env decay frames 0..255.")),
+                ("pwm_rate", prop("integer", "PWM LFO speed 0..255.")),
+                ("pwm_depth", prop("integer", "PWM LFO depth 0..100.")),
+            ],
+            vec!["slot"],
+        ),
+        tool_def(
+            "import_sample",
+            "Import a WAV, MP3 or FLAC audio file into a 1-based instrument slot (preserving pitch via rel_note/finetune).",
+            vec![
+                ("slot", prop("integer", "1-based instrument slot.")),
+                ("path", prop("string", "Path to .wav, .mp3, or .flac file.")),
+                ("name", prop("string", "Optional instrument/sample name.")),
+                ("loop_mode", prop("string", "'none', 'forward', or 'pingpong'.")),
+                ("loop_start", prop("integer", "Optional loop start frame.")),
+                ("loop_length", prop("integer", "Optional loop length frames.")),
+                ("volume", prop("integer", "Sample volume 0..64.")),
+                ("panning", prop("integer", "Sample panning 0..255.")),
+                ("layer", prop("boolean", "Append as extra sample layer instead of replacing (default false).")),
+            ],
+            vec!["slot", "path"],
+        ),
+        tool_def(
             "set_master_fx",
             "Configure the retro Master FX bus (Drive/Crush, Delay, Reverb).",
             vec![
                 ("enabled", prop("boolean", "Master FX on/off.")),
                 ("drive_on", prop("boolean", "Drive stage on/off.")),
                 ("drive", prop("integer", "Drive 0..100.")),
+                ("bits", prop("integer", "Bit depth 4..16.")),
+                ("crush", prop("integer", "Sample-rate crush 0..100.")),
+                ("drive_tone", prop("integer", "Drive tone 0..100.")),
                 ("delay_on", prop("boolean", "Delay stage on/off.")),
+                ("delay_sync", prop("boolean", "Tempo-sync delay.")),
+                ("delay_div", prop("integer", "Delay division index.")),
+                ("delay_ms", prop("integer", "Delay time ms.")),
+                ("delay_fb", prop("integer", "Delay feedback 0..95.")),
+                ("delay_tone", prop("integer", "Delay tone 0..100.")),
                 ("delay_mix", prop("integer", "Delay mix 0..100.")),
                 ("reverb_on", prop("boolean", "Reverb stage on/off.")),
+                ("reverb_size", prop("integer", "Reverb size 0..100.")),
+                ("reverb_damp", prop("integer", "Reverb damping 0..100.")),
+                ("reverb_predelay", prop("integer", "Reverb pre-delay ms.")),
                 ("reverb_mix", prop("integer", "Reverb mix 0..100.")),
             ],
             vec![],
@@ -1608,7 +2289,137 @@ pub fn tool_definitions() -> Json {
             vec![("path", prop("string", "Output .mod path."))],
             vec!["path"],
         ),
-        tool_def("undo", "Revert the last AI edit.", vec![], vec![]),
+        tool_def(
+            "set_instrument_envelope",
+            "Configure volume/panning envelope breakpoints, sustain/loop flags, and instrument vibrato.",
+            vec![
+                ("slot", prop("integer", "1-based instrument slot.")),
+                (
+                    "vol_env",
+                    prop("object", "{ enabled?, points?:[[tick,val],...], sustain?, sustain_enabled?, loop_start?, loop_end?, loop_enabled? }"),
+                ),
+                (
+                    "pan_env",
+                    prop("object", "{ enabled?, points?:[[tick,val],...], sustain?, sustain_enabled?, loop_start?, loop_end?, loop_enabled? }"),
+                ),
+                (
+                    "vibrato",
+                    prop("object", "{ kind?:0..3, sweep?:0..255, depth?:0..15, rate?:0..63 }"),
+                ),
+            ],
+            vec!["slot"],
+        ),
+        tool_def(
+            "clone_pattern",
+            "Duplicate an existing pattern into a new slot (optionally inserting into orders).",
+            vec![
+                ("source", prop("integer", "Source pattern index (default order 0).")),
+                ("add_to_order", prop("boolean", "Append cloned pattern to orders (default true).")),
+                ("insert_at", prop("integer", "Optional 0-based order position to insert at.")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "transform_pattern",
+            "Bulk musical transform on a pattern/channel/row range.",
+            vec![
+                ("pattern", prop("integer", "Pattern index (default order 0).")),
+                ("op", prop("string", "transpose | scale_velocity | humanize | rotate | clear | euclidean | resize")),
+                ("ch", prop("integer", "Optional 0-based channel (omit for all).")),
+                ("row_start", prop("integer", "Optional start row (default 0).")),
+                ("row_end", prop("integer", "Optional exclusive end row.")),
+                ("semitones", prop("integer", "Transpose semitones.")),
+                ("snap_to_scale", prop("boolean", "Snap transposed notes to song scale.")),
+                ("factor", prop("number", "Velocity scale multiplier.")),
+                ("offset", prop("integer", "Velocity additive offset.")),
+                ("amount", prop("integer", "Humanize velocity jitter 1..32.")),
+                ("seed", prop("integer", "Random seed for humanize.")),
+                ("rows", prop("integer", "Row count for resize or shift for rotate.")),
+                ("steps", prop("integer", "Euclidean total steps (default 16).")),
+                ("hits", prop("integer", "Euclidean hit count.")),
+                ("stride", prop("integer", "Row stride for euclidean (default 1).")),
+                ("note", prop("string", "Note for euclidean hits (default C-4).")),
+                ("ins", prop("integer", "1-based instrument for euclidean hits.")),
+                ("vol", prop("integer", "Velocity 0..64 for euclidean hits.")),
+            ],
+            vec!["op"],
+        ),
+        tool_def(
+            "edit_sample",
+            "Edit an existing sample in-place: DC remove, trim, reverse, fade in/out, normalize, loop points, or sample_map splits.",
+            vec![
+                ("slot", prop("integer", "1-based instrument slot.")),
+                ("layer", prop("integer", "0-based sample layer (default 0).")),
+                ("dc_remove", prop("boolean", "Remove DC offset.")),
+                ("trim_start", prop("integer", "Trim start frame.")),
+                ("trim_end", prop("integer", "Trim exclusive end frame.")),
+                ("reverse", prop("boolean", "Reverse sample PCM.")),
+                ("fade_in_frames", prop("integer", "Fade-in length in frames.")),
+                ("fade_out_frames", prop("integer", "Fade-out length in frames.")),
+                ("normalize", prop("boolean", "Normalize peak level.")),
+                ("target_peak", prop("number", "Normalize target 0.05..1.0 (default 0.95).")),
+                ("loop_mode", prop("string", "'none', 'forward', or 'pingpong'.")),
+                ("loop_start", prop("integer", "Loop start frame.")),
+                ("loop_length", prop("integer", "Loop length frames.")),
+                ("sample_map", prop("array", "Optional [{ note:0..95, layer:0..N }] map overrides.")),
+            ],
+            vec!["slot"],
+        ),
+        tool_def(
+            "set_groups",
+            "Create or replace sidebar channel_groups and instrument_groups.",
+            vec![
+                ("channel_groups", prop("array", "[{ name, start, count, collapsed? }]")),
+                ("instrument_groups", prop("array", "[{ name, start, count, collapsed? }]")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "apply_master_fx_preset",
+            "List or apply a built-in Master FX preset (omit 'preset' to list names).",
+            vec![("preset", prop("string", "Preset name (case-insensitive substring)."))],
+            vec![],
+        ),
+        tool_def(
+            "export_stems",
+            "Bounce individual active channel WAV stems into a directory.",
+            vec![
+                ("dir", prop("string", "Output directory path.")),
+                ("prefix", prop("string", "Filename prefix (default 'stem').")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                ("duration", prop("number", "Max seconds (default 30).")),
+            ],
+            vec!["dir"],
+        ),
+        tool_def(
+            "set_mixer",
+            "Adjust mixer global_volume, master_volume, swing (20..80), restart_pos, limiter (enabled/ceiling_db), and per-channel volume/mute/solo (full controls require --live GUI mode).",
+            vec![
+                ("global_volume", prop("integer", "Global volume 0..64.")),
+                ("master_volume", prop("integer", "Master volume 0..100.")),
+                ("swing", prop("integer", "Row-pair swing percent 20..80 (50=straight).")),
+                ("restart_pos", prop("integer", "Song loop restart order.")),
+                ("limiter_enabled", prop("boolean", "Master lookahead limiter on/off.")),
+                ("limiter_ceiling_db", prop("number", "Limiter ceiling dB (e.g. -0.3, -1.0, -3.0).")),
+                ("channels", prop("array", "[{ ch, volume?:0..100, mute?:bool, solo?:bool }]")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "transport",
+            "Live GUI playback & screen control (requires --live): play_song | play_pattern | stop | pause | jump_order | switch_screen | mute | solo | unsolo_all.",
+            vec![
+                ("action", prop("string", "play_song | play_pattern | stop | pause | jump_order | switch_screen | mute | solo | unsolo_all")),
+                ("order", prop("integer", "Order slot for jump_order / play_song.")),
+                ("pattern", prop("integer", "Pattern index for play_pattern.")),
+                ("ch", prop("integer", "0-based channel for mute/solo.")),
+                ("enabled", prop("boolean", "Optional explicit mute/solo state.")),
+                ("screen", prop("string", "pattern | instrument | sample | song | matrix | grid | jam | vis")),
+            ],
+            vec!["action"],
+        ),
+        tool_def("undo", "Revert the last AI/GUI edit.", vec![], vec![]),
+        tool_def("redo", "Re-apply the last undone edit (--live GUI mode).", vec![], vec![]),
     ])
 }
 
@@ -1809,5 +2620,129 @@ mod tests {
             hi_centroid > low_centroid,
             "expected C-6 centroid ({hi_centroid}) > C-2 centroid ({low_centroid})"
         );
+    }
+
+    #[test]
+    fn sound_shaping_tools_edit_loom3_instrument_and_sid_patches() {
+        let mut s = AgentSession::from_new_song(4);
+        let acid = s
+            .call_tool("create_loom3_acid", &Json::obj(vec![]))
+            .unwrap();
+        let slot = acid.get("instrument_slot").and_then(Json::as_i64).unwrap();
+        let tuned = s
+            .call_tool(
+                "set_loom3_params",
+                &Json::parse(&format!(
+                    r#"{{"slot":{slot},"waveform":"square","cutoff":28,"resonance":84,"env_mod":90,"decay":42,"accent":75,"drive":55}}"#
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        let l3 = tuned.get("loom3").unwrap();
+        assert_eq!(l3.get("waveform").and_then(Json::as_str), Some("square"));
+        assert_eq!(l3.get("cutoff").and_then(Json::as_i64), Some(28));
+        assert_eq!(l3.get("resonance").and_then(Json::as_i64), Some(84));
+
+        // Tweak mix fields on the LOOM3 slot without losing its patch.
+        let mixed = s
+            .call_tool(
+                "set_instrument_params",
+                &Json::parse(&format!(r#"{{"slot":{slot},"volume":52,"panning":110}}"#)).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(mixed.get("volume").and_then(Json::as_i64), Some(52));
+        assert_eq!(mixed.get("panning").and_then(Json::as_i64), Some(110));
+        assert_eq!(
+            mixed
+                .get("loom3")
+                .and_then(|x| x.get("cutoff"))
+                .and_then(Json::as_i64),
+            Some(28)
+        );
+
+        // Shape a Sound Lab synth slot.
+        s.call_tool(
+            "set_instrument_synth",
+            &Json::parse(r#"{"slot":3,"preset":"Saw Bass"}"#).unwrap(),
+        )
+        .unwrap();
+        let shaped = s
+            .call_tool(
+                "set_instrument_params",
+                &Json::parse(r#"{"slot":3,"brightness":12,"decay_pct":60}"#).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            shaped
+                .get("synth")
+                .and_then(|x| x.get("brightness"))
+                .and_then(Json::as_i64),
+            Some(12)
+        );
+
+        // Create and edit a live SID patch.
+        let sid_res = s
+            .call_tool(
+                "set_sid_patch",
+                &Json::parse(
+                    r#"{"slot":4,"name":"Acid SID","waveform":3,"pulse_width":25,"attack":1,"decay":6,"sustain":4,"release":3,"cutoff":900,"resonance":12,"filter_mode":1}"#,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let sid = sid_res.get("sid").unwrap();
+        assert_eq!(sid.get("waveform").and_then(Json::as_i64), Some(3));
+        assert_eq!(sid.get("cutoff").and_then(Json::as_i64), Some(900));
+        assert_eq!(sid.get("resonance").and_then(Json::as_i64), Some(12));
+    }
+
+    #[test]
+    fn list_effects_and_import_sample_work_cleanly() {
+        let mut s = AgentSession::from_new_song(4);
+        let all_fx = s.call_tool("list_effects", &Json::obj(vec![])).unwrap();
+        let arr = all_fx.as_array().unwrap();
+        assert!(arr.len() >= 25);
+        assert!(arr
+            .iter()
+            .any(|e| e.get("code").and_then(Json::as_str) == Some("Z")));
+        assert!(arr
+            .iter()
+            .any(|e| e.get("code").and_then(Json::as_str) == Some("Y")));
+
+        let only_z = s
+            .call_tool("list_effects", &Json::parse(r#"{"code":"z"}"#).unwrap())
+            .unwrap();
+        assert_eq!(only_z.as_array().unwrap().len(), 1);
+
+        // Missing file must fail without pushing undo.
+        let undo_before = s.undo_stack.len();
+        assert!(s
+            .call_tool(
+                "import_sample",
+                &Json::parse(r#"{"slot":1,"path":"/tmp/does_not_exist_loomtrak.wav"}"#).unwrap()
+            )
+            .is_err());
+        assert_eq!(s.undo_stack.len(), undo_before);
+
+        // Write a real temp WAV and import it with forward looping.
+        let path =
+            std::env::temp_dir().join(format!("loomtrak_mcp_imp_{}.wav", std::process::id()));
+        let pcm: Vec<f32> = (0..1024).map(|i| (i as f32 * 0.1).sin() * 0.5).collect();
+        crate::wav::write_wav_mono(&path, 44_100, &pcm).unwrap();
+        let res = s
+            .call_tool(
+                "import_sample",
+                &Json::parse(&format!(
+                    r#"{{"slot":1,"path":"{}","name":"AI Sine","loop_mode":"forward","volume":50,"panning":140}}"#,
+                    path.to_string_lossy().replace('\\', "\\\\")
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(res.get("frames").and_then(Json::as_i64), Some(1024));
+        assert_eq!(res.get("loop_mode").and_then(Json::as_str), Some("forward"));
+        assert_eq!(s.module.instruments[0].samples[0].volume, 50);
+        assert_eq!(s.module.instruments[0].samples[0].panning, 140);
     }
 }

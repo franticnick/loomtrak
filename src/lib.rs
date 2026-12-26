@@ -4,6 +4,7 @@
 
 pub mod acid;
 pub mod agent_api;
+pub mod agent_tools_ext;
 pub mod ai_assist;
 pub mod audio;
 pub mod audiofile;

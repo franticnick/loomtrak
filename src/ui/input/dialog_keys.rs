@@ -130,6 +130,7 @@ impl App {
             }
             Dialog::AiAssist => match key {
                 Key::Escape => {
+                    self.ai_state.drag = None;
                     self.dialog = None;
                 }
                 Key::Tab => self.ai_cycle_field(),
