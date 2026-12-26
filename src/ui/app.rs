@@ -27,6 +27,11 @@ use super::tutorial;
 use super::visualizer::VisState;
 
 mod actions;
+mod ai_assist_ops;
+pub use ai_assist_ops::{
+    AiAssistState, AiChatEntry, AiField, AiTab, AiWorkerEvent, AI_LOG_VISIBLE, AI_PROVIDER_PRESETS,
+    AI_STARTER_PROMPTS,
+};
 mod arranger;
 mod autosave;
 mod background;
@@ -41,6 +46,8 @@ mod pattern_tools_ops;
 mod playback;
 mod samples;
 mod scale_editor;
+mod welcome;
+pub use welcome::{UpdateEvent, UpdateStatus, MAX_RECENT_PROJECTS, PROJECT_TEMPLATES};
 mod sound_lab_ops;
 mod undo;
 
@@ -567,6 +574,32 @@ pub enum Action {
     ScaleEditorUse,
     ScaleEditorPreview,
     ScaleEditorClose,
+    /// Welcome dialog, templates, recent projects, and update checker actions.
+    OpenWelcome,
+    WelcomeClose,
+    WelcomeRecoverAutosave,
+    WelcomeDiscardAutosave,
+    WelcomeOpenRecent(usize),
+    WelcomeOpenFile,
+    WelcomeNewTemplate(u8),
+    WelcomeOpenDemo(u8),
+    WelcomeToggleShow,
+    WelcomeToggleUpdates,
+    UpdateCheck,
+    UpdateInstall,
+    UpdateOpenReleasePage,
+    /// In-app VGA AI Assist dialog actions.
+    OpenAiAssist,
+    AiClose,
+    AiTab(AiTab),
+    AiFocus(AiField),
+    AiSend,
+    AiClear,
+    AiUseStarter(usize),
+    AiPreset(usize),
+    AiSaveConfig,
+    AiScanLocal,
+    AiSelectDiscovered(usize),
     JamViewToggle,
     JamQuantizeCycle,
     JamAutoChainToggle,
@@ -947,6 +980,10 @@ pub enum Dialog {
     MasterFx,
     /// Custom Scale Editor dialog (create/edit/delete user scales + 12-note pad strip).
     ScaleEditor(ScaleEditorState),
+    /// Startup Welcome dialog (logo, version, recovery, recents, templates, updates).
+    Welcome,
+    /// In-app retro VGA AI Assist modal (`CHAT` + `SETTINGS` + local discovery).
+    AiAssist,
 }
 
 /// Interactive state for the Custom Scale Editor modal dialog.
@@ -1792,6 +1829,19 @@ pub struct App {
     /// Orphaned autosave file discovered at startup (may be a legacy
     /// `autosave.loomtrak` or a crashed `autosave-<pid>.loomtrak`).
     pub autosave_recovery_path: Option<PathBuf>,
+    /// Welcome dialog & update checker state.
+    pub show_welcome: bool,
+    pub check_updates_enabled: bool,
+    pub last_update_check: Option<u64>,
+    pub last_update_tag: Option<String>,
+    pub recent_projects: Vec<PathBuf>,
+    pub update_status: UpdateStatus,
+    update_rx: Option<std::sync::mpsc::Receiver<UpdateEvent>>,
+    /// Live MCP loopback bridge handle (interactive sessions only).
+    pub mcp_bridge: Option<crate::mcp_bridge::McpBridgeHandle>,
+    /// In-app AI Assist panel state & worker channel.
+    pub ai_state: AiAssistState,
+    ai_rx: Option<std::sync::mpsc::Receiver<AiWorkerEvent>>,
     /// Edit serial of the module as last successfully autosaved; module edits bump it.
     autosave_serial: u64,
     /// Edit serial of the in-flight background autosave, committed only on `Ok(())`.
@@ -2033,6 +2083,16 @@ impl App {
             pending_audio_import: None,
             autosave_path: None,
             autosave_recovery_path: None,
+            show_welcome: true,
+            check_updates_enabled: true,
+            last_update_check: None,
+            last_update_tag: None,
+            recent_projects: Vec::new(),
+            update_status: UpdateStatus::Idle,
+            update_rx: None,
+            mcp_bridge: None,
+            ai_state: AiAssistState::default(),
+            ai_rx: None,
             autosave_serial: 0,
             autosave_pending_serial: None,
             autosave_due: Instant::now(),
@@ -2067,6 +2127,25 @@ impl App {
 
     pub fn set_status(&mut self, msg: impl Into<String>) {
         self.status = Some((msg.into(), Instant::now()));
+    }
+
+    /// Persist welcome/update/recent-project preferences when a settings path is set.
+    pub(super) fn persist_settings(&self) {
+        let Some(path) = self.settings_path.as_ref() else {
+            return;
+        };
+        let show_welcome = self.show_welcome;
+        let check_updates = self.check_updates_enabled;
+        let last_check = self.last_update_check;
+        let last_tag = self.last_update_tag.clone();
+        let recents = self.recent_projects.clone();
+        crate::ui::settings::update(path, |s| {
+            s.show_welcome = Some(show_welcome);
+            s.check_updates = Some(check_updates);
+            s.last_update_check = last_check;
+            s.last_update_tag = last_tag;
+            s.recent_projects = recents;
+        });
     }
 
     pub fn undo_label(&self) -> Option<&'static str> {

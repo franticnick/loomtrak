@@ -140,6 +140,8 @@ impl HelpTarget {
             Dialog::AudioDevices(_) => HelpTarget::AudioDevices,
             Dialog::MasterFx => HelpTarget::MasterFx,
             Dialog::ScaleEditor(_) => HelpTarget::Jam,
+            Dialog::Welcome => HelpTarget::HelpScreen,
+            Dialog::AiAssist => HelpTarget::HelpScreen,
         }
     }
 

@@ -55,9 +55,12 @@ pub(super) fn draw_modal(
         Dialog::ScaleEditor(state) => {
             scale_editor::draw_scale_editor_modal(f, app, eng, state, spots)
         }
+        Dialog::Welcome => welcome::draw_welcome_modal(f, app, spots),
+        Dialog::AiAssist => ai_assist::draw_ai_assist_modal(f, app, spots),
     }
 }
 
+mod ai_assist;
 mod basic;
 mod file_browser;
 mod fx_assist_modal;
@@ -65,6 +68,7 @@ mod info;
 mod master_fx;
 mod scale_editor;
 mod sound_lab;
+mod welcome;
 pub(in crate::ui) use master_fx::{
     master_fx_knob_at, master_fx_knob_value, set_master_fx_knob_value, MASTER_FX_KNOBS,
 };

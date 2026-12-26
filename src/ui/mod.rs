@@ -116,7 +116,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|help)"
+                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|help|welcome|ai|aisettings)"
                             .into(),
                     );
                 }
@@ -227,11 +227,30 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     );
     if !headless {
         app.settings_path = settings::Settings::default_path();
+        app.show_welcome = settings.show_welcome.unwrap_or(true);
+        app.check_updates_enabled = settings.check_updates.unwrap_or(true);
+        app.last_update_check = settings.last_update_check;
+        app.last_update_tag = settings.last_update_tag.clone();
+        app.recent_projects = settings.recent_projects.clone();
         // Unsaved work from a session that did not end cleanly is offered back.
         // Per-PID filenames keep simultaneous instances from clobbering or
         // deleting each other's backups.
         app.autosave_path = crate::project::autosave_path_for_pid(std::process::id());
-        app.prompt_autosave_recovery();
+        let has_recovery = app.prompt_autosave_recovery();
+        // On normal interactive launch (no song passed on CLI), integrate any
+        // crash recovery banner straight into the Welcome dialog instead of
+        // stacking two popups.
+        if module_path.is_none() && (app.show_welcome || has_recovery) {
+            app.dialog = Some(app::Dialog::Welcome);
+        }
+        if app.check_updates_enabled {
+            app.maybe_auto_update_check();
+        }
+        // Start loopback-only live MCP bridge so `loomtrak mcp --live` can
+        // drive this open GUI session with token authentication.
+        if let Ok(bridge) = crate::mcp_bridge::start_bridge() {
+            app.mcp_bridge = Some(bridge);
+        }
         // Without a song on the command line, browsers open in the folder
         // used last time.
         if module_path.is_none() {
@@ -345,6 +364,23 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 app.open_lane_picker();
             }
             "help" | "contexthelp" | "context-help" => app.open_context_help(),
+            "welcome" => app.open_welcome(),
+            "ai" | "aiassist" | "ai-assist" => {
+                if screenshot.is_some() {
+                    app.ai_state.config = crate::ai_assist::AiConfig::default();
+                    app.ai_state.configured = true;
+                }
+                app.ai_set_tab(app::AiTab::Chat);
+                app.open_ai_assist();
+            }
+            "aisettings" | "ai-settings" => {
+                if screenshot.is_some() {
+                    app.ai_state.config = crate::ai_assist::AiConfig::default();
+                    app.ai_state.configured = true;
+                }
+                app.ai_set_tab(app::AiTab::Settings);
+                app.open_ai_assist();
+            }
             other => return Err(format!("unknown --dialog value '{other}'")),
         }
     }
@@ -541,9 +577,17 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.poll_wav_export();
         let export_finished = was_exporting && app.wav_export.is_none();
         let io_changed = app.poll_background_io();
+        let upd_changed = app.poll_update_events();
+        let mcp_changed = app.poll_mcp_bridge();
+        let ai_changed = app.poll_ai_assist();
         app.jam_poll_capture();
         let ui_mutated = audio_changed
             || io_changed
+            || upd_changed
+            || mcp_changed
+            || ai_changed
+            || app.ai_state.busy
+            || app.ai_state.scanning
             || had_drop
             || had_midi
             || had_text
@@ -694,7 +738,10 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 .map_err(|e| format!("failed to present frame: {e}"))?;
         }
     }
-    // A clean exit leaves no autosave behind.
+    // Clean up live MCP discovery file and session autosave on exit.
+    if let Some(mut bridge) = app.mcp_bridge.take() {
+        bridge.shutdown();
+    }
     app.autosave_finish();
     // Remember window size, the last used folder and display preferences.
     if !headless {
@@ -707,6 +754,11 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 s.last_folder = Some(app.last_dir.clone());
                 s.integer_scale = Some(app.integer_scale);
                 s.reduced_motion = Some(app.reduced_motion);
+                s.show_welcome = Some(app.show_welcome);
+                s.check_updates = Some(app.check_updates_enabled);
+                s.last_update_check = app.last_update_check;
+                s.last_update_tag = app.last_update_tag.clone();
+                s.recent_projects = app.recent_projects.clone();
             });
         }
     }

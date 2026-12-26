@@ -40,6 +40,7 @@ pub(super) fn draw_top_bar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
     f.hline(0, TOP_H - 1, SCREEN_W as i32, BLACK);
     f.text(6, 4, "Loom", LCYAN);
     f.text(6 + 4 * 8, 4, "Trak", YELLOW);
+    spot(spots, 2, 0, 72, TOP_H, Action::OpenWelcome);
     // Engine badge (XM linear vs ProTracker/Amiga periods). Click to toggle.
     let badge = if eng.module.linear() {
         "XM-LIN"
@@ -758,6 +759,24 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         );
         spot(spots, x, y, w, h, Action::Tab(scr));
         x += w + 1;
+        if scr == Screen::Visualizer {
+            let ai_open = matches!(app.dialog, Some(Dialog::AiAssist));
+            let ax = x + 3;
+            let ay = TABS_Y + 1;
+            let aw = 30;
+            let ah = TABS_H - 2;
+            f.button(
+                ax,
+                ay,
+                aw,
+                ah,
+                "AI",
+                LCYAN,
+                if ai_open { 0x0A3048 } else { 0x001828 },
+                ai_open,
+            );
+            spot(spots, ax, ay, aw, ah, Action::OpenAiAssist);
+        }
         if scr == Screen::Pattern {
             if app.screen == Screen::Pattern {
                 let pat_idx = app.current_pattern_index(&eng.module);

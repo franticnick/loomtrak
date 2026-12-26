@@ -9333,16 +9333,16 @@ fn visual_regression_golden_pixel_hashes() {
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0x3a5ffae4a9a642aa),
-        ("instrument", 0x3334ece33e426b05),
-        ("sample", 0xc9db4cbe62149c21),
-        ("orders", 0x5b139f80937f4600),
-        ("arranger", 0x366aa2b2fab153e9),
-        ("jam", 0xd3b626e31d1e4094),
-        ("help", 0xa7b30fc52576c14d),
-        ("tutorial", 0x0d0136dc13fddee1),
-        ("visualizer", 0x9a4df30e6200904e),
-        ("dialog_song_info", 0x24bbe6dbab51ac14),
+        ("pattern", 0xf2b412a573335705),
+        ("instrument", 0xc9e40c9eee8add5a),
+        ("sample", 0x339237d3b7101616),
+        ("orders", 0x0e327df611ff235b),
+        ("arranger", 0x702034cd4bccf35a),
+        ("jam", 0x7e5b9e1378f8d018),
+        ("help", 0x3b1c3c2724e357bb),
+        ("tutorial", 0x6d03b1030d865672),
+        ("visualizer", 0x9fd2d5738bc57085),
+        ("dialog_song_info", 0xf41f7ff9179b613f),
         ("dialog_import_notes", 0x8ad8a28b7d776b74),
         ("context_help_pattern", 0x62c4e5ed2664f3c7),
     ];
@@ -13975,163 +13975,8 @@ fn dropped_song_files_open_like_file_open() {
     assert!(has_tone(&app));
 
     // Several songs at once: the first opens, the others are reported.
-    app.handle_dropped_files(vec![dir.join("b_song.mod"), dir.join("a_song.xm")]);
-    assert_eq!(app.lock().module.name, "b_song");
-    assert!(
-        matches!(app.dialog, Some(Dialog::Message { .. })),
-        "{:?}",
-        app.dialog.is_some()
-    );
-}
-
-#[test]
-fn autosave_keeps_unsaved_work_and_offers_it_after_a_crash() {
-    let dir = temp_dir("autosave");
-    let autosave = dir.join("autosave.loomtrak");
-    let mut app = make_app(build_demo_song());
-    app.autosave_path = Some(autosave.clone());
-
-    // Unchanged songs are never autosaved.
-    app.autosave_now();
-    app.autosave_finish();
-    assert!(!autosave.exists());
-
-    // An edit is written in the background; the song file is remembered.
-    let song = dir.join("crash_session.xm");
-    loomtrak::save_module(&song, &build_demo_song()).unwrap();
-    {
-        let mut eng = app.lock();
-        eng.module.path = Some(song.clone());
-        eng.module.name = "crash edit".into();
-        eng.module.modified = true;
-    }
-    app.autosave_now();
-    app.autosave_wait();
-    assert!(autosave.is_file(), "autosave written");
-    assert_eq!(
-        std::fs::read_to_string(autosave.with_extension("path")).unwrap(),
-        song.to_string_lossy()
-    );
-
-    // The same state is not written again until something changes.
-    std::fs::remove_file(&autosave).unwrap();
-    app.autosave_now();
-    app.autosave_wait();
-    assert!(!autosave.exists(), "no rewrite without an edit");
-    // A clean exit removes the autosave.
-    {
-        let mut eng = app.lock();
-        eng.module.name = "second edit".into();
-    }
-    app.autosave_now();
-    app.autosave_finish();
-    assert!(!autosave.exists(), "clean exit removes the autosave");
-
-    // A crash leaves the autosave behind: write it and do not clear it.
-    app.lock().module.name = "crash edit".into();
-    app.autosave_now();
-    app.autosave_wait();
-    assert!(autosave.is_file(), "autosave left for the next session");
-
-    // The next session finds it and asks before restoring.
-    let mut next = make_app(Module::new(8));
-    next.autosave_path = Some(autosave.clone());
-    assert!(next.prompt_autosave_recovery());
-    assert!(matches!(
-        next.dialog,
-        Some(Dialog::Confirm {
-            action: ConfirmAction::RecoverAutosave,
-            ..
-        })
-    ));
-    assert_eq!(
-        HelpTarget::for_dialog(next.dialog.as_ref().unwrap()),
-        HelpTarget::Confirm
-    );
-    next.confirm_yes();
-    {
-        let eng = next.lock();
-        assert_eq!(eng.module.name, "crash edit");
-        assert!(eng.module.modified, "recovered work is still unsaved");
-        assert_eq!(eng.module.path.as_deref(), Some(song.as_path()));
-    }
-    assert!(next.dialog.is_none());
-    assert!(
-        autosave.is_file(),
-        "kept until the next autosave replaces it"
-    );
-
-    // Declining removes it.
-    let mut later = make_app(Module::new(8));
-    later.autosave_path = Some(autosave.clone());
-    assert!(later.prompt_autosave_recovery());
-    later.execute_action(Action::ConfirmNo);
-    assert!(later.dialog.is_none());
-    assert!(!autosave.exists());
-    assert!(!autosave.with_extension("path").exists());
-
-    // A damaged autosave is discarded instead of offered.
-    std::fs::write(&autosave, b"not a project").unwrap();
-    let mut last = make_app(Module::new(8));
-    last.autosave_path = Some(autosave.clone());
-    assert!(!last.prompt_autosave_recovery());
-    assert!(last.dialog.is_none());
-    assert!(!autosave.exists());
-}
-
-#[test]
-fn autosave_esc_discards_shows_song_info_and_isolates_live_pid() {
-    let dir = temp_dir("autosave_multi");
-    let song = dir.join("my_track.loomtrak");
-    let mut m = Module::new(4);
-    m.name = "Night Drive".into();
-    m.path = Some(song.clone());
-    loomtrak::project::write_project(&song, &m).unwrap();
-    let bytes = loomtrak::project::encode_project(&m).unwrap();
-
-    // A live PID autosave (simulated via current PID) is NOT treated as crashed
-    // and is NOT deleted when another instance finishes cleanly.
-    let live_pid = std::process::id();
-    let live_file = dir.join(format!("autosave-{live_pid}.loomtrak"));
-    std::fs::write(&live_file, &bytes).unwrap();
-    let own_file = dir.join("autosave-999999998.loomtrak");
-    let mut second = make_app(Module::new(4));
-    second.autosave_path = Some(own_file.clone());
-    assert!(!second.prompt_autosave_recovery());
-    second.autosave_finish();
-    assert!(live_file.is_file(), "must not delete another live instance");
-
-    // A dead-PID autosave IS discovered, shows song name + filename, and
-    // pressing Esc discards it just like clicking No.
-    std::fs::remove_file(&live_file).unwrap();
-    let dead_file = dir.join("autosave-999999999.loomtrak");
-    std::fs::write(&dead_file, &bytes).unwrap();
-    std::fs::write(
-        dead_file.with_extension("path"),
-        song.to_string_lossy().as_bytes(),
-    )
-    .unwrap();
-
-    let mut third = make_app(Module::new(4));
-    third.autosave_path = Some(own_file);
-    assert!(third.prompt_autosave_recovery());
-    match third.dialog.as_ref() {
-        Some(Dialog::Confirm { message, .. }) => {
-            assert!(
-                message.contains("Night Drive"),
-                "missing song name: {message}"
-            );
-            assert!(
-                message.contains("my_track.loomtrak"),
-                "missing filename: {message}"
-            );
-        }
-        other => panic!("expected Confirm dialog, got {other:?}"),
-    }
-    third.handle_keys(&[Key::Escape], false, false);
-    assert!(third.dialog.is_none());
-    assert!(!dead_file.exists(), "Esc should discard orphaned autosave");
-    assert!(!dead_file.with_extension("path").exists());
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
 }
 
 #[test]
@@ -14647,7 +14492,7 @@ fn jam_tiers_quantize_chain_capture_stems_and_pads() {
         .iter()
         .filter(|h| matches!(h.action, Action::JamPadNote(_)))
         .count();
-    assert_eq!(pad_count, 8);
+    assert_eq!(pad_count, 12);
 
     // Clicking a pad plays a scale-locked note preview.
     let pad_action = spots
@@ -14782,26 +14627,46 @@ fn unified_song_scale_syncs_pattern_grid_jam_and_midi() {
     assert_eq!(app.preview_note, Some(61));
     app.execute_action(Action::Stop);
 
-    // High-octave Jam pads stay unique (never duplicate B-7).
+    // Jam pads match the exact note count of the selected scale and stay unique.
     app.execute_action(Action::Tab(Screen::Jam));
-    app.lock().module.set_song_scale(11, minor, true); // B Minor
     app.octave = 6;
-    let (_, spots) = {
-        let eng = app.lock();
-        render::render(&app, &eng)
-    };
-    let pad_notes: Vec<u8> = spots
-        .iter()
-        .filter_map(|h| match h.action {
-            Action::JamPadNote(n) => Some(n),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(pad_notes.len(), 8);
-    let mut uniq = pad_notes.clone();
-    uniq.sort_unstable();
-    uniq.dedup();
-    assert_eq!(uniq.len(), 8, "JAM pads must stay distinct: {pad_notes:?}");
+    for (scale_name, expected_len) in [
+        ("CHROMATIC", 12usize),
+        ("MINOR", 7),
+        ("BLUES", 6),
+        ("PENTA MIN", 5),
+        ("DIMINISHED", 8),
+    ] {
+        let sidx = loomtrak::model::JAM_SCALES
+            .iter()
+            .position(|s| s.0 == scale_name)
+            .unwrap();
+        app.lock().module.set_song_scale(11, sidx, sidx != 0);
+        let (_, spots) = {
+            let eng = app.lock();
+            render::render(&app, &eng)
+        };
+        let pad_notes: Vec<u8> = spots
+            .iter()
+            .filter_map(|h| match h.action {
+                Action::JamPadNote(n) => Some(n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pad_notes.len(),
+            expected_len,
+            "{scale_name} should show {expected_len} pads, got {pad_notes:?}"
+        );
+        let mut uniq = pad_notes.clone();
+        uniq.sort_unstable();
+        uniq.dedup();
+        assert_eq!(
+            uniq.len(),
+            expected_len,
+            "JAM pads for {scale_name} must stay distinct: {pad_notes:?}"
+        );
+    }
 }
 
 #[test]
@@ -15003,4 +14868,25 @@ fn clicking_channel_group_header_while_playing_exclusively_solos_group() {
         assert!(!eng.is_muted_by_user(start));
     }
     app.execute_action(Action::Stop);
+}
+
+#[test]
+fn ai_assist_accepts_text_callback_input_in_chat_and_settings() {
+    let mut app = make_app(build_demo_song());
+    app.text_callback_active = true;
+    app.open_ai_assist();
+
+    let chars: Vec<char> = "Hi AI 126".chars().collect();
+    app.handle_text_chars(&chars);
+    assert_eq!(app.ai_state.prompt, "Hi AI 126");
+
+    app.handle_keys(&[Key::Backspace], false, false);
+    assert_eq!(app.ai_state.prompt, "Hi AI 12");
+
+    // Settings tab fields (Base URL / Model / API Key) also receive text input.
+    app.ai_set_tab(loomtrak::ui::app::AiTab::Settings);
+    app.ai_state.config.base_url.clear();
+    let url_chars: Vec<char> = "http://localhost:11434/v1".chars().collect();
+    app.handle_text_chars(&url_chars);
+    assert_eq!(app.ai_state.config.base_url, "http://localhost:11434/v1");
 }

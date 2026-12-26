@@ -401,6 +401,21 @@ jobs:
             -exec cp -v {} release/ \;
           test "$(ls -A release)" != ""
           (cd release && sha256sum -- * > SHA256SUMS.txt)
+          python3 - "$TAG" "$GITHUB_REPOSITORY" <<'PY' > release/latest.json
+          import json, pathlib, sys
+          tag, repo = sys.argv[1], sys.argv[2]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+          assets = [
+              {"name": p.name, "browser_download_url": f"{base}/{p.name}"}
+              for p in sorted(pathlib.Path("release").iterdir())
+              if p.is_file() and p.name != "latest.json"
+          ]
+          print(json.dumps({
+              "tag_name": tag,
+              "html_url": f"https://github.com/{repo}/releases/tag/{tag}",
+              "assets": assets,
+          }, indent=2))
+          PY
           ls -lh release
           python3 - "$TAG" <<'PY' > notes.md
           import pathlib
@@ -461,4 +476,24 @@ jobs:
           fi
           (cd ../mac-assets && sha256sum -- *.dmg *.zip) >> new.txt
           sort -k2 new.txt -o SHA256SUMS.txt
-          gh release upload "$TAG" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          python3 - "$TAG" "$GITHUB_REPOSITORY" <<'PY' > latest.json
+          import json, sys
+          tag, repo = sys.argv[1], sys.argv[2]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+          names = []
+          with open("SHA256SUMS.txt", encoding="utf-8") as f:
+              for line in f:
+                  parts = line.split()
+                  if len(parts) >= 2:
+                      n = parts[1].lstrip("*")
+                      if n != "latest.json" and n not in names:
+                          names.append(n)
+          names.append("SHA256SUMS.txt")
+          assets = [{"name": n, "browser_download_url": f"{base}/{n}"} for n in sorted(set(names))]
+          print(json.dumps({
+              "tag_name": tag,
+              "html_url": f"https://github.com/{repo}/releases/tag/{tag}",
+              "assets": assets,
+          }, indent=2))
+          PY
+          gh release upload "$TAG" SHA256SUMS.txt latest.json --clobber --repo "$GITHUB_REPOSITORY"

@@ -229,6 +229,9 @@ impl App {
                     state.filename_insert(c);
                     state.error = None;
                 }
+                Some(Dialog::AiAssist) => {
+                    self.ai_text_push(c);
+                }
                 _ => {}
             }
         }

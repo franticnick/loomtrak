@@ -378,6 +378,10 @@ impl App {
                 self.execute_action(Action::OpenMasterFx);
                 return;
             }
+            if shift && key == Key::I {
+                self.open_ai_assist();
+                return;
+            }
             if key == Key::J {
                 self.execute_action(Action::Tab(Screen::Jam));
                 return;

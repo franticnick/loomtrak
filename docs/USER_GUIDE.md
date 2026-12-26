@@ -1313,10 +1313,19 @@ Notes:
   `Shift+Enter` launches immediately. `Ctrl+1–0` queues clips 01–10 on the
   current page (`Ctrl+Shift+1–0` launches now), leaving the full two-octave
   tracker piano keyboard untouched.
-- **Scale Lock & Pads:** `LOCK` on/off, `ROOT` cycles C–B, and the scale
-  dropdown picks Chromatic, Minor, Major, Dorian, Penta Min or Penta Maj. Use
-  piano keys *or* the clickable 2×4 **`SCALE PADS`** strip in the right panel
-  to jam notes in key.
+- **Scale Lock & Pads:** `LOCK` on/off, `ROOT` cycles C–B, and the scale popup
+  picks from 16 built-in scales plus custom song scales. Use piano keys *or* the
+  dynamic **`SCALE PADS N`** / **`FREE PADS 12`** strip in the right panel
+  (sized to the selected scale's exact note count) to jam notes in key.
+
+---
+
+## 8c. AI Assist, MCP Server, Welcome & Updates
+
+See [AI Assist, MCP Server, Welcome & Updates](AI_AND_MCP.md) for the built-in
+**AI** panel (`Ctrl+Shift+I`), the `loomtrak mcp [--live | --file PATH | --new]`
+server (26 tools), the startup **Welcome** dialog (templates & recovery), and
+the SHA-256-verified **`latest.json`** update checker.
 
 ---
 

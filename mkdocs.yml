@@ -64,6 +64,7 @@ theme:
 nav:
   - Home: index.md
   - User Guide: USER_GUIDE.md
+  - AI & MCP: AI_AND_MCP.md
   - MIDI & Launchkey: MIDI_AND_LAUNCHKEY.md
   - Reference: REFERENCE.md
   - Help & Tutorial: HELP_AND_TUTORIAL.md

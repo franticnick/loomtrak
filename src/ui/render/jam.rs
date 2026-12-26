@@ -287,42 +287,41 @@ pub(super) fn draw_jam(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<H
         &[("NOTE ".into(), DGRAY), (note_txt, note_col)],
     );
 
-    // Clickable 2×4 pad strip (follows active scale when locked, chromatic when free).
-    f.hline(ix, py + 178, iw, PANEL_LINE_DIM);
-    f.text(
-        ix,
-        py + 184,
-        if scale_snaps {
-            "SCALE PADS"
-        } else {
-            "FREE PADS"
-        },
-        if scale_snaps { LBLUE } else { DGRAY },
-    );
     let intervals = if scale_snaps {
         module.scale_intervals_at(scale_idx)
     } else {
         JAM_SCALES[0].1.to_vec()
     };
-    let iv_len = intervals.len().max(1);
-    let max_offset = (0..8usize)
-        .map(|pi| (pi / iv_len) as i32 * 12 + intervals[pi % iv_len])
-        .max()
-        .unwrap_or(0);
+    let pad_count = intervals.len().max(1);
+    // Clickable 2-column pad strip showing the exact notes of the active scale
+    // (or all 12 chromatic notes when unlocked / Chromatic).
+    f.hline(ix, py + 178, iw, PANEL_LINE_DIM);
+    f.text(
+        ix,
+        py + 184,
+        &if scale_snaps {
+            format!("SCALE PADS {pad_count}")
+        } else {
+            format!("FREE PADS {pad_count}")
+        },
+        if scale_snaps { LBLUE } else { DGRAY },
+    );
+    let max_offset = intervals.iter().copied().max().unwrap_or(0);
     let mut base_note = 1 + (app.octave.clamp(1, 6) as i32) * 12 + root_pc as i32;
     while base_note + max_offset > 96 && base_note > 12 {
         base_note -= 12;
     }
+    let rows = pad_count.div_ceil(2) as i32;
+    let gap = if rows <= 4 { 4 } else { 3 };
+    let avail_h = (ph - 18) - 198;
     let pad_w = (iw - 4) / 2;
-    let pad_h = 26;
-    for pi in 0..8usize {
-        let oct_off = (pi / iv_len) as i32 * 12;
-        let semi = intervals[pi % iv_len];
-        let note = (base_note + oct_off + semi).clamp(1, 96) as u8;
-        let col = pi % 2;
-        let row = pi / 2;
-        let bx = ix + col as i32 * (pad_w + 4);
-        let by = py + 198 + row as i32 * (pad_h + 4);
+    let pad_h = ((avail_h - (rows - 1) * gap) / rows).clamp(16, 26);
+    for (pi, &semi) in intervals.iter().enumerate() {
+        let note = (base_note + semi).clamp(1, 96) as u8;
+        let col = (pi % 2) as i32;
+        let row = (pi / 2) as i32;
+        let bx = ix + col * (pad_w + 4);
+        let by = py + 198 + row * (pad_h + gap);
         let active = app.jam_last_note == Some(note);
         let bg = if active {
             0x2A3810
@@ -346,7 +345,7 @@ pub(super) fn draw_jam(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<H
         f.rect(bx, by, pad_w, pad_h, border);
         f.text_center(
             bx + pad_w / 2,
-            by + 9,
+            by + (pad_h - 8) / 2,
             &note_to_string(note),
             if active { YELLOW } else { WHITE },
         );

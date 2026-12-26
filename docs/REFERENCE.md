@@ -1225,9 +1225,10 @@ effect memory, follows, jumps/breaks, mute/solo and FX Assist continue to work.
   wheel). Click `SCENE` gutter to queue/launch a scene; click `CHxx` headers
   or stem cells on the playing scene to mute/unmute live with VU indicators.
 - **Right panel & Scale Pads:** `PLAY`/`STOP`, `PAGE n/m`, `NEXT` with
-  countdown, `LOCK`/`ROOT`/scale dropdown (`CHROMATIC`, `MINOR`, `MAJOR`,
-  `DORIAN`, `PENTA MIN`, `PENTA MAJ`), `NOTE` readout, and a clickable **2×4
-  `SCALE PADS`** strip (one octave in the locked scale). Piano keys
+  countdown, `LOCK`/`ROOT`/scale popup (all 16 built-in + custom song
+  scales), `NOTE` readout, and a dynamic **`SCALE PADS N`** / **`FREE PADS
+  12`** strip matching the exact note count of the selected scale (12 / 8 / 7 /
+  6 / 5 / custom). Piano keys
   (`Z S X D C V G B H N J M`, `Q 2 W 3 E R 5 T 6 Y 7 U`) remain active.
 - **Capture Performance:** armed `CAP` records every launched clip via
   wait-free `jam_launch_seq` telemetry (without mutating orders mid-set);
@@ -1616,7 +1617,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 376 tests: 215 library unit + 161 UI integration
+cargo test                 # 393 tests: 233 library unit + 160 UI integration
 cargo build --release
 ```
 

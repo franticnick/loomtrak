@@ -123,6 +123,34 @@ impl App {
             Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::AudioDevices(_) => self.handle_audio_devices_key(key),
             Dialog::ScaleEditor(_) => self.handle_scale_editor_key(key, shift, ctrl),
+            Dialog::Welcome => {
+                if matches!(key, Key::Escape | Key::Enter) {
+                    self.dialog = None;
+                }
+            }
+            Dialog::AiAssist => match key {
+                Key::Escape => {
+                    self.dialog = None;
+                }
+                Key::Tab => self.ai_cycle_field(),
+                Key::Enter => {
+                    if self.ai_state.tab == AiTab::Chat {
+                        self.ai_send_prompt();
+                    } else {
+                        self.ai_save_config();
+                    }
+                }
+                Key::Backspace => self.ai_text_backspace(),
+                _ => {
+                    if !ctrl && !self.text_callback_active {
+                        if let Some(c) = key_to_char(key, shift) {
+                            if !c.is_control() {
+                                self.ai_text_push(c);
+                            }
+                        }
+                    }
+                }
+            },
             Dialog::MasterFx => match key {
                 Key::Escape => {
                     self.master_fx_knob_drag = None;

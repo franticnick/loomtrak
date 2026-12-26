@@ -1,0 +1,856 @@
+//! OpenAI-compatible AI Assist client + local Ollama/llama.cpp/LM Studio discovery.
+//!
+//! Zero external crate dependencies: uses the OS `curl` binary on a background
+//! thread, stores API keys outside `.loomtrak` projects (mode `0600` on Unix),
+//! and drives `agent_api::AgentSession` tool calls in a bounded loop.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use crate::agent_api::{tool_definitions, AgentSession};
+use crate::json::Json;
+
+pub const MAX_TOOL_ROUNDS: usize = 6;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiConfig {
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            base_url: "http://127.0.0.1:11434/v1".into(),
+            model: "qwen2.5:7b".into(),
+            api_key: String::new(),
+        }
+    }
+}
+
+impl AiConfig {
+    pub fn default_path() -> Option<PathBuf> {
+        crate::ui::theme::config_path().map(|p| p.with_file_name("ai_config"))
+    }
+
+    pub fn load_default() -> Self {
+        Self::default_path()
+            .and_then(|p| Self::load(&p))
+            .unwrap_or_default()
+    }
+
+    pub fn load(path: &Path) -> Option<Self> {
+        let text = fs::read_to_string(path).ok()?;
+        let mut cfg = Self::default();
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            match k.trim() {
+                "base_url" if !v.trim().is_empty() => cfg.base_url = v.trim().to_string(),
+                "model" if !v.trim().is_empty() => cfg.model = v.trim().to_string(),
+                "api_key" => cfg.api_key = v.trim().to_string(),
+                _ => {}
+            }
+        }
+        Some(cfg)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let body = format!(
+            "base_url = {}\nmodel = {}\napi_key = {}\n",
+            self.base_url.trim(),
+            self.model.trim(),
+            self.api_key.trim()
+        );
+        crate::write_file_atomic(path, body.as_bytes()).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(mut perms) = fs::metadata(path).map(|m| m.permissions()) {
+                perms.set_mode(0o600);
+                let _ = fs::set_permissions(path, perms);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn effective_api_key(&self) -> String {
+        if !self.api_key.trim().is_empty() {
+            return self.api_key.trim().to_string();
+        }
+        std::env::var("LOOMTRAK_AI_API_KEY")
+            .or_else(|_| std::env::var("OPENAI_API_KEY"))
+            .unwrap_or_default()
+    }
+
+    /// True when the user has saved an `ai_config` file or provided an API key
+    /// via environment variable (`LOOMTRAK_AI_API_KEY` / `OPENAI_API_KEY`).
+    pub fn is_configured_default() -> bool {
+        if Self::default_path().is_some_and(|p| p.is_file()) {
+            return true;
+        }
+        std::env::var("LOOMTRAK_AI_API_KEY")
+            .or_else(|_| std::env::var("OPENAI_API_KEY"))
+            .is_ok_and(|k| !k.trim().is_empty())
+    }
+}
+
+/// Returns true for loopback/local HTTP endpoints where API keys are optional.
+pub fn is_local_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))
+        .unwrap_or(&lower);
+    rest.starts_with("127.0.0.1") || rest.starts_with("localhost") || rest.starts_with("[::1]")
+}
+
+fn friendly_connect_error(base_url: &str, raw_err: &str, exit_code: Option<i32>) -> String {
+    let lower = raw_err.to_ascii_lowercase();
+    let unreachable = matches!(exit_code, Some(6 | 7))
+        || lower.contains("failed to connect")
+        || lower.contains("connection refused")
+        || lower.contains("could not resolve host");
+    if unreachable {
+        if is_local_url(base_url) {
+            format!(
+                "Could not reach {base_url}. Start Ollama, llama.cpp, or LM Studio and click SCAN LOCAL AI in SETTINGS (or configure a remote URL + API key)."
+            )
+        } else {
+            format!(
+                "Could not reach {base_url}. Check the Base URL and network connection in SETTINGS."
+            )
+        }
+    } else if raw_err.is_empty() {
+        format!("Request to {base_url} failed (exit {:?}).", exit_code)
+    } else {
+        raw_err.to_string()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiscoveredModel {
+    pub provider: String,
+    pub base_url: String,
+    pub model: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiProgress {
+    pub round: usize,
+    pub max_rounds: usize,
+    pub phase: String,
+    pub tokens: usize,
+    pub tok_per_sec: f64,
+    pub stream_text: String,
+    pub tool_entry: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct AiTurnResult {
+    pub reply: String,
+    pub tool_log: Vec<String>,
+    pub updated_module: Option<crate::model::Module>,
+    pub tokens: usize,
+    pub tok_per_sec: f64,
+    pub elapsed_secs: f64,
+}
+
+fn curl_cmd() -> &'static str {
+    #[cfg(windows)]
+    {
+        "curl.exe"
+    }
+    #[cfg(not(windows))]
+    {
+        "curl"
+    }
+}
+
+fn curl_get(url: &str, timeout_secs: &str) -> Option<String> {
+    let out = Command::new(curl_cmd())
+        .args(["--silent", "--fail", "--max-time", timeout_secs, url])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// Probe local Ollama (`:11434`), llama.cpp (`:8080`), and LM Studio (`:1234`).
+pub fn discover_local_models() -> Vec<DiscoveredModel> {
+    let mut found = Vec::new();
+    // Ollama native tags endpoint.
+    if let Some(body) = curl_get("http://127.0.0.1:11434/api/tags", "2") {
+        if let Ok(json) = Json::parse(&body) {
+            if let Some(arr) = json.get("models").and_then(Json::as_array) {
+                for m in arr {
+                    if let Some(name) = m.get("name").and_then(Json::as_str) {
+                        found.push(DiscoveredModel {
+                            provider: "Ollama".into(),
+                            base_url: "http://127.0.0.1:11434/v1".into(),
+                            model: name.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    // OpenAI-compatible local servers (llama.cpp, LM Studio).
+    for (provider, base) in [
+        ("llama.cpp", "http://127.0.0.1:8080/v1"),
+        ("LM Studio", "http://127.0.0.1:1234/v1"),
+    ] {
+        let url = format!("{base}/models");
+        if let Some(body) = curl_get(&url, "2") {
+            if let Ok(json) = Json::parse(&body) {
+                if let Some(arr) = json.get("data").and_then(Json::as_array) {
+                    for m in arr {
+                        if let Some(id) = m.get("id").and_then(Json::as_str) {
+                            found.push(DiscoveredModel {
+                                provider: provider.into(),
+                                base_url: base.into(),
+                                model: id.to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+fn openai_tools_schema() -> Json {
+    let defs = tool_definitions();
+    let arr = defs
+        .as_array()
+        .unwrap_or(&[])
+        .iter()
+        .map(|t| {
+            let name = t.get("name").cloned().unwrap_or(Json::Null);
+            let desc = t.get("description").cloned().unwrap_or(Json::Null);
+            let params = t
+                .get("inputSchema")
+                .cloned()
+                .unwrap_or_else(|| Json::obj(vec![]));
+            Json::obj(vec![
+                ("type", Json::str("function")),
+                (
+                    "function",
+                    Json::obj(vec![
+                        ("name", name),
+                        ("description", desc),
+                        ("parameters", params),
+                    ]),
+                ),
+            ])
+        })
+        .collect();
+    Json::Array(arr)
+}
+
+#[derive(Default)]
+struct StreamToolCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+struct RoundStats {
+    message: Json,
+    tokens: usize,
+    tok_per_sec: f64,
+}
+
+fn parse_sse_round<R: Read, F>(
+    reader: R,
+    round: usize,
+    total_tokens_before: usize,
+    on_progress: &mut F,
+) -> Result<(Option<RoundStats>, String), String>
+where
+    F: FnMut(AiProgress),
+{
+    let mut saw_sse = false;
+    let mut raw_buf = String::new();
+    let mut content = String::new();
+    let mut tool_calls: Vec<StreamToolCall> = Vec::new();
+    let mut chunk_tokens: usize = 0;
+    let mut usage_tokens: Option<usize> = None;
+    let mut server_tps: Option<f64> = None;
+    let mut first_tok_at: Option<Instant> = None;
+    let mut last_emit = Instant::now();
+
+    for line_res in BufReader::new(reader).lines() {
+        let line = line_res.map_err(|e| format!("stream read failed: {e}"))?;
+        let trimmed = line.trim();
+        if let Some(data) = trimmed.strip_prefix("data:") {
+            saw_sse = true;
+            let data = data.trim();
+            if data == "[DONE]" {
+                break;
+            }
+            let Ok(chunk) = Json::parse(data) else {
+                continue;
+            };
+            if let Some(err) = chunk.get("error") {
+                let msg = err
+                    .get("message")
+                    .and_then(Json::as_str)
+                    .unwrap_or("AI API returned an error");
+                return Err(msg.to_string());
+            }
+            if let Some(u) = chunk
+                .get("usage")
+                .and_then(|u| u.get("completion_tokens"))
+                .and_then(Json::as_u64)
+            {
+                usage_tokens = Some(u as usize);
+            }
+            if let Some(tps) = chunk
+                .get("timings")
+                .and_then(|t| t.get("predicted_per_second"))
+                .and_then(Json::as_f64)
+            {
+                if tps > 0.0 {
+                    server_tps = Some(tps);
+                }
+            }
+            let mut active_phase: Option<String> = None;
+            if let Some(delta) = chunk
+                .get("choices")
+                .and_then(Json::as_array)
+                .and_then(|a| a.first())
+                .and_then(|c| c.get("delta"))
+            {
+                if let Some(txt) = delta.get("content").and_then(Json::as_str) {
+                    if !txt.is_empty() {
+                        first_tok_at.get_or_insert_with(Instant::now);
+                        chunk_tokens += 1;
+                        content.push_str(txt);
+                        active_phase = Some("Streaming reply...".into());
+                    }
+                }
+                if let Some(tcs) = delta.get("tool_calls").and_then(Json::as_array) {
+                    for tc in tcs {
+                        first_tok_at.get_or_insert_with(Instant::now);
+                        chunk_tokens += 1;
+                        let idx = tc.get("index").and_then(Json::as_usize).unwrap_or(0);
+                        if tool_calls.len() <= idx {
+                            tool_calls.resize_with(idx + 1, StreamToolCall::default);
+                        }
+                        if let Some(id) = tc.get("id").and_then(Json::as_str) {
+                            if !id.is_empty() {
+                                tool_calls[idx].id = id.to_string();
+                            }
+                        }
+                        if let Some(func) = tc.get("function") {
+                            if let Some(name) = func.get("name").and_then(Json::as_str) {
+                                tool_calls[idx].name.push_str(name);
+                            }
+                            if let Some(args) = func.get("arguments").and_then(Json::as_str) {
+                                tool_calls[idx].arguments.push_str(args);
+                            }
+                        }
+                        let tname = &tool_calls[idx].name;
+                        active_phase = Some(if tname.is_empty() {
+                            "Preparing tool call...".into()
+                        } else {
+                            format!("Preparing {tname}...")
+                        });
+                    }
+                }
+            }
+            if active_phase.is_some()
+                && (chunk_tokens == 1 || last_emit.elapsed().as_millis() >= 80)
+            {
+                let cur_tok = usage_tokens.unwrap_or(chunk_tokens);
+                let live_tps = server_tps.unwrap_or_else(|| {
+                    let dt = first_tok_at
+                        .map(|t| t.elapsed().as_secs_f64())
+                        .unwrap_or(0.0);
+                    if cur_tok >= 2 && dt > 0.05 {
+                        cur_tok as f64 / dt
+                    } else {
+                        0.0
+                    }
+                });
+                last_emit = Instant::now();
+                on_progress(AiProgress {
+                    round,
+                    max_rounds: MAX_TOOL_ROUNDS,
+                    phase: active_phase.unwrap_or_else(|| "Streaming...".into()),
+                    tokens: total_tokens_before + cur_tok,
+                    tok_per_sec: live_tps,
+                    stream_text: content.clone(),
+                    tool_entry: None,
+                });
+            }
+        } else if !saw_sse && !line.is_empty() {
+            raw_buf.push_str(&line);
+            raw_buf.push('\n');
+        }
+    }
+
+    if !saw_sse {
+        return Ok((None, raw_buf));
+    }
+
+    let final_tokens = usage_tokens.unwrap_or(chunk_tokens);
+    let final_tps = server_tps.unwrap_or_else(|| {
+        let dt = first_tok_at
+            .map(|t| t.elapsed().as_secs_f64())
+            .unwrap_or(0.0);
+        if final_tokens >= 2 && dt > 0.01 {
+            final_tokens as f64 / dt
+        } else {
+            0.0
+        }
+    });
+
+    let mut fields = vec![
+        ("role", Json::str("assistant")),
+        ("content", Json::str(content)),
+    ];
+    if !tool_calls.is_empty() {
+        let tc_json: Vec<Json> = tool_calls
+            .into_iter()
+            .enumerate()
+            .map(|(i, tc)| {
+                let id = if tc.id.is_empty() {
+                    format!("call_{i}")
+                } else {
+                    tc.id
+                };
+                Json::obj(vec![
+                    ("id", Json::str(id)),
+                    ("type", Json::str("function")),
+                    (
+                        "function",
+                        Json::obj(vec![
+                            ("name", Json::str(tc.name)),
+                            ("arguments", Json::str(tc.arguments)),
+                        ]),
+                    ),
+                ])
+            })
+            .collect();
+        fields.push(("tool_calls", Json::Array(tc_json)));
+    }
+    Ok((
+        Some(RoundStats {
+            message: Json::obj(fields),
+            tokens: final_tokens,
+            tok_per_sec: final_tps,
+        }),
+        String::new(),
+    ))
+}
+
+fn post_chat_completions_stream<F>(
+    cfg: &AiConfig,
+    payload: &Json,
+    round: usize,
+    total_tokens_before: usize,
+    on_progress: &mut F,
+) -> Result<RoundStats, String>
+where
+    F: FnMut(AiProgress),
+{
+    let base = cfg.base_url.trim().trim_end_matches('/');
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return Err("base URL must start with http:// or https://".into());
+    }
+    let key = cfg.effective_api_key();
+    if !is_local_url(base) && key.is_empty() {
+        return Err(format!(
+            "API key required for {base}. Open SETTINGS to add a key or set LOOMTRAK_AI_API_KEY / OPENAI_API_KEY."
+        ));
+    }
+    let url = format!("{base}/chat/completions");
+    let body = payload.to_json_string();
+    let mut cmd = Command::new(curl_cmd());
+    cmd.args([
+        "--silent",
+        "--show-error",
+        "--no-buffer",
+        "--max-time",
+        "120",
+        "-H",
+        "Content-Type: application/json",
+    ]);
+    if !key.is_empty() {
+        cmd.args(["-H", &format!("Authorization: Bearer {key}")]);
+    }
+    // Pass body via temp file to stay safe against OS command-line length limits.
+    let tmp = std::env::temp_dir().join(format!("loomtrak_ai_{}.json", std::process::id()));
+    fs::write(&tmp, body.as_bytes()).map_err(|e| format!("temp write failed: {e}"))?;
+    cmd.arg("--data-binary").arg(format!("@{}", tmp.display()));
+    cmd.arg(&url);
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let started = Instant::now();
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("could not run curl: {e}"));
+        }
+    };
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "failed to capture curl stdout".to_string())?;
+    let parse_res = parse_sse_round(stdout, round, total_tokens_before, on_progress);
+    let mut stderr_text = String::new();
+    if let Some(mut se) = child.stderr.take() {
+        let _ = se.read_to_string(&mut stderr_text);
+    }
+    let status = child.wait().map_err(|e| format!("curl wait failed: {e}"))?;
+    let _ = fs::remove_file(&tmp);
+    if !status.success() {
+        return Err(friendly_connect_error(
+            base,
+            stderr_text.trim(),
+            status.code(),
+        ));
+    }
+    let (sse_opt, raw_buf) = parse_res?;
+    if let Some(stats) = sse_opt {
+        return Ok(stats);
+    }
+    // Non-SSE JSON fallback for endpoints that ignore `stream: true`.
+    let parsed =
+        Json::parse(&raw_buf).map_err(|e| format!("invalid JSON from AI endpoint: {e}"))?;
+    if let Some(err) = parsed.get("error") {
+        let msg = err
+            .get("message")
+            .and_then(Json::as_str)
+            .unwrap_or("AI API returned an error");
+        return Err(msg.to_string());
+    }
+    let Some(msg) = parsed
+        .get("choices")
+        .and_then(Json::as_array)
+        .and_then(|a| a.first())
+        .and_then(|c| c.get("message"))
+        .cloned()
+    else {
+        return Err("AI response missing choices[0].message".into());
+    };
+    let tokens = parsed
+        .get("usage")
+        .and_then(|u| u.get("completion_tokens"))
+        .and_then(Json::as_u64)
+        .map(|n| n as usize)
+        .unwrap_or_else(|| {
+            msg.get("content")
+                .and_then(Json::as_str)
+                .map(|s| s.len().div_ceil(4))
+                .unwrap_or(0)
+        });
+    let elapsed = started.elapsed().as_secs_f64().max(0.01);
+    let tok_per_sec = parsed
+        .get("timings")
+        .and_then(|t| t.get("predicted_per_second"))
+        .and_then(Json::as_f64)
+        .filter(|&v| v > 0.0)
+        .unwrap_or_else(|| tokens as f64 / elapsed);
+    Ok(RoundStats {
+        message: msg,
+        tokens,
+        tok_per_sec,
+    })
+}
+
+/// Run one user prompt through the OpenAI-compatible tool loop against a
+/// snapshot of `module`, returning the assistant reply + edited module (if any).
+pub fn run_prompt(
+    cfg: &AiConfig,
+    module: crate::model::Module,
+    user_prompt: &str,
+) -> Result<AiTurnResult, String> {
+    run_prompt_with_progress(cfg, module, user_prompt, |_| {})
+}
+
+/// Same as `run_prompt`, emitting streaming progress updates (round, phase,
+/// live token count, tok/s, partial reply, and completed tool lines).
+pub fn run_prompt_with_progress<F>(
+    cfg: &AiConfig,
+    module: crate::model::Module,
+    user_prompt: &str,
+    mut on_progress: F,
+) -> Result<AiTurnResult, String>
+where
+    F: FnMut(AiProgress),
+{
+    let turn_started = Instant::now();
+    let mut session = AgentSession::new(module);
+    let summary = session
+        .call_tool("get_song_summary", &Json::obj(vec![]))
+        .unwrap_or(Json::Null)
+        .to_json_string();
+    let system_prompt = format!(
+        "You are LoomTrak AI Assist inside a retro XM/MOD/SID/LOOM3 tracker. Use the provided tools to inspect or edit the song cleanly. Current song summary: {summary}. Respond concisely after finishing edits."
+    );
+    let mut messages = vec![
+        Json::obj(vec![
+            ("role", Json::str("system")),
+            ("content", Json::str(system_prompt)),
+        ]),
+        Json::obj(vec![
+            ("role", Json::str("user")),
+            ("content", Json::str(user_prompt)),
+        ]),
+    ];
+    let tools = openai_tools_schema();
+    let mut tool_log = Vec::new();
+    let mut mutated = false;
+    let mut total_tokens = 0usize;
+    let mut last_tps = 0.0f64;
+
+    for round_idx in 0..MAX_TOOL_ROUNDS {
+        let round = round_idx + 1;
+        on_progress(AiProgress {
+            round,
+            max_rounds: MAX_TOOL_ROUNDS,
+            phase: format!("Waiting for {}...", cfg.model.trim()),
+            tokens: total_tokens,
+            tok_per_sec: last_tps,
+            stream_text: String::new(),
+            tool_entry: None,
+        });
+        let payload = Json::obj(vec![
+            ("model", Json::str(cfg.model.trim())),
+            ("messages", Json::Array(messages.clone())),
+            ("tools", tools.clone()),
+            ("stream", Json::Bool(true)),
+            (
+                "stream_options",
+                Json::obj(vec![("include_usage", Json::Bool(true))]),
+            ),
+        ]);
+        let stats =
+            post_chat_completions_stream(cfg, &payload, round, total_tokens, &mut on_progress)?;
+        total_tokens += stats.tokens;
+        if stats.tok_per_sec > 0.0 {
+            last_tps = stats.tok_per_sec;
+        }
+        let msg = stats.message;
+        let tool_calls = msg
+            .get("tool_calls")
+            .and_then(Json::as_array)
+            .unwrap_or(&[]);
+        if tool_calls.is_empty() {
+            let reply = msg
+                .get("content")
+                .and_then(Json::as_str)
+                .unwrap_or("(done)")
+                .to_string();
+            return Ok(AiTurnResult {
+                reply,
+                tool_log,
+                updated_module: mutated.then_some(session.module),
+                tokens: total_tokens,
+                tok_per_sec: last_tps,
+                elapsed_secs: turn_started.elapsed().as_secs_f64(),
+            });
+        }
+        messages.push(msg.clone());
+        for tc in tool_calls {
+            let call_id = tc
+                .get("id")
+                .and_then(Json::as_str)
+                .unwrap_or("call_0")
+                .to_string();
+            let func = tc.get("function").unwrap_or(&Json::Null);
+            let name = func
+                .get("name")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string();
+            let args = match func.get("arguments") {
+                Some(Json::Str(s)) => Json::parse(s).unwrap_or_else(|_| Json::obj(vec![])),
+                Some(other) => other.clone(),
+                None => Json::obj(vec![]),
+            };
+            on_progress(AiProgress {
+                round,
+                max_rounds: MAX_TOOL_ROUNDS,
+                phase: format!("Tool: {name}..."),
+                tokens: total_tokens,
+                tok_per_sec: last_tps,
+                stream_text: String::new(),
+                tool_entry: None,
+            });
+            let tool_started = Instant::now();
+            let res = session.call_tool(&name, &args);
+            let tool_ms = tool_started.elapsed().as_millis();
+            let is_read = matches!(
+                name.as_str(),
+                "get_song_summary"
+                    | "list_scales"
+                    | "list_instruments"
+                    | "list_presets"
+                    | "get_pattern"
+                    | "get_matrix_orders"
+                    | "get_master_fx"
+                    | "analyze_audio"
+            );
+            let (entry, content) = match res {
+                Ok(val) => {
+                    if !is_read {
+                        mutated = true;
+                    }
+                    (format!("[ok] {name} ({tool_ms}ms)"), val.to_json_string())
+                }
+                Err(e) => (
+                    format!("[err] {name} ({tool_ms}ms): {e}"),
+                    Json::obj(vec![("error", Json::str(e))]).to_json_string(),
+                ),
+            };
+            tool_log.push(entry.clone());
+            on_progress(AiProgress {
+                round,
+                max_rounds: MAX_TOOL_ROUNDS,
+                phase: format!("Tool done: {name}"),
+                tokens: total_tokens,
+                tok_per_sec: last_tps,
+                stream_text: String::new(),
+                tool_entry: Some(entry),
+            });
+            messages.push(Json::obj(vec![
+                ("role", Json::str("tool")),
+                ("tool_call_id", Json::str(call_id)),
+                ("content", Json::str(content)),
+            ]));
+        }
+    }
+    Ok(AiTurnResult {
+        reply: format!("Completed {} tool round(s).", MAX_TOOL_ROUNDS),
+        tool_log,
+        updated_module: mutated.then_some(session.module),
+        tokens: total_tokens,
+        tok_per_sec: last_tps,
+        elapsed_secs: turn_started.elapsed().as_secs_f64(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ai_config_roundtrips_cleanly() {
+        let dir = std::env::temp_dir().join(format!("loomtrak_ai_cfg_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("ai_config");
+        let cfg = AiConfig {
+            base_url: "http://127.0.0.1:8080/v1".into(),
+            model: "llama-3".into(),
+            api_key: "sk-test-123".into(),
+        };
+        cfg.save(&path).unwrap();
+        assert_eq!(AiConfig::load(&path), Some(cfg));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn openai_tools_schema_wraps_all_agent_tools() {
+        let schema = openai_tools_schema();
+        let arr = schema.as_array().unwrap();
+        assert!(arr.len() >= 20);
+        assert_eq!(arr[0].get("type").and_then(Json::as_str), Some("function"));
+        assert!(arr[0].get("function").and_then(|f| f.get("name")).is_some());
+    }
+
+    #[test]
+    fn parse_sse_round_streams_text_tools_and_usage() {
+        let sse = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"lo!\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"get_pat\",\"arguments\":\"{\\\"pat\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"tern\",\"arguments\":\"tern\\\":0}\"}}]}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"completion_tokens\":42},\"timings\":{\"predicted_per_second\":33.5}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        let mut updates = Vec::new();
+        let (stats, raw) = parse_sse_round(sse.as_bytes(), 1, 0, &mut |p| updates.push(p)).unwrap();
+        assert!(raw.is_empty());
+        let stats = stats.expect("should parse SSE");
+        assert_eq!(stats.tokens, 42);
+        assert!((stats.tok_per_sec - 33.5).abs() < 0.01);
+        assert_eq!(
+            stats.message.get("content").and_then(Json::as_str),
+            Some("Hello!")
+        );
+        let tcs = stats
+            .message
+            .get("tool_calls")
+            .and_then(Json::as_array)
+            .unwrap();
+        assert_eq!(tcs.len(), 1);
+        assert_eq!(
+            tcs[0]
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Json::as_str),
+            Some("get_pattern")
+        );
+        assert_eq!(
+            tcs[0]
+                .get("function")
+                .and_then(|f| f.get("arguments"))
+                .and_then(Json::as_str),
+            Some("{\"pattern\":0}")
+        );
+        assert!(!updates.is_empty());
+    }
+
+    #[test]
+    fn parse_sse_round_falls_back_for_plain_json() {
+        let plain = r#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#;
+        let (stats, raw) = parse_sse_round(plain.as_bytes(), 1, 0, &mut |_| {}).unwrap();
+        assert!(stats.is_none());
+        assert!(raw.contains("\"content\":\"ok\""));
+    }
+
+    #[test]
+    fn unconfigured_remote_and_unreachable_errors_guide_user_to_settings() {
+        assert!(is_local_url("http://127.0.0.1:11434/v1"));
+        assert!(is_local_url("http://localhost:8080/v1"));
+        assert!(is_local_url("http://[::1]:1234/v1"));
+        assert!(!is_local_url("https://api.openai.com/v1"));
+
+        let remote_cfg = AiConfig {
+            base_url: "https://api.openai.com/v1".into(),
+            model: "gpt-4o-mini".into(),
+            api_key: String::new(),
+        };
+        if std::env::var("LOOMTRAK_AI_API_KEY").is_err() && std::env::var("OPENAI_API_KEY").is_err()
+        {
+            let err =
+                post_chat_completions_stream(&remote_cfg, &Json::obj(vec![]), 1, 0, &mut |_| {})
+                    .err()
+                    .unwrap();
+            assert!(err.contains("SETTINGS"), "expected SETTINGS hint: {err}");
+        }
+
+        let local_err = friendly_connect_error(
+            "http://127.0.0.1:11434/v1",
+            "curl: (7) Failed to connect to 127.0.0.1 port 11434",
+            Some(7),
+        );
+        assert!(local_err.contains("SCAN LOCAL AI"));
+        assert!(local_err.contains("SETTINGS"));
+    }
+}

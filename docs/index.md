@@ -18,6 +18,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <div class="lt-buttons">
 <a class="md-button md-button--primary" href="BUILDING_AND_CLI/#quick-start">Get started</a>
 <a class="md-button" href="USER_GUIDE/">User Guide</a>
+<a class="md-button" href="AI_AND_MCP/">AI &amp; MCP</a>
 <a class="md-button" href="MIDI_AND_LAUNCHKEY/">MIDI &amp; Launchkey</a>
 <a class="md-button" href="https://github.com/franticnick/loomtrak">GitHub</a>
 </div>
@@ -27,7 +28,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v1.0.4</span>
+<span class="lt-pill">v1.0.5</span>
 </div>
 
 </div>
@@ -110,6 +111,19 @@ discoverable.
     multicolor RGB LED feedback and 8 mapped knobs with Shift modifiers.
 
     [:octicons-arrow-right-24: MIDI & Launchkey guide](MIDI_AND_LAUNCHKEY.md)
+
+-   :material-robot-outline:{ .lg .middle } __AI Assist &amp; MCP Server (`Ctrl+Shift+I`)__
+
+    ---
+
+    Drive LoomTrak from external agents via **`loomtrak mcp [--live | --file | --new]`**
+    (26 music-semantic tools, loopback-authenticated live bridge) or chat inside
+    the built-in retro VGA **AI Assist** panel with OpenAI-compatible APIs and
+    one-click **Ollama / llama.cpp / LM Studio** discovery. Includes the
+    startup **Welcome dialog** with 4 templates and a SHA-256-verified
+    **update checker**.
+
+    [:octicons-arrow-right-24: AI &amp; MCP guide](AI_AND_MCP.md)
 
 -   :material-tune:{ .lg .middle } __Sound Lab & Starter Kit__
 

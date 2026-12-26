@@ -127,6 +127,7 @@ loomtrak info <FILE>                                  Print module metadata (+ S
 loomtrak export-mod <FILE> [-o OUT.mod]               Export 4-channel MOD
 loomtrak demo [OUT.xm]                                Write built-in demo XM
 loomtrak samplepack [DIR]                             Export Starter Kit WAVs + starter.xm
+loomtrak mcp [--live | --file PATH | --new]           Run stdio MCP server (live GUI or headless)
 loomtrak help | --help                                Show help
 loomtrak version | --version                          Show version
 ```
@@ -232,7 +233,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test --locked      # 376 tests: 215 library unit + 161 UI integration
+cargo test --locked      # 393 tests: 233 library unit + 160 UI integration
 cargo test --release
 cargo build --release
 ```

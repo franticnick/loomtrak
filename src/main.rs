@@ -27,6 +27,7 @@ USAGE:
     loomtrak export-mod <FILE> [-o OUT.mod]    Export a module as 4-channel ProTracker MOD
     loomtrak demo [OUT.xm]                     Write the built-in demo song as XM
     loomtrak samplepack [DIR]                  Export Starter Kit WAV samples + starter.xm
+    loomtrak mcp [--live | --file PATH | --new] Run stdio MCP server (live GUI or headless)
     loomtrak help | --help                     Show this help
     loomtrak version | --version               Show version
 
@@ -129,6 +130,7 @@ fn is_cli_command(args: &[String]) -> bool {
                 | "export-mod"
                 | "demo"
                 | "samplepack"
+                | "mcp"
         )
     )
 }
@@ -166,6 +168,7 @@ fn run(args: Vec<String>) -> loomtrak::error::Result<ExitCode> {
         "export-mod" => cmd_export_mod(&args[1..]),
         "demo" => cmd_demo(&args[1..]),
         "samplepack" => cmd_samplepack(&args[1..]),
+        "mcp" => cmd_mcp(&args[1..]),
         _ => run_gui(args),
     }
 }
@@ -175,6 +178,51 @@ fn run_gui(args: Vec<String>) -> loomtrak::error::Result<ExitCode> {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(e) => Err(loomtrak::error::Ft2Error::Format(e)),
     }
+}
+
+fn cmd_mcp(args: &[String]) -> loomtrak::error::Result<ExitCode> {
+    let mut file: Option<PathBuf> = None;
+    let mut fresh = false;
+    let mut live = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--live" => live = true,
+            "--file" | "-f" => {
+                i += 1;
+                let p = args.get(i).ok_or_else(|| {
+                    loomtrak::error::Ft2Error::Format("--file requires a path".into())
+                })?;
+                file = Some(PathBuf::from(p));
+            }
+            "--new" => fresh = true,
+            other if !other.starts_with('-') && file.is_none() => {
+                file = Some(PathBuf::from(other));
+            }
+            other => {
+                return Err(loomtrak::error::Ft2Error::Format(format!(
+                    "unknown mcp option '{other}'"
+                )));
+            }
+        }
+        i += 1;
+    }
+    if live {
+        let client = loomtrak::mcp_bridge::LiveMcpClient::connect_default()
+            .map_err(loomtrak::error::Ft2Error::Format)?;
+        loomtrak::mcp::run_stdio_live(client).map_err(loomtrak::error::Ft2Error::Format)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let module = if let Some(path) = file {
+        load_module(&path)?
+    } else if fresh {
+        Module::new(4)
+    } else {
+        build_demo_song()
+    };
+    let session = loomtrak::agent_api::AgentSession::new(module);
+    loomtrak::mcp::run_stdio(session).map_err(loomtrak::error::Ft2Error::Format)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_demo(args: &[String]) -> loomtrak::error::Result<ExitCode> {

@@ -868,6 +868,7 @@ impl App {
                 // The autosave belonged to the song just left (its unsaved
                 // changes were confirmed away).
                 self.autosave_clear();
+                self.record_recent_project(path);
                 // Audio files dropped together with this song go into it.
                 let dropped_audio = self.pending_drop_audio.take();
                 if resumed {
@@ -1042,6 +1043,7 @@ impl App {
                         if lossy_note.is_none() {
                             self.autosave_clear();
                         }
+                        self.record_recent_project(&path);
                         if let Some(note) = lossy_note.as_deref() {
                             self.set_status(format!(
                                 "Saved {} ({note}; Ctrl+Shift+S for lossless .loomtrak)",

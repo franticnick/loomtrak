@@ -31,6 +31,16 @@ pub struct Settings {
     pub audio_buffer: Option<u32>,
     /// File-browser bookmarks, in the order shown.
     pub bookmarks: Vec<PathBuf>,
+    /// Recently opened or saved songs (most recent first).
+    pub recent_projects: Vec<PathBuf>,
+    /// Whether to show the Welcome dialog on startup (default `true`).
+    pub show_welcome: Option<bool>,
+    /// Whether to check GitHub for newer releases on startup (default `true`).
+    pub check_updates: Option<bool>,
+    /// Unix timestamp (seconds) of the last automatic/manual update check.
+    pub last_update_check: Option<u64>,
+    /// Latest release tag seen during the last successful update check.
+    pub last_update_tag: Option<String>,
 }
 
 impl Settings {
@@ -103,6 +113,22 @@ impl Settings {
                     settings.bookmarks.push(PathBuf::from(value));
                     seen = true;
                 }
+                "recent" if !value.is_empty() => {
+                    settings.recent_projects.push(PathBuf::from(value));
+                    seen = true;
+                }
+                "show_welcome" if !value.is_empty() => {
+                    settings.show_welcome = value.parse().ok();
+                }
+                "check_updates" if !value.is_empty() => {
+                    settings.check_updates = value.parse().ok();
+                }
+                "last_update_check" if !value.is_empty() => {
+                    settings.last_update_check = value.parse().ok();
+                }
+                "last_update_tag" if !value.is_empty() => {
+                    settings.last_update_tag = Some(value.to_string());
+                }
                 // Unknown keys belong to another build; skip them.
                 _ => continue,
             }
@@ -112,7 +138,11 @@ impl Settings {
                 || settings.integer_scale.is_some()
                 || settings.reduced_motion.is_some()
                 || settings.midi_latency_ms.is_some()
-                || settings.audio_buffer.is_some();
+                || settings.audio_buffer.is_some()
+                || settings.show_welcome.is_some()
+                || settings.check_updates.is_some()
+                || settings.last_update_check.is_some()
+                || settings.last_update_tag.is_some();
         }
         seen.then_some(settings)
     }
@@ -140,8 +170,23 @@ impl Settings {
         if let Some(frames) = self.audio_buffer {
             push(&mut out, "audio_buffer", &frames.to_string());
         }
+        if let Some(flag) = self.show_welcome {
+            push(&mut out, "show_welcome", &flag.to_string());
+        }
+        if let Some(flag) = self.check_updates {
+            push(&mut out, "check_updates", &flag.to_string());
+        }
+        if let Some(ts) = self.last_update_check {
+            push(&mut out, "last_update_check", &ts.to_string());
+        }
+        if let Some(tag) = &self.last_update_tag {
+            push(&mut out, "last_update_tag", tag);
+        }
         for bookmark in &self.bookmarks {
             push(&mut out, "bookmark", &bookmark.to_string_lossy());
+        }
+        for recent in &self.recent_projects {
+            push(&mut out, "recent", &recent.to_string_lossy());
         }
         out
     }
@@ -174,6 +219,16 @@ impl Settings {
         self.bookmarks.insert(0, path);
         if self.bookmarks.len() > limit {
             self.bookmarks.truncate(limit);
+        }
+    }
+
+    /// Add a recent project in front of the others, dropping duplicates and
+    /// entries beyond `limit`.
+    pub fn push_recent(&mut self, path: PathBuf, limit: usize) {
+        self.recent_projects.retain(|p| p != &path);
+        self.recent_projects.insert(0, path);
+        if self.recent_projects.len() > limit {
+            self.recent_projects.truncate(limit);
         }
     }
 }
@@ -212,6 +267,11 @@ mod tests {
             midi_latency_ms: Some(-12),
             audio_buffer: Some(2048),
             bookmarks: vec![PathBuf::from("/a"), PathBuf::from("/b c")],
+            recent_projects: vec![PathBuf::from("/songs/one.loomtrak")],
+            show_welcome: Some(true),
+            check_updates: Some(false),
+            last_update_check: Some(1_798_000_000),
+            last_update_tag: Some("v1.0.4".into()),
         }
     }
 

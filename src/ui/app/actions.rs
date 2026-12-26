@@ -1013,6 +1013,37 @@ impl App {
                 self.dialog = None;
                 self.stop_preview_if_active();
             }
+            Action::OpenWelcome => self.open_welcome(),
+            Action::WelcomeClose => {
+                self.dialog = None;
+            }
+            Action::WelcomeRecoverAutosave => self.welcome_recover_autosave(),
+            Action::WelcomeDiscardAutosave => self.welcome_discard_autosave(),
+            Action::WelcomeOpenRecent(idx) => self.welcome_open_recent(idx),
+            Action::WelcomeOpenFile => {
+                self.dialog = None;
+                self.open_file_browser(FileMode::OpenModule);
+            }
+            Action::WelcomeNewTemplate(idx) => self.welcome_new_template(idx),
+            Action::WelcomeOpenDemo(idx) => self.welcome_open_demo(idx),
+            Action::WelcomeToggleShow => self.welcome_toggle_show(),
+            Action::WelcomeToggleUpdates => self.welcome_toggle_updates(),
+            Action::UpdateCheck => self.start_update_check(),
+            Action::UpdateInstall => self.start_update_install(),
+            Action::UpdateOpenReleasePage => self.open_update_release_page(),
+            Action::OpenAiAssist => self.open_ai_assist(),
+            Action::AiClose => {
+                self.dialog = None;
+            }
+            Action::AiTab(tab) => self.ai_set_tab(tab),
+            Action::AiFocus(field) => self.ai_focus_field(field),
+            Action::AiSend => self.ai_send_prompt(),
+            Action::AiClear => self.ai_clear_chat(),
+            Action::AiUseStarter(idx) => self.ai_use_starter(idx),
+            Action::AiPreset(idx) => self.ai_apply_preset(idx),
+            Action::AiSaveConfig => self.ai_save_config(),
+            Action::AiScanLocal => self.ai_scan_local(),
+            Action::AiSelectDiscovered(idx) => self.ai_select_discovered(idx),
             Action::JamViewToggle => {
                 self.jam_stems_mode = !self.jam_stems_mode;
                 self.set_status(if self.jam_stems_mode {

@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-franticnick.github.io%2Floomtrak-blue.svg)](https://franticnick.github.io/loomtrak/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
-[![Version 1.0.4](https://img.shields.io/badge/version-1.0.4-informational.svg)](Cargo.toml)
-[![Tests: 376 passing](https://img.shields.io/badge/tests-376%20passing-brightgreen.svg)](#testing)
+[![Version 1.0.5](https://img.shields.io/badge/version-1.0.5-informational.svg)](Cargo.toml)
+[![Tests: 393 passing](https://img.shields.io/badge/tests-393%20passing-brightgreen.svg)](#testing)
 [![Release](https://img.shields.io/github/v/release/franticnick/loomtrak)](https://github.com/franticnick/loomtrak/releases)
 
 LoomTrak fuses the classic **FastTracker II (XM)** and **ProTracker (MOD)**
@@ -402,7 +402,8 @@ mode.
   active-channel dots, **`Q:PAT/16r/32r/NOW`** launch quantization (`Shift+Q`),
   **`LOOP`/`SEQ`** auto-chain (`Shift+C`), **Capture Performance**
   (`CAP`/`APPLY`/`CLR`, `Shift+R`/`Shift+A`), **`STEMS`** scene × channel live
-  mute/launch matrix (`Tab`), clickable 2×4 **`SCALE PADS`**, and `Ctrl+1–0`
+  mute/launch matrix (`Tab`), dynamic **`SCALE PADS N`** / **`FREE PADS 12`**
+  strip matching the scale's note count, and `Ctrl+1–0`
   clip hotkeys (`Ctrl+Shift+1–0` launches immediately).
 - **Visualizer (`Ctrl+K` / `VIS` tab)** — zero-crossing-triggered
   **oscilloscopes for every channel** (click one to mute it), a 40-band **LED
@@ -588,7 +589,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 ```bash
 cargo build --release          # optimized binary at target/release/loomtrak
 cargo run --release            # build and launch immediately
-cargo test                     # 376 tests: 215 unit + 161 UI integration
+cargo test                     # 393 tests: 233 unit + 160 UI integration
 ```
 
 Release builds use thin LTO, one codegen unit, symbol stripping and
@@ -766,7 +767,7 @@ packaging/
 ## Testing
 
 ```bash
-cargo test          # 376 tests: 215 library unit tests + 161 UI integration tests
+cargo test          # 393 tests: 233 library unit tests + 160 UI integration tests
 cargo test --release
 cargo build --release
 ```

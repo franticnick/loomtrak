@@ -3,6 +3,8 @@
 //! converting them into the XM-shaped song model.
 
 pub mod acid;
+pub mod agent_api;
+pub mod ai_assist;
 pub mod audio;
 pub mod audiofile;
 pub mod demo;
@@ -11,7 +13,10 @@ pub mod engine;
 pub mod error;
 pub mod grid;
 pub mod it;
+pub mod json;
 pub mod master_fx;
+pub mod mcp;
+pub mod mcp_bridge;
 pub mod midi;
 pub mod model;
 pub mod modfile;
@@ -23,6 +28,7 @@ pub mod starter;
 pub mod synth;
 pub mod text;
 pub mod ui;
+pub mod updater;
 pub mod wav;
 pub mod wavexport;
 pub mod xm;

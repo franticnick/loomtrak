@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{
-    BackendSpecificError, BufferSize, SampleFormat, SampleRate, SizedSample, Stream, StreamConfig,
-    StreamError, SupportedBufferSize, SupportedStreamConfig, SupportedStreamConfigRange,
+    BufferSize, SampleFormat, SizedSample, Stream, StreamConfig, SupportedBufferSize,
+    SupportedStreamConfig, SupportedStreamConfigRange,
 };
 
 use crate::engine::Engine;
@@ -392,7 +392,7 @@ impl Audio {
             Some(want) => find_device(&host, want)?,
             None => host.default_output_device().ok_or(OpenError::NoDevice)?,
         };
-        let device_name = device.name().unwrap_or_else(|_| "output".to_string());
+        let device_name = output_device_name(&device);
         let mut failures: Vec<String> = Vec::new();
 
         let probe_key = format!("{device_name}|{buffer:?}");
@@ -425,7 +425,7 @@ impl Audio {
             )
         });
         for range in ranges {
-            let rate = SampleRate(choose_rate(&range));
+            let rate = choose_rate(&range);
             // Stereo unless the device has less; a device that insists on
             // more channels gets its own count as a second attempt.
             for channels in [channel_choice(&range), range.channels()] {
@@ -449,10 +449,17 @@ impl Audio {
     }
 }
 
+fn output_device_name(device: &cpal::Device) -> String {
+    device
+        .description()
+        .map(|d| d.name().to_string())
+        .unwrap_or_else(|_| "output".to_string())
+}
+
 fn find_device(host: &cpal::Host, name: &str) -> Result<cpal::Device, OpenError> {
     host.output_devices()
         .map_err(|_| OpenError::DeviceNotFound(name.to_string()))?
-        .find(|device| device.name().is_ok_and(|n| n == name))
+        .find(|device| device.description().is_ok_and(|d| d.name() == name))
         .ok_or_else(|| OpenError::DeviceNotFound(name.to_string()))
 }
 
@@ -460,13 +467,13 @@ fn list_output_devices() -> Result<Vec<OutputDevice>, String> {
     let host = cpal::default_host();
     let default = host
         .default_output_device()
-        .and_then(|device| device.name().ok());
+        .and_then(|device| device.description().ok().map(|d| d.name().to_string()));
     let devices = host
         .output_devices()
         .map_err(|e| format!("cannot list audio output devices: {e}"))?;
     let mut list: Vec<OutputDevice> = Vec::new();
     for device in devices {
-        let name = device.name().unwrap_or_else(|_| "output".to_string());
+        let name = output_device_name(&device);
         let is_default = default.as_deref() == Some(name.as_str());
         // The host's own default device is the "system default" entry.
         if is_default || list.iter().any(|d| d.name == name) {
@@ -485,7 +492,7 @@ fn channel_choice(range: &SupportedStreamConfigRange) -> u16 {
 
 /// Sample rate within a range that is nearest the preferred one.
 fn choose_rate(range: &SupportedStreamConfigRange) -> u32 {
-    PREFERRED_RATE.clamp(range.min_sample_rate().0, range.max_sample_rate().0)
+    PREFERRED_RATE.clamp(range.min_sample_rate(), range.max_sample_rate())
 }
 
 fn format_rank(format: SampleFormat) -> u8 {
@@ -513,7 +520,7 @@ fn try_supported(
     failures: &mut Vec<String>,
 ) -> Option<(Stream, StreamHealth, StreamInfo)> {
     let format = supported.sample_format();
-    let sample_rate = supported.sample_rate().0;
+    let sample_rate = supported.sample_rate();
     let channels = supported.channels();
     let configs = preferred_configs(supported, buffer);
     let health = StreamHealth::default();
@@ -522,11 +529,7 @@ fn try_supported(
         match build_stream(device, config, format, channels as usize, engine, &health) {
             Ok(stream) => {
                 if let Err(e) = stream.play() {
-                    last_err = Some(StreamError::BackendSpecific {
-                        err: BackendSpecificError {
-                            description: format!("failed to start audio stream: {e}"),
-                        },
-                    });
+                    last_err = Some(format!("failed to start audio stream: {e}"));
                     continue;
                 }
                 if let Ok(mut eng) = engine.lock() {
@@ -540,7 +543,7 @@ fn try_supported(
                     stream,
                     health,
                     StreamInfo {
-                        device_name: device.name().unwrap_or_else(|_| "output".to_string()),
+                        device_name: output_device_name(device),
                         sample_rate,
                         channels,
                         format,
@@ -551,9 +554,7 @@ fn try_supported(
             Err(e) => last_err = Some(e),
         }
     }
-    let reason = last_err
-        .map(|e| e.to_string())
-        .unwrap_or_else(|| "no buffer size accepted".to_string());
+    let reason = last_err.unwrap_or_else(|| "no buffer size accepted".to_string());
     failures.push(format!(
         "{format:?} {sample_rate} Hz {channels} ch: {reason}"
     ));
@@ -569,7 +570,7 @@ fn build_stream(
     channels: usize,
     engine: &Arc<Mutex<Engine>>,
     health: &StreamHealth,
-) -> Result<Stream, StreamError> {
+) -> Result<Stream, String> {
     macro_rules! typed {
         ($t:ty) => {
             build_typed::<$t>(device, config, channels, engine, health)
@@ -586,11 +587,7 @@ fn build_stream(
         SampleFormat::U64 => typed!(u64),
         SampleFormat::F32 => typed!(f32),
         SampleFormat::F64 => typed!(f64),
-        other => Err(StreamError::BackendSpecific {
-            err: BackendSpecificError {
-                description: format!("unsupported output sample format {other:?}"),
-            },
-        }),
+        other => Err(format!("unsupported output sample format {other:?}")),
     }
 }
 
@@ -600,22 +597,18 @@ fn build_typed<T: OutputSample>(
     channels: usize,
     engine: &Arc<Mutex<Engine>>,
     health: &StreamHealth,
-) -> Result<Stream, StreamError> {
+) -> Result<Stream, String> {
     let engine = Arc::clone(engine);
     let error_health = health.clone();
     let mut temp: Vec<f32> = Vec::with_capacity(16384);
     device
         .build_output_stream(
-            config,
+            *config,
             move |data: &mut [T], _| fill_stream(data, channels, &engine, &mut temp),
             move |err| error_health.fail(&err.to_string()),
             None,
         )
-        .map_err(|e| StreamError::BackendSpecific {
-            err: BackendSpecificError {
-                description: e.to_string(),
-            },
-        })
+        .map_err(|e| e.to_string())
 }
 
 /// A sample type a device can ask for, with the conversion from the engine's
@@ -739,7 +732,7 @@ fn preferred_configs(
             if frames == 0 {
                 continue;
             }
-            let mut config = base.clone();
+            let mut config = base;
             config.buffer_size = BufferSize::Fixed(frames);
             if !configs
                 .iter()
@@ -758,10 +751,10 @@ fn preferred_configs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cpal::{SampleRate, SupportedStreamConfig};
+    use cpal::SupportedStreamConfig;
 
     fn fake_supported(buffer: SupportedBufferSize) -> SupportedStreamConfig {
-        SupportedStreamConfig::new(2, SampleRate(48000), buffer, SampleFormat::F32)
+        SupportedStreamConfig::new(2, 48000, buffer, SampleFormat::F32)
     }
 
     fn fake_range(
@@ -770,13 +763,7 @@ mod tests {
         max: u32,
         format: SampleFormat,
     ) -> SupportedStreamConfigRange {
-        SupportedStreamConfigRange::new(
-            channels,
-            SampleRate(min),
-            SampleRate(max),
-            SupportedBufferSize::Unknown,
-            format,
-        )
+        SupportedStreamConfigRange::new(channels, min, max, SupportedBufferSize::Unknown, format)
     }
 
     #[test]
