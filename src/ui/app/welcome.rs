@@ -37,7 +37,8 @@ pub const PROJECT_TEMPLATES: [(&str, &str); 4] = [
 pub fn demo_song_path(idx: u8) -> Option<PathBuf> {
     let fname = match idx {
         0 => "midnight_acid.loomtrak",
-        _ => "neon_circuit.loomtrak",
+        1 => "neon_circuit.loomtrak",
+        _ => "firebreather.loomtrak",
     };
     let mut candidates = vec![PathBuf::from("demos").join(fname)];
     if let Ok(exe) = std::env::current_exe() {
@@ -240,7 +241,12 @@ impl App {
             self.autosave_clear();
             self.set_status("Loaded built-in demo song");
         } else {
-            self.set_status("Neon Circuit demo file not found in demos/");
+            let label = if idx == 1 {
+                "Neon Circuit"
+            } else {
+                "Firebreather"
+            };
+            self.set_status(format!("{label} demo file not found in demos/"));
         }
     }
 

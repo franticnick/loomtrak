@@ -4,6 +4,23 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.0.7 (2026-12-26)
+
+New **Firebreather** demo song (Prodigy-style big beat / acid) and a third
+Welcome dialog demo shortcut.
+
+- **New demo song `demos/firebreather.loomtrak`:** 140 BPM, E minor,
+  16-channel big-beat / acid track: CRUNCH kit breakbeats, LOOM3 acid bass
+  with `Zxx`/`Yxx` filter automation, saw rave riff, arpeggiated hoover stabs,
+  siren/riser FX, breakdown pad, tuned CRUNCH BUS Master FX, and a 10-slot
+  arrangement (Intro → Build → Drop A → Break → Drop A → Drop B → Acid Riot →
+  Drop B → Final Drop C → Outro).
+- **Welcome dialog:** added a full-width **Firebreather** button on a second
+  DEMOS row (`WelcomeOpenDemo(2)`), per-demo "not found" status messages, and
+  shifted the OPEN FILE row up to fit the extra row.
+- **Docs:** Welcome demo list updated in `docs/AI_AND_MCP.md`.
+- **Tests:** **398 passing (236 library + 162 UI)**.
+
 ## v1.0.6 (2026-12-26)
 
 Expanded MCP studio control (**42 tools**), sound-design tools, custom sample

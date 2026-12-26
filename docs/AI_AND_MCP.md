@@ -170,7 +170,7 @@ LoomTrak opens the **Welcome** dialog (also reopenable anytime by clicking the
 - **Inline crash recovery:** if an orphaned autosave is found, **`RECOVER`** /
   **`DISCARD`** appears directly inside Welcome instead of stacking two popups.
 - **Recent projects** (up to 5, persisted in `settings`) and **`OPEN FILE...`**.
-- **Demos:** quick launch for `Midnight Acid` and `Neon Circuit`.
+- **Demos:** quick launch for `Midnight Acid`, `Neon Circuit`, and `Firebreather`.
 - **4 starter templates:**
   - `Empty (4 ch)` — blank classic tracker module
   - `Acid / Techno` — 126 BPM, C Minor locked, `BOOM` kit + `LOOM3 ACID`

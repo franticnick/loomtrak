@@ -344,7 +344,7 @@ pub(super) fn draw_welcome_modal(f: &mut Frame, app: &App, spots: &mut Vec<Hotsp
         }
     }
 
-    let open_y = cur_y + col_h - 62;
+    let open_y = cur_y + col_h - 88;
     f.button(
         lx + 6,
         open_y,
@@ -395,6 +395,24 @@ pub(super) fn draw_welcome_modal(f: &mut Frame, app: &App, spots: &mut Vec<Hotsp
         bw,
         20,
         Action::WelcomeOpenDemo(1),
+    );
+    f.button(
+        lx + 6,
+        demo_y + 30,
+        lw - 12,
+        20,
+        "Firebreather",
+        LRED,
+        0x240A04,
+        false,
+    );
+    spot(
+        spots,
+        lx + 6,
+        demo_y + 30,
+        lw - 12,
+        20,
+        Action::WelcomeOpenDemo(2),
     );
 
     // Right column: Project templates.
