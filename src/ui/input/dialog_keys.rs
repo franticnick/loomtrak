@@ -142,6 +142,13 @@ impl App {
                     }
                 }
                 Key::Backspace => self.ai_text_backspace(),
+                Key::Delete => self.ai_text_delete(),
+                Key::Left => self.ai_move_cursor(-1),
+                Key::Right => self.ai_move_cursor(1),
+                Key::Home => self.ai_cursor_home(),
+                Key::End => self.ai_cursor_end(),
+                Key::Up => self.ai_history_prev(),
+                Key::Down => self.ai_history_next(),
                 _ => {
                     if !ctrl && !self.text_callback_active {
                         if let Some(c) = key_to_char(key, shift) {

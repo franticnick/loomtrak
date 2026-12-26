@@ -267,20 +267,26 @@ fn draw_ai_chat_tab(
     let focused = st.focus == AiField::Prompt;
     f.fill(bx, iy, iw, 22, if focused { 0x0E2244 } else { BLACK });
     f.rect(bx, iy, iw, 22, if focused { YELLOW } else { PANEL_LINE });
-    let shown = if st.prompt.is_empty() {
-        "Type a request (Enter to send)...".to_string()
-    } else if focused {
-        format!("{}_", take_tail_chars(&st.prompt, 54))
+    if st.prompt.is_empty() {
+        f.text_lim(
+            bx + 6,
+            iy + 7,
+            "Type a request (Enter to send)...",
+            DGRAY,
+            56,
+        );
+        if focused {
+            f.fill(bx + 6, iy + 5, 2, 12, YELLOW);
+        }
     } else {
-        take_tail_chars(&st.prompt, 55)
-    };
-    f.text_lim(
-        bx + 6,
-        iy + 7,
-        &shown,
-        if st.prompt.is_empty() { DGRAY } else { WHITE },
-        56,
-    );
+        let max_vis = 55usize;
+        let (vis, caret_col) = cursor_window(&st.prompt, st.cursor, max_vis);
+        f.text_lim(bx + 6, iy + 7, &vis, WHITE, max_vis);
+        if focused {
+            let cx = bx + 6 + caret_col as i32 * 8;
+            f.fill(cx, iy + 5, 2, 12, YELLOW);
+        }
+    }
     spot(spots, bx, iy, iw, 22, Action::AiFocus(AiField::Prompt));
 
     let sx = bx + iw + 6;
@@ -345,8 +351,14 @@ fn draw_ai_settings_tab(
             18,
             if active { YELLOW } else { PANEL_LINE_DIM },
         );
-        let shown = if active { format!("{val}_") } else { val };
-        f.text_lim(bx + 100, fy + 5, &shown, WHITE, 66);
+        if active {
+            let (vis, caret_col) = cursor_window(&val, st.cursor, 65);
+            f.text_lim(bx + 100, fy + 5, &vis, WHITE, 66);
+            let cx = bx + 100 + caret_col as i32 * 8;
+            f.fill(cx, fy + 3, 2, 12, YELLOW);
+        } else {
+            f.text_lim(bx + 100, fy + 5, &val, WHITE, 66);
+        }
         spot(spots, bx + 94, fy, bw - 106, 18, Action::AiFocus(field));
     };
 
@@ -453,11 +465,19 @@ fn draw_ai_settings_tab(
     }
 }
 
-fn take_tail_chars(s: &str, max_chars: usize) -> String {
-    let total = s.chars().count();
-    if total <= max_chars {
-        s.to_string()
-    } else {
-        s.chars().skip(total - max_chars).collect()
+fn cursor_window(s: &str, cursor: usize, max_chars: usize) -> (String, usize) {
+    let chars: Vec<char> = s.chars().collect();
+    let len = chars.len();
+    let cur = cursor.min(len);
+    if len <= max_chars {
+        return (s.to_string(), cur);
     }
+    let start = if cur >= max_chars {
+        cur + 1 - max_chars
+    } else {
+        0
+    };
+    let end = (start + max_chars).min(len);
+    let vis: String = chars[start..end].iter().collect();
+    (vis, cur.saturating_sub(start))
 }

@@ -44,6 +44,11 @@ pub struct AiAssistState {
     pub tab: AiTab,
     pub focus: AiField,
     pub prompt: String,
+    /// Caret offset in characters within the currently focused text field.
+    pub cursor: usize,
+    /// Sent prompt history for Up/Down recall in the prompt bar.
+    pub history: Vec<String>,
+    pub history_idx: Option<usize>,
     pub scroll: usize,
     pub config: AiConfig,
     pub configured: bool,
@@ -84,6 +89,9 @@ impl Default for AiAssistState {
             tab: AiTab::Chat,
             focus: AiField::Prompt,
             prompt: String::new(),
+            cursor: 0,
+            history: Vec::new(),
+            history_idx: None,
             scroll: 0,
             config: AiConfig::load_default(),
             configured,
@@ -397,10 +405,12 @@ impl App {
             AiTab::Chat => AiField::Prompt,
             AiTab::Settings => AiField::BaseUrl,
         };
+        self.ai_cursor_end();
     }
 
     pub fn ai_focus_field(&mut self, field: AiField) {
         self.ai_state.focus = field;
+        self.ai_cursor_end();
     }
 
     pub fn ai_cycle_field(&mut self) {
@@ -412,47 +422,112 @@ impl App {
                 _ => AiField::BaseUrl,
             },
         };
+        self.ai_cursor_end();
     }
 
-    pub(crate) fn ai_text_push(&mut self, ch: char) {
+    fn ai_active_text_mut(&mut self) -> (&mut String, usize) {
         match self.ai_state.focus {
-            AiField::Prompt => {
-                if self.ai_state.prompt.chars().count() < 240 {
-                    self.ai_state.prompt.push(ch);
-                }
-            }
-            AiField::BaseUrl => {
-                if self.ai_state.config.base_url.chars().count() < 128 {
-                    self.ai_state.config.base_url.push(ch);
-                }
-            }
-            AiField::Model => {
-                if self.ai_state.config.model.chars().count() < 80 {
-                    self.ai_state.config.model.push(ch);
-                }
-            }
-            AiField::ApiKey => {
-                if self.ai_state.config.api_key.chars().count() < 160 {
-                    self.ai_state.config.api_key.push(ch);
-                }
-            }
+            AiField::Prompt => (&mut self.ai_state.prompt, 240),
+            AiField::BaseUrl => (&mut self.ai_state.config.base_url, 128),
+            AiField::Model => (&mut self.ai_state.config.model, 80),
+            AiField::ApiKey => (&mut self.ai_state.config.api_key, 160),
         }
     }
 
-    pub(crate) fn ai_text_backspace(&mut self) {
+    fn ai_active_len(&self) -> usize {
         match self.ai_state.focus {
-            AiField::Prompt => {
-                self.ai_state.prompt.pop();
-            }
-            AiField::BaseUrl => {
-                self.ai_state.config.base_url.pop();
-            }
-            AiField::Model => {
-                self.ai_state.config.model.pop();
-            }
-            AiField::ApiKey => {
-                self.ai_state.config.api_key.pop();
-            }
+            AiField::Prompt => self.ai_state.prompt.chars().count(),
+            AiField::BaseUrl => self.ai_state.config.base_url.chars().count(),
+            AiField::Model => self.ai_state.config.model.chars().count(),
+            AiField::ApiKey => self.ai_state.config.api_key.chars().count(),
+        }
+    }
+
+    pub(crate) fn ai_move_cursor(&mut self, delta: isize) {
+        let len = self.ai_active_len() as isize;
+        let next = (self.ai_state.cursor as isize + delta).clamp(0, len);
+        self.ai_state.cursor = next as usize;
+    }
+
+    pub(crate) fn ai_cursor_home(&mut self) {
+        self.ai_state.cursor = 0;
+    }
+
+    pub(crate) fn ai_cursor_end(&mut self) {
+        self.ai_state.cursor = self.ai_active_len();
+    }
+
+    pub(crate) fn ai_history_prev(&mut self) {
+        if self.ai_state.focus != AiField::Prompt || self.ai_state.history.is_empty() {
+            return;
+        }
+        let next = match self.ai_state.history_idx {
+            None => self.ai_state.history.len() - 1,
+            Some(i) => i.saturating_sub(1),
+        };
+        self.ai_state.history_idx = Some(next);
+        self.ai_state.prompt = self.ai_state.history[next].clone();
+        self.ai_cursor_end();
+    }
+
+    pub(crate) fn ai_history_next(&mut self) {
+        if self.ai_state.focus != AiField::Prompt {
+            return;
+        }
+        let Some(idx) = self.ai_state.history_idx else {
+            return;
+        };
+        if idx + 1 < self.ai_state.history.len() {
+            self.ai_state.history_idx = Some(idx + 1);
+            self.ai_state.prompt = self.ai_state.history[idx + 1].clone();
+        } else {
+            self.ai_state.history_idx = None;
+            self.ai_state.prompt.clear();
+        }
+        self.ai_cursor_end();
+    }
+
+    pub(crate) fn ai_text_push(&mut self, ch: char) {
+        let cur = self.ai_state.cursor;
+        let (s, max_len) = self.ai_active_text_mut();
+        let len = s.chars().count();
+        if len >= max_len {
+            return;
+        }
+        let pos = cur.min(len);
+        let byte_idx = s.char_indices().nth(pos).map(|(i, _)| i).unwrap_or(s.len());
+        s.insert(byte_idx, ch);
+        self.ai_state.cursor = pos + 1;
+        self.ai_state.history_idx = None;
+    }
+
+    pub(crate) fn ai_text_backspace(&mut self) {
+        let cur = self.ai_state.cursor;
+        let (s, _) = self.ai_active_text_mut();
+        let len = s.chars().count();
+        let pos = cur.min(len);
+        if pos == 0 {
+            return;
+        }
+        if let Some((byte_idx, _)) = s.char_indices().nth(pos - 1) {
+            s.remove(byte_idx);
+            self.ai_state.cursor = pos - 1;
+            self.ai_state.history_idx = None;
+        }
+    }
+
+    pub(crate) fn ai_text_delete(&mut self) {
+        let cur = self.ai_state.cursor;
+        let (s, _) = self.ai_active_text_mut();
+        let len = s.chars().count();
+        let pos = cur.min(len);
+        if pos >= len {
+            return;
+        }
+        if let Some((byte_idx, _)) = s.char_indices().nth(pos) {
+            s.remove(byte_idx);
+            self.ai_state.cursor = pos;
+            self.ai_state.history_idx = None;
         }
     }
 
@@ -460,6 +535,7 @@ impl App {
         if let Some((name, url, model)) = AI_PROVIDER_PRESETS.get(idx) {
             self.ai_state.config.base_url = (*url).to_string();
             self.ai_state.config.model = (*model).to_string();
+            self.ai_cursor_end();
             self.set_status(format!("AI preset: {name} ({url})"));
         }
     }
@@ -496,6 +572,8 @@ impl App {
         if let Some(&prompt) = AI_STARTER_PROMPTS.get(idx) {
             self.ai_state.prompt = prompt.to_string();
             self.ai_state.focus = AiField::Prompt;
+            self.ai_state.history_idx = None;
+            self.ai_cursor_end();
         }
     }
 
@@ -536,7 +614,15 @@ impl App {
             role: "YOU",
             text: prompt.clone(),
         });
+        if self.ai_state.history.last().map(String::as_str) != Some(prompt.as_str()) {
+            self.ai_state.history.push(prompt.clone());
+            if self.ai_state.history.len() > 40 {
+                self.ai_state.history.remove(0);
+            }
+        }
+        self.ai_state.history_idx = None;
         self.ai_state.prompt.clear();
+        self.ai_state.cursor = 0;
         self.ai_state.busy = true;
         self.ai_state.started_at = Some(Instant::now());
         self.ai_state.progress = Some(AiProgress {
