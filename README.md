@@ -414,12 +414,31 @@ mode.
   spectrum analyzer** (2048-point FFT, 30 Hz–18 kHz, falling peak caps), and a
   mid/side **stereo vectorscope** with a phase **correlation meter**. Click the
   deck's **SCOPE** box on any screen to flip it to a mini spectrum.
-- **Colour themes** — 8 built-in palette presets: **Classic VGA** (default,
+- **AI Assist & MCP server** — click the cyan **`AI`** button in the top tab
+  bar (or press `Ctrl+Shift+I`) for the retro VGA **AI Assist** modal: streaming
+  chat with quick prompts, live tool/token progress and up to 6 tool rounds
+  against any OpenAI-compatible endpoint (**Ollama**, **llama.cpp**,
+  **LM Studio**, **OpenAI**, **OpenRouter**, compatible servers) with one-click
+  **`SCAN LOCAL AI`** discovery. Edits run on a background thread against a
+  song snapshot and land as a single undo step (`Ctrl+Z`). The API key is
+  stored owner-only in the OS config dir (`ai_config`, mode `0600`) or read
+  from `LOOMTRAK_AI_API_KEY` / `OPENAI_API_KEY`, is never passed on a command
+  line, and remote endpoints require `https://`. The same tool layer powers
+  the **MCP server** — `loomtrak mcp --live` attaches external agents to the
+  running GUI via a loopback-only token-authenticated bridge, while `--new` /
+  `--file PATH` run headless — exposing **42 music-semantic JSON-RPC tools**
+  for song inspection, pattern note/FX editing, transforms (scale-lock-aware
+  transpose, humanize, rotate, Euclidean), GRID / LOOM3 acid lines, Sound Lab /
+  SID / LOOM3 sound design, sample import/edit, mixer, Master FX, transport
+  and WAV/MOD/stems export. Every mutating live call is undoable. See
+  [AI & MCP guide](docs/AI_AND_MCP.md).
+- **Colour themes** — 9 built-in palette presets: **Classic VGA** (default,
   unchanged), **Green Phosphor**, **Amber Phosphor**, **Cobalt**, **Royal
-  Blue**, **Graphite Orange**, **Steel Teal** and **Lagoon**. Click the
-  top-bar **THEME** button for a dropdown of all eight, or cycle with
-  `Ctrl+Shift+T`; interactive changes are saved and restored on the next
-  launch, or start with `--theme NAME` for a single launch. Presets are original palette interpretations with
+  Blue**, **Graphite Orange**, **Steel Teal**, **Lagoon** and **High Contrast**
+  (colourblind-safe). Click the top-bar **THEME** button for a dropdown of all
+  nine, or cycle with `Ctrl+Shift+T`; interactive changes are saved and
+  restored on the next launch, or start with `--theme NAME` for a single
+  launch. Presets are original palette interpretations with
   neutral names — no logos, fonts, artwork or UI layouts are copied, and
   LoomTrak is independent of any classic hardware or tracker rights holders.
 - **Song dialog & folder browsing** — click the song title in the top bar to
@@ -550,6 +569,7 @@ LoomTrak with credit (see [Community credits](#license-terms-and-third-party-sof
 | [Quick start](#quick-start) | Install prerequisites, build in two commands, first 60 seconds in the app. |
 | [User Guide](docs/USER_GUIDE.md) | Friendly walkthrough from first launch to arranging, jamming and exporting, with workflow recipes and a key-reference table. |
 | [MIDI & Launchkey Mini MK3](docs/MIDI_AND_LAUNCHKEY.md) | Exhaustive MIDI keyboard + Launchkey integration guide: every message, preview/step/live-record rule, sustain, pads, LED colors, knobs, Shift modifiers and troubleshooting. |
+| [AI & MCP](docs/AI_AND_MCP.md) | In-app **AI Assist** (`AI` / `Ctrl+Shift+I`), the 42-tool **MCP server** (live GUI and headless), the startup Welcome dialog and the update checker. |
 | [Reference](docs/REFERENCE.md) | Complete controls, 40 effects (38 XM + SID automation), MOD support/export details, CLI options, test coverage and scope/known differences. |
 | [Help & Tutorial](docs/HELP_AND_TUTORIAL.md) | How `F1` / dialog `?` contextual help works, the in-overlay `MANUAL` reference view, and all 10 LoomTrak Academy lessons. |
 | [Building & CLI](docs/BUILDING_AND_CLI.md) | Platform requirements, build/run, GUI options, every CLI command, testing, release packaging and docs-site publishing. |
@@ -642,6 +662,7 @@ loomtrak info <FILE>                         Print module, pattern and instrumen
 loomtrak export-mod <FILE> [-o OUT.mod]      Export a module as 4-channel ProTracker MOD
 loomtrak demo [OUT.xm]                       Write the built-in "Neon Circuit" as XM
 loomtrak samplepack [DIR]                    Export Starter Kit WAV samples + starter.xm
+loomtrak mcp [--live | --file PATH | --new]  Run stdio MCP server (live GUI or headless)
 loomtrak help | --help                       Show help
 loomtrak version | --version                 Show version
 ```
@@ -651,9 +672,9 @@ GUI options (mainly for testing and documentation):
 ```text
 --screenshot FILE.ppm    Render one screen to a binary PPM and exit (needs no display)
 --screen NAME            pattern | instrument | sample | orders | arranger | grid | jam | help | tutorial | vis
---dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | masterfx | notes | help
+--dialog NAME            open | save | project | export | import | message | confirm | prompt | fxassist | tools | soundlab | lanepicker | info | songlist | audio | audiodevices | masterfx | notes | help | welcome | ai | aisettings
 --theme NAME             classic-vga | green-phosphor | amber-phosphor | cobalt |
-                         royal-blue | graphite-orange | steel-teal | lagoon
+                         royal-blue | graphite-orange | steel-teal | lagoon | high-contrast
 --mute-audio             Do not open an audio device
 --no-midi                Do not connect MIDI input ports
 --scale 1|2              Initial window scale: 1 = 960×540, 2 = 1920×1080
@@ -673,6 +694,10 @@ Quick examples (run from the repository root):
 
 # Render any editor screen without opening a window
 ./target/release/loomtrak --screenshot jam.ppm --screen jam
+
+# Expose the running GUI (or a headless song) to an MCP client
+./target/release/loomtrak mcp --live
+./target/release/loomtrak mcp --file demos/midnight_acid.loomtrak
 
 # Compatibility check with ffmpeg/libopenmpt (external tool, not bundled)
 ffmpeg -i assets/demo.xm -f null -
