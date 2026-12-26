@@ -2870,12 +2870,10 @@ pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// Embedded default startup demo ("Midnight Acid", showcasing Loom3 & Master FX).
-const STARTUP_DEMO_BYTES: &[u8] = include_bytes!("../../demos/midnight_acid.loomtrak");
-
 /// Create the default startup module ("Midnight Acid").
 pub fn startup_module() -> Module {
-    crate::project::parse_project(STARTUP_DEMO_BYTES).unwrap_or_else(|_| build_demo_song())
+    crate::project::parse_project(crate::demo::EMBEDDED_MIDNIGHT_ACID)
+        .unwrap_or_else(|_| build_demo_song())
 }
 
 /// Filename extensions LoomTrak can open (also used for folder navigation).

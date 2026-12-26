@@ -2,6 +2,13 @@
 //! All samples are synthesized procedurally so the binary ships with zero
 //! third-party audio or module assets.
 
+/// Embedded copies of the bundled Welcome demo songs. Release packages and
+/// AppImages do not ship the repository `demos/` folder, so the demo buttons
+/// fall back to these bytes when no `demos/` file sits next to the binary.
+pub const EMBEDDED_MIDNIGHT_ACID: &[u8] = include_bytes!("../demos/midnight_acid.loomtrak");
+pub const EMBEDDED_NEON_CIRCUIT: &[u8] = include_bytes!("../demos/neon_circuit.loomtrak");
+pub const EMBEDDED_FIREBREATHER: &[u8] = include_bytes!("../demos/firebreather.loomtrak");
+
 use crate::model::*;
 
 const SR: f32 = 8363.0; // FT2's middle-C playback rate; samples are authored at this rate.

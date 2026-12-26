@@ -4,6 +4,14 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.0.9 (2026-12-26)
+
+Fix: the Welcome dialog's bundled demo buttons now work in the release
+packages and AppImages.
+
+- **Embedded demo songs (`src/demo.rs`, `src/ui/app/welcome.rs`, `src/ui/app.rs`):** `midnight_acid.loomtrak`, `neon_circuit.loomtrak` and `firebreather.loomtrak` are compiled into the binary. The Welcome buttons still prefer a `demos/` file when running from a repo checkout, otherwise they load the matching embedded song — Firebreather and Neon Circuit no longer fail silently and leave the startup Midnight Acid song loaded in packages that do not ship the repo's `demos/` folder. The startup module reuses the shared embedded Midnight Acid bytes.
+- **Tests:** **410 passing (242 library + 168 UI)**, including a Welcome test that loads every demo through the embedded fallback and clicks each rendered demo button, asserting the matching song title.
+
 ## v1.0.8 (2026-12-26)
 
 Security hardening for AI credentials, scale-aware transpose in the Pattern

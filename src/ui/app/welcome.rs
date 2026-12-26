@@ -228,25 +228,40 @@ impl App {
             self.load_module_from_opts(&path, false);
             return;
         }
-        if idx == 0 {
-            let module = crate::demo::build_demo_song();
-            {
-                let mut eng = self.lock();
-                eng.stop();
-                eng.set_module(module);
+        self.welcome_open_embedded_demo(idx);
+    }
+
+    /// Load a Welcome demo from the bytes embedded in the binary. Release
+    /// packages and AppImages do not ship the repository `demos/` folder, so
+    /// this is the path every downloaded build takes.
+    pub fn welcome_open_embedded_demo(&mut self, idx: u8) {
+        self.dialog = None;
+        let (label, bytes) = match idx {
+            0 => ("Midnight Acid", crate::demo::EMBEDDED_MIDNIGHT_ACID),
+            1 => ("Neon Circuit", crate::demo::EMBEDDED_NEON_CIRCUIT),
+            _ => ("Firebreather", crate::demo::EMBEDDED_FIREBREATHER),
+        };
+        match crate::project::parse_project(bytes) {
+            Ok(module) => {
+                let name = module.name.clone();
+                self.stop_preview_if_active();
+                self.clear_live_record_state();
+                {
+                    let mut eng = self.lock();
+                    eng.stop();
+                    eng.set_module(module);
+                }
+                self.reset_song_edit_state();
+                self.clamp_all();
+                self.refresh_song_folder_nav();
+                self.title_scroll_epoch = Instant::now();
+                self.import_notes.clear();
+                self.screen = Screen::Pattern;
+                self.autosave_clear();
+                let shown = if name.is_empty() { label } else { &name };
+                self.set_status(format!("Loaded demo '{shown}'"));
             }
-            self.reset_song_edit_state();
-            self.clamp_all();
-            self.screen = Screen::Pattern;
-            self.autosave_clear();
-            self.set_status("Loaded built-in demo song");
-        } else {
-            let label = if idx == 1 {
-                "Neon Circuit"
-            } else {
-                "Firebreather"
-            };
-            self.set_status(format!("{label} demo file not found in demos/"));
+            Err(e) => self.set_status(format!("Could not load built-in demo '{label}': {e}")),
         }
     }
 

@@ -1619,7 +1619,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 409 tests: 242 library unit + 167 UI integration
+cargo test                 # 410 tests: 242 library unit + 168 UI integration
 cargo build --release
 ```
 

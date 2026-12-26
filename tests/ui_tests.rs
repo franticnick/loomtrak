@@ -9423,10 +9423,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0x0e327df611ff235b),
         ("arranger", 0x702034cd4bccf35a),
         ("jam", 0x7e5b9e1378f8d018),
-        ("help", 0x16675658d5201daa),
+        ("help", 0xb702f362d5faa56a),
         ("tutorial", 0x6d03b1030d865672),
         ("visualizer", 0x9fd2d5738bc57085),
-        ("dialog_song_info", 0xe289e1dc51664a23),
+        ("dialog_song_info", 0x34f2244ff013ae17),
         ("dialog_import_notes", 0x94ed1f41091e1963),
         ("context_help_pattern", 0x199e77577fb50427),
     ];
@@ -15376,4 +15376,30 @@ fn pattern_selection_frame_shift_transpose_moves_whole_octave() {
     assert_eq!(note_at(&app, 4), 49);
     assert_eq!(app.pattern_sel.unwrap().bounds(), (2, 4, 0, 0));
     assert!(!app.lock().playing);
+}
+
+#[test]
+fn welcome_demo_buttons_load_the_right_song_without_a_demos_folder() {
+    let mut app = make_app(Module::new(4));
+    for (idx, expected) in [
+        (0u8, "Midnight Acid"),
+        (1, "Neon Circuit"),
+        (2, "FIREBREATHER"),
+    ] {
+        // The released packages have no demos/ folder, so the embedded
+        // fallback must map each Welcome button to its own song.
+        app.dialog = Some(Dialog::Welcome);
+        app.welcome_open_embedded_demo(idx);
+        assert_eq!(app.lock().module.name, expected, "embedded demo {idx}");
+        assert!(app.dialog.is_none());
+        assert_eq!(app.screen, Screen::Pattern);
+
+        // The rendered Welcome dialog's demo hotspots carry the matching index.
+        app.dialog = Some(Dialog::Welcome);
+        assert!(
+            click_spot(&mut app, Action::WelcomeOpenDemo(idx)),
+            "demo button {idx} hotspot"
+        );
+        assert_eq!(app.lock().module.name, expected, "clicked demo {idx}");
+    }
 }
