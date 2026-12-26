@@ -505,7 +505,7 @@ mode.
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | Song/folder dialog: open, import SID, new, save, save as, project, export + folder picker | Import Notes: S3M/IT/SID conversion notes opened from Song Info |
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
-| Channel groups with coloured lanes, aggregate meters and sidebar instrument groups | Add Instrument chooser: blank slot, audio import, Starter Kit or drum kits |
+| Channel groups with coloured spanning banners, grouping meters and sidebar instrument groups | Add Instrument chooser: blank slot, audio import, Starter Kit or drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
 | GRID setup: target start channel, instrument groups, drum kits & **LOOM3 ACID** | GRID editor: steps, `PLAY` page toggle, Loom3 `ACC`/`SLD` indicators, paint & FX Assist |
 | ![LOOM3 ACID sequencer](assets/screenshots/loom3-acid.png) | ![Pattern GRID badges](assets/screenshots/pattern-grid-badges.png) |

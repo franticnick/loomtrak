@@ -542,7 +542,7 @@ clickable toolbar strip, then a horizontal channel bar:
 ![Pattern editor with channel and instrument groups](../assets/screenshots/groups.png)
 
 Generic, non-destructive **channel groups** organize contiguous Pattern-editor
-channels into named, collapsible lanes (for example `DRUMS` over CH02–CH05).
+channels into named, collapsible groups (for example `DRUMS` over CH02–CH05).
 They are view/organisation metadata only — not extra channels, instruments or
 mixer buses.
 

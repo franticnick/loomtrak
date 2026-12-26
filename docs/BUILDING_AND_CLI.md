@@ -312,10 +312,15 @@ $BIN --screenshot "$OUT/soundlab.ppm" --dialog soundlab
 $BIN --screenshot "$OUT/lane-picker.ppm" --dialog lanepicker
 $BIN --screenshot "$OUT/context-help.ppm" --screen pattern --dialog help
 $BIN --screenshot "$OUT/song-info.ppm" --dialog info
+$BIN --screenshot "$OUT/welcome.ppm" --dialog welcome
+$BIN --screenshot "$OUT/ai-assist.ppm" --dialog ai
+$BIN --screenshot "$OUT/ai-settings.ppm" --dialog aisettings
+$BIN --screenshot "$OUT/audio-monitor.ppm" --dialog monitor
+$BIN --screenshot "$OUT/master-fx.ppm" --dialog masterfx
 $BIN --screenshot "$OUT/dialog-open.ppm" --dialog open
 $BIN --screenshot "$OUT/dialog-save.ppm" --dialog save
 # With two or more modules in the folder and one loaded:
-$BIN --screenshot "$OUT/song-list.ppm" --dialog songlist song.xm
+$BIN --screenshot "$OUT/song-list.ppm" --dialog songlist demos/midnight_acid.loomtrak
 # With a converted S3M/IT/SID module that recorded conversion notes:
 $BIN --screenshot "$OUT/import-notes.ppm" --dialog notes song.s3m
 # Convert to 960x540 palette PNGs:
@@ -324,16 +329,16 @@ for f in "$OUT"/*.ppm; do convert "$f" -colors 256 -strip "PNG8:$OUT/$(basename 
 
 Theme previews can be rendered with `--theme NAME --screen pattern` (for
 example `./target/release/loomtrak --theme amber-phosphor --screenshot
-amber.ppm --screen pattern`). `assets/screenshots/themes.png` is a 4×2
-contact sheet of all nine presets in `--theme` order (3×3 grid with labels).
+amber.ppm --screen pattern`). `assets/screenshots/themes.png` is a 3×3
+contact sheet of all nine presets in `--theme` order.
 
-Live and custom states (`playing.png`, `audio-monitor.png`, `wav-export.png`,
-`groups.png`, `grid-editor.png`, `add-instrument.png`, and the populated
-`song-list.png` / `import-notes.png` / `dialog-open.png` / `dialog-save.png`
-fixtures) are captured with the app in the matching state (for example by
-driving `App`/`Engine` in a small temporary helper, or from a live window).
-Re-render affected images whenever UI layout, hints or dialogs change, and
-keep the PNGs in `assets/screenshots/` in sync with the docs and README.
+Live and custom states (`playing.png`, `wav-export.png`, `groups.png`,
+`grid-editor.png`, `loom3-acid.png`, `add-instrument.png`, `pattern-grid-badges.png`,
+`import-notes.png`, and populated `dialog-open.png` / `dialog-save.png` /
+`song-list.png` fixtures) are captured with the app in the matching state (for
+example by driving `App`/`Engine` in a small temporary helper, or from a live
+window). Re-render affected images whenever UI layout, hints or dialogs change,
+and keep the PNGs in `assets/screenshots/` in sync with the docs and README.
 
 ### Publishing to GitHub Pages
 
