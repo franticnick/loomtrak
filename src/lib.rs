@@ -39,7 +39,7 @@ use std::path::Path;
 use error::{Ft2Error, Result};
 use model::Module;
 
-pub use project::write_file_atomic;
+pub use project::{write_file_atomic, write_file_atomic_private};
 
 /// Load an XM, MOD, S3M, IT, C64 SID (PSID) or native LoomTrak project
 /// module, sniffing the file content rather than trusting only the extension.

@@ -5,7 +5,7 @@
 //! and drives `agent_api::AgentSession` tool calls in a bounded loop.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -15,11 +15,28 @@ use crate::json::Json;
 
 pub const MAX_TOOL_ROUNDS: usize = 6;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AiConfig {
     pub base_url: String,
     pub model: String,
     pub api_key: String,
+}
+
+impl std::fmt::Debug for AiConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiConfig")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field(
+                "api_key",
+                &if self.api_key.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
+            )
+            .finish()
+    }
 }
 
 impl Default for AiConfig {
@@ -61,6 +78,15 @@ impl AiConfig {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        for (label, value) in [
+            ("Base URL", &self.base_url),
+            ("Model", &self.model),
+            ("API key", &self.api_key),
+        ] {
+            if value.contains(['\r', '\n']) {
+                return Err(format!("{label} must not contain newline characters"));
+            }
+        }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -70,13 +96,15 @@ impl AiConfig {
             self.model.trim(),
             self.api_key.trim()
         );
-        crate::write_file_atomic(path, body.as_bytes()).map_err(|e| e.to_string())?;
+        // Owner-only from the first byte written, not chmod-ed after the fact.
+        crate::write_file_atomic_private(path, body.as_bytes()).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Ok(mut perms) = fs::metadata(path).map(|m| m.permissions()) {
-                perms.set_mode(0o600);
-                let _ = fs::set_permissions(path, perms);
+            if let Ok(meta) = fs::metadata(path) {
+                if meta.permissions().mode() & 0o777 != 0o600 {
+                    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+                }
             }
         }
         Ok(())
@@ -104,13 +132,35 @@ impl AiConfig {
 }
 
 /// Returns true for loopback/local HTTP endpoints where API keys are optional.
+/// Parses the authority rather than prefix-matching the URL, so a remote host
+/// such as `localhost.evil.example` or `localhost@evil.example` is not local.
 pub fn is_local_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
     let rest = lower
         .strip_prefix("http://")
         .or_else(|| lower.strip_prefix("https://"))
         .unwrap_or(&lower);
-    rest.starts_with("127.0.0.1") || rest.starts_with("localhost") || rest.starts_with("[::1]")
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return false;
+    }
+    let host = if let Some(inner) = authority.strip_prefix('[') {
+        // IPv6 literal: keep the bracketed host without its port; reject
+        // anything else after `]` (e.g. `[::1].evil.example`).
+        inner.split_once(']').and_then(|(h, tail)| {
+            (tail.is_empty() || tail.starts_with(':')).then(|| format!("[{h}]"))
+        })
+    } else {
+        let h = authority
+            .split_once(':')
+            .map(|(h, _)| h)
+            .unwrap_or(authority);
+        (!h.is_empty()).then(|| h.to_string())
+    };
+    matches!(
+        host.as_deref(),
+        Some("127.0.0.1") | Some("localhost") | Some("[::1]")
+    )
 }
 
 fn friendly_connect_error(base_url: &str, raw_err: &str, exit_code: Option<i32>) -> String {
@@ -456,6 +506,71 @@ where
     ))
 }
 
+/// curl config snippet carrying the Authorization header. Passed to
+/// `curl -K -` over stdin so the API key never appears in the process list
+/// (`ps`, `/proc/<pid>/cmdline`) and is never written to disk.
+fn curl_auth_config(key: &str) -> String {
+    let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("header = \"Authorization: Bearer {escaped}\"\n")
+}
+
+/// Holds a private temporary file and deletes it when dropped.
+struct PrivateTempFile(PathBuf);
+
+impl PrivateTempFile {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for PrivateTempFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Create a new owner-only temp file (`0o600` on Unix, `O_EXCL` under an
+/// unpredictable name) so other local users cannot read the request body and
+/// a pre-created symlink cannot redirect the write.
+fn write_private_temp_file(prefix: &str, bytes: &[u8]) -> Result<PrivateTempFile, String> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir();
+    for attempt in 0..16u32 {
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let path = dir.join(format!(
+            "{prefix}_{}_{}_{}_{}.json",
+            std::process::id(),
+            n,
+            nanos,
+            attempt
+        ));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+                    drop(file);
+                    let _ = fs::remove_file(&path);
+                    return Err(format!("temp write failed: {e}"));
+                }
+                return Ok(PrivateTempFile(path));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("temp write failed: {e}")),
+        }
+    }
+    Err("temp write failed: could not create a unique temporary file".into())
+}
+
 fn post_chat_completions_stream<F>(
     cfg: &AiConfig,
     payload: &Json,
@@ -471,9 +586,18 @@ where
         return Err("base URL must start with http:// or https://".into());
     }
     let key = cfg.effective_api_key();
-    if !is_local_url(base) && key.is_empty() {
+    if key.contains(['\r', '\n']) {
+        return Err("API key must not contain newline characters. Open SETTINGS to fix it.".into());
+    }
+    let local = is_local_url(base);
+    if !local && key.is_empty() {
         return Err(format!(
             "API key required for {base}. Open SETTINGS to add a key or set LOOMTRAK_AI_API_KEY / OPENAI_API_KEY."
+        ));
+    }
+    if !local && base.starts_with("http://") && !key.is_empty() {
+        return Err(format!(
+            "Refusing to send your API key over unencrypted {base}. Use an https:// Base URL (plain http:// is only allowed for local servers without a key)."
         ));
     }
     let url = format!("{base}/chat/completions");
@@ -489,23 +613,28 @@ where
         "Content-Type: application/json",
     ]);
     if !key.is_empty() {
-        cmd.args(["-H", &format!("Authorization: Bearer {key}")]);
+        // `-K -` reads the Authorization header from stdin: no key in argv.
+        cmd.args(["-K", "-"]);
+        cmd.stdin(Stdio::piped());
     }
-    // Pass body via temp file to stay safe against OS command-line length limits.
-    let tmp = std::env::temp_dir().join(format!("loomtrak_ai_{}.json", std::process::id()));
-    fs::write(&tmp, body.as_bytes()).map_err(|e| format!("temp write failed: {e}"))?;
-    cmd.arg("--data-binary").arg(format!("@{}", tmp.display()));
+    // Pass body via a private temp file to stay safe against OS command-line
+    // length limits without exposing the prompt to other local users.
+    let tmp = write_private_temp_file("loomtrak_ai", body.as_bytes())?;
+    cmd.arg("--data-binary")
+        .arg(format!("@{}", tmp.path().display()));
     cmd.arg(&url);
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let started = Instant::now();
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = fs::remove_file(&tmp);
-            return Err(format!("could not run curl: {e}"));
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("could not run curl: {e}"))?;
+    if !key.is_empty() {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(curl_auth_config(&key).as_bytes());
+            // Dropping `stdin` closes the pipe so curl sees EOF and starts.
         }
-    };
+    }
     let stdout = child
         .stdout
         .take()
@@ -516,7 +645,6 @@ where
         let _ = se.read_to_string(&mut stderr_text);
     }
     let status = child.wait().map_err(|e| format!("curl wait failed: {e}"))?;
-    let _ = fs::remove_file(&tmp);
     if !status.success() {
         return Err(friendly_connect_error(
             base,
@@ -767,8 +895,97 @@ mod tests {
             api_key: "sk-test-123".into(),
         };
         cfg.save(&path).unwrap();
-        assert_eq!(AiConfig::load(&path), Some(cfg));
+        assert_eq!(AiConfig::load(&path), Some(cfg.clone()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        // Saving again (overwrite path) keeps the file private and intact.
+        let updated = AiConfig {
+            api_key: "sk-updated-456".into(),
+            ..cfg
+        };
+        updated.save(&path).unwrap();
+        assert_eq!(AiConfig::load(&path), Some(updated));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        // Newlines would corrupt the line-based config file.
+        let bad = AiConfig {
+            api_key: "sk-bad\ninjected = 1".into(),
+            ..Default::default()
+        };
+        assert!(bad.save(&path).is_err());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ai_config_debug_redacts_api_key() {
+        let cfg = AiConfig {
+            base_url: "https://api.openai.com/v1".into(),
+            model: "gpt-4o-mini".into(),
+            api_key: "sk-secret-value".into(),
+        };
+        let dbg = format!("{cfg:?}");
+        assert!(
+            !dbg.contains("sk-secret-value"),
+            "key leaked in Debug: {dbg}"
+        );
+        assert!(dbg.contains("<redacted>"));
+    }
+
+    #[test]
+    fn curl_auth_config_escapes_quotes_and_backslashes() {
+        assert_eq!(
+            curl_auth_config("sk-abc123"),
+            "header = \"Authorization: Bearer sk-abc123\"\n"
+        );
+        assert_eq!(
+            curl_auth_config("sk-\"weird\"\\key"),
+            "header = \"Authorization: Bearer sk-\\\"weird\\\"\\\\key\"\n"
+        );
+    }
+
+    #[test]
+    fn private_temp_file_is_owner_only_and_cleaned_up() {
+        let tmp = write_private_temp_file("loomtrak_ai_test", b"{\"prompt\":1}").unwrap();
+        assert_eq!(fs::read(tmp.path()).unwrap(), b"{\"prompt\":1}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(tmp.path()).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let path = tmp.path().to_path_buf();
+        drop(tmp);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn remote_keys_require_https_and_reject_newlines() {
+        let cfg = AiConfig {
+            base_url: "http://api.example.com/v1".into(),
+            model: "m".into(),
+            api_key: "sk-test".into(),
+        };
+        let err = post_chat_completions_stream(&cfg, &Json::obj(vec![]), 1, 0, &mut |_| {})
+            .err()
+            .unwrap();
+        assert!(err.contains("https://"), "expected https hint: {err}");
+
+        let bad_key = AiConfig {
+            api_key: "sk-test\nheader = \"X-Evil: 1\"".into(),
+            ..cfg
+        };
+        let err = post_chat_completions_stream(&bad_key, &Json::obj(vec![]), 1, 0, &mut |_| {})
+            .err()
+            .unwrap();
+        assert!(err.contains("newline"), "expected newline error: {err}");
     }
 
     #[test]
@@ -836,7 +1053,13 @@ mod tests {
         assert!(is_local_url("http://127.0.0.1:11434/v1"));
         assert!(is_local_url("http://localhost:8080/v1"));
         assert!(is_local_url("http://[::1]:1234/v1"));
+        assert!(is_local_url("https://localhost:8443/v1"));
         assert!(!is_local_url("https://api.openai.com/v1"));
+        // Look-alike remote hosts must not be mistaken for loopback.
+        assert!(!is_local_url("http://localhost.evil.example/v1"));
+        assert!(!is_local_url("http://127.0.0.1.evil.example/v1"));
+        assert!(!is_local_url("http://localhost@evil.example/v1"));
+        assert!(!is_local_url("http://[::1].evil.example/v1"));
 
         let remote_cfg = AiConfig {
             base_url: "https://api.openai.com/v1".into(),

@@ -153,10 +153,14 @@ Click the cyan **`AI`** button in the top tabs bar (right after `VIS`) or press
 ![AI Assist Settings panel](../assets/screenshots/ai-settings.png)
 
 !!! tip "API key security"
-    Keys are stored in your OS config directory as **`ai_config`** (mode `0600`
-    on Unix) — **never** inside `.loomtrak` project files. You can also leave
-    the key field empty and set `LOOMTRAK_AI_API_KEY` or `OPENAI_API_KEY` in
-    your environment.
+    Keys are stored in your OS config directory as **`ai_config`**, created
+    owner-only (`0600` on Unix) before any bytes are written — **never** inside
+    `.loomtrak` project files and **never** on a command line: the
+    `Authorization` header is handed to `curl` over stdin (`-K -`), so it does
+    not show up in `ps` or `/proc/<pid>/cmdline`. Remote endpoints must use
+    **`https://`** when a key is set (plain `http://` is only allowed for local
+    loopback servers without a key). You can also leave the key field empty
+    and set `LOOMTRAK_AI_API_KEY` or `OPENAI_API_KEY` in your environment.
 
 ---
 

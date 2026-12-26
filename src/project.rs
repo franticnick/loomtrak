@@ -922,6 +922,77 @@ pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
+/// Like [`write_file_atomic`], but for secrets such as API keys and bridge
+/// tokens: on Unix the temporary file is created with mode `0o600` before any
+/// bytes are written, so the secret is never briefly readable under a
+/// permissive umask, and the temporary file refuses to reuse an existing path
+/// (`O_EXCL`) so a pre-created symlink cannot redirect the write.
+pub fn write_file_atomic_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_string()) else {
+        // No file name to derive a sibling from: fall back to a direct private write.
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        }
+        return Ok(());
+    };
+    let n = TMP_FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let temp = path.with_file_name(format!(".{name}.{}.{n}.{nanos}.part", std::process::id()));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&temp)?;
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&temp);
+        return Err(e);
+    }
+    drop(file);
+    match fs::rename(&temp, path) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            // Some platforms refuse to rename over an existing file: move the
+            // old file aside and retry, restoring it when the retry fails too.
+            if !path.exists() {
+                let _ = fs::remove_file(&temp);
+                return Err(first);
+            }
+            let bak = temp.with_extension("bak");
+            if fs::rename(path, &bak).is_err() {
+                let _ = fs::remove_file(&temp);
+                return Err(first);
+            }
+            if let Err(e) = fs::rename(&temp, path) {
+                let _ = fs::rename(&bak, path);
+                let _ = fs::remove_file(&temp);
+                return Err(e);
+            }
+            let _ = fs::remove_file(&bak);
+            Ok(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

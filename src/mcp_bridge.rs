@@ -101,15 +101,7 @@ pub fn start_bridge() -> Result<McpBridgeHandle, String> {
             ("pid", Json::int(std::process::id() as i64)),
         ])
         .to_json_string();
-        let _ = crate::write_file_atomic(p, body.as_bytes());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Ok(mut perms) = fs::metadata(p).map(|m| m.permissions()) {
-                perms.set_mode(0o600);
-                let _ = fs::set_permissions(p, perms);
-            }
-        }
+        let _ = crate::write_file_atomic_private(p, body.as_bytes());
     }
 
     let (tx, rx) = mpsc::channel();
