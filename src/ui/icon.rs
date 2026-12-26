@@ -139,6 +139,7 @@ mod tests {
         assert_eq!(buf[4 + p16.len()], p32[0] as u64);
         // minifb's X11 example uses the same 1284-cardinal multi-size layout.
         assert_eq!(buf.len(), 1284);
+        #[cfg(target_os = "linux")]
         assert!(minifb::Icon::try_from(buf.as_slice()).is_ok());
     }
 

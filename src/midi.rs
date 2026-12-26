@@ -182,7 +182,6 @@ fn configure_launchkey_outputs() -> Vec<MidiOutputConnection> {
             (port, name)
         })
         .collect();
-    drop(probe);
     for (port, name) in ports {
         if classify_port(&name) != MidiPortKind::LaunchkeyDaw {
             continue;
@@ -220,7 +219,6 @@ pub fn start_midi_input(tx: Sender<StampedMidiEvent>) -> Result<MidiInputHandle,
             (port, name)
         })
         .collect();
-    drop(probe);
     let mut connections = Vec::new();
     let mut names = Vec::new();
     let mut launchkey_ports = Vec::new();

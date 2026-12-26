@@ -841,18 +841,18 @@ pub fn autosave_path() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         let base = std::env::var_os("APPDATA")?;
-        return Some(PathBuf::from(base).join("loomtrak").join(file));
+        Some(PathBuf::from(base).join("loomtrak").join(file))
     }
     #[cfg(target_os = "macos")]
     {
         let base = std::env::var_os("HOME")?;
-        return Some(
+        Some(
             PathBuf::from(base)
                 .join("Library")
                 .join("Application Support")
                 .join("loomtrak")
                 .join(file),
-        );
+        )
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
