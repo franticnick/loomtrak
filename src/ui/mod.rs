@@ -228,7 +228,9 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     if !headless {
         app.settings_path = settings::Settings::default_path();
         // Unsaved work from a session that did not end cleanly is offered back.
-        app.autosave_path = crate::project::autosave_path();
+        // Per-PID filenames keep simultaneous instances from clobbering or
+        // deleting each other's backups.
+        app.autosave_path = crate::project::autosave_path_for_pid(std::process::id());
         app.prompt_autosave_recovery();
         // Without a song on the command line, browsers open in the folder
         // used last time.

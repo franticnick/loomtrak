@@ -6,6 +6,27 @@ Highlights and license footer).
 
 ## Unreleased
 
+## v1.0.4 (2026-12-26)
+
+Multi-instance autosave safety and repository cleanup release.
+
+- **Per-instance autosave files:** each running LoomTrak process now writes
+  `autosave-<pid>.loomtrak` in its state directory and removes only its own
+  file on clean exit, so simultaneous instances never overwrite or delete each
+  other's unsaved work or trigger false crash-recovery prompts.
+- **Crash-recovery discovery & prompt:** startup scans the state directory for
+  legacy `autosave.loomtrak` and orphaned `autosave-<pid>.loomtrak` files,
+  ignores files owned by live PIDs, restores the newest stale backup, and names
+  the recovered song (title + original filename) in the prompt. The `.path`
+  sidecar is committed before the payload so a crash mid-save cannot pair new
+  work with an old path.
+- **Esc confirms No:** Esc/N/Backspace on confirmation dialogs now runs the
+  dialog's No action, so dismissing crash recovery discards the orphaned
+  autosave and its sidecar instead of only closing the dialog.
+- **Test-suite cleanup:** removed external-tune-dependent SID fixture tests
+  from the suite; remaining SID parser and register-automation coverage uses
+  generated in-memory fixtures. Suite: **376 tests (215 library + 161 UI)**.
+
 ## v1.0.3 (2026-12-26)
 
 Major workflow, UI polish, `F12 SONG`, `MATRIX`, `JAM` (Tiers 1–3), Master FX
@@ -364,12 +385,12 @@ lock-free rendering, workflow UX, documentation and CI overhaul.
   rests, mute the internal modulator from audio, never retrigger on mid-note
   waveform changes, and reproduce release-tail choking and zero registers;
   mid-note pitch/frequency updates stay legato. This fixes full-song and
-  per-pattern playback for *Monty on the Run* and *Commando*. XM exports bake
+  per-pattern playback for long, loop-heavy C64 tunes. XM exports bake
   multisamples and MOD exports bake an approximate C-4 sample.
 - **Docs, help and tests:** contextual F1 help, tutorial, README, User Guide
   and Reference updated for F3 layers, F4 GRID, Sound Lab/SID workflows,
-  preset filtering and SID import. Added PSID fixtures and regression tests
-  (including exact Commando/Monty import and SID register automation). Suite:
+  preset filtering and SID import. Added PSID regression tests
+  (including SID register automation and core import flows). Suite:
   **291 tests (162 library + 129 UI)**.
 
 ## v0.9.7 — 2026-12-24

@@ -1,11 +1,12 @@
 //! Autosave of unsaved work so a crash, power loss or a killed process costs
 //! at most a few seconds of editing.
 //!
-//! While a song has unsaved changes it is written to the autosave file every
-//! [`AUTOSAVE_INTERVAL`], on a background thread (module data is cheap to
-//! clone since sample PCM is shared). The file is removed when the work is
-//! saved or discarded, so a file found at the next start means the previous
-//! session did not end cleanly and its changes can be offered back.
+//! While a song has unsaved changes it is written to a per-process autosave
+//! file (`autosave-<pid>.loomtrak`) every [`AUTOSAVE_INTERVAL`] on a
+//! background thread (module data is cheap to clone since sample PCM is
+//! shared). Each process removes only its own file on clean exit/save, so
+//! running multiple instances never clobbers or falsely prompts recovery.
+//! Legacy `autosave.loomtrak` files are still discovered on startup.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -52,7 +53,9 @@ impl App {
         let original = module.path.clone();
         self.autosave_write = Some(std::thread::spawn(move || {
             let bytes = crate::project::encode_project(&module).map_err(|e| e.to_string())?;
-            crate::write_file_atomic(&path, &bytes).map_err(|e| e.to_string())?;
+            // Update/clear the sidecar path BEFORE atomically replacing the
+            // autosave payload so a crash mid-write cannot pair the new song
+            // with an older song's path.
             let sidecar = path.with_extension("path");
             match original {
                 Some(original) => {
@@ -66,7 +69,8 @@ impl App {
                     }
                 }),
             }
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+            crate::write_file_atomic(&path, &bytes).map_err(|e| e.to_string())
         }));
     }
 
@@ -122,21 +126,77 @@ impl App {
     fn autosave_remove_file(&mut self) {
         self.autosave_clear_when_done = false;
         if let Some(path) = &self.autosave_path {
-            let _ = std::fs::remove_file(path);
-            let _ = std::fs::remove_file(path.with_extension("path"));
+            remove_autosave_pair(path);
+        }
+        if let Some(rec) = self.autosave_recovery_path.take() {
+            if self.autosave_path.as_ref() != Some(&rec) {
+                remove_autosave_pair(&rec);
+            }
         }
     }
 
-    /// Wait for a running write, then remove the autosave (clean exit).
+    /// Wait for a running write, then remove this session's own autosave
+    /// (clean exit). Any orphaned recovery file is cleared only if this
+    /// session explicitly discarded/saved it.
     pub fn autosave_finish(&mut self) {
         self.autosave_join();
-        self.autosave_remove_file();
+        self.autosave_clear_when_done = false;
+        if let Some(path) = &self.autosave_path {
+            remove_autosave_pair(path);
+        }
+    }
+
+    /// Find an orphaned autosave left by a session that did not end cleanly:
+    /// checks `self.autosave_path` directly (legacy/test path) and then scans
+    /// the parent folder for `autosave.loomtrak` or dead-PID
+    /// `autosave-<pid>.loomtrak` files.
+    fn find_stale_autosave(&self) -> Option<PathBuf> {
+        let own = self.autosave_path.as_ref()?;
+        if own.is_file() {
+            return Some(own.clone());
+        }
+        let dir = own.parent()?;
+        let entries = std::fs::read_dir(dir).ok()?;
+        let mut best: Option<(SystemTime, PathBuf)> = None;
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let is_stale = if name == "autosave.loomtrak" {
+                true
+            } else if let Some(pid_str) = name
+                .strip_prefix("autosave-")
+                .and_then(|s| s.strip_suffix(".loomtrak"))
+            {
+                pid_str
+                    .parse::<u32>()
+                    .ok()
+                    .is_some_and(|pid| !is_pid_alive(pid))
+            } else {
+                false
+            };
+            if !is_stale {
+                continue;
+            }
+            let mtime = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(UNIX_EPOCH);
+            if best.as_ref().is_none_or(|(bt, _)| mtime > *bt) {
+                best = Some((mtime, p));
+            }
+        }
+        best.map(|(_, p)| p)
     }
 
     /// Offer to restore the autosave of a session that did not end cleanly.
     /// Returns whether a prompt is open. An unreadable autosave is removed.
     pub fn prompt_autosave_recovery(&mut self) -> bool {
-        let Some(path) = self.autosave_path.clone() else {
+        let Some(path) = self.find_stale_autosave() else {
             return false;
         };
         let data = match std::fs::read(&path) {
@@ -147,15 +207,34 @@ impl App {
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(format_time);
-        if crate::project::parse_project(&data).is_err() {
-            self.autosave_remove_file();
-            return false;
-        }
+        let parsed = match crate::project::parse_project(&data) {
+            Ok(m) => m,
+            Err(_) => {
+                remove_autosave_pair(&path);
+                return false;
+            }
+        };
+        let orig_name = std::fs::read_to_string(path.with_extension("path"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .and_then(|s| {
+                Path::new(&s)
+                    .file_name()
+                    .map(|f| f.to_string_lossy().to_string())
+            });
+        let song_label = match (parsed.name.trim(), orig_name.as_deref()) {
+            ("", Some(file)) => format!("\"{file}\""),
+            (name, Some(file)) => format!("\"{name}\" ({file})"),
+            (name, None) if !name.is_empty() => format!("\"{name}\" (unsaved song)"),
+            _ => "Untitled song".to_string(),
+        };
         let when = saved.unwrap_or_else(|| "unknown time".into());
+        self.autosave_recovery_path = Some(path);
         self.dialog = Some(Dialog::Confirm {
             title: "Crash recovery".into(),
             message: format!(
-                "LoomTrak did not close properly last time.\nUnsaved changes from that session were kept\n(autosave of {when}).\nYes restores them, No discards them."
+                "LoomTrak did not close properly last time.\nUnsaved changes were kept for:\n{song_label}\nAutosave of {when}.\nYes restores them, No discards them."
             ),
             action: ConfirmAction::RecoverAutosave,
         });
@@ -164,7 +243,11 @@ impl App {
 
     /// Load the autosave as the current song, marked unsaved.
     pub fn recover_autosave(&mut self) {
-        let Some(path) = self.autosave_path.clone() else {
+        let Some(path) = self
+            .autosave_recovery_path
+            .clone()
+            .or_else(|| self.autosave_path.clone())
+        else {
             return;
         };
         let recovered = std::fs::read(&path)
@@ -193,12 +276,13 @@ impl App {
                 if let Some(folder) = folder {
                     self.last_dir = folder;
                 }
-                // Kept until the next autosave replaces it: a second crash
-                // before that must not lose the recovered work.
+                // Kept until the next autosave replaces it (or user saves/discards):
+                // a second crash before that must not lose the recovered work.
                 self.set_status("Recovered your unsaved changes - save the song to keep them");
             }
             Err(e) => {
-                self.autosave_remove_file();
+                remove_autosave_pair(&path);
+                self.autosave_recovery_path = None;
                 self.dialog = Some(Dialog::Message {
                     title: "Recovery failed".into(),
                     lines: wrap_text(&format!("The autosave could not be restored: {e}"), 62),
@@ -209,8 +293,55 @@ impl App {
     }
 }
 
-/// `YYYY-MM-DD HH:MM` in local time... the zone database is not linked, so
-/// UTC is shown and labelled as such.
+fn remove_autosave_pair(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(path.with_extension("path"));
+}
+
+#[cfg(unix)]
+fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // Safety: signal 0 only checks process existence without delivering a signal.
+    let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    if rc == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(windows)]
+fn is_pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+        fn GetExitCodeProcess(handle: *mut std::ffi::c_void, code: *mut u32) -> i32;
+        fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(handle, &mut code);
+        let _ = CloseHandle(handle);
+        ok != 0 && code == STILL_ACTIVE
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn is_pid_alive(_pid: u32) -> bool {
+    false
+}
+
+/// `YYYY-MM-DD HH:MM UTC` (zone database is not linked, so UTC is labelled explicitly).
 fn format_time(time: SystemTime) -> Option<String> {
     let secs = time.duration_since(UNIX_EPOCH).ok()?.as_secs();
     let (days, day_secs) = (secs / 86_400, secs % 86_400);
@@ -248,5 +379,11 @@ mod tests {
             format_time(SystemTime::UNIX_EPOCH).as_deref(),
             Some("1970-01-01 00:00 UTC")
         );
+    }
+
+    #[test]
+    fn current_pid_reports_alive() {
+        assert!(is_pid_alive(std::process::id()));
+        assert!(!is_pid_alive(0));
     }
 }

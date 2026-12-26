@@ -232,7 +232,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test --locked      # 366 tests: 214 library unit + 152 UI integration
+cargo test --locked      # 376 tests: 215 library unit + 161 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -240,7 +240,7 @@ cargo build --release
 CI runs `cargo test --locked` on Linux, macOS and Windows on every push and
 pull request to `main` (`.github/workflows/ci.yml`).
 
-The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT/SID import (synthetic S3M/IT plus PSID player capture and export of `tests/Monty_on_the_Run.sid`;
+The suite covers XM/MOD/WAV parsers and round-trips, WAV/MP3/FLAC audio decode and drop/import-browser flows (multi-select/grouped imports, multi-file drop grouped/separately prompt), S3M/IT/SID import (synthetic S3M/IT plus PSID player capture and export;
 modules, IT2.14/2.15 decompression and corrupt-file robustness), pattern
 machinery (loops/delays/breaks/jumps), envelopes and volume/panning behavior, ping-pong
 playback, pattern editing/block operations, Pattern cell click audition with full FX/envelope processing and stopped/paused gating, and the Pattern chord-type drop-up menu, playback follow, dual-engine

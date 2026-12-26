@@ -5375,67 +5375,6 @@ fn sound_lab_edits_existing_sid_patch_and_saves_as_new() {
 }
 
 #[test]
-fn sound_lab_edits_imported_sid_patch_preserving_legato_and_automation() {
-    let data = std::fs::read("tests/Monty_on_the_Run.sid").unwrap();
-    let (module, _) = loomtrak::sidfile::import_sid(&data, None).unwrap();
-    let hidden_before = module.patterns[0].get(1, 1, module.channels);
-    assert_ne!(
-        hidden_before.sid_freq, 0,
-        "imported hidden automation fixture"
-    );
-    assert!(
-        module.instruments[0].sid.is_none(),
-        "imported SID must be a normal layer instrument"
-    );
-    let original = module.instruments[0].samples[0]
-        .generator
-        .as_deref()
-        .filter(|p| p.model == loomtrak::synth::SoundModel::Sid)
-        .map(|p| p.sid)
-        .expect("imported SID layer recipe");
-    assert!(original.legato, "imported SID patches are legato");
-    let mut app = make_app(module);
-    app.screen = Screen::Instrument;
-    app.select_instrument(1);
-
-    app.execute_action(Action::OpenSoundLab);
-    match &app.dialog {
-        Some(Dialog::SoundLab(st)) => {
-            assert_eq!(
-                st.target,
-                loomtrak::ui::sound_lab::SoundLabTarget::EditSample {
-                    instrument: 0,
-                    sample: 0
-                }
-            );
-            assert_eq!(st.params.sid, original);
-            assert!(st.params.sid.legato);
-        }
-        other => panic!("expected imported SID layer edit mode, got {other:?}"),
-    }
-    app.execute_action(Action::SoundLabStep(
-        loomtrak::synth::SoundParam::SidPulseWidth.index(),
-        1,
-    ));
-    app.handle_keys(&[Key::Enter], false, false);
-    let eng = app.lock();
-    let ins = &eng.module.instruments[0];
-    assert!(ins.sid.is_none());
-    let updated = ins.samples[0]
-        .generator
-        .as_deref()
-        .filter(|p| p.model == loomtrak::synth::SoundModel::Sid)
-        .map(|p| p.sid)
-        .expect("patch remains a SID layer");
-    assert_ne!(updated.pulse_width, original.pulse_width);
-    assert!(updated.legato, "editing keeps imported legato mode");
-    assert_eq!(ins.name, "SID V1 01");
-    let hidden_after = eng.module.patterns[0].get(1, 1, eng.module.channels);
-    assert_eq!(hidden_after.sid_freq, hidden_before.sid_freq);
-    assert_eq!(hidden_after.sid_pw, hidden_before.sid_pw);
-}
-
-#[test]
 fn instrument_layers_mix_synth_drum_fx_sid_and_audio_editors() {
     use loomtrak::synth::SoundModel;
     let mut app = make_app(Module::new(4));
@@ -9400,10 +9339,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0x5b139f80937f4600),
         ("arranger", 0x366aa2b2fab153e9),
         ("jam", 0xd3b626e31d1e4094),
-        ("help", 0x3714fc65f467789c),
+        ("help", 0xa7b30fc52576c14d),
         ("tutorial", 0x0d0136dc13fddee1),
         ("visualizer", 0x9a4df30e6200904e),
-        ("dialog_song_info", 0xe3a7e83f3140e7e1),
+        ("dialog_song_info", 0x24bbe6dbab51ac14),
         ("dialog_import_notes", 0x8ad8a28b7d776b74),
         ("context_help_pattern", 0x62c4e5ed2664f3c7),
     ];
@@ -13680,157 +13619,6 @@ fn grid_rhythm_transform_shortcuts_duplicate_and_undo() {
 }
 
 #[test]
-fn sid_file_import_from_song_title_dialog_and_module_exports() {
-    let src = PathBuf::from("tests/Monty_on_the_Run.sid");
-    assert!(src.is_file(), "test SID fixture missing");
-    let dir = temp_dir("sid_import_ui");
-    let sid_path = dir.join("monty.sid");
-    std::fs::copy(&src, &sid_path).unwrap();
-
-    // Loading a .sid file converts the PSID player output into a tracker song.
-    let mut app = make_app(Module::new(4));
-    app.load_module_from(&sid_path);
-    {
-        let eng = app.lock();
-        let m = &eng.module;
-        assert_eq!(m.name, "Monty on the Run");
-        assert_eq!(m.tracker, "Rob Hubbard");
-        assert_eq!(m.channels, 3);
-        assert_eq!(m.speed, 1);
-        assert_eq!(m.bpm, 125);
-        assert!(m.patterns.len() > 10);
-        assert_eq!(m.orders.len(), m.patterns.len());
-        let is_sid_layer = |ins: &Instrument| {
-            ins.sid.is_none()
-                && ins.samples.iter().any(|s| {
-                    s.generator
-                        .as_deref()
-                        .is_some_and(|p| p.model == loomtrak::synth::SoundModel::Sid)
-                })
-        };
-        let used = m.instruments.iter().filter(|i| is_sid_layer(i)).count();
-        assert!(used >= 2, "imported SID layer instruments: {used}");
-        assert!(
-            m.instruments.iter().filter(|i| i.sid.is_some()).count() == 0,
-            "SID import must not create legacy instrument-level patches"
-        );
-        assert!(m
-            .patterns
-            .iter()
-            .any(|p| p.cells.iter().any(|c| c.note > 0 && c.note < NOTE_OFF)));
-        assert!(m
-            .patterns
-            .iter()
-            .any(|p| p.cells.iter().any(|c| c.effect == FX_SID_PW)));
-        assert!(!eng.playing);
-    }
-    assert!(!app.import_notes.is_empty());
-    assert!(app.status_message().unwrap_or("").contains("converted"));
-
-    // The imported module plays through the live SID voices.
-    {
-        let mut eng = app.lock();
-        eng.play_song(0, 0);
-        let mut buf = vec![0.0f32; 2 * 4096];
-        eng.render(&mut buf);
-        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
-        assert!(peak > 0.01, "imported SID should produce audio: {peak}");
-        eng.stop();
-    }
-
-    // The song/title dialog lists the .sid file and offers IMPORT SID [D].
-    assert!(click_spot(&mut app, Action::SongList));
-    match &app.dialog {
-        Some(Dialog::SongList(st)) => {
-            let idx = st
-                .entries
-                .iter()
-                .position(|p| p.file_name().and_then(|n| n.to_str()) == Some("monty.sid"))
-                .expect("monty.sid in song list");
-            assert_eq!(st.current, Some(idx));
-        }
-        other => panic!("expected song list, got {other:?}"),
-    }
-    let (_, spots) = {
-        let eng = app.lock();
-        render::render(&app, &eng)
-    };
-    assert!(spots.iter().any(|h| h.action == Action::SongListImportSid));
-    assert!(click_spot(&mut app, Action::SongListImportSid));
-    let file_idx = match &app.dialog {
-        Some(Dialog::File(st)) => {
-            assert_eq!(st.mode, FileMode::ImportSid);
-            st.entries
-                .iter()
-                .position(|e| e.name == "monty.sid")
-                .expect("monty.sid in SID import browser")
-        }
-        other => panic!("expected SID file dialog, got {other:?}"),
-    };
-    app.file_click_entry_modified(file_idx, false, false);
-    assert!(app.dialog.is_none());
-    assert_eq!(app.lock().module.name, "Monty on the Run");
-    assert!(app.status_message().unwrap_or("").contains("converted"));
-
-    // D also opens the SID-only file browser from the song dialog.
-    app.execute_action(Action::SongList);
-    app.handle_keys(&[Key::D], false, false);
-    assert!(matches!(
-        &app.dialog,
-        Some(Dialog::File(st)) if st.mode == FileMode::ImportSid
-    ));
-    app.handle_keys(&[Key::Escape], false, false);
-
-    // Generic Open also accepts .sid files via content sniffing.
-    assert!(App::file_matches_mode(FileMode::OpenModule, "tune.sid"));
-    assert!(App::file_matches_mode(FileMode::ImportSid, "tune.sid"));
-    assert!(!App::file_matches_mode(FileMode::ImportSid, "tune.xm"));
-
-    // .loomtrak keeps imported SID voices as layer recipes (SNDG) with live
-    // playback, and XM export bakes the multisamples on demand.
-    let module = app.lock().module.clone();
-    let is_sid_layer = |ins: &Instrument| {
-        ins.sid.is_none()
-            && ins.samples.iter().any(|s| {
-                s.generator
-                    .as_deref()
-                    .is_some_and(|p| p.model == loomtrak::synth::SoundModel::Sid)
-            })
-    };
-    let proj_path = dir.join("monty.loomtrak");
-    loomtrak::project::write_project(&proj_path, &module).unwrap();
-    let proj = loomtrak::load_module(&proj_path).unwrap();
-    assert_eq!(proj.channels, 3);
-    assert!(proj.instruments.iter().any(&is_sid_layer));
-    assert!(proj.instruments.iter().all(|i| i.sid.is_none()));
-    assert!(proj.instruments[0].samples[0]
-        .generator
-        .as_deref()
-        .is_some_and(|p| p.model == loomtrak::synth::SoundModel::Sid && p.sid.legato));
-    assert!(proj
-        .patterns
-        .iter()
-        .any(|p| p.cells.iter().any(|c| c.note > 0 && c.note < NOTE_OFF)));
-    // Hidden per-cell exact SID frequency/pulse automation survives a
-    // .loomtrak round-trip.
-    assert_eq!(proj.patterns[0].get(0, 1, 3).sid_freq, 0x4141);
-    assert_eq!(proj.patterns[0].get(0, 1, 3).sid_pw, 0xBA0);
-    assert_eq!(proj.patterns[0].get(1, 1, 3).sid_freq, 0x4181);
-
-    let mut exp = module.clone();
-    for (i, ins) in exp.instruments.iter_mut().enumerate() {
-        if i > 0 && is_sid_layer(ins) {
-            *ins = Instrument::default();
-        }
-    }
-    let xm_path = dir.join("monty.xm");
-    loomtrak::save_module(&xm_path, &exp).unwrap();
-    let xm = loomtrak::load_module(&xm_path).unwrap();
-    assert_eq!(xm.instruments[0].samples.len(), 16);
-    assert!(xm.instruments[0].samples.iter().all(|s| !s.data.is_empty()));
-}
-
-#[test]
 fn undo_history_shares_sample_pcm_and_counts_only_its_own_buffers() {
     // 35 MiB of PCM: two distinct buffers owned by the history exceed the
     // 64 MiB budget, a single one does not.
@@ -14289,6 +14077,61 @@ fn autosave_keeps_unsaved_work_and_offers_it_after_a_crash() {
     assert!(!last.prompt_autosave_recovery());
     assert!(last.dialog.is_none());
     assert!(!autosave.exists());
+}
+
+#[test]
+fn autosave_esc_discards_shows_song_info_and_isolates_live_pid() {
+    let dir = temp_dir("autosave_multi");
+    let song = dir.join("my_track.loomtrak");
+    let mut m = Module::new(4);
+    m.name = "Night Drive".into();
+    m.path = Some(song.clone());
+    loomtrak::project::write_project(&song, &m).unwrap();
+    let bytes = loomtrak::project::encode_project(&m).unwrap();
+
+    // A live PID autosave (simulated via current PID) is NOT treated as crashed
+    // and is NOT deleted when another instance finishes cleanly.
+    let live_pid = std::process::id();
+    let live_file = dir.join(format!("autosave-{live_pid}.loomtrak"));
+    std::fs::write(&live_file, &bytes).unwrap();
+    let own_file = dir.join("autosave-999999998.loomtrak");
+    let mut second = make_app(Module::new(4));
+    second.autosave_path = Some(own_file.clone());
+    assert!(!second.prompt_autosave_recovery());
+    second.autosave_finish();
+    assert!(live_file.is_file(), "must not delete another live instance");
+
+    // A dead-PID autosave IS discovered, shows song name + filename, and
+    // pressing Esc discards it just like clicking No.
+    std::fs::remove_file(&live_file).unwrap();
+    let dead_file = dir.join("autosave-999999999.loomtrak");
+    std::fs::write(&dead_file, &bytes).unwrap();
+    std::fs::write(
+        dead_file.with_extension("path"),
+        song.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+
+    let mut third = make_app(Module::new(4));
+    third.autosave_path = Some(own_file);
+    assert!(third.prompt_autosave_recovery());
+    match third.dialog.as_ref() {
+        Some(Dialog::Confirm { message, .. }) => {
+            assert!(
+                message.contains("Night Drive"),
+                "missing song name: {message}"
+            );
+            assert!(
+                message.contains("my_track.loomtrak"),
+                "missing filename: {message}"
+            );
+        }
+        other => panic!("expected Confirm dialog, got {other:?}"),
+    }
+    third.handle_keys(&[Key::Escape], false, false);
+    assert!(third.dialog.is_none());
+    assert!(!dead_file.exists(), "Esc should discard orphaned autosave");
+    assert!(!dead_file.with_extension("path").exists());
 }
 
 #[test]

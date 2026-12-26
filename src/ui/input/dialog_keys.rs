@@ -62,11 +62,7 @@ impl App {
             }
             Dialog::Confirm { .. } => match key {
                 Key::Enter | Key::Y => self.confirm_yes(),
-                Key::Escape | Key::N | Key::Backspace => {
-                    self.dialog = None;
-                    self.pending_quit_after_save = false;
-                    self.set_status("Cancelled");
-                }
+                Key::Escape | Key::N | Key::Backspace => self.execute_action(Action::ConfirmNo),
                 _ => {}
             },
             Dialog::CloseConfirm { .. } => match key {

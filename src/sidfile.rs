@@ -1360,7 +1360,7 @@ pub fn capture_psid(data: &[u8], tune: Option<usize>) -> Result<SidCapture> {
     };
     player.call(init_addr, 2_000_000)?;
     // A few players only set up on the first play call; capture from frame 0.
-    // The generous ceiling covers long C64 tunes (Monty on the Run is 5:51);
+    // The generous ceiling covers long C64 tunes (up to ~14 minutes);
     // most tracks stop much earlier when a loop is detected.
     let hz_usize = hz as usize;
     let max_frames = hz_usize * 840;
@@ -1849,196 +1849,24 @@ fn freq_to_note(freq: u16, clock_hz: u32) -> Option<u8> {
 mod tests {
     use super::*;
 
-    fn monty() -> Vec<u8> {
-        std::fs::read("tests/Monty_on_the_Run.sid").unwrap()
+    /// Minimal valid PSID v2 header + two-byte payload for parser tests that
+    /// must run without external tune files.
+    fn psid_stub() -> Vec<u8> {
+        let mut data = vec![0u8; PSID_HEADER_LEN + 2];
+        data[0..4].copy_from_slice(b"PSID");
+        data[4..6].copy_from_slice(&2u16.to_be_bytes());
+        data[6..8].copy_from_slice(&(PSID_HEADER_LEN as u16).to_be_bytes());
+        data[8..10].copy_from_slice(&0x8000u16.to_be_bytes());
+        data[10..12].copy_from_slice(&0x8000u16.to_be_bytes());
+        data[12..14].copy_from_slice(&0x8012u16.to_be_bytes());
+        data[14..16].copy_from_slice(&1u16.to_be_bytes());
+        data[16..18].copy_from_slice(&1u16.to_be_bytes());
+        data[22..26].copy_from_slice(b"Test");
+        data
     }
 
     fn instrument_sid_patch(ins: &Instrument) -> Option<SidPatch> {
         ins.samples.iter().find_map(crate::sid::sample_sid_patch)
-    }
-
-    #[test]
-    fn psid_header_capture_and_import_monty() {
-        let data = monty();
-        let (header, payload) = parse_psid(&data).unwrap();
-        assert_eq!(header.name, "Monty on the Run");
-        assert_eq!(header.author, "Rob Hubbard");
-        assert_eq!(header.songs, 19);
-        assert_eq!(header.load_addr, 0x8000);
-        assert_eq!(header.play_addr, 0x8012);
-        assert!(header.pal);
-        assert!(!payload.is_empty());
-
-        let cap = capture_psid(&data, None).unwrap();
-        assert_eq!(cap.hz, 50);
-        // Monty's full tune is 17,536 PAL frames (5:51) long; older heuristics
-        // stopped at repeated sections after only ~40 seconds.
-        assert_eq!(
-            cap.frames.len(),
-            17_536,
-            "full Monty tune should be captured"
-        );
-        assert!(cap.frames.len() > 100, "player should produce frames");
-        let nonzero = cap
-            .frames
-            .iter()
-            .filter(|f| f.regs.iter().any(|&v| v != 0))
-            .count();
-        assert!(nonzero > 50, "SID registers should be written: {nonzero}");
-
-        let (module, notes) = import_sid(&data, None).unwrap();
-        assert_eq!(module.name, "Monty on the Run");
-        assert_eq!(module.tracker, "Rob Hubbard");
-        assert_eq!(module.channels, 3);
-        assert_eq!(module.speed, 1);
-        assert_eq!(module.bpm, 125);
-        // 17,536 rows need 137 x 128-row patterns to stay under the 256-pattern
-        // tracker limit; the full tune must not be capped at 256 x 64 rows.
-        assert_eq!(module.patterns.len(), 137, "full tune imported");
-        assert!(module.patterns.iter().all(|p| p.rows == 128));
-        assert!(module.orders.len() == module.patterns.len());
-        let used: Vec<&Instrument> = module
-            .instruments
-            .iter()
-            .filter(|i| instrument_sid_patch(i).is_some())
-            .collect();
-        assert!(!used.is_empty(), "SID layer instruments created");
-        assert!(
-            used.iter().all(|i| i.sid.is_none()
-                && i.samples.len() == 1
-                && i.sample_map == [0; 96]
-                && i.samples[0]
-                    .generator
-                    .as_deref()
-                    .is_some_and(|p| p.model == crate::synth::SoundModel::Sid)),
-            "imported SID voices use normal layer recipes, not legacy Instrument.sid"
-        );
-        // All generated SID patch instruments are grouped in the sidebar under
-        // the song title.
-        assert_eq!(module.instrument_groups.len(), 1);
-        assert_eq!(module.instrument_groups[0].name, "Monty on the Run");
-        assert_eq!(module.instrument_groups[0].start, 0);
-        assert_eq!(module.instrument_groups[0].count, used.len());
-        assert!(!module.instrument_groups[0].collapsed);
-        assert!(used
-            .iter()
-            .all(|i| instrument_sid_patch(i).unwrap().pwm_depth == 0));
-        assert!(used.iter().all(|i| instrument_sid_patch(i).unwrap().legato));
-        let mut note_cells = 0usize;
-        let mut legato_cells = 0usize;
-        let mut y_cells = 0usize;
-        for pat in &module.patterns {
-            for cell in &pat.cells {
-                if cell.note > 0 && cell.note < NOTE_OFF {
-                    note_cells += 1;
-                    if cell.instrument == 0 {
-                        legato_cells += 1;
-                    }
-                }
-                if cell.effect == FX_SID_PW {
-                    y_cells += 1;
-                }
-                if cell.effect != 0 && cell.effect != FX_SID_PW && cell.effect != FX_SID_CUTOFF {
-                    panic!("unexpected imported effect {}", cell.effect);
-                }
-            }
-        }
-        assert!(note_cells > 1000, "converted notes: {note_cells}");
-        assert!(legato_cells > 500, "legato pitch changes: {legato_cells}");
-        assert!(y_cells > 100, "PWM automation imported: {y_cells}");
-        // Hidden exact SID register automation is preserved for fractional
-        // arpeggio pitches and PWM (row 0 voice 2 = 0x4141 / 0xBA0).
-        let c = module.patterns[0].get(0, 1, module.channels);
-        assert_eq!(c.sid_freq, 0x4141);
-        assert_eq!(c.sid_pw, 0xBA0);
-        // A visually empty row still carries the exact frequency update.
-        let c1 = module.patterns[0].get(1, 1, module.channels);
-        assert_eq!(c1.note, 0);
-        assert_eq!(c1.sid_freq, 0x4181);
-        assert_eq!(c1.sid_pw, 0xBA0);
-        assert!(notes.iter().any(|n| n.contains("subtunes")));
-        assert!(notes.iter().any(|n| n.contains("approximate")));
-    }
-
-    #[test]
-    fn imported_sid_cell_click_preview_is_audible() {
-        let (module, _) = import_sid(&monty(), None).unwrap();
-        let channels = module.channels;
-        let mut target = None;
-        'find: for (pi, pat) in module.patterns.iter().enumerate() {
-            for row in 0..pat.rows.min(16) {
-                for ch in 0..channels {
-                    let cell = pat.get(row, ch, channels);
-                    if cell.note > 0 && cell.note < NOTE_OFF {
-                        target = Some((pi, row, ch));
-                        break 'find;
-                    }
-                }
-            }
-        }
-        let (pat, row, ch) = target.expect("imported SID has notes");
-        let mut eng = crate::engine::Engine::new(module, 44100);
-        let played = eng
-            .play_row_preview(pat, row, ch, 1)
-            .expect("imported SID cell should be previewable");
-        assert!(played.note > 0);
-        assert!(eng.row_preview_active());
-        let mut buf = vec![0.0f32; 2 * 16384];
-        eng.render(&mut buf);
-        let peak = buf.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
-        assert!(
-            peak > 0.001,
-            "imported SID cell preview should be audible: peak={peak}"
-        );
-    }
-
-    #[test]
-    fn imported_sid_renders_audio_in_engine() {
-        let (module, _) = import_sid(&monty(), None).unwrap();
-        let audio = crate::engine::render_module(&module, 44100, 1.0);
-        assert!(audio.len() > 2 * 40000);
-        let mut peak = 0.0f32;
-        let mut sum = 0.0f64;
-        let frames = audio.len() / 2;
-        for f in 0..frames {
-            let s = (audio[f * 2] + audio[f * 2 + 1]) * 0.5;
-            peak = peak.max(s.abs());
-            sum += (s as f64) * (s as f64);
-        }
-        let rms = (sum / frames as f64).sqrt();
-        assert!(rms > 0.01, "imported SID must be audible: rms={rms}");
-        assert!(peak > 0.1, "imported SID peak too low: {peak}");
-        // The tail must stay audible (not decay to clicks after the first row).
-        let start = frames * 3 / 4;
-        let mut tail = 0.0f64;
-        for f in start..frames {
-            let s = (audio[f * 2] + audio[f * 2 + 1]) * 0.5;
-            tail += (s as f64) * (s as f64);
-        }
-        let tail_rms = (tail / (frames - start) as f64).sqrt();
-        assert!(tail_rms > 0.03, "imported SID tail too quiet: {tail_rms}");
-    }
-
-    #[test]
-    fn sid_import_maps_triangle_and_noise_subtune() {
-        // Subtune 3 of Monty mixes pulse, triangle and noise timbres.
-        assert_eq!(sid_waveform_index(1), 0); // TRI
-        assert_eq!(sid_waveform_index(2), 1); // SAW
-        assert_eq!(sid_waveform_index(4), 3); // PULSE
-        assert_eq!(sid_waveform_index(8), 7); // NOISE
-        let (module, _) = import_sid(&monty(), Some(2)).unwrap();
-        assert_eq!(module.speed, 1);
-        let waves: Vec<u8> = module
-            .instruments
-            .iter()
-            .filter_map(|i| instrument_sid_patch(i).map(|p| p.waveform))
-            .collect();
-        assert!(waves.contains(&0), "triangle instrument missing: {waves:?}");
-        assert!(waves.contains(&7), "noise instrument missing: {waves:?}");
-        assert!(module
-            .patterns
-            .iter()
-            .any(|p| p.cells.iter().any(|c| c.note > 0 && c.note < NOTE_OFF)));
     }
 
     #[test]
@@ -2292,34 +2120,16 @@ mod tests {
     }
 
     #[test]
-    fn commando_import_preserves_control_and_sync_automation() {
-        let data = std::fs::read("tests/Commando.sid").unwrap();
-        let (module, _) = import_sid(&data, None).unwrap();
-        assert_eq!(module.name, "Commando");
-        // Channel 2 starts with a gated sync voice at frequency zero before
-        // its first note; zero registers/control must remain explicit.
-        let r0 = module.patterns[0].get(0, 1, 3);
-        assert_eq!(r0.sid_freq, 0);
-        assert_eq!(r0.sid_ctrl, Some(0x42)); // PULSE + SYNC, gate excluded
-        assert_eq!(r0.sid_mod_freq, 44888);
-        let note = module.patterns[0].get(6, 1, 3);
-        assert!(note.note > 0 && note.instrument > 0);
-        // Release row switches to noise and must not retrigger.
-        let rel = module.patterns[0].get(7, 1, 3);
-        assert_eq!(rel.note, NOTE_OFF);
-        assert_eq!(rel.sid_ctrl, Some(0x80));
-    }
-
-    #[test]
     fn sid_parser_reports_errors() {
-        let mut rsid = monty();
+        assert!(parse_psid(&psid_stub()).is_ok());
+        let mut rsid = psid_stub();
         rsid[0..4].copy_from_slice(b"RSID");
         match parse_psid(&rsid) {
             Err(crate::error::Ft2Error::Unsupported(msg)) => assert!(msg.contains("RSID")),
             other => panic!("expected unsupported RSID, got {other:?}"),
         }
         assert!(parse_psid(b"PSID").is_err());
-        let mut bad = monty();
+        let mut bad = psid_stub();
         bad[6..8].copy_from_slice(&0xffffu16.to_be_bytes());
         assert!(parse_psid(&bad).is_err());
     }

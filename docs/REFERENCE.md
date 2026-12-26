@@ -1538,8 +1538,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
   SID frame rate (`BPM 125` for 50 Hz PAL, `BPM 150` for 60 Hz NTSC). Each
   captured frame becomes one pattern row. Patterns are 64 rows high by default;
   long tunes automatically use taller patterns (128, 256, … up to 1024 rows)
-  so they fit within the 256-pattern limit without truncation (for example,
-  *Monty on the Run* imports all 17,536 frames as 137 × 128-row patterns).
+  so they fit within the 256-pattern limit without truncation.
   The generated SID patch instruments are placed in slots 01+ and grouped into
   one sidebar instrument group named after the SID title (up to 20 chars).
 - **Instruments** are created on demand for each distinct waveform/ADSR/filter
@@ -1617,11 +1616,11 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 381 tests: 219 library unit + 162 UI integration
+cargo test                 # 376 tests: 215 library unit + 161 UI integration
 cargo build --release
 ```
 
-The suite covers the XM/MOD/WAV parsers, WAV/MP3/FLAC audio import decoding (generated MP3 and FLAC fixtures, ID3-tagged FLAC, corrupt audio rejection), multi-select/grouped import-browser flows and drop prompt, S3M/IT import (synthetic S3M and IT files), SID import (PSID header/capture, 6502 player emulation on `tests/Monty_on_the_Run.sid`, waveform/filter mapping, engine rendering, `.loomtrak` round-trip and XM multisample export),
+The suite covers the XM/MOD/WAV parsers, WAV/MP3/FLAC audio import decoding (generated MP3 and FLAC fixtures, ID3-tagged FLAC, corrupt audio rejection), multi-select/grouped import-browser flows and drop prompt, S3M/IT import (synthetic S3M and IT files), SID import (PSID header/capture, 6502 player emulation, waveform/filter mapping, engine rendering, `.loomtrak` round-trip and XM multisample export),
 IT files built in memory: headers, orders with `+++`/`---` markers, 8/16-bit
 signed/unsigned/stereo/looped samples, packed patterns with IT mask/last-value
 reuse, effect and volume-column conversion, channel panning, instrument

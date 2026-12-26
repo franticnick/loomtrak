@@ -832,16 +832,13 @@ pub fn write_project(path: &Path, module: &Module) -> Result<()> {
     Ok(write_file_atomic(path, &bytes)?)
 }
 
-/// Autosave that keeps unsaved work when a session ends without a clean
-/// exit (crash, power loss, killed process). It lives in the user's state
-/// directory; `None` when there is no such directory. The song file the work
-/// belongs to is kept next to it in `autosave.path`.
-pub fn autosave_path() -> Option<PathBuf> {
-    let file = "autosave.loomtrak";
+/// Directory where per-session autosave files live; `None` when no OS state
+/// directory is available.
+pub fn autosave_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
         let base = std::env::var_os("APPDATA")?;
-        Some(PathBuf::from(base).join("loomtrak").join(file))
+        Some(PathBuf::from(base).join("loomtrak"))
     }
     #[cfg(target_os = "macos")]
     {
@@ -850,8 +847,7 @@ pub fn autosave_path() -> Option<PathBuf> {
             PathBuf::from(base)
                 .join("Library")
                 .join("Application Support")
-                .join("loomtrak")
-                .join(file),
+                .join("loomtrak"),
         )
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -862,8 +858,19 @@ pub fn autosave_path() -> Option<PathBuf> {
             .or_else(|| {
                 std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("state"))
             })?;
-        Some(base.join("loomtrak").join(file))
+        Some(base.join("loomtrak"))
     }
+}
+
+/// Legacy single-file autosave path (`autosave.loomtrak`).
+pub fn autosave_path() -> Option<PathBuf> {
+    Some(autosave_dir()?.join("autosave.loomtrak"))
+}
+
+/// Per-process autosave path so multiple running instances never clobber or
+/// delete each other's unsaved work.
+pub fn autosave_path_for_pid(pid: u32) -> Option<PathBuf> {
+    Some(autosave_dir()?.join(format!("autosave-{pid}.loomtrak")))
 }
 
 /// Replace `path` with `bytes` without ever leaving a truncated or partial

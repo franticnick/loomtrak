@@ -1789,6 +1789,9 @@ pub struct App {
     /// Autosave of unsaved work for crash recovery (`None` in screenshots
     /// and tests until one is set).
     pub autosave_path: Option<PathBuf>,
+    /// Orphaned autosave file discovered at startup (may be a legacy
+    /// `autosave.loomtrak` or a crashed `autosave-<pid>.loomtrak`).
+    pub autosave_recovery_path: Option<PathBuf>,
     /// Edit serial of the module as last successfully autosaved; module edits bump it.
     autosave_serial: u64,
     /// Edit serial of the in-flight background autosave, committed only on `Ok(())`.
@@ -2029,6 +2032,7 @@ impl App {
             pending_load: None,
             pending_audio_import: None,
             autosave_path: None,
+            autosave_recovery_path: None,
             autosave_serial: 0,
             autosave_pending_serial: None,
             autosave_due: Instant::now(),

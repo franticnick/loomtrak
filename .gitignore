@@ -13,6 +13,9 @@
 /demo.mod
 /starter-kit/
 
+# Optional local SID test fixtures
+tests/*.sid
+
 # Editor and OS files
 .DS_Store
 Thumbs.db
