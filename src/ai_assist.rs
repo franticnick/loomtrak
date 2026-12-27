@@ -1206,7 +1206,11 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let target = dir.join("denied.xm");
-        let args = Json::parse(&format!(r#"{{"path":"{}"}}"#, target.display())).unwrap();
+        // Build the JSON value directly so Windows backslashes are valid JSON.
+        let args = Json::obj(vec![(
+            "path",
+            Json::str(target.to_string_lossy().to_string()),
+        )]);
         let mut session = AgentSession::new(crate::model::Module::new(4));
 
         let mut seen = Vec::new();
