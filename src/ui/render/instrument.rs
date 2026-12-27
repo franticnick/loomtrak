@@ -574,7 +574,16 @@ pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mu
     );
     spot(spots, 364, 348, 44, 14, Action::SampleBitsCycle);
     if let Some(s) = smp {
-        f.text(418, 352, &format!("FRAMES {}", s.data.len()), LGRAY);
+        f.text(
+            418,
+            352,
+            &format!(
+                "FRAMES {}{}",
+                s.frames(),
+                if s.is_stereo() { " ST" } else { "" }
+            ),
+            LGRAY,
+        );
     }
     // Instrument/sample workflow actions.
     let wy = 365;
@@ -601,7 +610,7 @@ pub(super) fn draw_preview_waveform(
     if w <= 0 || h <= 0 || smp.data.is_empty() {
         return;
     }
-    let len = smp.data.len();
+    let len = smp.frames();
     f.fill(x, y, w, h, 0x000810);
     // Loop region background.
     if smp.has_valid_loop() {
@@ -640,7 +649,14 @@ pub(super) fn draw_preview_waveform(
         }
         let mut mn = f32::INFINITY;
         let mut mx = f32::NEG_INFINITY;
-        for &v in &smp.data[start..end.min(len)] {
+        let ch = smp.channels();
+        let raw = smp.data.raw();
+        for i in start..end.min(len) {
+            let v = if ch == 2 {
+                (raw[i * 2] + raw[i * 2 + 1]) * 0.5
+            } else {
+                raw[i]
+            };
             if v < mn {
                 mn = v;
             }
@@ -734,14 +750,23 @@ pub(super) fn draw_instrument_bottom(
         ),
         YELLOW,
     );
-    let wx = x + 6;
-    let ww = w - 12;
+    let wx = PREVIEW_WAVE_X;
+    let ww = PREVIEW_WAVE_W;
     match smp {
         Some(s) if !s.data.is_empty() => {
-            let len = s.data.len();
+            let len = s.frames();
             let sel = app.wave_sel.filter(|(a, b)| *b <= len && b > a);
             let play_pos = eng.preview_sample_pos(ins_num, app.selected_sample);
             let playing = play_pos.is_some();
+            let cursor_frame = app.preview_cursor_frame(ins_num, app.selected_sample, len);
+            let frame_no = if playing {
+                play_pos.unwrap_or(0.0).round() as usize
+            } else {
+                cursor_frame.unwrap_or(0)
+            };
+            // Show a persistent needle while paused too (at the cursor, or at
+            // frame 0 before any scrub/play).
+            let shown_pos = play_pos.unwrap_or(frame_no as f64);
             let loop_txt = if s.has_valid_loop() {
                 format!(
                     "LOOP {} {}+{}",
@@ -752,21 +777,19 @@ pub(super) fn draw_instrument_bottom(
             } else {
                 "ONE-SHOT".to_string()
             };
-            let info = if let Some(pos) = play_pos {
-                let pct = ((pos / len as f64) * 100.0).round() as i32;
-                format!(
-                    "PLAY  FRAME {:05}/{} ({:3}%)  {}",
-                    pos.round() as usize,
-                    len,
-                    pct,
-                    loop_txt
-                )
-            } else {
-                let secs = len as f64 / 8363.0;
-                format!("READY  LEN {} fr  {:.2}s  {}", len, secs, loop_txt)
-            };
+            let pct = ((frame_no as f64 / len as f64) * 100.0).round() as i32;
+            let info = format!(
+                "{}  FRAME {:05}/{} ({:3}%)  {}",
+                if playing { "PLAY" } else { "READY" },
+                frame_no.min(len.saturating_sub(1)),
+                len,
+                pct,
+                loop_txt
+            );
             let bw = 100;
-            let bx = wx + ww - bw;
+            let edit_w = 104;
+            let edit_x = wx + ww - edit_w;
+            let bx = edit_x - 6 - bw;
             let by = y + 12;
             f.text_lim(
                 wx,
@@ -781,7 +804,7 @@ pub(super) fn draw_instrument_bottom(
                 bw,
                 13,
                 if playing {
-                    "STOP [Space]"
+                    "PAUSE [Space]"
                 } else {
                     "PLAY [Space]"
                 },
@@ -790,18 +813,56 @@ pub(super) fn draw_instrument_bottom(
                 playing,
             );
             spot(spots, bx, by, bw, 13, Action::ToggleSamplePreview);
+            f.button(
+                edit_x,
+                by,
+                edit_w,
+                13,
+                "EDIT [Enter]",
+                WHITE,
+                0x000066,
+                false,
+            );
+            spot(
+                spots,
+                edit_x,
+                by,
+                edit_w,
+                13,
+                Action::OpenSelectedLayerEditor,
+            );
 
-            let wy = y + 28;
-            let wh = h - 34;
+            let wy = PREVIEW_WAVE_Y;
+            let wh = PREVIEW_WAVE_H;
             f.fill(wx, wy, ww, wh, 0x000810);
-            draw_preview_waveform(f, wx + 1, wy + 1, ww - 2, wh - 2, s, sel, play_pos);
+            draw_preview_waveform(f, wx + 1, wy + 1, ww - 2, wh - 2, s, sel, Some(shown_pos));
             f.rect(wx, wy, ww, wh, PANEL_LINE_DIM);
-            // Clicking the waveform itself toggles preview too.
-            spot(spots, wx, wy, ww, wh, Action::ToggleSamplePreview);
+            // LMB click/drag moves the playhead; Space plays/pauses.
+            spot(spots, wx, wy, ww, wh, Action::PreviewScrub);
         }
         Some(_) => {
-            let wy = y + 14;
-            let wh = h - 20;
+            let edit_w = 104;
+            let edit_x = wx + ww - edit_w;
+            f.button(
+                edit_x,
+                y + 12,
+                edit_w,
+                13,
+                "EDIT [Enter]",
+                WHITE,
+                0x000066,
+                false,
+            );
+            spot(
+                spots,
+                edit_x,
+                y + 12,
+                edit_w,
+                13,
+                Action::OpenSelectedLayerEditor,
+            );
+            let wy = PREVIEW_WAVE_Y;
+            let wh = PREVIEW_WAVE_H;
             f.fill(wx, wy, ww, wh, 0x000810);
             f.rect(wx, wy, ww, wh, PANEL_LINE_DIM);
             f.text_center(wx + ww / 2, wy + wh / 2 - 4, "EMPTY SAMPLE", DGRAY);

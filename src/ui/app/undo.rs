@@ -124,8 +124,12 @@ impl App {
         // the restored content as unsaved. Swap in place to avoid cloning the
         // entire module while `snap` is still live.
         let path = eng.module.path.clone();
+        // Mixer/limiter state lives on the song (MIXS) but is not part of the
+        // undo history: keep the current live mix when restoring a musical edit.
+        let current_mixer = eng.mixer_state();
         let mut restored = *snap.module;
         restored.path = path;
+        restored.mixer = current_mixer;
         restored.modified = true;
         let current = std::mem::replace(&mut eng.module, restored.into());
         let transport_ok = !eng.transport_playing()

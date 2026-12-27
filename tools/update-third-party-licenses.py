@@ -35,6 +35,7 @@ DIRECT_NOTES = {
     "midir": "Cross-platform MIDI keyboard input (ALSA sequencer on Linux, CoreMIDI on macOS, WinMM on Windows)",
     "minifb": "Windowed framebuffer presentation, resize/input handling and X11 window icon",
     "raw-window-handle": "Native window-handle access for external drag-and-drop on Linux and macOS",
+    "sidera": "Clean-room, cycle-accurate MOS 6581/8580 SID emulator for ChipTune/SID voices",
     "sori-mp3-dec": "Pure-Rust MP3 (MPEG Layer III) decoding for audio sample import",
     "winapi": "Windows DragAcceptFiles/WM_DROPFILES and window-procedure hook for external file drops",
     "x11-dl": "X11 XDND drag-and-drop overlay window on Linux/X11",
@@ -148,6 +149,8 @@ def license_label(text: str, filenames: list[str]) -> str:
         return "Unlicense or MIT dual-license notice"
     if "the rust project is dual-licensed under apache 2.0 and mit" in norm:
         return "Rust copyright and license notices"
+    if "the licensing of these crates is a bit complicated" in norm:
+        return "objc2 license notice"
     if "apache license" in norm and "version 2.0" in norm:
         if "terms and conditions for use" in norm:
             return "Apache License 2.0"
@@ -212,6 +215,37 @@ def generate() -> None:
     )
     if len(external) == 0:
         raise SystemExit("no external packages found in cargo metadata")
+
+    # License policy guard: every locked crate must declare a permissive option.
+    # A crate may mention a copyleft alternative only when MIT/Apache-2.0 is
+    # also offered (e.g. r-efi is used under MIT OR Apache-2.0).
+    copyleft_tokens = ("gpl", "agpl", "mpl", "sspl", "cddl", "epl")
+    permissive_tokens = (
+        "mit",
+        "apache-2.0",
+        "bsd-",
+        "isc",
+        "unlicense",
+        "zlib",
+        "unicode-3.0",
+    )
+    for p in external:
+        expr = p.get("license")
+        if not expr:
+            raise SystemExit(
+                f"dependency {p['name']} {p['version']} has no declared license"
+            )
+        low = expr.lower()
+        if not any(tok in low for tok in permissive_tokens):
+            raise SystemExit(
+                f"dependency {p['name']} {p['version']} is not permissive: {expr}"
+            )
+        if any(tok in low for tok in copyleft_tokens) and not (
+            "mit" in low or "apache-2.0" in low
+        ):
+            raise SystemExit(
+                f"dependency {p['name']} {p['version']} is copyleft-only: {expr}"
+            )
 
     # Direct dependencies and their resolved versions.
     direct_names = sorted(
@@ -469,14 +503,13 @@ Linux, macOS or Windows builds, for example:
 
 The following {len(missing_files)} crates declare their license(s) in
 `Cargo.toml`, but neither their published crate package nor their upstream
-repository at the packaged revision contains a standalone license text file
-(`cesu8` ships only a `COPYRIGHT-RUST.txt` notice, which is reproduced in
-[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md)). Their declared license
-expression still applies; the corresponding standard license texts are
-reproduced in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md), and
-authorship/contact metadata from the package is listed here. `oboe`,
-`oboe-sys` and `r-efi` are not compiled in the Linux build; LoomTrak relies on
-the permissive MIT/Apache-2.0 options, never the LGPL alternative for `r-efi`.
+repository at the packaged revision contains a standalone license text file.
+Their declared license expressions still apply; the corresponding standard
+license texts are reproduced in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md),
+and authorship/contact metadata from the package is listed here. These
+target-only crates are not compiled in the Linux build. Where a crate offers
+a choice of licenses, LoomTrak relies on the permissive MIT/Apache-2.0
+options, never a copyleft alternative such as LGPL-2.1-or-later for `r-efi`.
 
 {chr(10).join(missing_lines)}
 
@@ -529,9 +562,13 @@ not linked into LoomTrak and are not redistributed in this repository:
   [`THIRD_PARTY.md`](THIRD_PARTY.md) and
   [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) alongside the binary or
   in the distribution's notices directory.
-- The built-in demo song (*Neon Circuit*) and all built-in samples are
-  procedurally synthesized by `src/demo.rs` and are original to this project.
-- `assets/demo.xm` is generated from that procedural demo by LoomTrak itself.
+- Built-in demo songs (`demos/*.loomtrak`), the built-in *Neon Circuit*
+  samples (`src/demo.rs`), the Starter Kit (`src/starter.rs`) and Sound Lab
+  presets are procedurally synthesized or original to this project.
+- `assets/demo.xm` is generated from the procedural demo by LoomTrak itself.
+- `tests/fixtures/tone_mono.mp3` and `tone_stereo.flac` are tiny synthetic sine
+  tone fixtures generated for decoder tests; no third-party recordings are
+  included.
 - No GPL/LGPL/AGPL/SSPL source code is copied into or required by this
   repository's Linux build.
 """
@@ -591,7 +628,7 @@ not linked into LoomTrak and are not redistributed in this repository:
         "sections above, and the copyright/authorship metadata below is taken "
         "from the package metadata:\n\n"
         + "\n".join(missing_lines)
-        + "\n\nEach entry above also links to its upstream repository for the "
+        + "\n\nEach entry above lists its upstream repository for the "
         "authoritative license file. If you redistribute LoomTrak binaries, "
         "consider including the upstream license files from those repositories "
         "in your notices bundle.\n"

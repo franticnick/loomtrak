@@ -11,7 +11,7 @@ description: LoomTrak is a dual-engine retro tracker for FastTracker II XM and P
 **A dual-engine retro tracker for FastTracker II XM and ProTracker MOD modules — built from scratch in Rust.**
 
 Play and edit XM and MOD songs in real time, design instruments and samples,
-arrange with a non-destructive Pattern Matrix, launch clips in Live Jam, and
+arrange with a non-destructive Song Arranger, launch clips in Live Jam, and
 export to XM, MOD and WAV. Scream Tracker 3 (S3M), Impulse Tracker (IT) and
 Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 
@@ -28,7 +28,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v1.1.0</span>
+<span class="lt-pill">v1.1.1</span>
 </div>
 
 </div>
@@ -106,7 +106,7 @@ discoverable.
     orange/cyan badges or edge bars. Steps are ordinary pattern data and export
     to XM/MOD normally.
 
-    [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-shiftf5-ctrlshiftb)
+    [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-f4-ctrlshiftb)
 
 -   :material-midi:{ .lg .middle } __MIDI & Launchkey Mini MK3__
 
@@ -123,10 +123,16 @@ discoverable.
     ---
 
     Drive LoomTrak from external agents via **`loomtrak mcp [--live | --file | --new]`**
-    (42 music-semantic tools, loopback-authenticated live bridge) or chat inside
-    the built-in retro VGA **AI Assist** panel with OpenAI-compatible APIs and
-    one-click **Ollama / llama.cpp / LM Studio** discovery. Includes the
-    startup **Welcome dialog** with 4 templates and a SHA-256-verified
+    (65 music-semantic tools, loopback-authenticated live bridge, starter
+    song templates, atomic `write_track` with chords/lengths/auto-OFF,
+    symbolic `analyze_composition` critique, drum-kit `get_grid`/
+    `generate_drums`, role-tagged presets, deterministic
+    mix/spectrum/masking/clipping/stem/arrangement analysis with audio-aware
+    feedback, groove/arrangement/batch transforms, routing/automation/macros
+    and MIDI export) or chat
+    inside the built-in retro VGA **AI Assist** panel with OpenAI-compatible
+    APIs and one-click **Ollama / llama.cpp / LM Studio** discovery. Includes
+    the startup **Welcome dialog** with 4 templates and a SHA-256-verified
     **update checker**.
 
     [:octicons-arrow-right-24: AI &amp; MCP guide](AI_AND_MCP.md)
@@ -143,12 +149,18 @@ discoverable.
     persisted in `.loomtrak`). Preview raw/live or
     from MIDI, Create/Apply, Save as New or Add Layer. The framed 96-note
     sample map supports click-cycle, drag-paint and **MAP ALL**, with
-    New/Duplicate/Move instrument buttons, Starter Kit layer picker, click-to-preview and double-click layer editors.
+    New/Duplicate/Move instrument buttons, Starter Kit layer picker, click-to-preview and double-click/EDIT [Enter] layer editors; sidebar Shift-range/Ctrl-pick multi-select and Del removes selected instruments.
     F3 instruments hold mixed audio, Synth/Drum/FX and live SID layers; New
     chooses the layer type and double-clicking a layer opens its editor (audio
     layers open the Sample child editor). Import WAV, MP3 or FLAC samples with Ctrl+I, multi-select files in
     the import browser (optionally grouping new instruments), or drop audio
-    files onto the window (decoded and embedded in `.loomtrak`). The
+    files onto the window (decoded and embedded in `.loomtrak`; stereo files
+    stay true stereo with stacked L/R waveforms and mid/side sample tools).
+    The Sample editor records mic/line-in/wave audio into a new or current
+    instrument, renders the current pattern, one channel or the full song into
+    a stereo sample, auto-trims silence and slices hits by transient into a new
+    instrument.
+    The
     28-instrument Starter Kit provides drums, basses, leads, pads and FX — all
     procedural.
     The sidebar **INSTRUMENTS** list shows all 128 slots with names and sample
@@ -156,21 +168,27 @@ discoverable.
     groups and **+**/**-** Add/Remove Instrument buttons including the five
     drum-kit choosers.
 
-    [:octicons-arrow-right-24: Instruments & samples](USER_GUIDE.md#6-instruments-f3-and-samples-f4)
+    [:octicons-arrow-right-24: Instruments & samples](USER_GUIDE.md#6-instruments-layers-and-sample-editor-f3)
 
 -   :material-tune-vertical:{ .lg .middle } __Mixer & master volume__
 
     ---
 
-    Per-channel 0–200% faders, VU meters, mute/solo, and a **MSTR** master
-    strip (default 100% = unity gain, boost to 200%). Mixer levels apply to
-    playback, previews and GUI WAV exports. The clickable **AUDIO** strip shows
+    Per-channel volume (0–200%), pan/balance (0–255) and stereo width
+    (0–200%) strip modes, VU meters, mute/solo, and a **MSTR** master strip
+    (default 100% = unity gain, boost to 200%). Stereo samples mix L/R with
+    channel pan and width; mixer and limiter settings are stored per song in
+    `.loomtrak` (`MIXS`), loaded when you switch songs, and apply to playback,
+    previews and offline renders. The clickable **AUDIO** strip shows
     DSP load, pre-limiter peak and limiter/clip counters and opens the
     **Audio Monitor & Limiter** dialog with ceiling presets and limiter bypass.
     Click the **`FX`** button on the **MSTR** bar to open the rotary-knob
     **Master FX Rack** (**Drive/Crush**, tempo-synced **Ping-Pong Delay**, and
-    **Stereo Reverb** with 6 presets, persisted in `.loomtrak` `MFX1` and
-    applied identically to live playback and WAV export).
+    **Stereo Reverb** with 6 presets and MIDI learn for all 12 knobs, persisted
+    in `.loomtrak` `MFX1`/`MIXR` and applied identically to live playback and
+    WAV export). Orders **ROUTE** adds per-channel sends to shared Delay/Reverb
+    buses, sidechain ducking, a per-channel low-pass filter, song-row
+    volume/pan/filter/PWM automation envelopes and 8 macros (`.loomtrak` `MIXR`).
 
     [:octicons-arrow-right-24: Mixer & engine](USER_GUIDE.md#9-mixer-engine-and-song-info)
 
@@ -201,11 +219,11 @@ discoverable.
 
     ---
 
-    Reuse channel columns from other patterns in the Matrix, launch clips on
+    Reuse channel columns from other patterns in the Arranger, launch clips on
     the fly with optional scale lock, and keep lanes non-destructively in
     native `.loomtrak` projects while XM/MOD exports flatten normally.
 
-    [:octicons-arrow-right-24: Orders & Arranger](USER_GUIDE.md#7-orders-song-settings-and-the-song-arranger-f12-matrix)
+    [:octicons-arrow-right-24: Orders & Arranger](USER_GUIDE.md#7-orders-song-settings-and-the-song-arranger-f12-arranger)
 
 -   :material-help-circle:{ .lg .middle } __Contextual help & tutorial__
 
@@ -265,7 +283,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | 3 | Press **`Ctrl+T`** for the 10-lesson **LoomTrak Academy** tour. |
 | 4 | Press **`F1`** (or top-bar **`? F1`**) for visual help on the current screen, or **`?`** in any dialog. |
 | 5 | Press **`F2`**, **`Ctrl+Space`** for EDIT, then **`Enter`** on a cell for **FX Assist**. |
-| 6 | Explore **`F12` Orders**, **MATRIX** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the nine colour palettes (including **High Contrast**). |
+| 6 | Explore **`F12` Orders**, **ARRANGER** (`Ctrl+Shift+M`), and **JAM** (`Ctrl+J`) — and try the top-bar **THEME** button or **`Ctrl+Shift+T`** for the nine colour palettes (including **High Contrast**). |
 | 7 | **`F10`** saves XM, **`F11`** exports WAV, **`Ctrl+Shift+S`** saves `.loomtrak`, **`Ctrl+M`** exports MOD — or click the song title for **Open/New/Save/Save As/Project/Export** actions and the folder picker. |
 
 ---
@@ -290,7 +308,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Pattern editor](assets/screenshots/pattern.png) | ![Song Arranger](assets/screenshots/arranger.png) |
 | **Pattern editor** — centered continuous playback follow with dimmed neighbouring patterns, click-to-audition note+FX when stopped/paused, beat/bar row bands, edit step, toolbar and VU meters | **Song Arranger** — per-channel pattern lane matrix |
 | ![Instrument editor](assets/screenshots/instrument.png) | ![Sample editor](assets/screenshots/sample.png) |
-| **Instrument editor** — envelopes (click-drag, right-click delete), vibrato and framed sample map | **Sample editor** — waveform, loop lane and selection |
+| **Instrument editor** — envelopes (click-drag, right-click delete), vibrato and framed sample map | **Sample editor** — waveform, loop/stereo tools, Record/Render, Trim/Slice |
 | ![FX Assist](assets/screenshots/fx-assist.png) | ![Live Jam](assets/screenshots/jam.png) |
 | **FX Assist** — effects by name with sliders and presets | **Live Jam** — clip grid with scale lock |
 | ![Sound Lab](assets/screenshots/soundlab.png) | ![Orders & song settings](assets/screenshots/orders.png) |

@@ -107,6 +107,10 @@ impl App {
         if self.preview_piano_key(key) {
             return;
         }
+        if key == Key::Enter {
+            self.open_selected_layer_editor();
+            return;
+        }
         match key {
             Key::Tab => {
                 self.env_edit = match self.env_edit {

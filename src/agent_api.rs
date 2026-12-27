@@ -1,19 +1,19 @@
 //! Shared music-semantic JSON tool layer for AI agents and MCP servers.
 //!
 //! Designed around readable musical concepts (`"C-3"`, `"F#4"`, `"OFF"`, scale
-//! names, synth preset names, Matrix slots, Master FX knobs) rather than raw XM
+//! names, synth preset names, Arranger slots, Master FX knobs) rather than raw XM
 //! bytes. Every mutating tool pushes a labeled undo snapshot so changes are
 //! always safely reversible.
 
 use std::path::PathBuf;
 
-use crate::engine::{render_module, Engine};
+use crate::engine::{Engine, MixSnapshot};
 use crate::grid;
 use crate::json::Json;
 use crate::model::{
-    effect_from_char, effect_to_char, note_to_string, CustomScale, Instrument, LaneRef, Module,
-    Pattern, JAM_ROOT_NAMES, JAM_SCALES, MAX_CHANNELS, MAX_CUSTOM_SCALES, MAX_INSTRUMENTS,
-    MAX_PATTERNS, MAX_ROWS, NOTE_OFF,
+    effect_to_char, note_to_string, CustomScale, Instrument, LaneRef, Module, Pattern,
+    JAM_ROOT_NAMES, JAM_SCALES, MAX_CHANNELS, MAX_CUSTOM_SCALES, MAX_INSTRUMENTS, MAX_PATTERNS,
+    MAX_ROWS, MAX_SAMPLES_PER_INSTRUMENT, NOTE_OFF,
 };
 use crate::project::write_project;
 use crate::synth::{generate_sound, preset_count, preset_info, preset_params};
@@ -27,13 +27,90 @@ const MAX_UNDO: usize = 32;
 pub struct AgentSession {
     pub module: Module,
     undo_stack: Vec<(String, Module)>,
+    /// Mixer snapshot used for offline analysis, renders and exports. Headless
+    /// sessions use defaults; the live GUI bridge fills it from the engine.
+    pub mix: MixSnapshot,
+    pub limiter_enabled: bool,
+    pub limiter_ceiling_db: f64,
 }
 
 impl AgentSession {
-    pub fn new(module: Module) -> Self {
+    pub fn new(mut module: Module) -> Self {
+        module.mixer = module.mixer.sanitized();
+        let mix = MixSnapshot::from_mixer_state(&module.mixer);
+        let limiter_enabled = module.mixer.limiter_enabled;
+        let limiter_ceiling_db = 20.0 * module.mixer.limiter_ceiling.max(1e-6).log10() as f64;
         Self {
             module,
             undo_stack: Vec::new(),
+            mix,
+            limiter_enabled,
+            limiter_ceiling_db,
+        }
+    }
+
+    /// Build a session whose offline analysis/renders use the live mixer and
+    /// limiter settings from the GUI engine. The song module's stored mixer
+    /// state is also updated so any committed edit/save keeps the live mix.
+    pub fn with_mix(
+        mut module: Module,
+        mix: MixSnapshot,
+        limiter_enabled: bool,
+        limiter_ceiling_db: f64,
+    ) -> Self {
+        let ceiling = 10.0f32.powf((limiter_ceiling_db.clamp(-24.0, 0.0) / 20.0) as f32);
+        let limiter_ceiling = if module.mixer.limiter_enabled == limiter_enabled
+            && (module.mixer.limiter_ceiling - ceiling).abs() <= 1e-4
+        {
+            module.mixer.limiter_ceiling
+        } else {
+            ceiling
+        };
+        module.mixer =
+            crate::engine::mixer_state_from_snapshot(&mix, limiter_enabled, limiter_ceiling);
+        let mix = MixSnapshot::from_mixer_state(&module.mixer);
+        let limiter_enabled = module.mixer.limiter_enabled;
+        let limiter_ceiling_db = 20.0 * module.mixer.limiter_ceiling.max(1e-6).log10() as f64;
+        Self {
+            module,
+            undo_stack: Vec::new(),
+            mix,
+            limiter_enabled,
+            limiter_ceiling_db,
+        }
+    }
+
+    /// Refresh the session's analysis/exports mixer snapshot from the stored
+    /// song mixer state (after loading, undoing or `set_mixer`).
+    pub(crate) fn sync_mix_from_module(&mut self) {
+        let mix = &self.module.mixer;
+        self.mix = MixSnapshot::from_mixer_state(mix);
+        self.limiter_enabled = mix.limiter_enabled;
+        self.limiter_ceiling_db = 20.0 * mix.limiter_ceiling.max(1e-6).log10() as f64;
+    }
+
+    pub(crate) fn analysis_opts(
+        &self,
+        args: &Json,
+        default_seconds: f64,
+    ) -> crate::mix_analysis::AnalysisOpts {
+        crate::mix_analysis::AnalysisOpts {
+            rate: args
+                .get("rate")
+                .and_then(Json::as_u64)
+                .unwrap_or(44_100)
+                .clamp(8_000, 96_000) as u32,
+            seconds: args
+                .get("seconds")
+                .and_then(Json::as_f64)
+                .unwrap_or(default_seconds),
+            start_order: args
+                .get("start_order")
+                .and_then(Json::as_usize)
+                .unwrap_or(0)
+                .min(self.module.orders.len().saturating_sub(1)),
+            limiter_enabled: self.limiter_enabled,
+            limiter_ceiling_db: self.limiter_ceiling_db,
         }
     }
 
@@ -41,11 +118,24 @@ impl AgentSession {
         Self::new(Module::new(channels.clamp(2, MAX_CHANNELS)))
     }
 
+    pub fn undo_depth(&self) -> usize {
+        self.undo_stack.len()
+    }
+
     pub(crate) fn push_undo(&mut self, label: impl Into<String>) {
         if self.undo_stack.len() >= MAX_UNDO {
             self.undo_stack.remove(0);
         }
         self.undo_stack.push((label.into(), self.module.clone()));
+    }
+
+    /// Push an explicit pre-mutation snapshot (used by tools that build or
+    /// validate changes offline before committing them).
+    pub(crate) fn push_undo_snapshot(&mut self, label: impl Into<String>, snapshot: Module) {
+        if self.undo_stack.len() >= MAX_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push((label.into(), snapshot));
     }
 
     /// Execute a tool by name with JSON object arguments.
@@ -58,20 +148,36 @@ impl AgentSession {
             "list_presets" => Ok(self.list_presets(args)),
             "list_effects" => Ok(self.list_effects(args)),
             "get_pattern" => self.get_pattern(args),
+            "get_grid" => self.get_grid(args),
             "get_matrix_orders" => Ok(self.get_matrix_orders()),
             "get_master_fx" => Ok(self.get_master_fx()),
             "analyze_audio" => self.analyze_audio(args),
+            "analyze_mix" => self.analyze_mix(args),
+            "analyze_spectrum" => self.analyze_spectrum(args),
+            "analyze_masking" => self.analyze_masking(args),
+            "analyze_clipping" => self.analyze_clipping(args),
+            "compare_stems" => self.compare_stems_tool(args),
+            "analyze_arrangement" => self.analyze_arrangement(args),
+            "analyze_composition" | "critique_song" => Ok(self.analyze_composition()),
+            "get_agent_guide" => Ok(self.get_agent_guide()),
+            "get_mixer_state" => self.get_mixer_state(args),
+            "get_routing" => self.get_routing(args),
+            "set_routing" => self.set_routing(args),
+            "set_automation" => self.set_automation(args),
             "new_song" => self.new_song(args),
+            "create_starter" => self.create_starter(args),
             "load_song" => self.load_song(args),
             "save_song" => self.save_song(args),
             "set_song_meta" => self.set_song_meta(args),
             "add_custom_scale" => self.add_custom_scale(args),
             "create_pattern" => self.create_pattern(args),
-            "set_pattern_notes" => self.set_pattern_notes(args),
+            "set_pattern_notes" => self.write_pattern_events(args, false),
+            "write_track" => self.write_pattern_events(args, true),
             "set_matrix_slot" => self.set_matrix_slot(args),
             "set_matrix_orders" => self.set_matrix_orders(args),
             "delete_matrix_slot" => self.delete_matrix_slot(args),
             "create_grid_kit" => self.create_grid_kit(args),
+            "generate_drums" => self.generate_drums(args),
             "create_loom3_acid" => self.create_loom3_acid(args),
             "generate_acid_line" => self.generate_acid_line(args),
             "set_instrument_synth" => self.set_instrument_synth(args),
@@ -83,10 +189,17 @@ impl AgentSession {
             "export_wav" => self.export_wav(args),
             "export_mod" => self.export_mod(args),
             "export_stems" => self.export_stems(args),
+            "export_midi" => self.export_midi(args),
             "set_instrument_envelope" => self.set_instrument_envelope(args),
             "clone_pattern" => self.clone_pattern(args),
             "transform_pattern" => self.transform_pattern(args),
+            "batch_transform" => self.batch_transform(args),
             "edit_sample" => self.edit_sample(args),
+            "slice_sample" => self.slice_sample(args),
+            "render_to_sample" => self.render_to_sample(args),
+            "remove_instruments" => self.remove_instruments(args),
+            "arrange_song" => self.arrange_song(args),
+            "edit_arrangement" => self.edit_arrangement(args),
             "set_groups" => self.set_groups(args),
             "apply_master_fx_preset" => self.apply_master_fx_preset(args),
             "set_mixer" => self.set_mixer_headless(args),
@@ -185,10 +298,15 @@ impl AgentSession {
             if only_used && !used {
                 continue;
             }
+            let stereo = ins.samples.iter().any(|s| s.is_stereo());
+            let frames: usize = ins.samples.iter().map(|s| s.frames()).sum();
             out.push(Json::obj(vec![
                 ("slot", Json::int((i + 1) as i64)),
                 ("name", Json::str(&ins.name)),
                 ("samples", Json::int(ins.samples.len() as i64)),
+                ("layers", Json::int(ins.samples.len() as i64)),
+                ("stereo", Json::Bool(stereo)),
+                ("frames", Json::int(frames as i64)),
                 ("has_sid", Json::Bool(ins.sid.is_some())),
                 (
                     "has_acid",
@@ -204,22 +322,55 @@ impl AgentSession {
             .get("query")
             .and_then(Json::as_str)
             .map(|s| s.to_ascii_lowercase());
+        let role_filter = args
+            .get("role")
+            .and_then(Json::as_str)
+            .map(|s| s.to_ascii_lowercase());
+        let model_filter = args
+            .get("model")
+            .and_then(Json::as_str)
+            .map(|s| s.to_ascii_lowercase());
+        let looped_filter = args.get("looped").and_then(Json::as_bool);
+        let needs_off_filter = args.get("needs_off").and_then(Json::as_bool);
         let mut out = Vec::new();
         for i in 0..preset_count() {
-            let info = preset_info(i);
-            let cat = format!("{:?}", info.model);
+            let meta = crate::agent_tools_music::preset_meta(i);
             if let Some(q) = filter.as_deref() {
-                if !info.name.to_ascii_lowercase().contains(q)
-                    && !cat.to_ascii_lowercase().contains(q)
-                {
+                let hay = format!(
+                    "{} {} {} {} {} {}",
+                    meta.name,
+                    meta.model,
+                    meta.role,
+                    meta.tags.join(" "),
+                    meta.character,
+                    meta.description
+                )
+                .to_ascii_lowercase();
+                if !hay.contains(q) {
                     continue;
                 }
             }
-            out.push(Json::obj(vec![
-                ("index", Json::int(i as i64)),
-                ("name", Json::str(info.name)),
-                ("model", Json::str(cat)),
-            ]));
+            if let Some(r) = role_filter.as_deref() {
+                if !meta.role.eq_ignore_ascii_case(r) {
+                    continue;
+                }
+            }
+            if let Some(m) = model_filter.as_deref() {
+                if !meta.model.to_ascii_lowercase().contains(m) {
+                    continue;
+                }
+            }
+            if let Some(l) = looped_filter {
+                if meta.looped != l {
+                    continue;
+                }
+            }
+            if let Some(n) = needs_off_filter {
+                if meta.needs_off != n {
+                    continue;
+                }
+            }
+            out.push(crate::agent_tools_music::preset_meta_json(i));
         }
         Json::Array(out)
     }
@@ -309,7 +460,13 @@ impl AgentSession {
                     fields.push(("ins", Json::int(cell.instrument as i64)));
                 }
                 if cell.volume != 0 {
-                    fields.push(("vol", Json::int(cell.volume as i64)));
+                    if (0x10..=0x50).contains(&cell.volume) {
+                        fields.push(("vol", Json::int((cell.volume - 0x10) as i64)));
+                    } else {
+                        let label = cell.volume_label();
+                        fields.push(("vol_cmd", Json::str(format!("{}{}", label[0], label[1]))));
+                        fields.push(("vol_raw", Json::int(cell.volume as i64)));
+                    }
                 }
                 if cell.effect != 0 || cell.param != 0 {
                     fields.push(("fx", Json::str(effect_to_char(cell.effect).to_string())));
@@ -398,6 +555,10 @@ impl AgentSession {
 
         // Single offline render pass capturing overall stereo stats + per-channel VU.
         let mut eng = Engine::new(self.module.clone(), rate);
+        eng.apply_mix_snapshot(&self.mix);
+        eng.set_limiter_enabled(self.limiter_enabled);
+        let ceiling = 10.0f32.powf((self.limiter_ceiling_db / 20.0) as f32);
+        eng.set_limiter_ceiling(ceiling);
         eng.stop_at_end = true;
         eng.play_song(start_order, 0);
 
@@ -659,6 +820,7 @@ impl AgentSession {
             m.speed = (speed as u16).clamp(1, 31);
         }
         self.module = m;
+        self.sync_mix_from_module();
         Ok(self.get_song_summary())
     }
 
@@ -671,6 +833,7 @@ impl AgentSession {
         let m = load_module(&path).map_err(|e| e.to_string())?;
         self.push_undo("AI: load song");
         self.module = m;
+        self.sync_mix_from_module();
         Ok(self.get_song_summary())
     }
 
@@ -703,39 +866,26 @@ impl AgentSession {
     }
 
     fn set_song_meta(&mut self, args: &Json) -> Result<Json, String> {
-        self.push_undo("AI: set song metadata");
-        if let Some(name) = args.get("name").and_then(Json::as_str) {
-            self.module.name = name.chars().take(20).collect();
-        }
-        if let Some(bpm) = args.get("bpm").and_then(Json::as_u64) {
-            self.module.bpm = (bpm as u16).clamp(32, 255);
-        }
-        if let Some(speed) = args.get("speed").and_then(Json::as_u64) {
-            self.module.speed = (speed as u16).clamp(1, 31);
-        }
-        if let Some(rp) = args.get("restart_pos").and_then(Json::as_u64) {
-            self.module.restart_pos =
-                (rp as usize).min(self.module.orders.len().saturating_sub(1)) as u16;
-        }
-        if let Some(linear) = args.get("linear").and_then(Json::as_bool) {
-            self.module.set_linear(linear);
-        }
-        if let Some(ch) = args.get("channels").and_then(Json::as_usize) {
-            let new_ch = ch.clamp(2, MAX_CHANNELS);
-            let old_ch = self.module.channels;
-            if new_ch != old_ch {
-                for pat in &mut self.module.patterns {
-                    pat.resize_channels(new_ch, old_ch);
-                }
-                self.module.channels = new_ch;
-                if let Some(arr) = self.module.arranger.as_mut() {
-                    for row in &mut arr.slots {
-                        row.resize(new_ch, LaneRef::Primary);
-                    }
-                }
-                self.module.sanitize();
-            }
-        }
+        // Validate every field before touching the module or undo stack so an
+        // invalid scale/root never leaves a partially resized song behind.
+        let name = args
+            .get("name")
+            .and_then(Json::as_str)
+            .map(|s| s.chars().take(20).collect::<String>());
+        let bpm = args
+            .get("bpm")
+            .and_then(Json::as_u64)
+            .map(|v| (v as u16).clamp(32, 255));
+        let speed = args
+            .get("speed")
+            .and_then(Json::as_u64)
+            .map(|v| (v as u16).clamp(1, 31));
+        let restart_pos = args
+            .get("restart_pos")
+            .and_then(Json::as_u64)
+            .map(|rp| (rp as usize).min(self.module.orders.len().saturating_sub(1)) as u16);
+        let linear = args.get("linear").and_then(Json::as_bool);
+        let channels = args.get("channels").and_then(Json::as_usize);
         let mut root = self.module.scale_root_pc();
         let mut scale = self.module.scale_idx();
         let mut lock = self.module.scale_lock;
@@ -747,6 +897,8 @@ impl AgentSession {
             } else if let Some(n) = r_val.as_u64() {
                 root = (n % 12) as u8;
                 scale_touched = true;
+            } else {
+                return Err("'scale_root' must be a note name or 0..11 pitch class".into());
             }
         }
         if let Some(s_val) = args.get("scale") {
@@ -762,11 +914,45 @@ impl AgentSession {
                 }
                 scale = idx;
                 scale_touched = true;
+            } else {
+                return Err("'scale' must be a scale name or index".into());
             }
         }
         if let Some(l) = args.get("scale_lock").and_then(Json::as_bool) {
             lock = l;
             scale_touched = true;
+        }
+        self.push_undo("AI: set song metadata");
+        if let Some(name) = name {
+            self.module.name = name;
+        }
+        if let Some(bpm) = bpm {
+            self.module.bpm = bpm;
+        }
+        if let Some(speed) = speed {
+            self.module.speed = speed;
+        }
+        if let Some(rp) = restart_pos {
+            self.module.restart_pos = rp;
+        }
+        if let Some(linear) = linear {
+            self.module.set_linear(linear);
+        }
+        if let Some(ch) = channels {
+            let new_ch = ch.clamp(2, MAX_CHANNELS);
+            let old_ch = self.module.channels;
+            if new_ch != old_ch {
+                for pat in &mut self.module.patterns {
+                    pat.resize_channels(new_ch, old_ch);
+                }
+                self.module.channels = new_ch;
+                if let Some(arr) = self.module.arranger.as_mut() {
+                    for row in &mut arr.slots {
+                        row.resize(new_ch, LaneRef::Primary);
+                    }
+                }
+                self.module.sanitize();
+            }
         }
         if scale_touched {
             self.module.set_song_scale(root, scale, lock);
@@ -839,103 +1025,6 @@ impl AgentSession {
         Ok(Json::obj(vec![
             ("pattern", Json::int(idx as i64)),
             ("rows", Json::int(rows as i64)),
-        ]))
-    }
-
-    fn set_pattern_notes(&mut self, args: &Json) -> Result<Json, String> {
-        let pat_idx = args
-            .get("pattern")
-            .and_then(Json::as_usize)
-            .unwrap_or_else(|| self.module.pattern_for_order(0));
-        if pat_idx >= self.module.patterns.len() {
-            return Err(format!("pattern {pat_idx} not found"));
-        }
-        let events = args
-            .get("events")
-            .and_then(Json::as_array)
-            .ok_or("missing 'events' array")?;
-        let snap = args
-            .get("snap_to_scale")
-            .and_then(Json::as_bool)
-            .unwrap_or(self.module.scale_snaps());
-        let channels = self.module.channels;
-        self.push_undo("AI: edit pattern notes");
-
-        if let Some(clear_arr) = args.get("clear_channels").and_then(Json::as_array) {
-            let pat = &mut self.module.patterns[pat_idx];
-            for ch_val in clear_arr {
-                if let Some(ch) = ch_val.as_usize() {
-                    if ch < channels {
-                        for r in 0..pat.rows {
-                            if let Some(cell) = pat.get_mut(r, ch, channels) {
-                                *cell = Default::default();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        let mut written = 0usize;
-        for ev in events {
-            let Some(row) = ev.get("row").and_then(Json::as_usize) else {
-                continue;
-            };
-            let Some(ch) = ev.get("ch").and_then(Json::as_usize) else {
-                continue;
-            };
-            if ch >= channels || row >= self.module.patterns[pat_idx].rows {
-                continue;
-            }
-            let note_opt = if let Some(s) = ev.get("note").and_then(Json::as_str) {
-                let raw = parse_note_name(s).ok_or_else(|| format!("invalid note name '{s}'"))?;
-                let snapped = if snap && (1..=96).contains(&raw) {
-                    crate::model::snap_note_to_mask(
-                        raw,
-                        self.module.scale_root_pc(),
-                        self.module.scale_mask(),
-                    )
-                } else {
-                    raw
-                };
-                Some(snapped)
-            } else {
-                ev.get("note").and_then(Json::as_u64).map(|n| n as u8)
-            };
-            let ins_opt = ev
-                .get("ins")
-                .and_then(Json::as_u64)
-                .map(|v| (v as u8).min(128));
-            let vol_opt = ev.get("vol").and_then(Json::as_u64).map(|v| v as u8);
-            let fx_opt = ev
-                .get("fx")
-                .and_then(Json::as_str)
-                .and_then(|s| s.chars().next())
-                .and_then(effect_from_char);
-            let param_opt = ev.get("param").and_then(Json::as_u64).map(|v| v as u8);
-            if let Some(cell) = self.module.patterns[pat_idx].get_mut(row, ch, channels) {
-                if let Some(n) = note_opt {
-                    cell.note = n;
-                }
-                if let Some(i) = ins_opt {
-                    cell.instrument = i;
-                }
-                if let Some(v) = vol_opt {
-                    cell.volume = v;
-                }
-                if let Some(fx) = fx_opt {
-                    cell.effect = fx;
-                }
-                if let Some(p) = param_opt {
-                    cell.param = p;
-                }
-                written += 1;
-            }
-        }
-        self.module.modified = true;
-        Ok(Json::obj(vec![
-            ("pattern", Json::int(pat_idx as i64)),
-            ("written", Json::int(written as i64)),
         ]))
     }
 
@@ -1071,18 +1160,40 @@ impl AgentSession {
     }
 
     fn create_grid_kit(&mut self, args: &Json) -> Result<Json, String> {
-        let kit_idx = args
-            .get("kit_index")
-            .and_then(Json::as_usize)
-            .unwrap_or(0)
-            .min(crate::drumsynth::KITS.len() - 1);
+        let kit_idx = if let Some(name) = args.get("kit").and_then(Json::as_str) {
+            crate::drumsynth::KITS
+                .iter()
+                .position(|k| k.name.eq_ignore_ascii_case(name.trim()))
+                .ok_or_else(|| {
+                    format!("unknown drum kit '{name}' (use BOOM, PUNCH, LO-FI, ELECTRO or CRUNCH)")
+                })?
+        } else {
+            args.get("kit_index")
+                .and_then(Json::as_usize)
+                .unwrap_or(0)
+                .min(crate::drumsynth::KITS.len() - 1)
+        };
         let base_ch = args.get("base_channel").and_then(Json::as_usize);
-        self.push_undo("AI: create GRID kit");
+        let before = self.module.clone();
         let idx = grid::create_from_kit(&mut self.module, kit_idx, base_ch)?;
+        self.push_undo_snapshot("AI: create GRID kit", before);
+        let kit = &crate::drumsynth::KITS[kit_idx];
+        let voices = crate::agent_tools_music::drum_kit_mapping(&self.module, idx)?;
+        let base_channel = self.module.grids[idx].base_channel;
+        let instrument_slots: Vec<Json> = self.module.grids[idx]
+            .columns
+            .iter()
+            .map(|&s| Json::int(s as i64))
+            .collect();
         Ok(Json::obj(vec![
             ("grid_index", Json::int(idx as i64)),
-            ("kit", Json::str(crate::drumsynth::KITS[kit_idx].name)),
+            ("kit", Json::str(kit.name)),
+            ("kit_index", Json::int(kit_idx as i64)),
+            ("blurb", Json::str(kit.blurb)),
+            ("base_channel", Json::int(base_channel as i64)),
             ("channels", Json::int(self.module.channels as i64)),
+            ("instrument_slots", Json::Array(instrument_slots)),
+            ("voices", Json::Array(voices)),
         ]))
     }
 
@@ -1196,7 +1307,8 @@ impl AgentSession {
             fields.push(("panning", Json::int(smp.panning as i64)));
             fields.push(("finetune", Json::int(smp.finetune as i64)));
             fields.push(("relative_note", Json::int(smp.rel_note as i64)));
-            fields.push(("frames", Json::int(smp.data.len() as i64)));
+            fields.push(("frames", Json::int(smp.frames() as i64)));
+            fields.push(("channels", Json::int(smp.channels() as i64)));
             if let Some(gen) = smp.generator.as_deref() {
                 fields.push(("model", Json::str(format!("{:?}", gen.model))));
                 if gen.model == crate::synth::SoundModel::Acid {
@@ -1282,6 +1394,48 @@ impl AgentSession {
                 ]),
             ));
         }
+        let layers_json: Vec<Json> = ins
+            .samples
+            .iter()
+            .enumerate()
+            .map(|(li, smp)| {
+                let loop_mode = match smp.loop_type {
+                    crate::model::LoopType::None => "none",
+                    crate::model::LoopType::Forward => "forward",
+                    crate::model::LoopType::PingPong => "pingpong",
+                };
+                let model = smp
+                    .generator
+                    .as_deref()
+                    .map(|g| format!("{:?}", g.model))
+                    .unwrap_or_default();
+                let (peak_l, peak_r) = smp.data.peak_lr();
+                Json::obj(vec![
+                    ("layer", Json::int(li as i64)),
+                    ("name", Json::str(&smp.name)),
+                    ("frames", Json::int(smp.frames() as i64)),
+                    ("channels", Json::int(smp.channels() as i64)),
+                    ("stereo", Json::Bool(smp.is_stereo())),
+                    (
+                        "peak_l",
+                        Json::Number((peak_l as f64 * 1000.0).round() / 1000.0),
+                    ),
+                    (
+                        "peak_r",
+                        Json::Number((peak_r as f64 * 1000.0).round() / 1000.0),
+                    ),
+                    ("volume", Json::int(smp.volume as i64)),
+                    ("panning", Json::int(smp.panning as i64)),
+                    ("rel_note", Json::int(smp.rel_note as i64)),
+                    ("finetune", Json::int(smp.finetune as i64)),
+                    ("loop_mode", Json::str(loop_mode)),
+                    ("loop_start", Json::int(smp.loop_start as i64)),
+                    ("loop_length", Json::int(smp.loop_length as i64)),
+                    ("model", Json::str(model)),
+                ])
+            })
+            .collect();
+        fields.push(("layers", Json::Array(layers_json)));
         Ok(Json::obj(fields))
     }
 
@@ -1587,7 +1741,7 @@ impl AgentSession {
             .take(22)
             .collect();
         let mut smp = crate::audiofile::audio_to_sample(&audio, &name);
-        let frames = smp.data.len();
+        let frames = smp.frames();
         if let Some(lm) = args.get("loop_mode").and_then(Json::as_str) {
             let lt = match lm.trim().to_ascii_lowercase().as_str() {
                 "none" | "off" => crate::model::LoopType::None,
@@ -1626,6 +1780,19 @@ impl AgentSession {
             smp.panning = v.min(255) as u8;
         }
         let as_layer = args.get("layer").and_then(Json::as_bool).unwrap_or(false);
+        let target = &self.module.instruments[slot - 1];
+        if as_layer && !target.is_unused_slot() {
+            if target.sid.is_some() && target.samples.is_empty() {
+                return Err(format!(
+                    "instrument {slot} holds a legacy SID patch; convert it to a layer first or import into an unused slot"
+                ));
+            }
+            if target.samples.len() >= MAX_SAMPLES_PER_INSTRUMENT {
+                return Err(format!(
+                    "instrument {slot} already has the maximum of {MAX_SAMPLES_PER_INSTRUMENT} layers"
+                ));
+            }
+        }
         self.push_undo("AI: import sample");
         let loop_mode = match smp.loop_type {
             crate::model::LoopType::None => "none",
@@ -1634,8 +1801,18 @@ impl AgentSession {
         };
         let (ls, ll, rel, fine) = (smp.loop_start, smp.loop_length, smp.rel_note, smp.finetune);
         let ins = &mut self.module.instruments[slot - 1];
-        if as_layer && !ins.samples.is_empty() {
-            ins.samples.push(smp);
+        if as_layer && !ins.is_unused_slot() {
+            let layer_idx = ins.add_sample(smp).ok_or_else(|| {
+                format!(
+                    "instrument {slot} already has the maximum of {MAX_SAMPLES_PER_INSTRUMENT} layers"
+                )
+            })?;
+            if layer_idx == 0 {
+                ins.sample_map = [0; 96];
+            }
+            if ins.name.is_empty() {
+                ins.name = name.clone();
+            }
         } else {
             let mut new_ins = Instrument::default();
             new_ins.name = name.clone();
@@ -1736,7 +1913,14 @@ impl AgentSession {
             .and_then(Json::as_f64)
             .unwrap_or(30.0)
             .clamp(0.5, 600.0);
-        let buf = render_module(&self.module, rate, duration);
+        let buf = render_module_with_mix(
+            &self.module,
+            &self.mix,
+            self.limiter_enabled,
+            self.limiter_ceiling_db,
+            rate,
+            duration,
+        );
         let mut writer = WavStreamWriter::create(&path, rate).map_err(|e| e.to_string())?;
         writer.write_interleaved(&buf).map_err(|e| e.to_string())?;
         writer.finish().map_err(|e| e.to_string())?;
@@ -1764,11 +1948,52 @@ impl AgentSession {
             return Err("undo stack is empty".into());
         };
         self.module = prev;
+        self.sync_mix_from_module();
         Ok(Json::obj(vec![
             ("undone", Json::str(label)),
             ("undo_depth", Json::int(self.undo_stack.len() as i64)),
         ]))
     }
+}
+
+/// Offline stereo render using an explicit mixer snapshot and limiter state
+/// (same short end fade as `engine::render_module`).
+fn render_module_with_mix(
+    module: &Module,
+    mix: &MixSnapshot,
+    limiter_enabled: bool,
+    limiter_ceiling_db: f64,
+    rate: u32,
+    max_seconds: f64,
+) -> Vec<f32> {
+    let mut e = Engine::new(module.clone(), rate);
+    e.apply_mix_snapshot(mix);
+    e.set_limiter_enabled(limiter_enabled);
+    let ceiling = 10.0f32.powf((limiter_ceiling_db.clamp(-24.0, 0.0) / 20.0) as f32);
+    e.set_limiter_ceiling(ceiling);
+    e.stop_at_end = true;
+    e.play_song(0, 0);
+    let max_frames = (max_seconds.max(0.1) * rate as f64) as usize;
+    let mut out: Vec<f32> = Vec::new();
+    let mut buf = [0.0f32; 2 * 1024];
+    while e.playing && out.len() / 2 < max_frames {
+        e.render(&mut buf);
+        let remaining = max_frames - out.len() / 2;
+        let take = remaining.min(1024) * 2;
+        out.extend_from_slice(&buf[..take]);
+    }
+    let frames = out.len() / 2;
+    if frames == 0 {
+        return vec![0.0; 2];
+    }
+    let fade_frames = (rate as usize / 200).min(frames);
+    for i in 0..fade_frames {
+        let idx = frames - 1 - i;
+        let g = i as f32 / fade_frames as f32;
+        out[idx * 2] *= g;
+        out[idx * 2 + 1] *= g;
+    }
+    out
 }
 
 /// Parse a pitch root name (`"C"`, `"C#"`, `"Db"`, ..., `"B"`) into `0..=11`.
@@ -1855,6 +2080,47 @@ fn prop(ty: &str, desc: &str) -> Json {
     ])
 }
 
+/// Read-only inspection/analysis tools that never modify the module or push
+/// undo snapshots. Shared by AI Assist and the live MCP bridge.
+pub fn is_read_only_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "get_song_summary"
+            | "list_scales"
+            | "list_instruments"
+            | "get_instrument"
+            | "list_presets"
+            | "list_effects"
+            | "get_pattern"
+            | "get_grid"
+            | "get_matrix_orders"
+            | "get_master_fx"
+            | "analyze_audio"
+            | "analyze_mix"
+            | "analyze_spectrum"
+            | "analyze_masking"
+            | "analyze_clipping"
+            | "compare_stems"
+            | "analyze_arrangement"
+            | "analyze_composition"
+            | "critique_song"
+            | "get_agent_guide"
+            | "get_mixer_state"
+            | "get_routing"
+    )
+}
+
+/// Tools that never change the in-memory module: read-only inspection and
+/// analysis plus file exports (which write to disk only). Live MCP/AI bridges
+/// use this to avoid committing a module snapshot or recording an undo step.
+pub fn is_stateless_tool(name: &str) -> bool {
+    is_read_only_tool(name)
+        || matches!(
+            name,
+            "export_wav" | "export_mod" | "export_stems" | "export_midi"
+        )
+}
+
 /// Complete MCP tool schema list exposed by `loomtrak mcp` and in-app AI Assist.
 pub fn tool_definitions() -> Json {
     Json::Array(vec![
@@ -1872,7 +2138,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "list_instruments",
-            "List instruments (slot, name, sample/SID/acid flags).",
+            "List instruments (slot, name, layer count, stereo flag, frames, SID/acid flags).",
             vec![(
                 "only_used",
                 prop("boolean", "Skip empty slots (default true)."),
@@ -1881,8 +2147,14 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "list_presets",
-            "Search built-in Sound Lab synth/drum presets.",
-            vec![("query", prop("string", "Optional case-insensitive filter."))],
+            "Search built-in Sound Lab/SID/LOOM3 presets with role, tags, looped/needs_off flags, register hint and plain description (e.g. role=bass, lead, pad, keys, pluck, kick, snare, clap, hat, tom, perc, cymbal, fx).",
+            vec![
+                ("query", prop("string", "Optional case-insensitive filter over name/model/role/tags/description.")),
+                ("role", prop("string", "Optional role filter: bass, lead, pad, keys, pluck, kick, snare, clap, hat, tom, perc, cymbal, fx, drum, arp.")),
+                ("model", prop("string", "Optional model filter: Synth, Drum, Fx, Sid, Acid.")),
+                ("looped", prop("boolean", "Only looped (true) or non-looped (false) presets.")),
+                ("needs_off", prop("boolean", "Only presets that sustain until OFF (true) or one-shots (false).")),
+            ],
             vec![],
         ),
         tool_def(
@@ -1903,6 +2175,16 @@ pub fn tool_definitions() -> Json {
             vec![],
         ),
         tool_def(
+            "get_grid",
+            "Inspect a GRID instrument: channel/instrument/voice mapping per column, per-page 16-step hit strings, and lit step details (note, velocity level, instrument, FX) or LOOM3 acid gate/accent/slide/lock steps. Read-only.",
+            vec![
+                ("grid_index", prop("integer", "GRID index (default 0).")),
+                ("pattern", prop("integer", "Pattern index (default first order pattern).")),
+                ("page", prop("integer", "0-based 16-step page (default 0).")),
+            ],
+            vec![],
+        ),
+        tool_def(
             "get_matrix_orders",
             "Read song order slots and per-channel lane overrides.",
             vec![],
@@ -1911,6 +2193,18 @@ pub fn tool_definitions() -> Json {
         tool_def(
             "get_master_fx",
             "Read all Master FX bus parameters.",
+            vec![],
+            vec![],
+        ),
+        tool_def(
+            "get_agent_guide",
+            "Read the deterministic iterative-composition workflow: stages, tool sets, rules, mix targets, current song state and suggested next steps.",
+            vec![],
+            vec![],
+        ),
+        tool_def(
+            "get_mixer_state",
+            "Read master volume, limiter enabled/ceiling and per-channel volume/pan/width/mute/solo (live mixer in --live mode, defaults headless).",
             vec![],
             vec![],
         ),
@@ -1931,6 +2225,71 @@ pub fn tool_definitions() -> Json {
             vec![],
         ),
         tool_def(
+            "analyze_mix",
+            "Master mix analysis: peak/true-peak/RMS/crest dB, K-weighted LUFS (integrated/momentary/short-term), DC, stereo correlation/width/balance, 10-band spectrum + centroid/rolloff/flatness, clipping/limiter report, active channels and deterministic audio-aware feedback codes with suggestions.",
+            vec![
+                ("seconds", prop("number", "Max seconds to render (0.25..30, default 15).")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                ("start_order", prop("integer", "Optional 0-based order slot to start from.")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "analyze_spectrum",
+            "Detailed spectral analysis: 10 mix bands, 30 third-octave bands (Hz, dB, %), top 5 peaks, centroid, 85% rolloff, spectral flatness and basic level metrics.",
+            vec![
+                ("seconds", prop("number", "Max seconds to render (0.25..30, default 15).")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                ("start_order", prop("integer", "Optional 0-based order slot to start from.")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "analyze_masking",
+            "Render each audible channel isolated (pre-master) and report per-channel spectral profiles plus pairwise overlap/conflict/level-gap masking pairs and feedback warnings.",
+            vec![
+                ("seconds", prop("number", "Seconds per channel render (0.25..15, default 6).")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                ("start_order", prop("integer", "Optional 0-based order slot to start from.")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "analyze_clipping",
+            "Clipping/limiter safety report: heard output clip samples/events, limiter hits/ceiling, plus a limiter-bypass pass with hard-clip frames and clip events (start/duration/peak/channels) and feedback.",
+            vec![
+                ("seconds", prop("number", "Max seconds to render (0.25..30, default 15).")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                ("start_order", prop("integer", "Optional 0-based order slot to start from.")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "compare_stems",
+            "Compare the master mix against the sum of per-channel pre-master stems and a direct pre-master render: loudness/peak/band deltas, stem energies, linearity check and Master FX/limiter explanation.",
+            vec![
+                ("seconds", prop("number", "Max seconds to render (0.25..30, default 15).")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+                ("start_order", prop("integer", "Optional 0-based order slot to start from.")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "analyze_arrangement",
+            "Arrangement overview: per-order pattern/rows/nominal timing/measured energy/LUFS/active channels/note counts, channel coverage, unused patterns, dynamic arc and structural feedback.",
+            vec![
+                ("seconds", prop("number", "Max seconds to render (0.25..120, default 60).")),
+                ("rate", prop("integer", "Sample rate Hz (default 44100).")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "analyze_composition",
+            "Symbolic song critique (alias: critique_song): key/scale fit, looped-note bleed without OFF, missing instruments, register overlap, dense parts, semitone clashes, melodic repetition/leaps, arrangement contrast, and velocity dynamics. Returns a 0..100 scorecard, per-channel/pattern/slot metrics, and prioritized issues with locations, suggestions and suggested_tool. Read-only (no audio render).",
+            vec![],
+            vec![],
+        ),
+        tool_def(
             "new_song",
             "Create a fresh empty module.",
             vec![
@@ -1942,6 +2301,21 @@ pub fn tool_definitions() -> Json {
             vec![],
         ),
         tool_def(
+            "create_starter",
+            "Replace the song with a musical starter template: 2 patterns (4 bars each by default), orders [0,0,1,0], a mapped drum-kit GRID with groove and last-bar fill, bass, 3-channel chord pad, lead/arp, balanced mixer and light reverb/delay sends. Styles: techno, house, acid, synthwave, chiptune, dnb, hiphop, electro. One undo step.",
+            vec![
+                ("style", prop("string", "techno | house | acid | synthwave | chiptune | dnb | hiphop | electro (default techno).")),
+                ("key", prop("string", "Root/key note (C, C#, D, ...; default C). Also accepts scale_root/root.")),
+                ("scale", prop("string", "Built-in scale name from list_scales (default style-specific, usually MINOR; chiptune MAJOR).")),
+                ("bpm", prop("integer", "Optional BPM override (32..255).")),
+                ("bars", prop("integer", "Bars per pattern 2..16 (default 4; rows = bars*16).")),
+                ("channels", prop("integer", "Total channels 15..32 (default 16: 10 kit + bass + 3 chord + lead).")),
+                ("name", prop("string", "Song title (max 20 chars; default 'Starter <Style>').")),
+                ("seed", prop("integer", "Variation seed for pattern 1 lead (default 1).")),
+            ],
+            vec![],
+        ),
+        tool_def(
             "load_song",
             "Load a .loomtrak, .xm, .mod, .s3m, .it, or .sid file.",
             vec![("path", prop("string", "File path to open."))],
@@ -1949,7 +2323,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "save_song",
-            "Save current song as .loomtrak (lossless) or .xm.",
+            "Save current song as .loomtrak (lossless) or .xm. AI Assist asks the user to confirm file writes.",
             vec![(
                 "path",
                 prop("string", "Destination path (optional if already saved)."),
@@ -2013,9 +2387,11 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "set_pattern_notes",
-            "Write notes/FX into a pattern using readable note names (C-3, F#4, OFF).",
+            "Atomic pattern note/FX writer (legacy name; same validated engine as write_track, auto_off defaults false). Notes are C-3/F#4/OFF; vol is tracker volume 0..64. Returns applied/rejected/warnings/snapped_notes; invalid events never partially mutate the pattern.",
             vec![
-                ("pattern", prop("integer", "Pattern index.")),
+                ("pattern", prop("integer", "Pattern index (default first order pattern).")),
+                ("ch", prop("integer", "Optional default 0-based channel for events without ch.")),
+                ("ins", prop("integer", "Optional default 1-based instrument for note events.")),
                 (
                     "clear_channels",
                     Json::obj(vec![
@@ -2028,15 +2404,52 @@ pub fn tool_definitions() -> Json {
                 ),
                 (
                     "snap_to_scale",
-                    prop("boolean", "Snap written notes to the song scale."),
+                    prop("boolean", "Snap written notes to the song scale (default: following song scale lock)."),
                 ),
+                ("dry_run", prop("boolean", "Validate and report without mutating or pushing undo.")),
                 (
                     "events",
                     Json::obj(vec![
                         ("type", Json::str("array")),
                         (
                             "description",
-                            Json::str("Objects with row, ch, note?, ins?, vol?, fx?, param?."),
+                            Json::str("Objects with row (or bar/beat/step), ch, note?/notes?, ins?, vol? 0..64 (or vol_raw), fx?, param?, length?/length_beats?."),
+                        ),
+                    ]),
+                ),
+            ],
+            vec!["events"],
+        ),
+        tool_def(
+            "write_track",
+            "Preferred high-level atomic pattern writer: readable notes, chords across channels, bar/beat/step or row addressing, note lengths that emit OFF, auto_off closing looped patches at pattern end, tracker vol 0..64, dry_run, and detailed applied/rejected/warnings/snapped_notes. Rows: 4 per beat, 16 per bar.",
+            vec![
+                ("pattern", prop("integer", "Pattern index (default first order pattern).")),
+                ("ch", prop("integer", "Optional default 0-based channel for events without ch.")),
+                ("ins", prop("integer", "Optional default 1-based instrument for note events.")),
+                (
+                    "clear_channels",
+                    Json::obj(vec![
+                        ("type", Json::str("array")),
+                        ("description", Json::str("Optional 0-based channels to clear first.")),
+                    ]),
+                ),
+                (
+                    "snap_to_scale",
+                    prop("boolean", "Snap notes to the song scale (default: follow song scale lock); snapped_notes reports changes."),
+                ),
+                (
+                    "auto_off",
+                    prop("boolean", "Close looped/SID notes still open at pattern end with OFF (default true)."),
+                ),
+                ("dry_run", prop("boolean", "Validate and report without mutating or pushing undo.")),
+                (
+                    "events",
+                    Json::obj(vec![
+                        ("type", Json::str("array")),
+                        (
+                            "description",
+                            Json::str("Objects: row OR bar+beat?+step? (bar*16+beat*4+step); ch?; note? OR notes?[] for a chord (one note per consecutive channel from ch, or explicit channels[]); ins?; vol? 0..64; vol_raw?; fx?; param?; length? (rows) or length_beats? (emits OFF at row+length)."),
                         ),
                     ]),
                 ),
@@ -2045,7 +2458,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "set_matrix_slot",
-            "Set primary pattern or per-channel overrides on a song Matrix slot (auto-extends orders up to 256 if slot >= length).",
+            "Set primary pattern or per-channel overrides on a song Arranger slot (auto-extends orders up to 256 if slot >= length).",
             vec![
                 ("slot", prop("integer", "0-based order slot (0..255).")),
                 ("primary_pattern", prop("integer", "Primary pattern index.")),
@@ -2066,7 +2479,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "set_matrix_orders",
-            "Replace the full song Matrix/order sequence in one call.",
+            "Replace the full song Arranger/order sequence in one call.",
             vec![
                 (
                     "orders",
@@ -2090,19 +2503,36 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "delete_matrix_slot",
-            "Delete a song Matrix/order slot (shifts lane overrides; keeps at least 1 slot).",
+            "Delete a song Arranger/order slot (shifts lane overrides; keeps at least 1 slot).",
             vec![("slot", prop("integer", "0-based order slot to delete."))],
             vec!["slot"],
         ),
         tool_def(
             "create_grid_kit",
-            "Attach a built-in drum kit GRID (0=BOOM, 1=CHIP, 2=TRAP, 3=BREAK, 4=LO-FI).",
+            "Attach a built-in 10-voice drum kit (Kick, Snare, Clap, Closed Hat, Open Hat, Low Tom, High Tom, Rim, Cowbell, Cymbal) as instruments + GRID columns. Kits: 0=BOOM, 1=PUNCH, 2=LO-FI, 3=ELECTRO, 4=CRUNCH. Returns the full voice -> instrument slot -> channel mapping in 'voices'.",
             vec![
-                ("kit_index", prop("integer", "Kit index 0..4.")),
+                ("kit", prop("string", "Kit name: BOOM | PUNCH | LO-FI | ELECTRO | CRUNCH (alternative to kit_index).")),
+                ("kit_index", prop("integer", "Kit index 0..4 (default 0).")),
                 (
                     "base_channel",
                     prop("integer", "Optional 0-based start channel."),
                 ),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "generate_drums",
+            "Generate a deterministic drum pattern into a drum-kit GRID (create_grid_kit): styles basic|house|techno|acid|synthwave|dnb|hiphop|electro, optional custom 16-step strings per voice (x=hit, X=accent, o/g=ghost, . or - = rest, 1..8=velocity), bars, swing (EDx ticks), last-bar fill. Clears affected grid rows by default. One undo step.",
+            vec![
+                ("grid_index", prop("integer", "Drum GRID index (default first non-acid GRID).")),
+                ("pattern", prop("integer", "Pattern index (default first order pattern).")),
+                ("style", prop("string", "basic | house | techno | acid | synthwave | dnb | hiphop | electro (default basic).")),
+                ("bars", prop("integer", "Number of 16-step bars/pages to generate (default all pages of the pattern).")),
+                ("start_page", prop("integer", "0-based starting page (default 0).")),
+                ("clear", prop("boolean", "Clear affected grid rows first (default true).")),
+                ("fill_last_bar", prop("boolean", "Add a snare 16th roll + tom fill in the last bar (default false).")),
+                ("swing", prop("integer", "Optional odd-step EDx note delay 0..15 ticks (also accepts swing_ticks).")),
+                ("steps", prop("object", "Optional overrides per voice: {kick:'x...x...', snare:'....x...', closed_hat, open_hat, low_tom, high_tom, rim, cowbell, cymbal, clap}; each 16 chars.")),
             ],
             vec![],
         ),
@@ -2135,7 +2565,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "get_instrument",
-            "Inspect an instrument slot (1-based): mix fields, envelopes, and LOOM3/Sound Lab/SID patch knobs.",
+            "Inspect an instrument slot (1-based): mix fields, envelopes, LOOM3/Sound Lab/SID patch knobs, and per-layer sample details (channels, frames, peaks, loops).",
             vec![("slot", prop("integer", "1-based instrument slot."))],
             vec!["slot"],
         ),
@@ -2275,7 +2705,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "export_wav",
-            "Render and save a 16-bit stereo WAV.",
+            "Render and save a 16-bit stereo WAV. AI Assist asks the user to confirm file writes.",
             vec![
                 ("path", prop("string", "Output .wav path.")),
                 ("rate", prop("integer", "Sample rate Hz.")),
@@ -2285,8 +2715,22 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "export_mod",
-            "Export current song as a 4-channel ProTracker MOD.",
+            "Export current song as a 4-channel ProTracker MOD. AI Assist asks the user to confirm file writes.",
             vec![("path", prop("string", "Output .mod path."))],
+            vec!["path"],
+        ),
+        tool_def(
+            "export_midi",
+            "Export song, one pattern, or a pattern row/channel selection as a Standard MIDI File (SMF type 1, 96 PPQ, one track per active channel, order markers, EDx note delays, volume/pan CCs). AI Assist asks the user to confirm file writes.",
+            vec![
+                ("path", prop("string", "Output .mid path.")),
+                ("scope", prop("string", "'song' (default full order list), 'pattern' (one pattern), or 'selection' (row_start..row_end block of pattern, compacted to row 0).")),
+                ("pattern", prop("integer", "0-based pattern index for pattern/selection scope (default 0).")),
+                ("row_start", prop("integer", "selection: start row (default 0).")),
+                ("row_end", prop("integer", "selection: exclusive end row (default pattern rows).")),
+                ("channels", prop("array", "Optional 0-based tracker channels to include; for selection defaults to all channels.")),
+                ("bpm", prop("integer", "Optional tempo override 32..255 (default module BPM).")),
+            ],
             vec!["path"],
         ),
         tool_def(
@@ -2320,11 +2764,69 @@ pub fn tool_definitions() -> Json {
             vec![],
         ),
         tool_def(
+            "batch_transform",
+            "Apply one transform op (transpose, scale_velocity, humanize, groove, rotate, clear, euclidean, resize) across multiple patterns (or all) in ONE undo step. Accepts 'patterns' array or omits to target every pattern; same op parameters as transform_pattern plus optional pattern.",
+            vec![
+                ("patterns", prop("array", "0-based pattern indices to transform (omit for all patterns).")),
+                ("pattern", prop("integer", "Single pattern fallback when 'patterns' is omitted.")),
+                ("op", prop("string", "transpose | scale_velocity | humanize | groove | rotate | clear | euclidean | resize")),
+                ("ch", prop("integer", "Optional 0-based channel.")),
+                ("channels", prop("array", "Optional 0-based channel indices.")),
+                ("row_start", prop("integer", "Optional start row (per pattern).")),
+                ("row_end", prop("integer", "Optional exclusive end row (per pattern).")),
+                ("semitones", prop("integer", "Transpose semitones.")),
+                ("snap_to_scale", prop("boolean", "Transpose scale-awareness override.")),
+                ("factor", prop("number", "Velocity scale multiplier.")),
+                ("offset", prop("integer", "Velocity additive offset.")),
+                ("amount", prop("integer", "Humanize velocity jitter 1..32.")),
+                ("timing", prop("integer", "Humanize note-delay jitter 0..15 ticks.")),
+                ("pan_jitter", prop("integer", "Humanize panning jitter 0..64 around center.")),
+                ("swing_ticks", prop("integer", "Groove: delay odd rows 0..15 ticks.")),
+                ("accent_every", prop("integer", "Groove: accent every N rows (0=off, default 4).")),
+                ("accent_offset", prop("integer", "Groove: row offset inside accent cycle.")),
+                ("accent", prop("integer", "Groove: velocity delta -32..32.")),
+                ("ghost_every", prop("integer", "Groove: ghost-note cycle length (0=off).")),
+                ("ghost_offset", prop("integer", "Groove: row offset inside ghost cycle.")),
+                ("ghost_vel", prop("integer", "Groove: max ghost velocity 0..64.")),
+                ("seed", prop("integer", "Random seed for humanize.")),
+                ("rows", prop("integer", "Row count for resize or shift for rotate.")),
+                ("steps", prop("integer", "Euclidean total steps.")),
+                ("hits", prop("integer", "Euclidean hit count.")),
+                ("stride", prop("integer", "Euclidean row stride.")),
+                ("note", prop("string", "Note for euclidean hits.")),
+                ("ins", prop("integer", "1-based instrument for euclidean hits.")),
+                ("vol", prop("integer", "Velocity for euclidean hits.")),
+            ],
+            vec!["op"],
+        ),
+        tool_def(
+            "arrange_song",
+            "Build the order list from sections [{pattern, repeats?}] (repeats 1..64, max 256 slots), optionally keeping existing lane overrides; one undo step.",
+            vec![
+                ("sections", prop("array", "[{pattern:0-based, repeats?:1}] sections to play in order.")),
+                ("clear_overrides", prop("boolean", "Clear Arranger lane overrides (default true).")),
+            ],
+            vec!["sections"],
+        ),
+        tool_def(
+            "edit_arrangement",
+            "Edit order slots and their Arranger lanes: op repeat|copy (start,end,times?,insert_at?), move (start,end,to), remove (start,end), reverse (start,end).",
+            vec![
+                ("op", prop("string", "repeat | copy | move | remove | reverse")),
+                ("start", prop("integer", "0-based start slot.")),
+                ("end", prop("integer", "Exclusive end slot (default start+1).")),
+                ("times", prop("integer", "repeat/copy: copies to insert 1..16 (default 1).")),
+                ("insert_at", prop("integer", "repeat/copy: insertion slot (default end).")),
+                ("to", prop("integer", "move: destination start in the resulting order list.")),
+            ],
+            vec!["op", "start"],
+        ),
+        tool_def(
             "transform_pattern",
-            "Bulk musical transform on a pattern/channel/row range.",
+            "Bulk musical transform on a pattern/channel/row range (humanize adds deterministic velocity/timing/pan jitter; groove adds swing/accent/ghost patterns).",
             vec![
                 ("pattern", prop("integer", "Pattern index (default order 0).")),
-                ("op", prop("string", "transpose | scale_velocity | humanize | rotate | clear | euclidean | resize")),
+                ("op", prop("string", "transpose | scale_velocity | humanize | groove | rotate | clear | euclidean | resize")),
                 ("ch", prop("integer", "Optional 0-based channel (omit for all).")),
                 ("channels", prop("array", "Optional 0-based channel indices (alternative to ch), e.g. [1,2] for a block selection.")),
                 ("row_start", prop("integer", "Optional start row (default 0).")),
@@ -2334,7 +2836,16 @@ pub fn tool_definitions() -> Json {
                 ("factor", prop("number", "Velocity scale multiplier.")),
                 ("offset", prop("integer", "Velocity additive offset.")),
                 ("amount", prop("integer", "Humanize velocity jitter 1..32.")),
+                ("timing", prop("integer", "Humanize note-delay jitter 0..15 ticks (EDx).")),
+                ("pan_jitter", prop("integer", "Humanize pan jitter 0..64 around center (8xx when effect free).")),
                 ("seed", prop("integer", "Random seed for humanize.")),
+                ("swing_ticks", prop("integer", "Groove: delay odd rows 0..15 ticks (EDx).")),
+                ("accent_every", prop("integer", "Groove: accent every N rows (0=off, default 4).")),
+                ("accent_offset", prop("integer", "Groove: row offset in accent cycle.")),
+                ("accent", prop("integer", "Groove: velocity delta -32..32.")),
+                ("ghost_every", prop("integer", "Groove: ghost-note cycle length (0=off).")),
+                ("ghost_offset", prop("integer", "Groove: row offset in ghost cycle.")),
+                ("ghost_vel", prop("integer", "Groove: max ghost velocity 0..64.")),
                 ("rows", prop("integer", "Row count for resize or shift for rotate.")),
                 ("steps", prop("integer", "Euclidean total steps (default 16).")),
                 ("hits", prop("integer", "Euclidean hit count.")),
@@ -2347,14 +2858,21 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "edit_sample",
-            "Edit an existing sample in-place: DC remove, trim, reverse, fade in/out, normalize, loop points, or sample_map splits.",
+            "Edit a sample layer in-place: DC remove, auto-trim silence (trim_silence), crop, reverse, stereo tools (swap_channels, ms_encode, ms_decode, stereo_width, stereo_to_mono), fades, normalize, loop points, sample_map. Order: dc -> trim_silence -> trim_start/end -> reverse -> stereo ops -> fades -> normalize -> loop.",
             vec![
                 ("slot", prop("integer", "1-based instrument slot.")),
                 ("layer", prop("integer", "0-based sample layer (default 0).")),
                 ("dc_remove", prop("boolean", "Remove DC offset.")),
-                ("trim_start", prop("integer", "Trim start frame.")),
-                ("trim_end", prop("integer", "Trim exclusive end frame.")),
+                ("trim_silence", prop("boolean", "Auto-trim leading/trailing silence.")),
+                ("trim_threshold", prop("number", "Auto-trim threshold ratio 0.0001..0.25 (default 0.002).")),
+                ("trim_start", prop("integer", "Trim start frame (after auto-trim).")),
+                ("trim_end", prop("integer", "Trim exclusive end frame (after auto-trim).")),
                 ("reverse", prop("boolean", "Reverse sample PCM.")),
+                ("swap_channels", prop("boolean", "Swap L/R stereo channels.")),
+                ("ms_encode", prop("boolean", "Encode stereo L/R to Mid/Side (L=M, R=S).")),
+                ("ms_decode", prop("boolean", "Decode Mid/Side back to L/R.")),
+                ("stereo_width", prop("number", "Scale side signal 0.0..4.0 (0.75 narrow, 1.25 wide, stereo only).")),
+                ("stereo_to_mono", prop("boolean", "Downmix stereo layer to mono.")),
                 ("fade_in_frames", prop("integer", "Fade-in length in frames.")),
                 ("fade_out_frames", prop("integer", "Fade-out length in frames.")),
                 ("normalize", prop("boolean", "Normalize peak level.")),
@@ -2365,6 +2883,41 @@ pub fn tool_definitions() -> Json {
                 ("sample_map", prop("array", "Optional [{ note:0..95, layer:0..N }] map overrides.")),
             ],
             vec!["slot"],
+        ),
+        tool_def(
+            "slice_sample",
+            "Detect transients in a sample (or start_frame..end_frame region), keep the strongest hits (max 16) and create a new pitch-compensated sliced instrument mapped from C-4 (stereo preserved).",
+            vec![
+                ("slot", prop("integer", "1-based source instrument slot.")),
+                ("layer", prop("integer", "0-based source layer (default 0).")),
+                ("start_frame", prop("integer", "Optional region start frame.")),
+                ("end_frame", prop("integer", "Optional exclusive region end frame.")),
+                ("max_slices", prop("integer", "Max slices 2..16 (default 16).")),
+                ("dest_slot", prop("integer", "Optional empty 1-based destination instrument slot.")),
+            ],
+            vec!["slot"],
+        ),
+        tool_def(
+            "render_to_sample",
+            "Bounce a pattern, one isolated channel of a pattern, or the full song offline through the mixer into a new stereo sample (44.1 kHz default, 120 s cap). Destination new/empty slot or existing slot; optionally layer; undoable.",
+            vec![
+                ("scope", prop("string", "'pattern' (default), 'channel', or 'song'.")),
+                ("pattern", prop("integer", "0-based pattern for pattern/channel scope (default 0).")),
+                ("ch", prop("integer", "0-based channel for 'channel' scope.")),
+                ("rate", prop("integer", "Sample rate Hz 8000..96000 (default 44100).")),
+                ("max_seconds", prop("number", "Bounce length cap 1..120 s (default 30).")),
+                ("normalize", prop("boolean", "Normalize peak to 0.95 (default false).")),
+                ("dest_slot", prop("integer", "Optional 1-based destination instrument slot (empty to create new).")),
+                ("as_layer", prop("boolean", "Append as a new layer instead of replacing (default false).")),
+                ("name", prop("string", "Optional sample/instrument name (max 22 chars).")),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "remove_instruments",
+            "Clear multiple instrument slots (samples, maps, envelopes, patches) in ONE undo step; pattern notes stay.",
+            vec![("slots", prop("array", "1-based instrument slots to remove, e.g. [1,3,5]."))],
+            vec!["slots"],
         ),
         tool_def(
             "set_groups",
@@ -2383,7 +2936,7 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "export_stems",
-            "Bounce individual active channel WAV stems into a directory.",
+            "Bounce individual active channel WAV stems into a directory. AI Assist asks the user to confirm file writes.",
             vec![
                 ("dir", prop("string", "Output directory path.")),
                 ("prefix", prop("string", "Filename prefix (default 'stem').")),
@@ -2394,15 +2947,71 @@ pub fn tool_definitions() -> Json {
         ),
         tool_def(
             "set_mixer",
-            "Adjust mixer global_volume, master_volume, swing (20..80), restart_pos, limiter (enabled/ceiling_db), and per-channel volume/mute/solo (full controls require --live GUI mode).",
+            "Adjust the song's master_volume (0..200), limiter (enabled/ceiling_db), restart_pos and per-channel volume (0..200)/pan (0..255)/width (0..200)/mute/solo. Stored in .loomtrak (MIXS) in headless and live mode; global_volume and swing are live-GUI performance controls.",
             vec![
-                ("global_volume", prop("integer", "Global volume 0..64.")),
-                ("master_volume", prop("integer", "Master volume 0..100.")),
-                ("swing", prop("integer", "Row-pair swing percent 20..80 (50=straight).")),
+                ("global_volume", prop("integer", "Global volume 0..64 (--live only).")),
+                ("master_volume", prop("integer", "Master volume 0..200 (default 100).")),
+                ("swing", prop("integer", "Row-pair swing percent 20..80 (50=straight; --live only).")),
                 ("restart_pos", prop("integer", "Song loop restart order.")),
                 ("limiter_enabled", prop("boolean", "Master lookahead limiter on/off.")),
-                ("limiter_ceiling_db", prop("number", "Limiter ceiling dB (e.g. -0.3, -1.0, -3.0).")),
-                ("channels", prop("array", "[{ ch, volume?:0..100, mute?:bool, solo?:bool }]")),
+                ("limiter_ceiling_db", prop("number", "Limiter ceiling dB (e.g. -0.2, -1.0, -3.0, -6.0).")),
+                (
+                    "channels",
+                    prop(
+                        "array",
+                        "[{ ch, volume?:0..200 (100=unity), pan?:0..255 (128=center), width?:0..200 (100=normal), mute?:bool, solo?:bool }]",
+                    ),
+                ),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "get_routing",
+            "Inspect per-channel sends (Delay A / Reverb B), low-pass filter, sidechain ducking, send bus settings, automation lanes, macros and MIDI mappings.",
+            vec![],
+            vec![],
+        ),
+        tool_def(
+            "set_routing",
+            "Set per-channel send_a/send_b/filter/ducking, shared Delay/Reverb bus parameters and macro values/targets in one undo step.",
+            vec![
+                (
+                    "channels",
+                    prop(
+                        "array",
+                        "[{ ch, send_a?:0..100, send_b?:0..100, filter?:0..100 (100=open), duck_source?:0..N-1 | -1 | 'off', duck_depth?:0..100, duck_release?:10..2000 ms }]",
+                    ),
+                ),
+                (
+                    "buses",
+                    prop(
+                        "object",
+                        "{ delay: { enabled, sync, div:0..5, ms:40..1500, feedback:0..92, tone:0..100, return_level:0..100 }, reverb: { enabled, size:0..100, damp:0..100, predelay:0..80, return_level:0..100 } }",
+                    ),
+                ),
+                (
+                    "macros",
+                    prop(
+                        "array",
+                        "[{ index:0..7, value?:0..100, target?: 'none'|'mfx:0..11'|'send_a:ch'|'send_b:ch'|'filter:ch'|'return:0|1'|'duck:ch' }]",
+                    ),
+                ),
+            ],
+            vec![],
+        ),
+        tool_def(
+            "set_automation",
+            "Create or replace song-timeline automation envelopes (volume/pan/filter/PWM) as breakpoints over absolute song rows; one undo step.",
+            vec![
+                (
+                    "lanes",
+                    prop(
+                        "array",
+                        "[{ ch, param:'volume'|'pan'|'filter'|'pwm', points:[[row,value],...] or [{row,value},...] }]",
+                    ),
+                ),
+                ("replace", prop("boolean", "Clear all existing lanes before adding (default false).")),
+                ("clear", prop("boolean", "Remove all automation lanes.")),
             ],
             vec![],
         ),
@@ -2492,7 +3101,7 @@ mod tests {
             )
             .unwrap();
         }
-        let undo_before = s.undo_stack.len();
+        let undo_before = s.undo_depth();
 
         // Invalid pattern or lane ref must fail without pushing undo.
         assert!(s
@@ -2507,7 +3116,7 @@ mod tests {
                 &Json::parse(r#"{"slot":1,"lanes":[{"ch":0,"ref":"bogus"}]}"#).unwrap()
             )
             .is_err());
-        assert_eq!(s.undo_stack.len(), undo_before);
+        assert_eq!(s.undo_depth(), undo_before);
         assert_eq!(s.module.orders, vec![0]);
 
         // Auto-extend slots 1..=5 directly.
@@ -2716,14 +3325,14 @@ mod tests {
         assert_eq!(only_z.as_array().unwrap().len(), 1);
 
         // Missing file must fail without pushing undo.
-        let undo_before = s.undo_stack.len();
+        let undo_before = s.undo_depth();
         assert!(s
             .call_tool(
                 "import_sample",
                 &Json::parse(r#"{"slot":1,"path":"/tmp/does_not_exist_loomtrak.wav"}"#).unwrap()
             )
             .is_err());
-        assert_eq!(s.undo_stack.len(), undo_before);
+        assert_eq!(s.undo_depth(), undo_before);
 
         // Write a real temp WAV and import it with forward looping.
         let path =
@@ -2745,5 +3354,90 @@ mod tests {
         assert_eq!(res.get("loop_mode").and_then(Json::as_str), Some("forward"));
         assert_eq!(s.module.instruments[0].samples[0].volume, 50);
         assert_eq!(s.module.instruments[0].samples[0].panning, 140);
+    }
+
+    #[test]
+    fn set_song_meta_rejects_bad_scale_without_partial_mutation_or_undo() {
+        let mut s = AgentSession::from_new_song(4);
+        s.call_tool(
+            "set_pattern_notes",
+            &Json::parse(r#"{"pattern":0,"events":[{"row":0,"ch":3,"note":"C-4","ins":1}]}"#)
+                .unwrap(),
+        )
+        .unwrap();
+        let undo_before = s.undo_depth();
+        let summary = s.get_song_summary();
+        let before_name = summary
+            .get("name")
+            .and_then(Json::as_str)
+            .unwrap()
+            .to_string();
+        let err = s
+            .call_tool(
+                "set_song_meta",
+                &Json::parse(r#"{"channels":2,"scale":"BOGUS","name":"Should Not Apply"}"#)
+                    .unwrap(),
+            )
+            .unwrap_err();
+        assert!(err.contains("unknown scale"), "{err}");
+        assert_eq!(s.module.channels, 4);
+        assert_eq!(s.module.name, before_name);
+        assert_eq!(s.module.patterns[0].get(0, 3, 4).note, 49);
+        assert_eq!(s.undo_depth(), undo_before);
+    }
+
+    #[test]
+    fn import_sample_layer_respects_capacity_and_legacy_sid_slots() {
+        let mut s = AgentSession::from_new_song(2);
+        let path =
+            std::env::temp_dir().join(format!("loomtrak_mcp_layer_{}.wav", std::process::id()));
+        crate::wav::write_wav_mono(&path, 44_100, &[0.1, -0.1, 0.2, -0.2]).unwrap();
+        let path_json = path.to_string_lossy().replace('\\', "\\\\");
+
+        // A legacy SID-only instrument must not be silently replaced by a
+        // sample import with layer:true.
+        s.call_tool(
+            "set_sid_patch",
+            &Json::parse(r#"{"slot":2,"name":"Legacy SID","waveform":1}"#).unwrap(),
+        )
+        .unwrap();
+        let undo_before = s.undo_depth();
+        let err = s
+            .call_tool(
+                "import_sample",
+                &Json::parse(&format!(
+                    r#"{{"slot":2,"path":"{path_json}","layer":true}}"#
+                ))
+                .unwrap(),
+            )
+            .unwrap_err();
+        assert!(err.contains("legacy SID"), "{err}");
+        assert!(s.module.instruments[1].sid.is_some());
+        assert_eq!(s.module.instruments[1].name, "Legacy SID");
+        assert_eq!(s.undo_depth(), undo_before);
+
+        // A full 16-layer instrument rejects another layer before pushing undo.
+        for _ in 0..MAX_SAMPLES_PER_INSTRUMENT {
+            s.module.instruments[0]
+                .samples
+                .push(crate::model::Sample::default());
+        }
+        let undo_before = s.undo_depth();
+        let err = s
+            .call_tool(
+                "import_sample",
+                &Json::parse(&format!(
+                    r#"{{"slot":1,"path":"{path_json}","layer":true}}"#
+                ))
+                .unwrap(),
+            )
+            .unwrap_err();
+        assert!(err.contains("maximum of 16 layers"), "{err}");
+        assert_eq!(
+            s.module.instruments[0].samples.len(),
+            MAX_SAMPLES_PER_INSTRUMENT
+        );
+        assert_eq!(s.undo_depth(), undo_before);
+        let _ = std::fs::remove_file(&path);
     }
 }

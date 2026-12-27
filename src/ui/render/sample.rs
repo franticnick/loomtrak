@@ -12,7 +12,7 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     // Header row.
     f.text(8, 148, "SAMPLE EDITOR", YELLOW);
     f.text_lim(
-        136,
+        114,
         148,
         &format!(
             "INS {:02X} L{}/{}",
@@ -25,20 +25,20 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
             n_samples
         ),
         LBLUE,
-        18,
+        14,
     );
-    f.button(286, 145, 80, 14, "BACK [F3]", LGRAY, 0x000066, false);
-    spot(spots, 286, 145, 80, 14, Action::Tab(Screen::Instrument));
+    f.button(230, 145, 80, 14, "BACK [F3]", LGRAY, 0x000066, false);
+    spot(spots, 230, 145, 80, 14, Action::Tab(Screen::Instrument));
     let previewing = eng
         .preview_sample_pos(ins_num, app.selected_sample)
         .is_some();
     f.button(
-        374,
+        314,
         145,
-        100,
+        102,
         14,
         if previewing {
-            "STOP [Space]"
+            "PAUSE [Space]"
         } else {
             "PLAY [Space]"
         },
@@ -46,12 +46,16 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         0x000066,
         previewing,
     );
-    spot(spots, 374, 145, 100, 14, Action::ToggleSamplePreview);
-    let starter_x = MAIN_W - 8 - 112;
+    spot(spots, 314, 145, 102, 14, Action::ToggleSamplePreview);
+    f.button(420, 145, 58, 14, "Record", LGRAY, 0x000066, false);
+    spot(spots, 420, 145, 58, 14, Action::OpenAudioRecord);
+    f.button(482, 145, 58, 14, "Render", LGRAY, 0x000066, false);
+    spot(spots, 482, 145, 58, 14, Action::OpenSampleRender);
+    let starter_x = 544;
     f.button(
         starter_x,
         145,
-        112,
+        134,
         14,
         "Starter Kit",
         LGRAY,
@@ -62,7 +66,7 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         spots,
         starter_x,
         145,
-        112,
+        134,
         14,
         Action::OpenStarterLayerPicker,
     );
@@ -92,19 +96,19 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     f.button(358, 160, 62, 14, "Delete", LGRAY, 0x000066, false);
     spot(spots, 358, 160, 62, 14, Action::SampleDelete);
     if let Some(s) = smp {
-        let end = s.loop_start.saturating_add(s.loop_length);
+        let fmt_tag = if s.is_stereo() { "ST" } else { "MO" };
         let info = if s.loop_type == LoopType::None {
-            format!("LEN {}  LOOP OFF", s.data.len())
+            format!("LEN {} {} LOOP OFF", s.frames(), fmt_tag)
         } else {
             format!(
-                "LEN {}  LOOP {} {}+{}",
-                s.data.len(),
+                "LEN {} {} {} {}+{}",
+                s.frames(),
+                fmt_tag,
                 s.loop_type.label(),
                 s.loop_start,
                 s.loop_length
             )
         };
-        let _ = end;
         f.text_lim(428, 163, &info, LGRAY, 26);
     } else {
         f.text(428, 163, "No sample selected", DGRAY);
@@ -145,7 +149,7 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     }
 
     if let Some(s) = smp {
-        let len = s.data.len();
+        let len = s.frames();
         if len > 0 {
             let sel = app.wave_sel.filter(|(a, b)| *b <= len && b > a);
             // Loop lane.
@@ -207,8 +211,8 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
                     0x446688,
                 );
             }
-            // Waveform body.
-            draw_waveform_view(
+            // Waveform body (stacked L/R lanes for stereo samples).
+            draw_waveform_pcm(
                 f,
                 wx + 1,
                 body_y,
@@ -219,6 +223,10 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
                 LCYAN,
                 true,
             );
+            if s.is_stereo() {
+                f.text(wx + ww - 12, body_y + 1, "L", LCYAN);
+                f.text(wx + ww - 12, body_y + body_h / 2 + 1, "R", LGREEN);
+            }
             // Selection boundary lines in the body.
             if let Some((a, b)) = sel {
                 let x0 = sample_to_px(a, len, wx, ww);
@@ -235,8 +243,14 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
                     f.pixel(x1, yy, LCYAN);
                 }
             }
-            // Live playhead while this sample is previewing (piano keys/Space/PLAY).
-            if let Some(pos) = eng.preview_sample_pos(ins_num, app.selected_sample) {
+            // Live playhead, or the paused preview cursor after Space.
+            let play_pos = eng
+                .preview_sample_pos(ins_num, app.selected_sample)
+                .or_else(|| {
+                    app.preview_cursor_frame(ins_num, app.selected_sample, len)
+                        .map(|frame| frame as f64)
+                });
+            if let Some(pos) = play_pos {
                 let px = sample_to_px(pos.round() as usize, len, wx + 1, ww - 2);
                 f.vline(px, body_y, body_h - 1, YELLOW);
                 f.fill(px - 1, body_y, 3, 2, WHITE);
@@ -301,18 +315,19 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     spot(spots, 108, by2, 72, 14, Action::SampleBitsCycle);
     f.button(184, by2, 64, 14, "ClrSel", LGRAY, 0x000066, false);
     spot(spots, 184, by2, 64, 14, Action::SampleClearSel);
+    f.button(252, by2, 44, 14, "Trim", LGRAY, 0x000066, false);
+    spot(spots, 252, by2, 44, 14, Action::SampleTrim);
+    f.button(300, by2, 50, 14, "Slice", LGRAY, 0x000066, false);
+    spot(spots, 300, by2, 50, 14, Action::SampleSliceTransient);
     if let Some(s) = smp {
-        f.text(
-            260,
-            by2 + 3,
-            &format!(
-                "{} frames  {} bit  peak {:.2}",
-                s.data.len(),
-                s.bits,
-                s.data.iter().fold(0.0f32, |a, b| a.max(b.abs()))
-            ),
-            LGRAY,
+        let state = format!(
+            "{} frames  {} bit  peak {:.2}{}",
+            s.frames(),
+            s.bits,
+            s.data.peak(),
+            if s.is_stereo() { "  ST" } else { "" }
         );
+        f.text_lim(356, by2 + 3, &state, LGRAY, 40);
     }
 
     // Row C/D: sample parameter fields.
@@ -405,18 +420,21 @@ pub(super) fn draw_sample(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
         6,
     );
 
-    f.text(
-        8,
-        366,
-        "Drag in waveform to select; drag the top lane to set a loop.",
-        0x557799,
-    );
-    f.text(
-        8,
-        375,
-        "LoopSel uses the selection. Delete clears the selection.",
-        0x557799,
-    );
+    // Stereo / mid-side tools (apply to the whole sample; Undo restores).
+    let sy = 366;
+    let stereo_buttons: [(&str, i32, i32, Action); 6] = [
+        ("Mono", 8, 46, Action::SampleStereoMono),
+        ("Swap", 58, 46, Action::SampleSwapChannels),
+        ("To M/S", 108, 58, Action::SampleMsEncode),
+        ("To L/R", 170, 58, Action::SampleMsDecode),
+        ("Narrow", 232, 58, Action::SampleNarrow),
+        ("Widen", 294, 58, Action::SampleWiden),
+    ];
+    for (label, x, w, action) in stereo_buttons {
+        f.button(x, sy, w, 14, label, LGRAY, 0x000066, false);
+        spot(spots, x, sy, w, 14, action);
+    }
+    f.text(360, sy + 3, "stereo: M/S = L Mid / R Side", 0x557799);
 }
 
 pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
@@ -439,44 +457,68 @@ pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
     let iy = y + 14;
     match ins.samples.get(app.selected_sample) {
         Some(s) if !s.data.is_empty() => {
-            let len = s.data.len();
-            let mut sum = 0.0f64;
-            let mut sumsq = 0.0f64;
+            let len = s.frames();
+            let ch = s.channels();
+            let mut sum = [0.0f64; 2];
+            let mut sumsq = [0.0f64; 2];
             let mut peak = 0.0f32;
-            let mut zc = 0usize;
-            let mut prev_pos: Option<bool> = None;
-            for &v in &s.data {
-                let vf = v as f64;
-                sum += vf;
-                sumsq += vf * vf;
-                if v.abs() > peak {
-                    peak = v.abs();
-                }
-                let pos = v >= 0.0;
-                if let Some(p) = prev_pos {
-                    if p != pos {
-                        zc += 1;
+            let mut zc = [0usize; 2];
+            let mut prev_pos = [None::<bool>; 2];
+            let mut cross = 0.0f64;
+            for frame in s.data.raw().chunks_exact(ch) {
+                for (c, &v) in frame.iter().enumerate() {
+                    let vf = v as f64;
+                    sum[c] += vf;
+                    sumsq[c] += vf * vf;
+                    peak = peak.max(v.abs());
+                    let pos = v >= 0.0;
+                    if let Some(p) = prev_pos[c] {
+                        if p != pos {
+                            zc[c] += 1;
+                        }
                     }
+                    prev_pos[c] = Some(pos);
                 }
-                prev_pos = Some(pos);
+                if ch == 2 {
+                    cross += frame[0] as f64 * frame[1] as f64;
+                }
             }
-            let mean = sum / len as f64;
-            let rms = (sumsq / len as f64).sqrt();
+            let mean = [sum[0] / len as f64, sum[1] / len as f64];
+            let rms = [
+                (sumsq[0] / len as f64).sqrt(),
+                (sumsq[1] / len as f64).sqrt(),
+            ];
             let secs = len as f64 / 8363.0;
             f.text_lim(
                 ix,
                 iy,
-                &format!("Frames {}  {:.2}s @ C-4  Peak {:.2}", len, secs, peak),
+                &format!(
+                    "Frames {}  {:.2}s @ C-4  Peak {:.2}  {}",
+                    len,
+                    secs,
+                    peak,
+                    if ch == 2 { "STEREO" } else { "MONO" }
+                ),
                 LGRAY,
                 60,
             );
-            f.text_lim(
-                ix,
-                iy + 12,
-                &format!("RMS {:.3}  DC {:+.4}  Zero crossings {}", rms, mean, zc),
-                LGRAY,
-                60,
-            );
+            let line2 = if ch == 2 {
+                let corr = if rms[0] > 1e-9 && rms[1] > 1e-9 {
+                    cross / len as f64 / (rms[0] * rms[1])
+                } else {
+                    0.0
+                };
+                format!(
+                    "RMS L {:.3} R {:.3}  DC {:+.3}/{:+.3}  Corr {:+.2}",
+                    rms[0], rms[1], mean[0], mean[1], corr
+                )
+            } else {
+                format!(
+                    "RMS {:.3}  DC {:+.4}  Zero crossings {}",
+                    rms[0], mean[0], zc[0]
+                )
+            };
+            f.text_lim(ix, iy + 12, &line2, LGRAY, 60);
             let loop_line = if s.loop_type == LoopType::None {
                 "Loop OFF".to_string()
             } else {
@@ -505,8 +547,13 @@ pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
                 ix,
                 iy + 48,
                 &format!(
-                    "Volume {}  Finetune {:02X}h  Panning {}  Bits {}  RelNote {}",
-                    s.volume, s.finetune as u8, s.panning, s.bits, s.rel_note
+                    "Volume {}  Finetune {:02X}h  Panning {}  Bits {}  RelNote {}  Ch {}",
+                    s.volume,
+                    s.finetune as u8,
+                    s.panning,
+                    s.bits,
+                    s.rel_note,
+                    s.channels()
                 ),
                 LGRAY,
                 60,
@@ -514,7 +561,14 @@ pub(super) fn draw_sample_stats(f: &mut Frame, app: &App, eng: &Engine) {
             f.text_lim(
                 ix,
                 iy + 66,
-                "Ops use the selection; Undo restores edits.",
+                "Drag waveform to select; top lane sets loop. Delete clears selection.",
+                0x446688,
+                60,
+            );
+            f.text_lim(
+                ix,
+                iy + 78,
+                "Ops use selection where relevant; Undo restores edits. Stereo tools act on the whole sample.",
                 0x446688,
                 60,
             );

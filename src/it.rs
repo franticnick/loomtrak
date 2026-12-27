@@ -32,9 +32,9 @@
 //!   into the sample data; channel volume, mix volume and pan separation are
 //!   ignored. The song's initial global volume becomes a `Gxx` on row 0.
 //! * **Samples.** 8/16-bit, signed/unsigned, big-endian, delta and IT2.14 /
-//!   IT2.15 compressed samples are read; stereo samples are mixed down to
-//!   mono. Sustain loops are used as the normal loop when there is no normal
-//!   loop (they then loop after key-off as well).
+//!   IT2.15 compressed samples are read; stereo samples stay interleaved
+//!   stereo PCM. Sustain loops are used as the normal loop when there is no
+//!   normal loop (they then loop after key-off as well).
 //! * **Channels.** Only channels that carry pattern data are kept, compacted
 //!   in order; more than 32 used channels keeps the first 32. Disabled
 //!   (muted) channels are dropped. Channel panning is applied as described in
@@ -49,7 +49,7 @@
 use crate::error::{format_err, Ft2Error, Result};
 use crate::model::*;
 use crate::s3m::{
-    apply_channel_panning, apply_initial_global_volume, build_pattern, decode_name, mixdown,
+    apply_channel_panning, apply_initial_global_volume, build_pattern, decode_name,
     rate_to_relnote, rd_slice, rd_u16, rd_u32, rd_u8, read_orders, xm_channel_count, Flavor,
     ImportNotes, SrcCell, SRC_NOTE_CUT,
 };
@@ -187,7 +187,9 @@ pub fn decompress_it_sample(
     it215: bool,
 ) -> Result<(Vec<i16>, usize)> {
     let block_frames = if sixteen { 0x4000 } else { 0x8000 };
-    let mut out = Vec::with_capacity(keep.min(frames));
+    // Decoded frames grow with actual blocks read; cap the initial allocation
+    // so a corrupt `frames` field cannot request gigabytes up front.
+    let mut out = Vec::with_capacity(keep.min(frames).min(1 << 20));
     let mut pos = 0usize;
     let mut done = 0usize;
     while done < frames {
@@ -222,7 +224,7 @@ struct ItSample {
     sus_begin: u32,
     sus_end: u32,
     vib: (u8, u8, u8, u8),
-    data: Vec<f32>,
+    data: Pcm,
 }
 
 fn read_it_sample(data: &[u8], off: usize, notes: &mut ImportNotes) -> Result<ItSample> {
@@ -252,7 +254,7 @@ fn read_it_sample(data: &[u8], off: usize, notes: &mut ImportNotes) -> Result<It
         sus_begin: u32_at(0x40),
         sus_end: u32_at(0x44),
         vib: (h[0x4C], h[0x4D], h[0x4E], h[0x4F]),
-        data: Vec::new(),
+        data: Pcm::default(),
     };
     if flags & 1 == 0 || length == 0 {
         return Ok(s);
@@ -263,14 +265,19 @@ fn read_it_sample(data: &[u8], off: usize, notes: &mut ImportNotes) -> Result<It
     let signed = cvt & 1 != 0;
     let big_endian = cvt & 2 != 0;
     let delta = cvt & 4 != 0;
-    let keep = length.min(MAX_SAMPLE_FRAMES);
-    if length > MAX_SAMPLE_FRAMES {
-        notes.add("samples longer than 131070 frames were truncated");
-    }
+    let keep = length;
     let scale = if sixteen { 32768.0 } else { 128.0 };
     let planes = if stereo { 2 } else { 1 };
     let mut chans: Vec<Vec<f32>> = Vec::with_capacity(planes);
     if compressed {
+        // A compressed sample can claim an arbitrary length in its header.
+        // Cap it before allocating buffers; very large or malformed claims
+        // leave the sample silent (players skip damaged samples too).
+        const MAX_COMPRESSED_FRAMES: usize = 8 * 1024 * 1024;
+        if length > MAX_COMPRESSED_FRAMES {
+            notes.add("oversized compressed samples were left empty");
+            return Ok(s);
+        }
         // Players keep a song whose compressed sample is damaged or cut
         // off; do the same and leave that sample silent.
         let mut pos = ptr;
@@ -308,7 +315,7 @@ fn read_it_sample(data: &[u8], off: usize, notes: &mut ImportNotes) -> Result<It
                 frames = avail / bps;
             }
         }
-        let keep = keep.min(frames);
+        let keep = frames;
         if frames == 0 {
             planes_read = 0;
         }
@@ -320,30 +327,49 @@ fn read_it_sample(data: &[u8], off: usize, notes: &mut ImportNotes) -> Result<It
             let mut acc: i32 = 0;
             let mut vals = Vec::with_capacity(keep);
             for i in 0..keep {
-                let raw: i32 = if sixteen {
+                // Delta integration happens on the raw stored values; the
+                // unsigned bias is applied after integration (otherwise an
+                // unsigned delta sample comes out inverted/corrupt).
+                let raw: u32 = if sixteen {
                     let pair = [bytes[i * 2], bytes[i * 2 + 1]];
-                    let mut v = if big_endian {
-                        u16::from_be_bytes(pair)
+                    if big_endian {
+                        u16::from_be_bytes(pair) as u32
                     } else {
-                        u16::from_le_bytes(pair)
-                    };
+                        u16::from_le_bytes(pair) as u32
+                    }
+                } else {
+                    bytes[i] as u32
+                };
+                let v = if delta {
+                    if sixteen {
+                        let sum = (acc as u16).wrapping_add(raw as u16);
+                        acc = sum as i32;
+                        if signed {
+                            sum as i16 as i32
+                        } else {
+                            (sum ^ 0x8000) as i16 as i32
+                        }
+                    } else {
+                        let sum = (acc as u8).wrapping_add(raw as u8);
+                        acc = sum as i32;
+                        if signed {
+                            sum as i8 as i32
+                        } else {
+                            (sum ^ 0x80) as i8 as i32
+                        }
+                    }
+                } else if sixteen {
+                    let mut v = raw as u16;
                     if !signed {
                         v ^= 0x8000;
                     }
                     v as i16 as i32
                 } else {
-                    let v = if signed { bytes[i] } else { bytes[i] ^ 0x80 };
+                    let mut v = raw as u8;
+                    if !signed {
+                        v ^= 0x80;
+                    }
                     v as i8 as i32
-                };
-                let v = if delta {
-                    acc = if sixteen {
-                        (acc as i16).wrapping_add(raw as i16) as i32
-                    } else {
-                        (acc as i8).wrapping_add(raw as i8) as i32
-                    };
-                    acc
-                } else {
-                    raw
                 };
                 vals.push(v as f32 / scale);
             }
@@ -354,24 +380,30 @@ fn read_it_sample(data: &[u8], off: usize, notes: &mut ImportNotes) -> Result<It
     let left = it.next().unwrap_or_default();
     s.data = match it.next() {
         Some(right) => {
-            notes.add("stereo samples were mixed down to mono");
-            mixdown(left, &right)
+            notes.add("stereo samples kept as stereo");
+            let frames = left.len().min(right.len());
+            let mut interleaved = Vec::with_capacity(frames * 2);
+            for i in 0..frames {
+                interleaved.push(left[i]);
+                interleaved.push(right[i]);
+            }
+            Pcm::from_interleaved_stereo(interleaved)
         }
-        None => left,
+        None => Pcm::from_vec(left),
     };
     Ok(s)
 }
 
-/// Convert an IT sample into an XM sample. `gain` folds sample/instrument
-/// global volume into the PCM data.
+/// Convert an IT sample into an XM-compatible sample. `gain` folds
+/// sample/instrument global volume into the PCM data.
 fn xm_sample(s: &ItSample, gain: f32, fallback_pan: Option<u8>) -> Sample {
     let (rel_note, finetune) = rate_to_relnote(s.c5speed);
     let mut out = Sample {
         name: s.name.clone(),
         data: if (gain - 1.0).abs() < 1e-6 {
-            s.data.clone().into()
+            s.data.clone()
         } else {
-            s.data.iter().map(|v| v * gain).collect()
+            s.data.scaled(gain)
         },
         volume: s.volume,
         finetune,
@@ -380,7 +412,7 @@ fn xm_sample(s: &ItSample, gain: f32, fallback_pan: Option<u8>) -> Sample {
         bits: if s.flags & 2 != 0 { 16 } else { 8 },
         ..Sample::default()
     };
-    let len = out.data.len() as u32;
+    let len = out.data.frames() as u32;
     let (has_loop, b, e, ping) = if s.flags & 0x10 != 0 {
         (true, s.loop_begin, s.loop_end, s.flags & 0x40 != 0)
     } else if s.flags & 0x20 != 0 {
@@ -471,8 +503,14 @@ fn read_new_envelope(e: &[u8]) -> ItEnvelope {
 
 fn read_it_instrument(data: &[u8], off: usize, old_format: bool) -> Result<ItInstrument> {
     // IT 2.00-2.13 instrument headers are 550 bytes (0x1D4 + 82); IT 2.14+ adds
-    // 4 trailing bytes (554 total). Accept 550 bytes when reaching EOF.
-    let h = rd_slice(data, off, 550, "instrument header")?;
+    // 4 trailing bytes (554 total). Old-format envelope pairs extend to byte
+    // 554, so read the available header length while requiring at least 550.
+    let want = if old_format { 554 } else { 550 };
+    let avail = data.len().saturating_sub(off).min(want);
+    if avail < 550 {
+        return format_err("truncated IT instrument header");
+    }
+    let h = &data[off..off + avail];
     if &h[0..4] != b"IMPI" {
         return format_err(format!("bad IT instrument signature at offset {off}"));
     }
@@ -486,11 +524,15 @@ fn read_it_instrument(data: &[u8], off: usize, old_format: bool) -> Result<ItIns
         let flags = h[0x11];
         let mut nodes = Vec::new();
         for i in 0..25 {
-            let t = h[0x1F8 + i * 2];
+            let at = 0x1F8 + i * 2;
+            if at + 1 >= h.len() {
+                break;
+            }
+            let t = h[at];
             if t == 0xFF {
                 break;
             }
-            nodes.push((t as u16, h[0x1F9 + i * 2] as i16));
+            nodes.push((t as u16, h[at + 1] as i16));
         }
         let vol_env = ItEnvelope {
             enabled: flags & 1 != 0 && !nodes.is_empty(),
@@ -1971,12 +2013,12 @@ mod tests {
         assert_eq!(lead.sample_map[48], 1);
         assert_eq!(lead.sample_map[83], 2); // IT key 95 -> XM key 83
         let s1 = &lead.samples[0];
-        assert_eq!(s1.data.len(), 200);
+        assert_eq!(s1.data.frames(), 200);
         assert_eq!(s1.loop_type, LoopType::PingPong);
         assert_eq!((s1.loop_start, s1.loop_length), (20, 160));
         assert_eq!(s1.volume, 48);
         // Instrument global volume 64/128 folded into the data.
-        assert!((s1.data[0] - (-100.0 / 128.0) * 0.5).abs() < 1e-6);
+        assert!((s1.data.raw()[0] - (-100.0 / 128.0) * 0.5).abs() < 1e-6);
         let s2 = &lead.samples[1];
         assert_eq!(s2.bits, 16);
         assert_eq!(s2.loop_type, LoopType::Forward); // sustain loop used
@@ -1984,11 +2026,11 @@ mod tests {
         assert_eq!(s2.rel_note, 12);
         assert_eq!(s2.panning, 64); // DfP 16 * 4
                                     // Unsigned 0xA000 -> 0x2000 -> 0.25, times 0.5 (ins) * 0.5 (sample GvL 32).
-        assert!((s2.data[0] - 0.25 * 0.25).abs() < 1e-5);
+        assert!((s2.data.raw()[0] - 0.25 * 0.25).abs() < 1e-5);
         let s3 = &lead.samples[2];
         // IT key 95 maps to C-5 (60): transpose -35 semitones.
         assert_eq!(s3.rel_note, -35);
-        assert_eq!(s3.data.len(), 400);
+        assert_eq!(s3.data.frames(), 400);
         // Vibrato: ramp down -> XM 2, depth 16/4.
         assert_eq!(
             (lead.vibrato.kind, lead.vibrato.depth, lead.vibrato.rate),
@@ -2018,7 +2060,7 @@ mod tests {
         let m = parse_it(&sample_it(false)).unwrap();
         assert_eq!(m.instruments[0].name, "Tri8");
         assert_eq!(m.instruments[1].samples[0].panning, 64);
-        assert_eq!(m.instruments[2].samples[0].data.len(), 400);
+        assert_eq!(m.instruments[2].samples[0].data.frames(), 400);
         let ch = m.channels;
         // Channel 0 is hard left (pan 0): instrument rows get P0 in the volume
         // column when it is free. Row 0 has a volume, so 8xx can't be added
@@ -2090,5 +2132,75 @@ mod tests {
             );
             assert_eq!(back.instruments[0].vol_env, m.instruments[0].vol_env);
         }
+    }
+
+    #[test]
+    fn it_old_instrument_headers_do_not_panic_on_envelope_nodes() {
+        let mut h = vec![0u8; 550];
+        h[0..4].copy_from_slice(b"IMPI");
+        h[0x1F8..].fill(0xFF);
+        h[0x1F8..0x1FA].copy_from_slice(&[10, 64]);
+        let ins = read_it_instrument(&h, 0, true).unwrap();
+        assert_eq!(ins.vol_env.nodes, vec![(10, 64)]);
+
+        // Unterminated node pairs ending at the 550-byte boundary must stop
+        // cleanly instead of indexing past the slice.
+        let mut unterminated = h.clone();
+        unterminated[0x1F8..].fill(1);
+        let ins = read_it_instrument(&unterminated, 0, true).unwrap();
+        assert_eq!(ins.vol_env.nodes.len(), 23);
+
+        // A full 554-byte old header carries all 25 pairs.
+        let mut full = vec![0u8; 554];
+        full[0..4].copy_from_slice(b"IMPI");
+        full[0x1F8..].fill(7);
+        let ins = read_it_instrument(&full, 0, true).unwrap();
+        assert_eq!(ins.vol_env.nodes.len(), 25);
+        assert_eq!(ins.vol_env.nodes[24], (7, 7));
+    }
+
+    fn test_imps_header(flags: u8, cvt: u8, frames: u32) -> Vec<u8> {
+        let mut h = vec![0u8; 0x50];
+        h[0..4].copy_from_slice(b"IMPS");
+        h[0x11] = 64;
+        h[0x12] = flags;
+        h[0x13] = 64;
+        h[0x2E] = cvt;
+        h[0x30..0x34].copy_from_slice(&frames.to_le_bytes());
+        h[0x48..0x4C].copy_from_slice(&0x50u32.to_le_bytes());
+        h
+    }
+
+    #[test]
+    fn it_unsigned_delta_samples_apply_bias_after_integration() {
+        // 8-bit unsigned delta silence: 0x80 starts at unsigned zero; adding
+        // 0 then +1 yields silence, silence, +1/128.
+        let mut data = test_imps_header(1, 4, 3);
+        data.extend_from_slice(&[0x80, 0x00, 0x01]);
+        let mut notes = ImportNotes::default();
+        let s = read_it_sample(&data, 0, &mut notes).unwrap();
+        let raw = s.data.raw();
+        assert_eq!(raw.len(), 3);
+        assert!((raw[0] - 0.0).abs() < 1e-6, "{raw:?}");
+        assert!((raw[1] - 0.0).abs() < 1e-6, "{raw:?}");
+        assert!((raw[2] - 1.0 / 128.0).abs() < 1e-6, "{raw:?}");
+
+        // 16-bit little-endian unsigned delta: 0x8000 -> 0, then +1.
+        let mut data16 = test_imps_header(1 | 2, 4, 2);
+        data16.extend_from_slice(&[0x00, 0x80, 0x01, 0x00]);
+        let s16 = read_it_sample(&data16, 0, &mut notes).unwrap();
+        let raw16 = s16.data.raw();
+        assert_eq!(raw16.len(), 2);
+        assert!((raw16[0] - 0.0).abs() < 1e-6, "{raw16:?}");
+        assert!((raw16[1] - 1.0 / 32768.0).abs() < 1e-6, "{raw16:?}");
+    }
+
+    #[test]
+    fn it_compressed_sample_length_is_capped_before_allocation() {
+        let data = test_imps_header(1 | 8, 0, u32::MAX);
+        let mut notes = ImportNotes::default();
+        let s = read_it_sample(&data, 0, &mut notes).unwrap();
+        assert!(s.data.is_empty());
+        assert!(notes.into_vec().iter().any(|n| n.contains("oversized")));
     }
 }

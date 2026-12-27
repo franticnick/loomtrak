@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use loomtrak::demo::build_demo_song;
 use loomtrak::engine::Engine;
 use loomtrak::model::{describe_module, Module};
-use loomtrak::wav::{write_wav_mono, WavStreamWriter};
+use loomtrak::wav::WavStreamWriter;
 use loomtrak::{load_module, load_module_with_notes, save_module};
 
 const HELP: &str = "\
@@ -49,7 +49,7 @@ GUI OPTIONS:
 
 GUI CONTROLS (press F1 for contextual visual help on the current screen/dialog;
 click MANUAL inside F1 for the full reference; every dialog also has a ? help button):
-    F2 Pattern  F3 Inst/Layers  F4 GRID (Ctrl+Shift+B)  F12 Orders  MATRIX  Ctrl+J Jam  Ctrl+K VIS
+    F2 Pattern  F3 Inst/Layers  F4 GRID (Ctrl+Shift+B)  F12 Orders  ARRANGER  Ctrl+J Jam  Ctrl+K VIS
     F5 Play song   F6 Play pattern   F7 Play from cursor   F8 Stop   Shift+F8 Panic   P Pause/Resume
     F9 Open module   F10 Save XM   F11 Export WAV   Ctrl+M Export MOD
     Ctrl+Shift+W export current pattern WAV   Ctrl+Shift+R rescan MIDI inputs (top bar PAT WAV / RESCAN)
@@ -74,7 +74,7 @@ click MANUAL inside F1 for the full reference; every dialog also has a ? help bu
              Sound Lab (Ctrl+Shift+D) edits generators/SID patches (mixed layers).
     Global:  I Song Info (name, author/tracker, format, counts, duration).
              Ctrl+T opens the 10-lesson Guided Tutorial (LoomTrak Academy).
-    Matrix:  Ctrl+Shift+M opens the Song Arranger. Enter/click picks a lane's source
+    Arranger: Ctrl+Shift+M opens the Song Arranger. Enter/click picks a lane's source
              pattern, Del=primary, O=OFF, U/To Pat=materialize new pattern,
              Ins=+slot, Ctrl+Del=-slot. Ctrl+Shift+S saves a .loomtrak project;
              saving XM/MOD flattens arranger lanes into standard patterns.
@@ -288,12 +288,13 @@ fn cmd_samplepack(args: &[String]) -> loomtrak::error::Result<ExitCode> {
         if let Some(sample) = ins.samples.first() {
             let file_name = format!("{:02}_{}.wav", i + 1, sample_slug(&ins.name));
             let path = dir.join(file_name);
-            write_wav_mono(&path, 8363, &sample.data)?;
-            total_frames += sample.data.len();
+            loomtrak::wav::write_sample_wav(&path, 8363, &sample.data)?;
+            total_frames += sample.frames();
             println!(
-                "Wrote {} ({} frames{})",
+                "Wrote {} ({} frames, {}{})",
                 path.display(),
-                sample.data.len(),
+                sample.frames(),
+                if sample.is_stereo() { "stereo" } else { "mono" },
                 if sample.has_valid_loop() {
                     format!(", loop {}f", sample.loop_length)
                 } else {
@@ -391,7 +392,7 @@ fn print_info(m: &Module) {
             desc.push_str(&format!(
                 " [{} {} fr, {}bit, vol {}, fin {}, pan {}, loop {} {}+{}]",
                 j + 1,
-                s.data.len(),
+                s.frames(),
                 s.bits,
                 s.volume,
                 s.finetune,

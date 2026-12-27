@@ -151,6 +151,30 @@ impl App {
                 }
             }
         }
+        if self.arr_pan_popup.is_some() && self.dialog.is_none() && self.context_help.is_none() {
+            let popup = self.arr_pan_popup.unwrap();
+            match key {
+                Key::Escape => {
+                    self.arr_pan_popup = None;
+                    self.arr_pan_drag = false;
+                    return;
+                }
+                Key::Left | Key::Right => {
+                    let step = if shift {
+                        ARR_PAN_STEP * 4
+                    } else {
+                        ARR_PAN_STEP
+                    };
+                    let delta = if key == Key::Left { -step } else { step };
+                    self.step_arranger_pan(popup.channel, delta);
+                    return;
+                }
+                _ => {
+                    self.arr_pan_popup = None;
+                    self.arr_pan_drag = false;
+                }
+            }
+        }
         if self.arr_slot_menu.is_some() {
             let count = ARR_SLOT_MENU_COUNT;
             match key {
@@ -212,15 +236,13 @@ impl App {
                 }
             }
         }
-        // Delete removes the selected instrument while the INSTRUMENTS list
-        // has focus (equivalent to its '-' button), except on GRID where
-        // Delete removes the last GRID column unless focus is explicitly on
-        // the sidebar list? Let GRID handle Delete when not on a sidebar row.
+        // Delete removes the selected instrument(s) while the INSTRUMENTS list
+        // has focus (equivalent to its '-' button). A click elsewhere clears
+        // list focus, so Grid/Pattern/Sample Delete keys keep their own action.
         if key == Key::Delete
             && !shift
             && !ctrl
             && self.instrument_list_focus
-            && self.screen != Screen::Grid
             && self.selected_instrument_group.is_none()
             && self.selected_field.is_none()
         {
@@ -394,6 +416,10 @@ impl App {
                 self.execute_action(Action::OpenMasterFx);
                 return;
             }
+            if shift && key == Key::A {
+                self.execute_action(Action::OpenMixAnalysis);
+                return;
+            }
             if shift && key == Key::I {
                 self.open_ai_assist();
                 return;
@@ -444,7 +470,8 @@ impl App {
                 return;
             }
             if key == Key::G {
-                let instr_range = self.instrument_sel.is_some();
+                let instr_range =
+                    self.instrument_sel.is_some() || !self.instrument_multi.is_empty();
                 let instr_screen = self.screen == Screen::Instrument;
                 if shift {
                     if self.selected_instrument_group.is_some() || instr_screen || instr_range {
@@ -458,7 +485,7 @@ impl App {
                     self.execute_action(Action::GroupCreate);
                 } else {
                     self.set_status(
-                        "Channel groups: Pattern F2; instrument groups: Instrument F3 or Shift-click instruments",
+                        "Channel groups: Pattern F2; instrument groups: Instrument F3 or Shift/Ctrl-click instruments",
                     );
                 }
                 return;
@@ -690,8 +717,9 @@ impl App {
                 self.set_status("Instrument group selection cleared");
                 return;
             }
-            if self.instrument_sel.is_some() {
+            if self.instrument_sel.is_some() || !self.instrument_multi.is_empty() {
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 self.set_status("Instrument selection cleared");
                 return;
             }

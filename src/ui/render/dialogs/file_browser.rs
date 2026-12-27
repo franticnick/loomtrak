@@ -11,6 +11,7 @@ pub(in crate::ui::render) fn file_mode_title(mode: FileMode) -> &'static str {
         FileMode::ExportWav => "EXPORT SONG TO WAV",
         FileMode::ExportPatternWav => "EXPORT CURRENT PATTERN TO WAV",
         FileMode::ExportMod => "EXPORT AS PROTRACKER MOD",
+        FileMode::ExportMidi => "EXPORT MIDI FILE",
         FileMode::ImportSample => "IMPORT AUDIO SAMPLE",
     }
 }
@@ -33,6 +34,7 @@ pub(in crate::ui::render) fn draw_file_modal(
             | FileMode::ExportWav
             | FileMode::ExportPatternWav
             | FileMode::ExportMod
+            | FileMode::ExportMidi
     );
     let modal_title = if state.mode == FileMode::ImportSample && state.import_as_new {
         "IMPORT AUDIO AS NEW INSTRUMENTS"
@@ -357,7 +359,10 @@ pub(in crate::ui::render) fn draw_file_modal(
         FileMode::ImportSid => "Import SID",
         FileMode::ImportSample => "Import",
         FileMode::SaveModule | FileMode::SaveProject => "Save",
-        FileMode::ExportWav | FileMode::ExportPatternWav | FileMode::ExportMod => "Export",
+        FileMode::ExportWav
+        | FileMode::ExportPatternWav
+        | FileMode::ExportMod
+        | FileMode::ExportMidi => "Export",
     };
     f.button(lx, by, 56, 17, "Up", WHITE, 0x000066, false);
     spot(spots, lx, by, 56, 17, Action::FileUp);

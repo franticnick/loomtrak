@@ -40,7 +40,7 @@ current screen/dialog without changing anything underneath.
   Clicking a row (or pressing `1`–`9`) opens its **detail page**.
 - **Detail pages:** each clicked region expands into a deeper article with a
   **DEEP DIVE** explanation, **HOW TO USE** steps, a **TIP**, a clickable
-  **RELATED AREAS** list, and full topic shortcuts. The Arranger/Matrix detail
+  **RELATED AREAS** list, and full topic shortcuts. The Arranger detail
   includes a complete explanation of **To Pat** (baking a slot's lanes into a
   new unique pattern and clearing overrides). Press `Esc`/`Backspace` to return
   to the topic map, `Left`/`Right` or the wheel to walk related entries, and
@@ -86,15 +86,19 @@ current screen/dialog without changing anything underneath.
 
 ### Covered topics
 
-**Screens:** Pattern, Instrument, Sample, Orders, Arranger / Matrix, Live Jam,
+**Screens:** Pattern, Instrument, Sample, Orders, Arranger, Live Jam,
 GRID (including grid-only page preview via PLAY/F5), Manual, Guided Tutorial,
 Visualizer.
 
 **Dialogs:**
 
 - File dialogs: Open module, Import SID, Save XM, Save `.loomtrak` project,
-  Export WAV, Export MOD, Import audio (WAV/MP3/FLAC); Save/Export dialogs include **Load Song** / `F9` to
+  Export WAV, Export MOD, Export MIDI, Import audio (WAV/MP3/FLAC); Save/Export dialogs include **Load Song** / `F9` to
   switch to Open mode in the same dialog
+- Export MIDI scope dialog (Song / Pattern / Selection + current-channel filter)
+- Mix Analysis report (MIX / SPECTRUM / MASKING / CLIPPING / STEMS / ARRANGE tabs)
+- Routing & Automation (CHANNELS / BUSES / AUTOMATION / MACROS tabs, MIDI learn)
+- Master FX Rack (Drive/Crush, Delay, Reverb, presets and per-knob MIDI learn)
 - FX Assist
 - Pattern Tools
 - Sound Lab (Synth/Drum/FX/ChipTune-SID)
@@ -105,6 +109,8 @@ Visualizer.
 - Song / Songs in Folder dialog (Open/Import SID/New/Save/Save As/Project/Export + folder list)
 - Song Info
 - Audio Monitor & Limiter
+- Record Audio (input capture)
+- Render to Sample (pattern/channel/song offline bounce)
 - Confirm, Text Prompt and Message dialogs
 
 Each dialog's top-right **`?`** button uses the same hot-corner convention, so
@@ -137,7 +143,7 @@ It collects:
 - Pattern editing, block selection, row-number whole-line selection, copy/paste
   scopes, Pattern Tools, selection frame Loop? checkbox + F5 loop preview and
   transpose buttons (scale-step when `LOCK` is on, Shift+click for octaves),
-  PLAY SEL selection preview, clone pattern (`Ctrl+Shift+U`), jump to
+  PLAY SEL selection loop preview (auto-arms Loop?), clone pattern (`Ctrl+Shift+U`), jump to
   instrument (`Ctrl+Enter`) and chord shortcuts;
 - Piano key mapping and volume-column commands;
 - Effect letters and parameter examples;
@@ -164,10 +170,10 @@ you can return with `Ctrl+T` after trying something in an editor.
 | 1 | Welcome to LoomTrak | Layout, sidebar, how to navigate the tour | Pattern |
 | 2 | Listen and move around | F5/F6/F7/F8 transport, Space play/pause, Shift+Space restart, playback follow | Pattern |
 | 3 | Enter notes in Pattern | Piano keys, edit step, row insert/delete, EDIT vs REC, chord/toolbar | Pattern |
-| 4 | Blocks, copy and transpose | Block selection, copy scopes, track copy/paste, Pattern Tools, frame transpose buttons (Shift+click octave) | Pattern |
+| 4 | Blocks, copy and transpose | Block selection, copy scopes, track copy/paste, Pattern Tools (incl. Humanize/Groove), frame transpose buttons (Shift+click octave) | Pattern |
 | 5 | FX Assist: no hex typing | Effect picker, sliders, chips, presets, apply/apply-next | Pattern |
-| 6 | Instruments and samples | Envelopes, sample editor, Starter Kit, Sound Lab, audio import | Instrument |
-| 7 | Orders and the Arranger | Order list, song settings, Song Arranger lanes and To Pat | Matrix |
+| 6 | Instruments and samples | Envelopes, sample editor (Record/Render, Trim/Slice), Starter Kit, Sound Lab, audio import | Instrument |
+| 7 | Orders and the Arranger | Order list, song settings, Song Arranger lanes and To Pat | Arranger |
 | 8 | Live Jam and the mixer | Clip queue/launch, scale lock, mixer faders and MSTR | Jam |
 | 9 | Files, projects and export | Open/save, song title dialog, `.loomtrak` projects, MOD/WAV export, Song Info | Orders |
 | 10 | Dual engine and next steps | XM-LIN vs PT-AMI and where to go next | — |

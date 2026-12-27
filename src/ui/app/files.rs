@@ -24,7 +24,52 @@ pub(super) fn project_only_data_note(module: &Module) -> Option<String> {
     if has_recipes {
         notes.push("Sound Lab/SID baked");
     }
+    if module
+        .instruments
+        .iter()
+        .any(|i| i.samples.iter().any(|s| s.data.is_stereo()))
+    {
+        notes.push("stereo samples downmixed");
+    }
+    if module.instruments.iter().any(|i| {
+        i.samples
+            .iter()
+            .any(|s| s.frames() > crate::model::EXPORT_MAX_SAMPLE_FRAMES)
+    }) {
+        notes.push("long samples truncated");
+    }
+    if !module.mixer.is_default() {
+        notes.push("mixer/limiter");
+    }
+    if module.master_fx != MasterFx::default() {
+        notes.push("Master FX");
+    }
+    if !crate::routing::routing_is_default(module) {
+        notes.push("routing/automation");
+    }
+    if module.scale_root_pc() != 0
+        || module.scale_idx() != 0
+        || module.scale_lock
+        || !module.custom_scales.is_empty()
+    {
+        notes.push("scale");
+    }
     (!notes.is_empty()).then(|| notes.join(", "))
+}
+
+/// Resolve a file-browser directory to an absolute path. Relative paths can
+/// come from a relative song path at launch, a typed relative location, or an
+/// old bookmark; leaving them relative makes `..` resolve to an empty parent.
+fn absolute_dir(dir: &Path) -> PathBuf {
+    if dir.is_absolute() {
+        dir.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(dir)
+    } else if dir.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        dir.to_path_buf()
+    }
 }
 
 impl App {
@@ -91,17 +136,19 @@ impl App {
     }
 
     pub fn open_file_browser(&mut self, mode: FileMode) {
-        let dir = if self.last_dir.is_dir() {
+        let raw_dir = if self.last_dir.is_dir() {
             self.last_dir.clone()
         } else {
             std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
         };
+        let dir = absolute_dir(&raw_dir);
         let filename = match mode {
             FileMode::SaveModule => self.default_save_name(),
             FileMode::SaveProject => self.default_save_project_name(),
             FileMode::ExportWav => self.default_export_name(),
             FileMode::ExportPatternWav => self.default_export_pattern_name(),
             FileMode::ExportMod => self.default_export_mod_name(),
+            FileMode::ExportMidi => self.default_midi_export_name(),
             _ => String::new(),
         };
         let mut state = FileState {
@@ -119,6 +166,7 @@ impl App {
                     | FileMode::ExportWav
                     | FileMode::ExportPatternWav
                     | FileMode::ExportMod
+                    | FileMode::ExportMidi
             ),
             location: dir.display().to_string(),
             location_cursor: 0,
@@ -146,12 +194,14 @@ impl App {
                 audiofile::is_supported_audio_path(std::path::Path::new(name))
             }
             FileMode::ExportMod => lower.ends_with(".mod"),
+            FileMode::ExportMidi => lower.ends_with(".mid") || lower.ends_with(".midi"),
         }
     }
 
     pub fn refresh_file_entries(state: &mut FileState) {
+        state.dir = absolute_dir(&state.dir);
         let mut entries = Vec::new();
-        if let Some(parent) = state.dir.parent() {
+        if let Some(parent) = state.dir.parent().filter(|p| !p.as_os_str().is_empty()) {
             entries.push(FileEntry {
                 name: "..".into(),
                 path: parent.to_path_buf(),
@@ -270,7 +320,8 @@ impl App {
             | FileMode::SaveProject
             | FileMode::ExportWav
             | FileMode::ExportPatternWav
-            | FileMode::ExportMod => {
+            | FileMode::ExportMod
+            | FileMode::ExportMidi => {
                 let fname = state.filename.trim().to_string();
                 if fname.is_empty() {
                     state.error = Some("Enter a file name".into());
@@ -284,6 +335,7 @@ impl App {
                     FileMode::SaveModule => ".xm",
                     FileMode::SaveProject => ".loomtrak",
                     FileMode::ExportMod => ".mod",
+                    FileMode::ExportMidi => ".mid",
                     _ => ".wav",
                 };
                 let mut fname = fname;
@@ -319,7 +371,7 @@ impl App {
 
     pub fn file_enter_dir(&mut self, dir: PathBuf) {
         if let Some(Dialog::File(state)) = self.dialog.as_mut() {
-            state.dir = dir;
+            state.dir = absolute_dir(&dir);
             state.selected = 0;
             state.scroll = 0;
             state.anchor = 0;
@@ -529,7 +581,12 @@ impl App {
 
     pub fn file_go_parent(&mut self) {
         let parent = match self.dialog.as_ref() {
-            Some(Dialog::File(state)) => state.dir.parent().map(|p| p.to_path_buf()),
+            Some(Dialog::File(state)) => {
+                let dir = absolute_dir(&state.dir);
+                dir.parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .map(Path::to_path_buf)
+            }
             _ => None,
         };
         if let Some(p) = parent {
@@ -642,7 +699,8 @@ impl App {
             | FileMode::SaveProject
             | FileMode::ExportWav
             | FileMode::ExportPatternWav
-            | FileMode::ExportMod => {
+            | FileMode::ExportMod
+            | FileMode::ExportMidi => {
                 if entry.is_dir {
                     self.file_enter_dir(entry.path);
                 } else {
@@ -936,6 +994,7 @@ impl App {
         self.selected_group = None;
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.instrument_drag = None;
         self.grid_index = 0;
         self.grid_row = 0;
@@ -1104,6 +1163,15 @@ impl App {
                             error: true,
                         });
                     }
+                }
+            }
+            FileMode::ExportMidi => {
+                if let Err(e) = self.perform_midi_export(path) {
+                    self.dialog = Some(Dialog::Message {
+                        title: "MIDI export failed".into(),
+                        lines: wrap_text(&e, 62),
+                        error: true,
+                    });
                 }
             }
             _ => {}

@@ -300,7 +300,7 @@ fn remove_autosave_pair(path: &Path) {
 
 #[cfg(unix)]
 fn is_pid_alive(pid: u32) -> bool {
-    if pid == 0 {
+    if pid == 0 || pid > i32::MAX as u32 {
         return false;
     }
     // Safety: signal 0 only checks process existence without delivering a signal.

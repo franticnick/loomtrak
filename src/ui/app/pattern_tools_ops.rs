@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::json::Json;
+
 impl App {
     pub fn open_pattern_tools(&mut self) {
         let (rows, selection_height) = {
@@ -54,21 +56,13 @@ impl App {
     }
 
     pub fn pattern_tools_apply(&mut self) {
-        let Some((kind, fill_end, echo_offset, echo_copies, echo_decay)) =
-            self.dialog.as_ref().and_then(|d| match d {
-                Dialog::PatternTools(st) => Some((
-                    st.tool().kind,
-                    st.fill_end_row,
-                    st.echo_offset,
-                    st.echo_copies,
-                    st.echo_decay,
-                )),
-                _ => None,
-            })
-        else {
+        let Some(st) = self.dialog.as_ref().and_then(|d| match d {
+            Dialog::PatternTools(st) => Some(st.clone()),
+            _ => None,
+        }) else {
             return;
         };
-        match self.apply_pattern_tool(kind, fill_end, echo_offset, echo_copies, echo_decay) {
+        match self.apply_pattern_tool(&st) {
             Ok(msg) => {
                 self.dialog = None;
                 self.set_status(msg);
@@ -81,14 +75,12 @@ impl App {
         }
     }
 
-    pub(super) fn apply_pattern_tool(
-        &mut self,
-        kind: ToolKind,
-        fill_end_row: usize,
-        echo_offset: usize,
-        echo_copies: usize,
-        echo_decay: usize,
-    ) -> Result<String, String> {
+    pub(super) fn apply_pattern_tool(&mut self, st: &PatternToolsState) -> Result<String, String> {
+        let kind = st.tool().kind;
+        let fill_end_row = st.fill_end_row;
+        let echo_offset = st.echo_offset;
+        let echo_copies = st.echo_copies;
+        let echo_decay = st.echo_decay;
         if kind == ToolKind::LogInterpolate {
             return self.interpolate_selection_result(true);
         }
@@ -268,6 +260,65 @@ impl App {
                     offset,
                     echo_decay
                 ))
+            }
+            ToolKind::Humanize | ToolKind::Groove => {
+                let channels: Vec<Json> = (c0..=c1).map(|c| Json::int(c as i64)).collect();
+                let args = if kind == ToolKind::Humanize {
+                    Json::obj(vec![
+                        ("pattern", Json::int(pat_idx as i64)),
+                        ("op", Json::str("humanize")),
+                        ("row_start", Json::int(r0 as i64)),
+                        ("row_end", Json::int((r1 + 1) as i64)),
+                        ("channels", Json::Array(channels)),
+                        ("amount", Json::int(st.hum_amount as i64)),
+                        ("timing", Json::int(st.hum_timing as i64)),
+                        ("pan_jitter", Json::int(st.hum_pan as i64)),
+                        ("seed", Json::int(st.hum_seed as i64)),
+                    ])
+                } else {
+                    Json::obj(vec![
+                        ("pattern", Json::int(pat_idx as i64)),
+                        ("op", Json::str("groove")),
+                        ("row_start", Json::int(r0 as i64)),
+                        ("row_end", Json::int((r1 + 1) as i64)),
+                        ("channels", Json::Array(channels)),
+                        ("swing_ticks", Json::int(st.groove_swing as i64)),
+                        ("accent_every", Json::int(st.groove_accent_every as i64)),
+                        ("accent_offset", Json::int(0)),
+                        ("accent", Json::int(st.groove_accent as i64)),
+                        ("ghost_every", Json::int(st.groove_ghost_every as i64)),
+                        ("ghost_offset", Json::int(st.groove_ghost_offset as i64)),
+                        ("ghost_vel", Json::int(st.groove_ghost_vel as i64)),
+                    ])
+                };
+                let mut session = crate::agent_api::AgentSession::new(eng.module.clone());
+                let res = session
+                    .call_tool("transform_pattern", &args)
+                    .map_err(|e| format!("Pattern tool failed: {e}"))?;
+                let Some(new_pat) = session.module.patterns.get(pat_idx).cloned() else {
+                    return Err("Pattern tool failed: pattern missing".into());
+                };
+                self.push_undo_labeled(pat_idx, &pat, "pattern tool");
+                if let Some(p) = eng.module.patterns.get_mut(pat_idx) {
+                    *p = new_pat;
+                }
+                eng.module.modified = true;
+                let affected = res.get("affected").and_then(Json::as_i64).unwrap_or(0);
+                let delayed = res.get("delayed").and_then(Json::as_i64).unwrap_or(0);
+                let accented = res.get("accented").and_then(Json::as_i64).unwrap_or(0);
+                let ghosted = res.get("ghosted").and_then(Json::as_i64).unwrap_or(0);
+                let pan = res.get("pan_applied").and_then(Json::as_i64).unwrap_or(0);
+                if kind == ToolKind::Humanize {
+                    Ok(format!(
+                        "Humanized {affected} cell(s): +-{} vel, {delayed} delayed, {pan} panned (seed {})",
+                        st.hum_amount, st.hum_seed
+                    ))
+                } else {
+                    Ok(format!(
+                        "Grooved {affected} cell(s): swing {} ticks, {accented} accented, {ghosted} ghosted, {delayed} delayed",
+                        st.groove_swing
+                    ))
+                }
             }
             ToolKind::LogInterpolate => unreachable!(),
         }

@@ -31,7 +31,7 @@ pub static STEPS: &[TutorialStep] = &[
     TutorialStep {
         title: "LISTEN AND MOVE AROUND",
         body: &[
-            "Space toggles play/pause: it starts the whole song when stopped, pauses in place when playing, and resumes from the same position on the next press (or loops the selected block when Loop? is armed). Shift+Space restarts the current pattern from row 0 (the armed selection loop, or the GRID page preview, from its start). F5 plays from the beginning, F6 loops the current pattern, F7 plays from the cursor order/row, and F8 stops; Esc also stops active playback. Drag a pattern block, tick Loop? on its frame, and F5 or Space loop-previews just those rows/channels (other channels stay silent).",
+            "Space toggles play/pause: it starts the whole song when stopped, pauses in place when playing, and resumes from the same position on the next press (or loops the selected block when Loop? is armed). Shift+Space restarts the current pattern from row 0 (the armed selection loop, or the GRID page preview, from its start). F5 plays from the beginning, F6 loops the current pattern, F7 plays from the cursor order/row, and F8 stops; Esc also stops active playback. Drag a pattern block, tick Loop? on its frame, and F5 or Space loop-previews just those rows/channels (other channels stay silent); right-click or PLAY SEL loops the block and auto-ticks Loop?.",
             "P (or the top-bar PAUSE/RESUME button) freezes playback exactly in place - row, tick, envelopes and sample positions. Press it again to continue; audio is silent while paused.",
             "While playing, the Pattern view follows the playing order, pattern and row automatically; the active row stays centered while the pattern stream rotates continuously in smooth pixel steps (dimmed neighbouring patterns above/below keep loops seamless) through a soft red playhead band. Ctrl+F toggles that follow mode; clicking an order or scrolling the rows pauses it while you browse.",
         ],
@@ -69,7 +69,7 @@ pub static STEPS: &[TutorialStep] = &[
             "Hold Shift+Arrows (or Shift+PgUp/PgDn/Home/End) to select a rectangular block; Shift+Left/Right adds whole channels. You can also drag across cells with the mouse (Shift+click extends; drag past top/bottom edges to auto-scroll), or click a channel header to select its whole track. Selected cells highlight in deep blue.",
             "Ctrl+C / Ctrl+X / Ctrl+V copy, cut and paste whole cells. Ctrl+Shift+C/X/V copy/cut/paste the whole current track. Ctrl+A selects the whole pattern; Delete clears the selection.",
             "Ctrl+Shift+F cycles the copy scope: ALL (note/instrument/volume/fx), NOTE+INS (keeps target volume/fx), or NOTE (keeps target instrument/volume/fx). The scope applies to block and track copy/cut/paste.",
-            "With a block selected, press Ctrl+P (or click TOOLS in the pattern toolbar) for Pattern Tools: Fill Down, Reverse, Fade In/Out, Echo and Log Interp.",
+            "With a block selected, press Ctrl+P (or click TOOLS in the pattern toolbar) for Pattern Tools: Fill Down, Reverse, Fade In/Out, Echo, Log Interp, seeded Humanize (velocity/timing/pan) and rule-based Groove (swing/accent/ghost).",
             "Ctrl+E interpolates set-volume or effect parameters between the first and last selected rows. Ctrl+Shift+Up/Down transposes notes by one semitone (or one scale step while LOCK is on); Ctrl+Shift+PgUp/PgDn by one octave. The block frame's Loop? bar also has down/up transpose buttons (Shift+click for whole octaves). Ctrl+Z / Ctrl+Y (or the UNDO/REDO buttons) undo and redo edits across the whole app.",
         ],
         try_it: &[
@@ -100,9 +100,9 @@ pub static STEPS: &[TutorialStep] = &[
     TutorialStep {
         title: "INSTRUMENTS AND SAMPLES",
         body: &[
-            "F3 edits instruments with up to 16 mixed LAYERS each: audio samples, Synth/Drum/FX generated layers and live SID layers. Click a layer to preview, double-click to open its editor: generator/SID layers open Sound Lab for parameters/preview, audio layers open the Sample child editor (Back or F3 returns). New opens the layer type chooser (Synth/Drum/FX/SID); Import adds audio layers; Starter Kit opens a kit picker and adds the chosen built-in sound as an audio layer. F3 also edits envelopes, vibrato, fadeout and a 96-note sample map.",
+            "F3 edits instruments with up to 16 mixed LAYERS each: audio samples, Synth/Drum/FX generated layers and live SID layers. Click a layer to preview, double-click (or press Enter / preview EDIT) to open its editor: generator/SID layers open Sound Lab for parameters/preview, audio layers open the Sample child editor (Back or F3 returns). New opens the layer type chooser (Synth/Drum/FX/SID); Import adds audio layers; Starter Kit opens a kit picker and adds the chosen built-in sound as an audio layer. F3 also edits envelopes, vibrato, fadeout and a 96-note sample map.",
             "The Sample child editor (double-click an audio layer) edits PCM: drag the waveform to select, drag the top lane to create a loop, and use Norm, Reverse, Crop, Silence, FadeIn/FadeOut, Amp +/-, LoopSel and LoopOff. The bottom strip shows RMS/peak/loop stats and a live playhead while previewing; BACK/F3 returns to the LAYERS list.",
-            "Click Starter Kit in the Instrument or Sample header to pick one of 28 built-in sounds (drums, bass, leads, pads/keys, FX) and append it as an audio layer in the current instrument. Sound Lab (Ctrl+Shift+D, double-click a generated/SID layer, or New) opens the layer/instrument designer: pick the SYNTH, DRUM, FX or SID tab to browse only that type's presets (click or Up/Down selects and auditions immediately) or INIT, then create a new instrument or edit the selected generated/SID layer non-destructively; Enter creates/applies, Shift+Enter saves as a new instrument, Ctrl+Enter adds a layer. Ctrl+I imports a WAV. Every instrument, layer, sample, envelope and sample-map edit is undoable (Ctrl+Z / Redo).",
+            "Click Starter Kit in the Instrument or Sample header to pick one of 28 built-in sounds (drums, bass, leads, pads/keys, FX) and append it as an audio layer in the current instrument. Sound Lab (Ctrl+Shift+D, double-click a generated/SID layer, or New) opens the layer/instrument designer: pick the SYNTH, DRUM, FX or SID tab to browse only that type's presets (click or Up/Down selects and auditions immediately) or INIT, then create a new instrument or edit the selected generated/SID layer non-destructively; Enter creates/applies, Shift+Enter saves as a new instrument, Ctrl+Enter adds a layer. Ctrl+I imports a WAV; the Sample editor can also Record mic/line-in audio, Render the current pattern/channel/song to a sample, Trim silence and Slice transients into a new instrument. Every instrument, layer, sample, envelope and sample-map edit is undoable (Ctrl+Z / Redo).",
         ],
         try_it: &[
             "Press F3 and click the envelope graph to add a point.",
@@ -116,8 +116,8 @@ pub static STEPS: &[TutorialStep] = &[
     TutorialStep {
         title: "ORDERS AND THE ARRANGER",
         body: &[
-            "F12 Orders manages song structure: Up/Down select, Left/Right assign a pattern, Insert/Delete add or remove slots, Ctrl+Up/Down reorder. Song Settings changes Channels, Speed, BPM, Restart and Engine.",
-            "MATRIX (Ctrl+Shift+M) arranges patterns per channel. Each slot x channel cell is Primary (the slot's pattern), a source pattern such as *P02, or OFF. Click or Enter picks a lane source; Del resets it; O toggles OFF.",
+            "F12 Orders manages song structure: Up/Down select, Left/Right assign a pattern, Insert/Delete add or remove slots, Ctrl+Up/Down reorder. Song Settings changes Channels, Speed, BPM, Restart and Engine; MIDI exports the song, current pattern or selected block; ANALYZE (Ctrl+Shift+A) opens the read-only mix report.",
+            "ARRANGER (Ctrl+Shift+M) arranges patterns per channel. Each slot x channel cell is Primary (the slot's pattern), a source pattern such as *P02, or OFF. Click or Enter picks a lane source; Del resets it; O toggles OFF.",
             "Lanes let you reuse a drum pattern under many sections, swap only a lead lane, or mute a channel in one section. To Pat (U) bakes a resolved slot into a new unique pattern; Insert copies a slot's lanes; Ctrl+Up/Down moves slots.",
         ],
         try_it: &[
@@ -127,7 +127,7 @@ pub static STEPS: &[TutorialStep] = &[
         ],
         keys: &["F12 Orders", "Ctrl+Shift+M", "U To Pat"],
         target: Some(Screen::Arranger),
-        target_label: "MATRIX",
+        target_label: "ARRANGER",
     },
     TutorialStep {
         title: "LIVE JAM AND THE MIXER",
@@ -149,7 +149,7 @@ pub static STEPS: &[TutorialStep] = &[
         title: "FILES, PROJECTS AND EXPORT",
         body: &[
             "F9 opens files, F10 saves standard XM. Ctrl+Shift+S saves a native .loomtrak project, which keeps the Song Arranger matrix non-destructively. Ctrl+S quick-saves in the format of the current path. F11 exports the song to WAV, Ctrl+Shift+W exports just the current pattern, and RESCAN (Ctrl+Shift+R) reconnects MIDI devices plugged in after launch.",
-            "Saving XM and exporting MOD flatten active arranger lanes into normal patterns. Ctrl+M exports ProTracker MOD; F11 exports 16-bit stereo WAV on a background thread with a progress bar and a safe Cancel button (Esc).",
+            "Saving XM and exporting MOD flatten active arranger lanes into normal patterns. Ctrl+M exports ProTracker MOD; F11 exports 16-bit stereo WAV on a background thread with a progress bar and a safe Cancel button (Esc). MIDI export writes SMF type 1 for the song, current pattern or selected block; ANALYZE (Ctrl+Shift+A) shows loudness, spectrum, masking, clipping, stems and arrangement feedback.",
             "Press I for Song Info: name, author/tracker, format, source path, size, engine, counts and duration. Rename Name and Edit Author live there. Click the song title for song actions (Open, Import SID, New, Save, Save As, Project, Export) plus the folder list. XM stores the 20-char author/tracker field; .loomtrak projects keep it too.",
         ],
         try_it: &[

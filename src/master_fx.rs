@@ -6,7 +6,7 @@
 //! preallocated in [`MasterFxDsp::configure`] — zero heap allocations happen on
 //! the audio thread.
 
-use crate::model::MasterFx;
+use crate::model::{DelayBus, MasterFx, ReverbBus};
 
 /// Tempo-synced delay division labels.
 pub const DELAY_DIV_LABELS: [&str; 6] = ["1/16", "1/8D", "1/8", "1/4", "3/8", "1/2"];
@@ -137,6 +137,69 @@ pub fn synced_delay_ms(div: u8, bpm: u16) -> f32 {
     let beats = DELAY_DIV_BEATS[(div as usize).min(DELAY_DIV_BEATS.len() - 1)];
     let bpm = bpm.clamp(32, 255) as f32;
     (beats * 60_000.0 / bpm).clamp(40.0, 1500.0)
+}
+
+/// Configure a wet-only delay send bus via the shared Master FX delay DSP.
+pub fn delay_bus_config(bus: &DelayBus) -> MasterFx {
+    let bus = bus.sanitized();
+    MasterFx {
+        enabled: bus.enabled,
+        drive_on: false,
+        delay_on: true,
+        delay_sync: bus.sync,
+        delay_div: bus.div,
+        delay_ms: bus.ms,
+        delay_fb: bus.feedback,
+        delay_tone: bus.tone,
+        delay_mix: 100,
+        reverb_on: false,
+        ..MasterFx::default()
+    }
+}
+
+/// Configure a wet-only reverb send bus via the shared Master FX reverb DSP.
+pub fn reverb_bus_config(bus: &ReverbBus) -> MasterFx {
+    let bus = bus.sanitized();
+    MasterFx {
+        enabled: bus.enabled,
+        drive_on: false,
+        delay_on: false,
+        reverb_on: true,
+        reverb_size: bus.size,
+        reverb_damp: bus.damp,
+        reverb_predelay: bus.predelay,
+        reverb_mix: 100,
+        ..MasterFx::default()
+    }
+}
+
+/// Set one of the 12 Master FX knobs from a 0..=100 normalized macro/CC value,
+/// mapping the percent linearly onto the knob's own range (delay time follows
+/// the current SYNC/FREE mode).
+pub fn set_master_fx_knob_percent(fx: &mut MasterFx, idx: usize, pct: u8) {
+    let p = pct.min(100) as i32;
+    let map = |min: i32, max: i32| min + ((max - min) * p + 50) / 100;
+    match idx {
+        0 => fx.drive = map(0, 100) as u8,
+        1 => fx.bits = map(4, 16) as u8,
+        2 => fx.crush = map(1, 16) as u8,
+        3 => fx.drive_tone = map(0, 100) as u8,
+        4 => {
+            if fx.delay_sync {
+                fx.delay_div = map(0, 5) as u8;
+            } else {
+                fx.delay_ms = map(40, 1500) as u16;
+            }
+        }
+        5 => fx.delay_fb = map(0, 92) as u8,
+        6 => fx.delay_tone = map(0, 100) as u8,
+        7 => fx.delay_mix = map(0, 100) as u8,
+        8 => fx.reverb_size = map(0, 100) as u8,
+        9 => fx.reverb_damp = map(0, 100) as u8,
+        10 => fx.reverb_predelay = map(0, 80) as u8,
+        11 => fx.reverb_mix = map(0, 100) as u8,
+        _ => {}
+    }
 }
 
 /// Serialize [`MasterFx`] into a trailing `.loomtrak` `MFX1` chunk.
@@ -431,13 +494,33 @@ impl MasterFxDsp {
 
     #[inline]
     pub fn process(&mut self, in_l: f32, in_r: f32, cfg: &MasterFx, bpm: u16) -> (f32, f32) {
+        let (out_l, out_r, _wet_l, _wet_r) = self.process_parts(in_l, in_r, cfg, bpm);
+        (out_l, out_r)
+    }
+
+    /// Process `in_l`/`in_r` and return only the wet (delay + reverb) signal,
+    /// used by the shared send buses (dry signal stays on its channel).
+    #[inline]
+    pub fn process_wet(&mut self, in_l: f32, in_r: f32, cfg: &MasterFx, bpm: u16) -> (f32, f32) {
+        let (_out_l, _out_r, wet_l, wet_r) = self.process_parts(in_l, in_r, cfg, bpm);
+        (wet_l, wet_r)
+    }
+
+    #[inline]
+    fn process_parts(
+        &mut self,
+        in_l: f32,
+        in_r: f32,
+        cfg: &MasterFx,
+        bpm: u16,
+    ) -> (f32, f32, f32, f32) {
         let active = cfg.enabled && (cfg.drive_on || cfg.delay_on || cfg.reverb_on);
         if !active {
             if self.was_active {
                 self.reset();
                 self.was_active = false;
             }
-            return (in_l, in_r);
+            return (in_l, in_r, 0.0, 0.0);
         }
         self.was_active = true;
 
@@ -580,7 +663,7 @@ impl MasterFxDsp {
             self.tail_frames = self.tail_frames.saturating_sub(1);
         }
 
-        (out_l, out_r)
+        (out_l, out_r, wet_l, wet_r)
     }
 }
 

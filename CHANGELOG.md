@@ -4,6 +4,120 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.1.1 (2026-12-27)
+
+Major routing, analysis, audio and AI/MCP composition release, plus a full
+project/license audit and documentation refresh.
+
+- **Arranger (`src/ui/render/arranger.rs`, `src/ui/render/top.rs`, `src/ui/app/arranger.rs`):**
+  the `MATRIX` tab is now **`ARRANGER`** everywhere (tab bar, Orders, help,
+  tutorial, strings and docs); the redundant in-screen `SONG ARRANGER` title
+  is gone so the slot strip owns the top row. Channel headers are two-line
+  panels with routing flags (`A`/`B`/`F`/`D`) plus **`ROUTE`** (opens the
+  Routing modal focused on that channel) and **`PAN`** (anchored popup with
+  slider, `L`/`C`/`R`, `-`/`+`; drag, wheel and Esc/arrow keys) buttons.
+- **Routing & automation (`src/routing.rs`, `src/ui/render/dialogs/routing.rs`,
+  `src/engine/mixer.rs`, `src/engine/mod.rs`, `.loomtrak` `MIXR`):**
+  per-channel **Send A → Delay** / **Send B → Reverb** taps, low-pass filter
+  and source-triggered sidechain ducking (depth/release); shared wet-only
+  Delay and Reverb send buses; absolute song-row **Volume / Pan / Filter /
+  PWM** automation lanes; eight macros; MIDI learn for all 12 Master FX knobs
+  and macros. The **CHANNELS** tab replaces `- value +` rows with a 2×3
+  rotary-knob rack reusing the GRID/Sound Lab dial style (vertical drag, mouse
+  wheel, keyboard, clickable channel rows, scrolling beyond 12 channels).
+  Every edit is live, undoable and persists in `.loomtrak`.
+- **Per-song mixer/limiter state (`src/mix_state.rs`, `src/project.rs` `MIXS`):**
+  `Module.mixer` stores master volume, channel volume/pan/width, mute/solo,
+  limiter enabled/ceiling; the engine syncs it on every mixer change, songs
+  load their own mix when opened/switched (neutral defaults for non-project
+  formats), the `MIXS` chunk is omitted when neutral, and `set_mixer` updates
+  the stored state in headless and live MCP sessions.
+- **Mix Analysis (`src/mix_analysis.rs`, `src/ui/render/dialogs/analysis.rs`,
+  `src/ui/app/analysis_ops.rs`):** offline deterministic analysis through
+  the live mixer/limiter with a six-tab report (**ANALYZE** / `Ctrl+Shift+A`):
+  loudness (K-weighted LUFS, true peak, RMS, crest), 10-band and 30-band
+  third-octave spectrum, per-channel masking conflicts, heard vs limiter-bypass
+  clipping/limiter events, master-vs-stems linearity/contribution and
+  per-order arrangement energy/coverage — each with actionable feedback.
+  Exposed to MCP as `analyze_mix`, `analyze_spectrum`, `analyze_masking`,
+  `analyze_clipping`, `compare_stems` and `analyze_arrangement`.
+- **MIDI export (`src/midi_export.rs`):** Standard MIDI File type 1 (96 PPQ)
+  export from Orders or Song title (**MIDI**; Song, current Pattern or
+  Selection/Current-channel scopes) with channel tracks, order markers, `EDx`
+  delays, CC7/CC10, program changes and MCP `export_midi`; updated dialog
+  screenshot and docs.
+- **Stereo/long samples, sample editor and recording (`src/model.rs`,
+  `src/project.rs` `STRS`, `src/sample_edit.rs`, `src/resample.rs`,
+  `src/recorder.rs`, `src/ui/app/record_render.rs`,
+  `src/ui/render/dialogs/record_render.rs`):** true interleaved stereo
+  samples with lossless `.loomtrak` `STRS` PCM and no internal frame cap
+  (XM/MOD exports keep the legacy mono/131,070-frame limits and warn); stereo
+  waveform lanes, mid/side tools, RMS/correlation stats, **Trim** and
+  **Slice** (transient slicing into a pitch-compensated new instrument);
+  CPAL **Record** dialog (device picker, live meters, mono/stereo take,
+  New/Current instrument) and offline **Render** to sample (pattern, soloed
+  channel or full song, optional normalize).
+- **AI/MCP composition primitives (65 tools; `src/agent_tools_compose.rs`,
+  `src/agent_tools_music.rs`, `src/agent_api.rs`, `src/agent_tools_pro.rs`):**
+  atomic validated **`write_track`** (bar/beat/step addressing, chords,
+  lengths/auto-OFF, scale snap, dry-run, structured applied/rejected/warnings)
+  and the same engine behind `set_pattern_notes`; symbolic
+  **`analyze_composition`** / **`critique_song`** scorecard with located
+  issues; **`create_starter`** templates for techno/house/acid/synthwave/
+  chiptune/DnB/hip-hop/electro (drum GRID, bass, chords, lead, mix/sends,
+  2 patterns, orders); role/tags/looped/needs_off metadata and filters on
+  **`list_presets`**; drum-kit **`create_grid_kit`** voice mapping,
+  **`get_grid`** inspector and **`generate_drums`** style grooves/overrides/
+  swing/fill; updated `get_agent_guide`, schemas, docs and smoke coverage.
+- **Other MCP additions:** routing/automation (`get_routing`, `set_routing`,
+  `set_automation`), mix analysis tools, `export_midi`, stereo/sample tools
+  (`slice_sample`, `render_to_sample`, stereo `edit_sample` ops),
+  `batch_transform`, groove/humanize, arrangement editing and per-song mixer
+  tools; read-only tools stay undo-free.
+- **Docs, help and packaging:** refreshed README, User Guide, Reference, AI &
+  MCP, MIDI & Launchkey, Help & Tutorial, docs home hero/links and release
+  notes template for the current UI; updated F1 context help, tutorial, manual
+  and `--help`; added routing/MIDI-export/Mix-Analysis screenshots; regenerated
+  documentation screenshots; updated default Arch/Windows packaging versions.
+- **License and dependency audit:** regenerated `THIRD_PARTY.md` and
+  `THIRD_PARTY_LICENSES.md` for the current lockfile — **169** third-party
+  packages, **46** compiled by the Linux build, all permissive (MIT,
+  Apache-2.0, BSD, ISC, Unlicense, Zlib, Unicode-3.0 or permissive options);
+  only target-only `r-efi` lists an LGPL alternative, unused. Added pinned
+  upstream license copies for `objc2`/`objc2-*`, `block2`, `dispatch2`,
+  `dlopen2`, `jni`/`jni-macros`, `ndk`/`ndk-sys`, replaced stale `ndk` copies
+  and kept `sdl2-sys`'s bundled SDL notice; the generator now fails on
+  undeclared or copyleft-only dependencies. Project remains MIT (`LICENSE`,
+  `Cargo.toml`, terms and docs consistent).
+- **Project format cleanup:** removed the legacy `.loomtrak` v1 reader and its
+  compat tests/docs; `.loomtrak` is v2-only now (v1 files return a clear
+  unsupported-version error).
+- **Security & data-integrity fixes:** the updater refuses non-HTTPS URLs and
+  fails closed unless the downloaded asset matches `SHA256SUMS.txt`; atomic
+  saves and streaming WAV exports create unique temp files with `O_EXCL` and
+  never replace a good file after a failed write; long-sample loop points are
+  preserved via a new `STRL` chunk; per-GRID scales are no longer overwritten
+  by the song-level `SCAL` chunk; IT import bounds old-format envelopes, caps
+  malicious compressed-sample lengths before allocation, and applies the
+  unsigned bias after delta integration.
+- **MCP & UI fixes:** `set_song_meta` validates all fields (including scale
+  names/roots) before mutating or pushing undo; `transform_pattern` /
+  `batch_transform` reject wrong-typed `pattern`/`patterns`/`ch`/`channels`
+  instead of targeting the whole song; `import_sample` respects the 16-layer
+  cap and rejects legacy SID-only slots instead of wiping them; `edit_sample`
+  shifts/clamps loops across trim, crop and reverse; routing macro row buttons
+  edit the clicked row and the automation edit row follows playback; the GUI
+  Render-to-Sample bounce uses the live limiter state; Mix Analysis wheel
+  scrolling works and modal dialogs block background wheel selection.
+- **Quality & docs fixes:** strict `cargo clippy --all-targets --locked -- -D
+  warnings` is clean again (removed a redundant pan clamp/iterator allocation/
+  single-match); autosave PID parsing rejects out-of-range PIDs before
+  `kill(0)`; fixed stale test counts, `cpal`/`libc` versions, broken guide
+  anchors and generated-license prose; refreshed screenshots and release
+  notes template.
+- **Tests:** **511 passing (321 library + 190 UI)** plus docs `mkdocs build
+  --strict` and release build verification.
+
 ## v1.1.0 (2026-12-26)
 
 Welcome dialog logo polish.

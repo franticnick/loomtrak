@@ -452,6 +452,7 @@ impl App {
                 self.selected_group = None;
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 let info = {
                     let eng = self.lock();
                     eng.module
@@ -509,6 +510,7 @@ impl App {
                 self.record_module_undo_labeled(before, "add drum kit");
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 self.selected_group = None;
                 self.apply_instrument_selection((start + 1) as u8);
                 self.selected_sample = 0;

@@ -278,6 +278,17 @@ pub fn download_and_verify(
     let Some(asset) = info.asset.as_ref() else {
         return Err("no matching installer found for this platform".to_string());
     };
+    if !asset.download_url.starts_with("https://") {
+        return Err("refusing to download an update over a non-HTTPS URL".to_string());
+    }
+    let Some(sums_url) = info.sha256_url.as_deref() else {
+        return Err(
+            "release has no SHA256SUMS.txt; refusing to install an unverified update".to_string(),
+        );
+    };
+    if !sums_url.starts_with("https://") {
+        return Err("refusing to fetch checksums over a non-HTTPS URL".to_string());
+    }
     fs::create_dir_all(dest_dir).map_err(|e| format!("cannot create download folder: {e}"))?;
     let safe_name = Path::new(&asset.name)
         .file_name()
@@ -319,35 +330,48 @@ pub fn download_and_verify(
         let _ = fs::remove_file(&tmp);
         return Err("downloaded update file was empty".to_string());
     }
-    let mut verified = false;
-    if let Some(sums_url) = info.sha256_url.as_deref() {
-        if let Ok(sums_out) = Command::new(curl_cmd())
-            .args([
-                "--silent",
-                "--fail",
-                "--location",
-                "--max-time",
-                "15",
-                "-H",
-                &format!("User-Agent: {ua}"),
-                sums_url,
-            ])
-            .output()
-        {
-            if sums_out.status.success() {
-                let sums_txt = String::from_utf8_lossy(&sums_out.stdout);
-                if let Some(expected) = find_sha256_entry(&sums_txt, safe_name) {
-                    let actual = sha256_hex(&bytes);
-                    if !actual.eq_ignore_ascii_case(&expected) {
-                        let _ = fs::remove_file(&tmp);
-                        return Err(format!(
-                            "SHA-256 mismatch for {safe_name} (expected {expected}, got {actual})"
-                        ));
-                    }
-                    verified = true;
-                }
-            }
+    let sums_out = match Command::new(curl_cmd())
+        .args([
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--location",
+            "--max-time",
+            "15",
+            "-H",
+            &format!("User-Agent: {ua}"),
+            sums_url,
+        ])
+        .output()
+    {
+        Ok(out) => out,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("could not fetch update checksums: {e}"));
         }
+    };
+    if !sums_out.status.success() {
+        let _ = fs::remove_file(&tmp);
+        let err = String::from_utf8_lossy(&sums_out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "could not fetch update checksums".to_string()
+        } else {
+            err
+        });
+    }
+    let sums_txt = String::from_utf8_lossy(&sums_out.stdout);
+    let Some(expected) = find_sha256_entry(&sums_txt, safe_name) else {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "SHA256SUMS.txt has no checksum for {safe_name}; refusing unverified update"
+        ));
+    };
+    let actual = sha256_hex(&bytes);
+    if !actual.eq_ignore_ascii_case(&expected) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "SHA-256 mismatch for {safe_name} (expected {expected}, got {actual})"
+        ));
     }
     fs::rename(&tmp, &dest).map_err(|e| {
         let _ = fs::remove_file(&tmp);
@@ -356,7 +380,7 @@ pub fn download_and_verify(
     Ok(DownloadedUpdate {
         tag: info.tag.clone(),
         path: dest,
-        sha256_verified: verified,
+        sha256_verified: true,
     })
 }
 

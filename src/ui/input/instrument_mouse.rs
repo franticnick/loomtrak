@@ -347,6 +347,61 @@ impl App {
         }
     }
 
+    /// LMB click/drag on the Instrument-screen SAMPLE PREVIEW waveform moves
+    /// the preview playhead. Playback continues if already running; otherwise
+    /// the paused cursor moves for the next Space/PLAY.
+    pub(super) fn handle_preview_scrub_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) -> bool {
+        let inside = click_in(
+            x,
+            y,
+            PREVIEW_WAVE_X,
+            PREVIEW_WAVE_Y,
+            PREVIEW_WAVE_W,
+            PREVIEW_WAVE_H,
+        );
+        if !self.preview_scrub_active && !(clicked && inside) {
+            return false;
+        }
+        let ins_idx = (self.selected_instrument.max(1) - 1) as usize;
+        let smp_idx = self.selected_sample;
+        let len = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            eng.module
+                .instruments
+                .get(ins_idx)
+                .and_then(|i| i.samples.get(smp_idx))
+                .map(|s| s.frames())
+                .unwrap_or(0)
+        };
+        if len == 0 {
+            self.preview_scrub_active = false;
+            return inside;
+        }
+        if down {
+            if clicked && inside {
+                self.preview_scrub_active = true;
+            }
+            if self.preview_scrub_active {
+                let inner_x = PREVIEW_WAVE_X + 1;
+                let inner_w = PREVIEW_WAVE_W - 2;
+                let frame = px_to_sample(x, inner_x, inner_w, len).min(len - 1);
+                self.scrub_preview_to_frame(frame);
+            }
+        }
+        if released {
+            self.preview_scrub_active = false;
+        }
+        true
+    }
+
     pub(super) fn handle_sample_mouse(
         &mut self,
         x: i32,
@@ -365,7 +420,7 @@ impl App {
                 .instruments
                 .get(ins_idx)
                 .and_then(|i| i.samples.get(smp_idx))
-                .map(|s| s.data.len())
+                .map(|s| s.frames())
                 .unwrap_or(0)
         };
         if len == 0 {

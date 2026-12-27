@@ -66,6 +66,8 @@ impl App {
                 self.chord_type_menu_open = false;
                 self.arr_slot_menu = None;
                 self.arr_slot_menu_hover = None;
+                self.arr_pan_popup = None;
+                self.arr_pan_drag = false;
                 self.chord_type_menu_hover = None;
                 self.theme_menu_open = false;
                 self.theme_menu_hover = None;
@@ -101,11 +103,13 @@ impl App {
             Action::ThemeSelect(idx) => self.theme_select(idx),
             Action::GroupCreate => self.create_channel_group(),
             Action::GroupSelect(idx) => self.select_channel_group(idx),
+            Action::GroupMute(idx) => self.toggle_channel_group_mute(idx),
             Action::GroupToggle(idx) => self.toggle_channel_group(idx),
             Action::GroupToggleSelected => self.toggle_current_group(),
             Action::GroupRemoveSelected => self.remove_selected_group(),
             Action::GroupRenameSelected => self.open_rename_group(),
             Action::InstrumentExtend(idx) => self.extend_instrument_selection(idx),
+            Action::InstrumentTogglePick(idx) => self.toggle_instrument_pick(idx),
             Action::InstrumentGroupCreate => self.create_instrument_group(),
             Action::InstrumentGroupSelect(idx) => self.click_instrument_group_header(idx),
             Action::InstrumentGroupToggle(idx) => self.toggle_instrument_group(idx),
@@ -274,6 +278,9 @@ impl App {
                 self.clamp_all();
             }
             Action::ToggleSamplePreview => self.toggle_sample_preview(),
+            Action::PreviewScrub => {
+                self.set_status("Preview waveform: click/drag playhead, Space plays/pauses")
+            }
             Action::ToggleEditMode => self.toggle_edit_mode(),
             Action::EditStepDec => self.adjust_edit_step(-1),
             Action::EditStepInc => self.adjust_edit_step(1),
@@ -290,13 +297,75 @@ impl App {
             Action::AudioSetCeiling(idx) => self.set_audio_limiter_ceiling(idx),
             Action::AudioResetCounters => self.reset_audio_counters(),
             Action::OpenAudioDevices => self.open_audio_devices(),
+            Action::OpenAudioRecord => self.open_audio_record(),
+            Action::RecorderDeviceSelect(row) => self.recorder_select_device(row),
+            Action::RecorderRescan => self.recorder_rescan(),
+            Action::RecorderSetTarget(new) => self.recorder_set_target(new),
+            Action::RecorderToggle => self.recorder_toggle(),
+            Action::AudioRecordClose => self.close_audio_record(),
+            Action::OpenSampleRender => self.open_sample_render(),
+            Action::SampleRenderScope(scope) => self.sample_render_set_scope(scope),
+            Action::SampleRenderChannel(delta) => self.sample_render_step_channel(delta),
+            Action::SampleRenderSetTarget(new) => self.sample_render_set_target(new),
+            Action::SampleRenderToggleNormalize => self.sample_render_toggle_normalize(),
+            Action::SampleRenderConfirm => self.sample_render_confirm(),
+            Action::SampleRenderCancel => self.sample_render_cancel(),
+            Action::OpenMidiExport => self.open_midi_export(),
+            Action::MidiExportScope(idx) => self.midi_export_set_scope(idx),
+            Action::MidiExportToggleChannel => self.midi_export_toggle_channel(),
+            Action::MidiExportConfirm => self.midi_export_confirm(),
+            Action::MidiExportCancel => self.midi_export_cancel(),
+            Action::OpenMixAnalysis => self.open_mix_analysis(),
+            Action::MixAnalysisTab(idx) => self.mix_analysis_select_tab(idx),
+            Action::MixAnalysisRefresh => self.mix_analysis_refresh(),
+            Action::MixAnalysisClose => self.mix_analysis_close(),
+            Action::OpenRouting => self.open_routing(),
+            Action::RoutingClose => self.close_routing(),
+            Action::RoutingTab(tab) => self.routing_tab(tab),
+            Action::RoutingSelectChannel(ch) => {
+                self.routing_select_channel(ch);
+                self.routing_select_field(0);
+            }
+            Action::RoutingSelectField(field) => self.routing_select_field(field),
+            Action::RoutingStepChannel(ch, field, units) => {
+                self.routing_select_channel(ch);
+                self.routing_select_field(field);
+                self.routing_step_channel(ch, field, units);
+            }
+            Action::RoutingSelectBus(bus) => self.routing_select_bus(bus),
+            Action::RoutingSelectBusField(field) => self.routing_select_bus_field(field),
+            Action::RoutingStepBus(bus, field, units) => {
+                self.routing_select_bus(bus);
+                self.routing_select_bus_field(field);
+                self.routing_step_bus(bus, field, units);
+            }
+            Action::RoutingSelectLane(lane) => self.routing_select_lane(lane),
+            Action::RoutingSelectLaneField(field) => self.routing_select_lane_field(field),
+            Action::RoutingStepLane(field, units) => {
+                self.routing_select_lane_field(field);
+                self.routing_step_lane(field, units, false);
+            }
+            Action::RoutingNewLane => self.routing_new_lane(),
+            Action::RoutingDeleteLane => self.routing_delete_lane(),
+            Action::RoutingAddPoint => self.routing_add_point(),
+            Action::RoutingDeletePoint => self.routing_delete_point(),
+            Action::RoutingSelectMacro(idx) => self.routing_select_macro(idx),
+            Action::RoutingStepMacro(macro_idx, field, units) => {
+                self.routing_select_macro(macro_idx);
+                self.routing_step_macro(field, units);
+            }
+            Action::MasterFxSelectKnob(idx) => self.master_fx_select_knob(idx),
+            Action::MasterFxLearnMidi => self.master_fx_arm_learn(),
+            Action::MasterFxClearMidi => self.master_fx_clear_midi(),
             Action::OpenMasterFx => {
                 self.master_fx_knob_drag = None;
+                self.midi_learn = None;
                 self.dialog = Some(Dialog::MasterFx);
                 self.set_status("Master FX Rack - drag knobs or scroll wheel, Space play/pause");
             }
             Action::MasterFxClose => {
                 self.master_fx_knob_drag = None;
+                self.midi_learn = None;
                 self.dialog = None;
             }
             Action::MasterFxToggle => {
@@ -497,15 +566,25 @@ impl App {
                 self.set_master_volume(next);
             }
             Action::MixerMasterReset => self.set_master_volume(DEFAULT_MASTER_VOLUME),
-            Action::MixerVolumeReset(ch) => {
-                self.set_channel_mix_volume(ch, DEFAULT_CHANNEL_VOLUME);
+            Action::MixerVolumeReset(ch) => match self.mixer_mode {
+                MixerMode::Volume => self.set_channel_mix_volume(ch, DEFAULT_CHANNEL_VOLUME),
+                MixerMode::Pan => self.set_channel_mix_pan(ch, DEFAULT_CHANNEL_PAN),
+                MixerMode::Width => self.set_channel_mix_width(ch, DEFAULT_CHANNEL_WIDTH),
+            },
+            Action::MixerMode(mode) => {
+                self.mixer_mode = mode;
+                self.set_status(match mode {
+                    MixerMode::Volume => "Mixer strips: VOLUME",
+                    MixerMode::Pan => "Mixer strips: PAN / balance (128 = center)",
+                    MixerMode::Width => "Mixer strips: STEREO WIDTH (0 = mono, 100 = normal)",
+                });
             }
             Action::ChannelMute(ch) | Action::MixerMute(ch) => {
                 let __engine_arc = Arc::clone(&self.engine);
                 let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
                 if ch < eng.module.channels.min(MAX_CHANNELS) {
-                    eng.mute[ch] = !eng.mute[ch];
-                    let muted = eng.mute[ch];
+                    let muted = !eng.mute[ch];
+                    eng.set_channel_mute(ch, muted);
                     drop(eng);
                     self.set_status(if muted {
                         format!("Channel {} muted", ch + 1)
@@ -518,8 +597,8 @@ impl App {
                 let __engine_arc = Arc::clone(&self.engine);
                 let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
                 if ch < eng.module.channels.min(MAX_CHANNELS) {
-                    eng.solo[ch] = !eng.solo[ch];
-                    let solo = eng.solo[ch];
+                    let solo = !eng.solo[ch];
+                    eng.set_channel_solo(ch, solo);
                     drop(eng);
                     self.set_status(if solo {
                         format!("Channel {} soloed", ch + 1)
@@ -578,6 +657,10 @@ impl App {
             Action::ArrangerPasteInsertSlot => self.paste_insert_arranger_slot(),
             Action::ArrangerPlaySlot(slot) => self.play_arranger_slot(slot),
             Action::ArrangerSlotMenuAction(idx) => self.run_arranger_slot_menu_action(idx),
+            Action::ArrangerRouteChannel(ch) => self.open_routing_for_channel(ch),
+            Action::ArrangerPanChannel(ch) => self.toggle_arranger_pan_popup(ch),
+            Action::ArrangerPanPreset(ch, pan) => self.set_arranger_pan(ch, pan),
+            Action::ArrangerPanStep(ch, delta) => self.step_arranger_pan(ch, delta),
             Action::LanePickChoose(choice) => self.lane_picker_apply(choice),
             Action::LanePickCancel => {
                 self.dialog = None;
@@ -733,6 +816,7 @@ impl App {
                 self.open_file_browser(FileMode::ImportSample);
             }
             Action::SampleNew => self.open_new_layer_dialog(),
+            Action::OpenSelectedLayerEditor => self.open_selected_layer_editor(),
             Action::NewLayerTypeChoose(idx) => self.choose_new_layer_type(idx),
             Action::OpenStarterLayerPicker => self.open_starter_layer_picker(),
             Action::StarterLayerAdd(idx) => self.add_starter_layer(idx),
@@ -798,7 +882,7 @@ impl App {
                 let mut changed = false;
                 if let Some(ins) = eng.module.instruments.get_mut(ins_idx) {
                     if let Some(s) = ins.samples.get_mut(smp_idx) {
-                        let len = s.data.len() as u32;
+                        let len = s.frames() as u32;
                         let old_type = s.loop_type;
                         s.loop_type = match s.loop_type {
                             LoopType::None => {
@@ -870,6 +954,14 @@ impl App {
             Action::SampleLoopSel => self.sample_op(SampleOp::LoopSel),
             Action::SampleLoopOff => self.sample_op(SampleOp::LoopOff),
             Action::SampleClearSel => self.sample_op(SampleOp::ClearSel),
+            Action::SampleStereoMono => self.sample_op(SampleOp::StereoMono),
+            Action::SampleSwapChannels => self.sample_op(SampleOp::SwapChannels),
+            Action::SampleMsEncode => self.sample_op(SampleOp::MsEncode),
+            Action::SampleMsDecode => self.sample_op(SampleOp::MsDecode),
+            Action::SampleNarrow => self.sample_op(SampleOp::Narrow),
+            Action::SampleWiden => self.sample_op(SampleOp::Widen),
+            Action::SampleTrim => self.sample_op(SampleOp::Trim),
+            Action::SampleSliceTransient => self.slice_sample_by_transient(),
             Action::ExportMod => self.open_file_browser(FileMode::ExportMod),
             Action::ExportWav => self.open_file_browser(FileMode::ExportWav),
             Action::ExportPatternWav => self.open_file_browser(FileMode::ExportPatternWav),
@@ -1040,6 +1132,8 @@ impl App {
             Action::UpdateOpenReleasePage => self.open_update_release_page(),
             Action::OpenAiAssist => self.open_ai_assist(),
             Action::AiClose => {
+                self.ai_resolve_write(false);
+                self.ai_state.drag = None;
                 self.dialog = None;
             }
             Action::AiTab(tab) => self.ai_set_tab(tab),
@@ -1051,6 +1145,8 @@ impl App {
             Action::AiSaveConfig => self.ai_save_config(),
             Action::AiScanLocal => self.ai_scan_local(),
             Action::AiSelectDiscovered(idx) => self.ai_select_discovered(idx),
+            Action::AiWriteAllow => self.ai_resolve_write(true),
+            Action::AiWriteDeny => self.ai_resolve_write(false),
             Action::JamViewToggle => {
                 self.jam_stems_mode = !self.jam_stems_mode;
                 self.set_status(if self.jam_stems_mode {
@@ -1120,8 +1216,11 @@ impl App {
             Action::JamUnmuteAll => {
                 {
                     let mut eng = self.lock();
-                    eng.mute.fill(false);
-                    eng.solo.fill(false);
+                    let ch_count = eng.module.channels.min(MAX_CHANNELS);
+                    for ch in 0..ch_count {
+                        eng.set_channel_mute(ch, false);
+                    }
+                    eng.clear_solo();
                 }
                 self.set_status("All channels unmuted");
             }

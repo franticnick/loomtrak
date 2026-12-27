@@ -4,7 +4,10 @@
 
 pub mod acid;
 pub mod agent_api;
+pub mod agent_tools_compose;
 pub mod agent_tools_ext;
+pub mod agent_tools_music;
+pub mod agent_tools_pro;
 pub mod ai_assist;
 pub mod audio;
 pub mod audiofile;
@@ -19,10 +22,17 @@ pub mod master_fx;
 pub mod mcp;
 pub mod mcp_bridge;
 pub mod midi;
+pub mod midi_export;
+pub mod mix_analysis;
+pub mod mix_state;
 pub mod model;
 pub mod modfile;
 pub mod project;
+pub mod recorder;
+pub mod resample;
+pub mod routing;
 pub mod s3m;
+pub mod sample_edit;
 pub mod sid;
 pub mod sidfile;
 pub mod starter;

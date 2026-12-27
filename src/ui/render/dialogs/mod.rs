@@ -51,7 +51,12 @@ pub(super) fn draw_modal(
         Dialog::ImportNotes(state) => draw_import_notes_modal(f, state, spots),
         Dialog::AudioMonitor => draw_audio_monitor_modal(f, app, eng, spots),
         Dialog::AudioDevices(state) => draw_audio_devices_modal(f, app, state, spots),
+        Dialog::AudioRecord(state) => draw_audio_record_modal(f, app, state, spots),
+        Dialog::SampleRender(state) => draw_sample_render_modal(f, eng, state, spots),
+        Dialog::MidiExport(state) => draw_midi_export_modal(f, app, eng, state, spots),
+        Dialog::MixAnalysis(state) => draw_mix_analysis_modal(f, state, spots),
         Dialog::MasterFx => master_fx::draw_master_fx_modal(f, app, eng, spots),
+        Dialog::Routing(state) => routing::draw_routing_modal(f, app, eng, state, spots),
         Dialog::ScaleEditor(state) => {
             scale_editor::draw_scale_editor_modal(f, app, eng, state, spots)
         }
@@ -61,23 +66,29 @@ pub(super) fn draw_modal(
 }
 
 mod ai_assist;
+mod analysis;
 mod basic;
 mod file_browser;
 mod fx_assist_modal;
 mod info;
 mod master_fx;
+mod record_render;
+mod routing;
 mod scale_editor;
 mod sound_lab;
 mod welcome;
 pub(in crate::ui) use master_fx::{
     master_fx_knob_at, master_fx_knob_value, set_master_fx_knob_value, MASTER_FX_KNOBS,
 };
+pub(in crate::ui) use routing::{routing_knob_range, routing_knob_value, set_routing_knob_value};
 pub(in crate::ui::render) use sound_lab::draw_rotary_knob;
 
+use analysis::*;
 use basic::*;
 use file_browser::*;
 use fx_assist_modal::*;
 use info::*;
+use record_render::*;
 use sound_lab::*;
 
 pub(super) fn draw_grid_gen_modal(f: &mut Frame, state: &GridGenState, spots: &mut Vec<Hotspot>) {
@@ -956,7 +967,7 @@ pub(super) fn draw_pattern_tools_modal(
             14,
             Action::PatternToolStep(ctrl.param.index(), 1),
         );
-        cy += 24;
+        cy += 22;
     }
     if !state.message.is_empty() {
         f.text_lim(rx + 10, ry + rh - 34, &state.message, LRED, 44);

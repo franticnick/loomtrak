@@ -596,10 +596,9 @@ mod tests {
             let s = &ins.samples[0];
             assert!(!s.name.is_empty());
             assert!(!s.data.is_empty());
-            assert!(s.data.len() <= MAX_SAMPLE_FRAMES);
             let mut peak = 0.0f32;
             let mut non_zero = 0usize;
-            for &v in &s.data {
+            for &v in s.data.raw() {
                 assert!(v.is_finite(), "{} has non-finite sample data", ins.name);
                 assert!(v.abs() <= 1.0 + 1e-5, "{} exceeds full scale", ins.name);
                 peak = peak.max(v.abs());
@@ -609,7 +608,7 @@ mod tests {
             }
             assert!(peak > 0.5, "{} is too quiet", ins.name);
             assert!(
-                non_zero > s.data.len() / 10,
+                non_zero > s.data.frames() / 10,
                 "{} is mostly silent",
                 ins.name
             );

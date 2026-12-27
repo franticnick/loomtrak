@@ -89,7 +89,7 @@ This guide explains every supported message, mode, mapping and LED color.
 | Real-time Start (`0xFA`) | — | If stopped, starts playback from the cursor. |
 | Real-time Continue (`0xFB`) | — | If playing and paused, resumes playback. |
 | Real-time Stop (`0xFC`) | — | If playing, stops playback. |
-| Pitch bend, aftertouch, MIDI clock, other CCs | — | Ignored by the generic MIDI handler (Launchkey controls are listed in section 5). |
+| Pitch bend, aftertouch, MIDI clock, other CCs | — | Ignored by the generic MIDI handler unless bound by MIDI learn (section 5; Launchkey controls are listed there). |
 
 > **Velocity note:** The Note On velocity value distinguishes a strike from a
 > release (0 = Note Off), but does **not** scale preview loudness or stored
@@ -339,10 +339,36 @@ the new value in the status bar. All ranges scale the incoming 0–127 value.
 
 !!! note "Saved vs live"
     Tempo and Speed also update the song header (and mark the module modified
-    for saving). Swing, global volume, master volume, per-channel mixer volume,
-    edit step and cursor selections are live performance/session settings, not
-    written into XM/MOD files. Master and channel fader levels are preserved
-    across module loads in the same session and captured by GUI WAV export.
+    for saving). Overall master volume, per-channel mixer volume/pan/width,
+    mute/solo and limiter ON/OFF/ceiling are stored per song in `.loomtrak`
+    (`MIXS` chunk) and loaded when you switch songs; new songs and files
+    without `MIXS` start at neutral defaults, so settings never leak from the
+    previous song. Swing, global volume, edit step and cursor selections are
+    live performance/session settings and are not stored in XM/MOD (swing
+    resets to 50 when a new song is loaded).
+
+### MIDI learn (Master FX knobs & macros)
+
+Any MIDI controller can be bound to all **12 Master FX knobs** or any of the
+**8 macros** (from any MIDI port, including Launchkey knobs):
+
+1. Open **Master FX Rack** (`Ctrl+Shift+E` / sidebar `FX`) and select a knob
+   with `Left`/`Right`, a click, or the mouse wheel. The status line shows
+   `SEL <knob>  MIDI: unbound` and the selected knob gets yellow corner marks.
+2. Press **`L`** to arm learn (`move a MIDI controller to learn`).
+3. Move the controller once: the next incoming CC binds
+   `(channel, controller) -> knob` and the status shows `MIDI learn: MFX … <-
+   CHn CCnn`. Learning only binds — the binding CC does not move the knob.
+4. Move the same controller again: every CC value scales 0–127 onto the knob's
+   own range (e.g. BITS 4–16, DELAY TIME synced division or free ms).
+   Learned CCs are handled before Launchkey defaults and keep working with the
+   Master FX dialog closed; `U` clears every mapping for the selected knob.
+
+In **Routing → MACROS** (`Orders → ROUTE`, key `4`), select a macro row and
+press `L`/`U` to learn or clear a CC for that macro (value maps 0–127 to
+0–100%, then writes the macro target). Bindings are stored in `.loomtrak`
+`MIXR` chunks, are undoable when learned/cleared, and are reported by the MCP
+`get_routing` tool (`midi_map`).
 
 ---
 

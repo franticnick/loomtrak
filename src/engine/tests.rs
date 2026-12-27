@@ -688,7 +688,7 @@ fn master_and_channel_volume_scale_output() {
 }
 
 #[test]
-fn mixer_volume_setters_snapshot_and_preservation() {
+fn mixer_setters_sync_to_song_state_and_load_per_module() {
     let mut e = Engine::new(Module::new(2), 44100);
     assert_eq!(e.master_volume, DEFAULT_MASTER_VOLUME);
     assert!(e
@@ -707,8 +707,23 @@ fn mixer_volume_setters_snapshot_and_preservation() {
     e.adjust_channel_volume(1, -75);
     assert_eq!(e.channel_volume[1], 125);
     e.set_channel_volume(3, 80);
-    e.mute[0] = true;
-    e.solo[2] = true;
+    e.set_channel_pan(1, 20);
+    e.set_channel_width(1, 150);
+    e.set_channel_mute(0, true);
+    e.set_channel_solo(2, true);
+    e.set_limiter_enabled(false);
+    e.set_limiter_ceiling(LIMITER_CEILING_PRESETS[2]);
+
+    // Every mixer/limiter change is mirrored into the song's stored mixer.
+    assert_eq!(e.module.mixer.master_volume, 125);
+    assert_eq!(e.module.mixer.channel_volume[1], 125);
+    assert_eq!(e.module.mixer.channel_volume[3], 80);
+    assert_eq!(e.module.mixer.channel_pan[1], 20);
+    assert_eq!(e.module.mixer.channel_width[1], 150);
+    assert!(e.module.mixer.mute[0]);
+    assert!(e.module.mixer.solo[2]);
+    assert!(!e.module.mixer.limiter_enabled);
+    assert!((e.module.mixer.limiter_ceiling - LIMITER_CEILING_PRESETS[2]).abs() < 1e-6);
 
     let snap = e.mix_snapshot();
     let mut loaded = Engine::new(Module::new(4), 44100);
@@ -719,13 +734,57 @@ fn mixer_volume_setters_snapshot_and_preservation() {
     assert!(loaded.mute[0]);
     assert!(loaded.solo[2]);
 
-    // Loading another module preserves the user's mixer settings.
+    // A fresh engine starts with the mixer/limiter stored on that module.
+    let mut stored = Module::new(2);
+    stored.mixer = e.module.mixer;
+    let fresh = Engine::new(stored.clone(), 44100);
+    assert_eq!(fresh.master_volume, 125);
+    assert_eq!(fresh.channel_volume[1], 125);
+    assert_eq!(fresh.channel_pan[1], 20);
+    assert!(fresh.mute[0]);
+    assert!(fresh.solo[2]);
+    assert!(!fresh.limiter_enabled());
+    assert!((fresh.limiter_ceiling() - LIMITER_CEILING_PRESETS[2]).abs() < 1e-6);
+
+    // Loading a module without stored mixer data starts from defaults instead
+    // of carrying the previous song's mixer; loading stored data restores it.
     e.set_module(build_demo_song());
+    assert_eq!(e.master_volume, DEFAULT_MASTER_VOLUME);
+    assert!(e
+        .channel_volume
+        .iter()
+        .all(|&v| v == DEFAULT_CHANNEL_VOLUME));
+    assert!(e.channel_pan.iter().all(|&v| v == DEFAULT_CHANNEL_PAN));
+    assert!(e.channel_width.iter().all(|&v| v == DEFAULT_CHANNEL_WIDTH));
+    assert!(!e.mute[0]);
+    assert!(!e.solo[2]);
+    assert!(e.limiter_enabled());
+    assert!((e.limiter_ceiling() - LIMITER_CEILING).abs() < 1e-6);
+
+    e.set_module(stored);
     assert_eq!(e.master_volume, 125);
     assert_eq!(e.channel_volume[1], 125);
-    assert_eq!(e.channel_volume[3], 80);
+    assert_eq!(e.channel_pan[1], 20);
     assert!(e.mute[0]);
     assert!(e.solo[2]);
+    assert!(!e.limiter_enabled());
+    assert!((e.limiter_ceiling() - LIMITER_CEILING_PRESETS[2]).abs() < 1e-6);
+}
+
+#[test]
+fn stored_song_mixer_and_limiter_apply_to_offline_render() {
+    let m = dc_module();
+    let render = |master: u8, limiter: bool| -> f32 {
+        let mut m = m.clone();
+        m.mixer.master_volume = master;
+        m.mixer.limiter_enabled = limiter;
+        let buf = render_module(&m, 44100, 0.05);
+        buf.iter().fold(0.0f32, |p, &v| p.max(v.abs()))
+    };
+    let base = render(100, true);
+    let half = render(50, true);
+    assert!(base > 0.05);
+    assert!((half - base * 0.5).abs() < 1e-3, "base={base} half={half}");
 }
 
 #[test]
@@ -1042,6 +1101,45 @@ fn preview_sample_pos_tracks_and_wraps_loops() {
         .expect("ping-pong preview active");
     assert!((p - 1.0).abs() < 0.01, "ping-pong pos was {p}");
     assert_eq!(e.preview_sample_pos(2, 0), None);
+}
+
+#[test]
+fn preview_sample_on_at_starts_and_seek_moves_frame() {
+    let mut m = Module::new(1);
+    m.instruments[0] = Instrument {
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            data: vec![0.25; 100].into(),
+            volume: 64,
+            bits: 16,
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    let mut e = Engine::new(m, 8363);
+    e.preview_sample_on_at(1, 0, 49, 40.0);
+    assert_eq!(e.preview_sample_pos(1, 0), Some(40.0));
+    let mut buf = vec![0.0f32; 2 * 6];
+    e.render(&mut buf); // 6 output frames at 1:1 step
+    let p = e.preview_sample_pos(1, 0).unwrap();
+    assert!((p - 46.0).abs() < 0.01, "pos was {p}");
+
+    assert!(e.seek_preview_frame(1, 0, 80.0));
+    assert!((e.preview_sample_pos(1, 0).unwrap() - 80.0).abs() < 0.01);
+    assert!(!e.seek_preview_frame(2, 0, 10.0));
+    assert!(!e.seek_preview_frame(1, 1, 10.0));
+    assert!((e.preview_sample_pos(1, 0).unwrap() - 80.0).abs() < 0.01);
+    // Clamped to the sample bounds.
+    assert!(e.seek_preview_frame(1, 0, 999.0));
+    assert!((e.preview_sample_pos(1, 0).unwrap() - 99.0).abs() < 0.01);
+    assert!(e.seek_preview_frame(1, 0, -5.0));
+    assert_eq!(e.preview_sample_pos(1, 0), Some(0.0));
+
+    // Starting past the end clamps to the last frame; plain preview starts at 0.
+    e.preview_sample_on_at(1, 0, 49, 500.0);
+    assert!((e.preview_sample_pos(1, 0).unwrap() - 99.0).abs() < 0.01);
+    e.preview_sample_on(1, 0, 49);
+    assert_eq!(e.preview_sample_pos(1, 0), Some(0.0));
 }
 
 #[test]
@@ -1849,4 +1947,527 @@ fn loom3_cutoff_override_clears_on_unlocked_note_and_stop() {
     e.stop_channel(ch);
     assert_eq!(e.channels[ch].acid_cutoff, None);
     assert_eq!(e.channels[ch].acid_res, None);
+}
+
+fn stereo_mix_module() -> Module {
+    let mut m = Module::new(1);
+    m.speed = 1;
+    m.bpm = 250;
+    m.patterns[0] = Pattern::new(4, 1);
+    m.patterns[0].set(
+        0,
+        0,
+        1,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    m.instruments[0] = Instrument {
+        name: "Stereo".into(),
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            name: "st".into(),
+            data: Pcm::from_interleaved_stereo([0.4, -0.2].repeat(64)),
+            volume: 64,
+            panning: 128,
+            loop_start: 0,
+            loop_length: 64,
+            loop_type: LoopType::Forward,
+            bits: 16,
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    m
+}
+
+fn render_stereo_level(m: Module, tweak: impl FnOnce(&mut Engine)) -> (f32, f32) {
+    let mut e = Engine::new(m, 44100);
+    tweak(&mut e);
+    e.play_pattern(0, 0);
+    let mut buf = vec![0.0f32; 2 * 1024];
+    e.render(&mut buf);
+    (buf[2 * 1023], buf[2 * 1023 + 1])
+}
+
+#[test]
+fn stereo_samples_mix_lr_with_channel_pan_and_width() {
+    // Centre pan, width 100%: stereo L/R pass through unchanged.
+    let (l, r) = render_stereo_level(stereo_mix_module(), |_| {});
+    assert!((l - 0.4).abs() < 1e-3, "L={l}");
+    assert!((r + 0.2).abs() < 1e-3, "R={r}");
+
+    // Channel pan acts as stereo balance: hard left keeps L, mutes R.
+    let (l, r) = render_stereo_level(stereo_mix_module(), |e| e.set_channel_pan(0, 0));
+    assert!((l - 0.4).abs() < 1e-3, "L={l}");
+    assert!(r.abs() < 1e-4, "R={r}");
+    let (l, r) = render_stereo_level(stereo_mix_module(), |e| e.set_channel_pan(0, 255));
+    assert!(l.abs() < 1e-4, "L={l}");
+    assert!((r + 0.2).abs() < 1e-3, "R={r}");
+
+    // Width 0% folds to mono mid (0.1); width 200% widens to (0.7, -0.5).
+    let (l, r) = render_stereo_level(stereo_mix_module(), |e| e.set_channel_width(0, 0));
+    assert!(
+        (l - 0.1).abs() < 1e-3 && (r - 0.1).abs() < 1e-3,
+        "L={l} R={r}"
+    );
+    let (l, r) = render_stereo_level(stereo_mix_module(), |e| e.set_channel_width(0, 200));
+    assert!(
+        (l - 0.7).abs() < 1e-3 && (r + 0.5).abs() < 1e-3,
+        "L={l} R={r}"
+    );
+
+    // Width is ignored for mono samples; mixer pan still shifts mono output.
+    let mut mono = stereo_mix_module();
+    mono.instruments[0].samples[0].data = Pcm::from_vec(vec![0.4; 128]);
+    mono.instruments[0].samples[0].loop_length = 128;
+    let (l, r) = render_stereo_level(mono.clone(), |e| {
+        e.set_channel_pan(0, 0);
+        e.set_channel_width(0, 0);
+    });
+    assert!(l > 0.3 && r.abs() < 1e-3, "mono pan L={l} R={r}");
+
+    // Mix snapshot round-trips pan/width and applies to offline renders.
+    let mut e = Engine::new(stereo_mix_module(), 44100);
+    e.set_channel_pan(0, 20);
+    e.set_channel_width(0, 150);
+    let snap = e.mix_snapshot();
+    let mut loaded = Engine::new(Module::new(1), 44100);
+    loaded.apply_mix_snapshot(&snap);
+    assert_eq!(loaded.channel_pan[0], 20);
+    assert_eq!(loaded.channel_width[0], 150);
+    // Method clamps at engine limits.
+    e.set_channel_width(0, 250);
+    assert_eq!(e.channel_width[0], MAX_CHANNEL_WIDTH);
+    e.set_channel_pan(0, 255);
+    assert_eq!(e.channel_pan[0], MAX_CHANNEL_PAN);
+}
+
+fn stereo_rms(buf: &[f32], frame_start: usize, frames: usize) -> f32 {
+    let mut sum = 0.0f64;
+    let end = (frame_start + frames).min(buf.len() / 2);
+    for f in frame_start.min(end)..end {
+        let l = buf[f * 2] as f64;
+        let r = buf[f * 2 + 1] as f64;
+        sum += l * l + r * r;
+    }
+    let n = (end.saturating_sub(frame_start)).max(1) as f64;
+    (sum / (2.0 * n)).sqrt() as f32
+}
+
+fn impulse_loop_note_module(rows: usize) -> Module {
+    let mut m = Module::new(1);
+    m.channels = 1;
+    m.speed = 4;
+    m.bpm = 125;
+    m.orders = vec![0];
+    m.patterns[0] = Pattern::new(rows, 1);
+    m.instruments[0] = Instrument {
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            data: vec![0.3; 64].into(),
+            volume: 64,
+            panning: 128,
+            loop_start: 0,
+            loop_length: 64,
+            loop_type: LoopType::Forward,
+            bits: 16,
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    m.patterns[0].set(
+        0,
+        0,
+        1,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    m
+}
+
+fn high_freq_loop_module() -> Module {
+    let mut m = impulse_loop_note_module(3);
+    let mut data = Vec::with_capacity(64);
+    for i in 0..64 {
+        let phase = i as f32 * std::f32::consts::TAU * 16.0 / 64.0;
+        data.push(phase.sin() * 0.5);
+    }
+    m.instruments[0].samples[0].data = data.into();
+    m
+}
+
+#[test]
+fn channel_send_bus_returns_delayed_echo_without_changing_dry_signal() {
+    let sr = 44100u32;
+    let render = |send: u8| -> Vec<f32> {
+        let mut m = Module::new(1);
+        m.channels = 1;
+        m.speed = 1;
+        m.bpm = 125;
+        m.orders = vec![0];
+        m.patterns[0] = Pattern::new(4, 1);
+        let mut data = vec![0.0f32; 64];
+        data[0] = 0.6;
+        m.instruments[0] = Instrument {
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                data: data.into(),
+                volume: 64,
+                panning: 128,
+                bits: 16,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+        m.patterns[0].set(
+            0,
+            0,
+            1,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            1,
+            Cell {
+                note: NOTE_OFF,
+                ..Cell::default()
+            },
+        );
+        m.channel_send_a[0] = send;
+        m.send_buses.delay = DelayBus {
+            enabled: true,
+            sync: false,
+            ms: 100,
+            feedback: 0,
+            tone: 100,
+            return_level: 100,
+            ..DelayBus::default()
+        };
+        m.send_buses.reverb.enabled = false;
+        let mut e = Engine::new(m, sr);
+        e.set_limiter_enabled(false);
+        e.play_song(0, 0);
+        let mut buf = vec![0.0f32; 2 * 6000];
+        e.render(&mut buf);
+        buf
+    };
+    let dry = render(0);
+    let sent = render(100);
+    let delay_frames = (0.1 * sr as f32) as usize;
+    let dry_echo = stereo_rms(&dry, delay_frames - 40, 500);
+    let wet_echo = stereo_rms(&sent, delay_frames - 40, 500);
+    assert!(
+        wet_echo > 0.01,
+        "expected delayed send echo, got RMS {wet_echo}"
+    );
+    assert!(
+        dry_echo < 1e-4,
+        "no bus send should leave the echo region silent, got {dry_echo}"
+    );
+    // The direct signal is untouched by the send bus.
+    let dry_direct = stereo_rms(&dry, 0, 250);
+    let wet_direct = stereo_rms(&sent, 0, 250);
+    assert!((dry_direct - wet_direct).abs() < 1e-3);
+}
+
+#[test]
+fn sidechain_ducking_attenuates_target_on_source_note_and_recovers() {
+    let build = |depth: u8| -> Module {
+        let mut m = impulse_loop_note_module(3);
+        m.channels = 2;
+        m.patterns[0] = Pattern::new(3, 2);
+        m.patterns[0].set(
+            0,
+            1,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        m.patterns[0].set(
+            1,
+            0,
+            2,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        m.channel_duck[1] = ChannelDucking {
+            source: 0,
+            depth,
+            release_ms: 20,
+        };
+        m
+    };
+    let sr = 44100;
+    let render = |depth: u8| -> (Vec<f32>, usize) {
+        let mut e = Engine::new(build(depth), sr);
+        e.set_limiter_enabled(false);
+        e.mute[0] = true; // trigger source stays silent; only target is heard
+        e.play_song(0, 0);
+        let row = e.tick_duration_frames() as usize * 4;
+        let mut buf = vec![0.0f32; 2 * row * 3];
+        e.render(&mut buf);
+        (buf, row)
+    };
+    let (base, row) = render(0);
+    let (ducked, _) = render(100);
+    let base_during = stereo_rms(&base, row + 80, 240);
+    let duck_during = stereo_rms(&ducked, row + 80, 240);
+    assert!(
+        duck_during < base_during * 0.45,
+        "target should duck heavily right after trigger: base={base_during} ducked={duck_during}"
+    );
+    let base_after = stereo_rms(&base, row * 2 + 1200, 300);
+    let duck_after = stereo_rms(&ducked, row * 2 + 1200, 300);
+    assert!(
+        duck_after > base_after * 0.9,
+        "target should recover after release: base={base_after} ducked={duck_after}"
+    );
+}
+
+#[test]
+fn volume_pan_and_filter_automation_follow_song_row_time() {
+    let sr = 44100;
+    // Volume envelope 0 -> 100 over two rows.
+    let mut m = impulse_loop_note_module(3);
+    m.automation.push(AutomationLane {
+        channel: 0,
+        param: AutomationParam::Volume,
+        points: vec![
+            AutomationPoint { row: 0, value: 0 },
+            AutomationPoint { row: 2, value: 100 },
+        ],
+    });
+    let mut e = Engine::new(m, sr);
+    e.set_limiter_enabled(false);
+    e.play_song(0, 0);
+    let row = e.tick_duration_frames() as usize * 4;
+    let mut buf = vec![0.0f32; 2 * row * 2];
+    e.render(&mut buf);
+    let start = stereo_rms(&buf, 0, 400);
+    let late = stereo_rms(&buf, row * 2 - 500, 400);
+    assert!(
+        start < 0.01,
+        "volume automation should start silent: {start}"
+    );
+    assert!(late > 0.05, "volume automation should rise: {late}");
+    assert!(late > start * 8.0);
+
+    // Pan envelope 0 (hard left) -> 100 (hard right).
+    let mut m = impulse_loop_note_module(3);
+    m.automation.push(AutomationLane {
+        channel: 0,
+        param: AutomationParam::Pan,
+        points: vec![
+            AutomationPoint { row: 0, value: 0 },
+            AutomationPoint { row: 2, value: 100 },
+        ],
+    });
+    let mut e = Engine::new(m, sr);
+    e.set_limiter_enabled(false);
+    e.play_song(0, 0);
+    let mut buf = vec![0.0f32; 2 * row * 2];
+    e.render(&mut buf);
+    let energy = |start: usize, frames: usize| -> (f32, f32) {
+        let mut l = 0.0f64;
+        let mut r = 0.0f64;
+        for f in start..start + frames {
+            l += (buf[f * 2] as f64).powi(2);
+            r += (buf[f * 2 + 1] as f64).powi(2);
+        }
+        (
+            (l / frames as f64).sqrt() as f32,
+            (r / frames as f64).sqrt() as f32,
+        )
+    };
+    let (l0, r0) = energy(50, 400);
+    let (l1, r1) = energy(row * 2 - 450, 400);
+    assert!(
+        l0 > r0 * 5.0,
+        "pan automation should start left: L={l0} R={r0}"
+    );
+    assert!(
+        r1 > l1 * 5.0,
+        "pan automation should end right: L={l1} R={r1}"
+    );
+
+    // Filter envelope 0 (closed) -> 100 (open) on a bright loop.
+    let mut m = high_freq_loop_module();
+    m.automation.push(AutomationLane {
+        channel: 0,
+        param: AutomationParam::Filter,
+        points: vec![
+            AutomationPoint { row: 0, value: 0 },
+            AutomationPoint { row: 2, value: 100 },
+        ],
+    });
+    let mut e = Engine::new(m, sr);
+    e.set_limiter_enabled(false);
+    e.play_song(0, 0);
+    let mut buf = vec![0.0f32; 2 * row * 2];
+    e.render(&mut buf);
+    let dark = stereo_rms(&buf, 100, 400);
+    let bright = stereo_rms(&buf, row * 2 - 450, 400);
+    assert!(
+        bright > dark * 2.0,
+        "filter automation should open the channel: dark={dark} bright={bright}"
+    );
+}
+
+#[test]
+fn channel_base_filter_and_pwm_automation_change_the_sound() {
+    let sr = 44100;
+    let render_filter = |cut: u8| -> f32 {
+        let mut m = high_freq_loop_module();
+        m.channel_filter[0] = cut;
+        let mut e = Engine::new(m, sr);
+        e.set_limiter_enabled(false);
+        e.play_song(0, 0);
+        let mut buf = vec![0.0f32; 2 * 3000];
+        e.render(&mut buf);
+        stereo_rms(&buf, 600, 1200)
+    };
+    let open = render_filter(100);
+    let closed = render_filter(0);
+    assert!(open > 0.05);
+    assert!(
+        closed < open * 0.35,
+        "closed channel filter should darken: open={open} closed={closed}"
+    );
+
+    // PWM automation overrides SID pulse width; two widths must differ.
+    let render_pwm = |pct: u8| -> Vec<f32> {
+        let mut m = Module::new(1);
+        m.channels = 1;
+        m.speed = 2;
+        m.bpm = 125;
+        m.orders = vec![0];
+        m.patterns[0] = Pattern::new(2, 1);
+        m.instruments[0] = Instrument {
+            name: "SID".into(),
+            sid: Some(crate::model::SidPatch {
+                waveform: 3, // pulse
+                pulse_width: 50,
+                attack: 0,
+                decay: 0,
+                sustain: 15,
+                release: 0,
+                ..crate::model::SidPatch::default()
+            }),
+            samples: Vec::new(),
+            sample_map: [0; 96],
+            ..Instrument::default()
+        };
+        m.patterns[0].set(
+            0,
+            0,
+            1,
+            Cell {
+                note: 49,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+        m.automation.push(AutomationLane {
+            channel: 0,
+            param: AutomationParam::Pwm,
+            points: vec![AutomationPoint { row: 0, value: pct }],
+        });
+        let mut e = Engine::new(m, sr);
+        e.set_limiter_enabled(false);
+        e.play_song(0, 0);
+        let mut buf = vec![0.0f32; 2 * 4000];
+        e.render(&mut buf);
+        buf
+    };
+    let a = render_pwm(10);
+    let b = render_pwm(90);
+    let diff: f32 = a
+        .iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0f32, f32::max);
+    assert!(
+        diff > 0.001,
+        "PWM automation should change the SID pulse waveform (max diff {diff})"
+    );
+    assert!(a.iter().all(|v| v.is_finite()) && b.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn automation_uses_absolute_song_rows_across_orders() {
+    let sr = 44100;
+    let mut m = impulse_loop_note_module(8);
+    m.speed = 1;
+    m.bpm = 250;
+    m.patterns = vec![Pattern::new(8, 1), Pattern::new(8, 1)];
+    m.patterns[0].set(
+        0,
+        0,
+        1,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    m.patterns[1].set(
+        0,
+        0,
+        1,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    m.orders = vec![0, 1];
+    // Full at row 0, silent at absolute row 16 (start of order 1 is row 8).
+    m.automation.push(AutomationLane {
+        channel: 0,
+        param: AutomationParam::Volume,
+        points: vec![
+            AutomationPoint { row: 0, value: 100 },
+            AutomationPoint { row: 16, value: 0 },
+        ],
+    });
+    let render = |order: usize, row: usize| -> f32 {
+        let mut e = Engine::new(m.clone(), sr);
+        e.set_limiter_enabled(false);
+        e.play_song(order, row);
+        let mut buf = vec![0.0f32; 2 * 400];
+        e.render(&mut buf);
+        stereo_rms(&buf, 50, 250)
+    };
+    let from_first = render(0, 0);
+    let from_second = render(1, 0);
+    let from_second_later = render(1, 4);
+    assert!(
+        from_first > 0.05,
+        "order 0 should be at full volume: {from_first}"
+    );
+    assert!(
+        from_first > from_second * 1.6,
+        "order 1 starts at absolute row 8 (half level): {from_second} vs {from_first}"
+    );
+    assert!(
+        from_second > from_second_later * 1.4,
+        "order 1 row 4 sits at absolute row 12 (lower level): {from_second} vs {from_second_later}"
+    );
 }

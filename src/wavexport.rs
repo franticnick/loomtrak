@@ -214,7 +214,16 @@ fn temp_path_for(path: &Path) -> PathBuf {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "export.wav".to_string());
     let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    path.with_file_name(format!(".{name}.{}.{}.part", std::process::id(), n))
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    path.with_file_name(format!(
+        ".{name}.{}.{}.{}.part",
+        std::process::id(),
+        n,
+        nanos
+    ))
 }
 
 enum RenderEnd {
@@ -237,7 +246,7 @@ fn render_stream(
         let p = progress.lock().unwrap_or_else(|p| p.into_inner());
         p.est_seconds.max(0.05) as f64
     };
-    let mut wav = WavStreamWriter::create(temp, sample_rate).map_err(|e| e.to_string())?;
+    let mut wav = WavStreamWriter::create_new(temp, sample_rate).map_err(|e| e.to_string())?;
     let mut eng = Engine::new(module, sample_rate);
     eng.apply_mix_snapshot(&mix);
     eng.stop_at_end = true;

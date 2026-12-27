@@ -64,6 +64,11 @@ pub const SIDEBAR_INSPECTOR_H: i32 = 142;
 // Bottom panels under the classic-height editors.
 pub const BOTTOM_PANEL_Y: i32 = 386;
 pub const BOTTOM_PANEL_H: i32 = 136;
+/// Instrument-screen SAMPLE PREVIEW waveform box (outer bordered rectangle).
+pub const PREVIEW_WAVE_X: i32 = 10;
+pub const PREVIEW_WAVE_Y: i32 = BOTTOM_PANEL_Y + 28;
+pub const PREVIEW_WAVE_W: i32 = MAIN_W - 20;
+pub const PREVIEW_WAVE_H: i32 = BOTTOM_PANEL_H - 34;
 
 // Pattern editor geometry.
 pub const PAT_GUTTER: i32 = 24;
@@ -871,7 +876,9 @@ pub const ARR_CELL_W: i32 = 80;
 pub const ARR_VIEW_CHANNELS: usize = 8;
 pub const ARR_HEADER_Y: i32 = 144;
 pub const ARR_COLHEAD_Y: i32 = 160;
-pub const ARR_ROWS_Y: i32 = 170;
+/// Two-line channel header (CHxx + status, ROUTE/PAN buttons); the 17 slot
+/// rows still fit above `STATUS_Y` (180 + 17*20 = 520 < 524).
+pub const ARR_ROWS_Y: i32 = 180;
 pub const ARR_ROW_H: i32 = 20;
 pub const ARR_VISIBLE: usize = 17;
 pub const ARR_SCROLL_X: i32 = MAIN_W - 8;
@@ -882,6 +889,46 @@ pub const ARR_SLOT_MENU_W: i32 = 160;
 pub const ARR_SLOT_MENU_HEADER_H: i32 = 14;
 pub const ARR_SLOT_MENU_ROW_H: i32 = 14;
 pub const ARR_SLOT_MENU_COUNT: usize = 10;
+
+// Anchored per-channel PAN popup on the Arranger channel header.
+pub const ARR_PAN_POPUP_W: i32 = 184;
+pub const ARR_PAN_POPUP_H: i32 = 50;
+pub const ARR_PAN_STEP: i32 = 4;
+
+/// Outer rect of the PAN popup anchored below the channel header. `anchor_x`
+/// is the left edge of the clicked PAN button; the rect is clamped to the
+/// main editor width.
+pub fn arr_pan_popup_rect(anchor_x: i32) -> (i32, i32, i32, i32) {
+    let x = anchor_x.clamp(2, (MAIN_W - ARR_PAN_POPUP_W - 2).max(2));
+    let y = (ARR_ROWS_Y + 2).clamp(CONTENT_Y, (STATUS_Y - ARR_PAN_POPUP_H - 2).max(CONTENT_Y));
+    (x, y, ARR_PAN_POPUP_W, ARR_PAN_POPUP_H)
+}
+
+/// Horizontal pan slider inside the PAN popup: `(x, y, w, h)`.
+pub fn arr_pan_slider_rect(anchor_x: i32) -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = arr_pan_popup_rect(anchor_x);
+    (x + 6, y + 19, w - 12, 10)
+}
+
+/// Button geometry inside the PAN popup (L, C, R, -, +), in popup-local order.
+pub fn arr_pan_button_rect(anchor_x: i32, index: usize) -> (i32, i32, i32, i32) {
+    let (x, y, _, _) = arr_pan_popup_rect(anchor_x);
+    let widths = [36, 36, 36, 28, 28];
+    let index = index.min(widths.len() - 1);
+    let mut bx = x + 6;
+    for &bw in &widths[..index] {
+        bx += bw + 2;
+    }
+    (bx, y + 33, widths[index], 12)
+}
+
+/// Map a pointer x coordinate over the PAN slider to a 0..=255 pan value.
+pub fn arr_pan_slider_value(anchor_x: i32, mx: i32) -> u8 {
+    let (sx, _, sw, _) = arr_pan_slider_rect(anchor_x);
+    let span = (sw - 1).max(1) as f32;
+    let t = ((mx - sx).clamp(0, sw - 1)) as f32 / span;
+    (t * 255.0).round().clamp(0.0, 255.0) as u8
+}
 
 pub fn arr_slot_menu_rect(x: i32, y: i32) -> (i32, i32, i32, i32) {
     let h = ARR_SLOT_MENU_HEADER_H + ARR_SLOT_MENU_COUNT as i32 * ARR_SLOT_MENU_ROW_H + 2;
@@ -904,6 +951,10 @@ pub const LANE_PICKER_ROW_H: i32 = 16;
 pub const SONG_LIST_VISIBLE: usize = 12;
 /// Rows of the Audio Monitor's output device picker.
 pub const AUDIO_DEVICES_VISIBLE: usize = 8;
+/// Rows of the Record Audio dialog's input device list.
+pub const RECORD_DEVICES_VISIBLE: usize = 7;
+/// Height of one input-device row in the Record Audio dialog.
+pub const RECORD_DEVICE_ROW_H: i32 = 13;
 pub const SONG_LIST_ROW_H: i32 = 18;
 /// Import notes dialog (S3M/IT/SID conversion notes).
 pub const IMPORT_NOTES_WRAP: usize = 74;
@@ -972,6 +1023,59 @@ pub const FILE_SCROLL_X: i32 = 650;
 pub const FILE_SCROLL_Y: i32 = 107;
 pub const FILE_SCROLL_W: i32 = 7;
 pub const FILE_SCROLL_H: i32 = 278;
+
+// Routing & automation modal (780x440 centered): channel list and scrollbar.
+pub const ROUTING_W: i32 = 780;
+pub const ROUTING_H: i32 = 440;
+pub const ROUTING_X: i32 = (crate::ui::fb::SCREEN_W as i32 - ROUTING_W) / 2;
+pub const ROUTING_Y: i32 = (crate::ui::fb::SCREEN_H as i32 - ROUTING_H) / 2;
+pub const ROUTING_LIST_X: i32 = ROUTING_X + 16;
+pub const ROUTING_LIST_Y: i32 = ROUTING_Y + 54;
+pub const ROUTING_LIST_W: i32 = 246;
+pub const ROUTING_LIST_H: i32 = 334;
+pub const ROUTING_VISIBLE_CHANNELS: usize = 12;
+pub const ROUTING_CH_ROW_H: i32 = 22;
+pub const ROUTING_CH_SCROLL_X: i32 = ROUTING_LIST_X + ROUTING_LIST_W - 12;
+pub const ROUTING_CH_SCROLL_Y: i32 = ROUTING_LIST_Y + 34;
+pub const ROUTING_CH_SCROLL_W: i32 = 8;
+pub const ROUTING_CH_SCROLL_H: i32 = ROUTING_VISIBLE_CHANNELS as i32 * ROUTING_CH_ROW_H - 2;
+
+// CHANNELS tab rotary knob rack (3 columns x 2 rows, GRID knob style).
+pub const ROUTING_KNOB_R: i32 = 20;
+pub const ROUTING_KNOB_X0: i32 = ROUTING_X + 274 + 82;
+pub const ROUTING_KNOB_PITCH_X: i32 = 163;
+pub const ROUTING_KNOB_CY: i32 = ROUTING_Y + 54 + 70;
+pub const ROUTING_KNOB_PITCH_Y: i32 = 92;
+
+/// Center X of routing channel knob `idx` (0..6).
+pub fn routing_knob_cx(idx: usize) -> i32 {
+    ROUTING_KNOB_X0 + (idx % 3) as i32 * ROUTING_KNOB_PITCH_X
+}
+
+/// Center Y of routing channel knob `idx` (0..6).
+pub fn routing_knob_cy(idx: usize) -> i32 {
+    ROUTING_KNOB_CY + (idx / 3) as i32 * ROUTING_KNOB_PITCH_Y
+}
+
+/// Hit/capture rect around a routing knob (label + dial + value pill).
+pub fn routing_knob_rect(idx: usize) -> (i32, i32, i32, i32) {
+    let cx = routing_knob_cx(idx);
+    let cy = routing_knob_cy(idx);
+    (
+        cx - 36,
+        cy - ROUTING_KNOB_R - 16,
+        72,
+        2 * ROUTING_KNOB_R + 52,
+    )
+}
+
+/// Hit-test the six CHANNELS tab routing knobs.
+pub fn routing_knob_at(mx: i32, my: i32) -> Option<usize> {
+    (0..6).find(|&idx| {
+        let (x, y, w, h) = routing_knob_rect(idx);
+        mx >= x && mx < x + w && my >= y && my < y + h
+    })
+}
 
 // Lane picker modal (480x300 centered) inner list scrollbar.
 pub const LANE_PICKER_SCROLL_X: i32 = 699;

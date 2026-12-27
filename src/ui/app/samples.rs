@@ -101,7 +101,7 @@ impl App {
                 let Some(smp) = ins.samples.get_mut(sample_idx) else {
                     return;
                 };
-                let len = smp.data.len();
+                let len = smp.frames();
                 match field {
                     NumField::SmpVolume => smp.volume = value.clamp(0, 64) as u8,
                     NumField::SmpFinetune => smp.finetune = value.clamp(-128, 127) as i8,
@@ -332,6 +332,11 @@ impl App {
             SampleOp::LoopSel => "set sample loop",
             SampleOp::LoopOff => "clear sample loop",
             SampleOp::ClearSel => "sample edit",
+            SampleOp::StereoMono => "downmix stereo sample",
+            SampleOp::SwapChannels => "swap sample channels",
+            SampleOp::MsEncode | SampleOp::MsDecode => "mid/side sample",
+            SampleOp::Narrow | SampleOp::Widen => "sample stereo width",
+            SampleOp::Trim => "trim sample",
         };
         let before = if matches!(op, SampleOp::ClearSel) {
             None
@@ -346,16 +351,16 @@ impl App {
             self.set_status("No sample selected");
             return;
         };
-        let len = smp.data.len();
+        let len = smp.frames();
         let sel = self.wave_sel;
         let mut msg = String::new();
         let mut changed = false;
         match op {
             SampleOp::Normalize => {
-                let peak = smp.data.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+                let peak = smp.data.peak();
                 if peak > 1e-6 {
                     let gain = 0.95 / peak;
-                    for x in &mut smp.data {
+                    for x in smp.data.raw_mut() {
                         *x = (*x * gain).clamp(-1.0, 1.0);
                     }
                     msg = format!("Normalized (gain x{:.2})", gain);
@@ -380,8 +385,8 @@ impl App {
                 if let Some((a, b)) = sel {
                     let (a, b) = (a.min(len), b.min(len));
                     if b > a + 1 {
-                        smp.data = smp.data[a..b].to_vec().into();
-                        let new_len = smp.data.len() as u32;
+                        smp.data.crop(a, b);
+                        let new_len = smp.frames() as u32;
                         if smp.loop_type != LoopType::None && smp.loop_length > 0 {
                             let ls = smp.loop_start;
                             let le = ls + smp.loop_length;
@@ -407,15 +412,11 @@ impl App {
             }
             SampleOp::Silence => {
                 if let Some((a, b)) = sel {
-                    for x in &mut smp.data[a.min(len)..b.min(len)] {
-                        *x = 0.0;
-                    }
+                    smp.data.zero_range(a.min(len), b.min(len));
                     msg = "Silenced selection".into();
                     changed = len > 0;
                 } else {
-                    for x in &mut smp.data {
-                        *x = 0.0;
-                    }
+                    smp.data.zero_range(0, len);
                     msg = "Cleared sample".into();
                     changed = len > 0;
                 }
@@ -423,11 +424,8 @@ impl App {
             SampleOp::FadeIn | SampleOp::FadeOut => {
                 let (a, b) = sel.unwrap_or((0, len));
                 let (a, b) = (a.min(len), b.min(len));
-                let n = (b - a).max(1);
-                for i in 0..(b - a) {
-                    let g = i as f32 / n as f32;
-                    let g = if op == SampleOp::FadeIn { g } else { 1.0 - g };
-                    smp.data[a + i] *= g;
+                if b > a {
+                    smp.data.fade_range(a, b, op == SampleOp::FadeIn);
                 }
                 msg = if op == SampleOp::FadeIn {
                     "Applied fade in".into()
@@ -438,7 +436,7 @@ impl App {
             }
             SampleOp::AmpUp => {
                 if len > 0 {
-                    for x in &mut smp.data {
+                    for x in smp.data.raw_mut() {
                         *x = (*x * 1.25).clamp(-1.0, 1.0);
                     }
                     msg = "Amplified +25%".into();
@@ -447,7 +445,7 @@ impl App {
             }
             SampleOp::AmpDown => {
                 if len > 0 {
-                    for x in &mut smp.data {
+                    for x in smp.data.raw_mut() {
                         *x *= 0.8;
                     }
                     msg = "Attenuated -20%".into();
@@ -483,12 +481,87 @@ impl App {
                 self.wave_sel = None;
                 msg = "Selection cleared".into();
             }
+            SampleOp::StereoMono => {
+                if smp.data.downmix_to_mono() {
+                    msg = "Downmixed stereo to mono".into();
+                    changed = true;
+                } else {
+                    msg = "Sample is already mono".into();
+                }
+            }
+            SampleOp::SwapChannels => {
+                if smp.data.swap_channels() {
+                    msg = "Swapped L/R channels".into();
+                    changed = true;
+                } else {
+                    msg = "Sample is mono - nothing to swap".into();
+                }
+            }
+            SampleOp::MsEncode => {
+                if smp.data.ms_encode() {
+                    msg = "Encoded to Mid/Side (L=Mid, R=Side)".into();
+                    changed = true;
+                } else {
+                    msg = "Mid/Side tools need a stereo sample".into();
+                }
+            }
+            SampleOp::MsDecode => {
+                if smp.data.ms_decode() {
+                    msg = "Decoded Mid/Side to L/R".into();
+                    changed = true;
+                } else {
+                    msg = "Mid/Side tools need a stereo sample".into();
+                }
+            }
+            SampleOp::Narrow | SampleOp::Widen => {
+                let factor = if op == SampleOp::Narrow { 0.75 } else { 1.25 };
+                if smp.data.scale_side(factor) {
+                    msg = if op == SampleOp::Narrow {
+                        "Narrowed stereo image".into()
+                    } else {
+                        "Widened stereo image".into()
+                    };
+                    changed = true;
+                } else {
+                    msg = "Stereo width needs a stereo sample".into();
+                }
+            }
+            SampleOp::Trim => {
+                if let Some((a, b)) = crate::sample_edit::trim_bounds(&smp.data, 0.002) {
+                    if b > a {
+                        let leading = a;
+                        let trailing = len.saturating_sub(b);
+                        smp.data.crop(a, b);
+                        let new_len = smp.frames() as u32;
+                        if smp.loop_type != LoopType::None && smp.loop_length > 0 {
+                            let ls = smp.loop_start;
+                            let le = ls + smp.loop_length;
+                            if ls >= a as u32 && le <= b as u32 {
+                                smp.loop_start = ls - a as u32;
+                            } else {
+                                smp.loop_type = LoopType::None;
+                                smp.loop_start = 0;
+                                smp.loop_length = 0;
+                            }
+                        }
+                        smp.loop_start = smp.loop_start.min(new_len);
+                        smp.loop_length = smp.loop_length.min(new_len - smp.loop_start);
+                        self.wave_sel = None;
+                        msg = format!("Trimmed {leading} leading / {trailing} trailing frames");
+                        changed = true;
+                    }
+                } else {
+                    msg = "Sample has no silence to trim".into();
+                }
+            }
         }
         if changed {
             eng.module.modified = true;
         }
         drop(eng);
         if changed {
+            self.preview_cursor = None;
+            self.preview_scrub_active = false;
             if let Some(before) = before {
                 self.record_module_undo_labeled(before, undo_label);
             }
@@ -500,6 +573,165 @@ impl App {
         if !msg.is_empty() {
             self.set_status(msg);
         }
+    }
+
+    /// Split the selected range (or whole sample) at detected transients and
+    /// place the slices in a new instrument mapped from C-4 upward, each slice
+    /// pitch-compensated so every slice plays at the source speed.
+    pub fn slice_sample_by_transient(&mut self) {
+        let ins_idx = (self.selected_instrument.max(1) - 1) as usize;
+        let smp_idx = self.selected_sample;
+        let (source, inst_name, region) = {
+            let eng = self.lock();
+            let Some(ins) = eng.module.instruments.get(ins_idx) else {
+                drop(eng);
+                self.set_status("No instrument selected");
+                return;
+            };
+            let Some(smp) = ins.samples.get(smp_idx) else {
+                drop(eng);
+                self.set_status("No sample selected");
+                return;
+            };
+            let len = smp.frames();
+            if len < 64 {
+                drop(eng);
+                self.set_status("Sample is too short to slice");
+                return;
+            }
+            let region = self
+                .wave_sel
+                .filter(|(a, b)| *a < *b && *b <= len && b - a >= 64)
+                .unwrap_or((0, len));
+            (smp.clone(), ins.name.clone(), region)
+        };
+
+        let mut pcm = source.data.clone();
+        if region != (0, pcm.frames()) {
+            pcm.crop(region.0, region.1);
+        }
+        let native_rate = crate::sample_edit::sample_native_rate(source.rel_note, source.finetune);
+        let mut transients = crate::sample_edit::detect_transients(&pcm, native_rate);
+        if transients.is_empty() {
+            self.set_status("No transients detected in this sample");
+            return;
+        }
+        let max_slices = MAX_SAMPLES_PER_INSTRUMENT.min(16);
+        if transients.len() > max_slices - 1 {
+            transients.sort_by(|a, b| {
+                b.strength
+                    .partial_cmp(&a.strength)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            transients.truncate(max_slices - 1);
+            transients.sort_by_key(|t| t.frame);
+        }
+        // If everything before the first detected attack is silence, start
+        // the first slice at the hit instead of emitting an empty leading
+        // slice. Audio before the first attack (e.g. a sustained pad) is kept.
+        let threshold = (pcm.peak() * 0.002).max(1e-6);
+        let leading_silent = transients.first().is_some_and(|t| {
+            let channels = pcm.channels();
+            let end = (t.frame * channels).min(pcm.raw().len());
+            pcm.raw()[..end].iter().all(|v| v.abs() <= threshold)
+        });
+        let mut bounds: Vec<usize> = Vec::with_capacity(transients.len() + 2);
+        if leading_silent {
+            bounds.push(transients[0].frame);
+            transients.remove(0);
+        } else {
+            bounds.push(0);
+        }
+        for t in transients {
+            if t.frame > *bounds.last().unwrap_or(&0) && t.frame < pcm.frames() {
+                bounds.push(t.frame);
+            }
+        }
+        bounds.push(pcm.frames());
+        let slice_count = bounds.len().saturating_sub(1);
+        if slice_count < 2 {
+            self.set_status("No transients detected in this sample");
+            return;
+        }
+        let base = if !source.name.trim().is_empty() {
+            source.name.trim().to_string()
+        } else if !inst_name.trim().is_empty() {
+            inst_name.trim().to_string()
+        } else {
+            "Sample".to_string()
+        };
+        let base_short: String = base.chars().take(16).collect();
+        let mut slices: Vec<Sample> = Vec::with_capacity(slice_count);
+        for i in 0..slice_count {
+            let (a, b) = (bounds[i], bounds[i + 1]);
+            let mut data = pcm.clone();
+            data.crop(a, b);
+            let name = format!("{base_short} {:02}", i + 1);
+            slices.push(Sample {
+                name: name.chars().take(22).collect(),
+                data,
+                volume: source.volume,
+                finetune: source.finetune,
+                panning: source.panning,
+                // Slice i is mapped to C-4 + i, so lower its relative note by
+                // the same amount to keep the original playback speed.
+                rel_note: source.rel_note.saturating_sub(i as i8),
+                loop_start: 0,
+                loop_length: 0,
+                loop_type: LoopType::None,
+                bits: source.bits,
+                generator: None,
+            });
+        }
+        let new_inst_name: String = format!("{base_short} SLC").chars().take(22).collect();
+
+        let slot = {
+            let __engine_arc = Arc::clone(&self.engine);
+            let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(slot) = Self::first_empty_instrument_except(&eng.module, Some(ins_idx)) else {
+                drop(eng);
+                self.set_status("All 128 instruments are in use - cannot create slice instrument");
+                return;
+            };
+            let before = eng.module.clone();
+            let module = &mut eng.module;
+            let ins = &mut module.instruments[slot];
+            *ins = Instrument::default();
+            for sample in slices {
+                if ins.add_sample(sample).is_none() {
+                    break;
+                }
+            }
+            let count = ins.samples.len();
+            ins.sample_map = [0; 96];
+            let start_note = (48).min(96usize.saturating_sub(count));
+            for i in 0..count {
+                ins.sample_map[start_note + i] = i as u8;
+            }
+            ins.name = new_inst_name;
+            module.modified = true;
+            drop(eng);
+            self.record_module_undo_labeled(before, "slice sample by transient");
+            (slot, count)
+        };
+        let (slot, count) = slot;
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
+        self.instrument_multi.clear();
+        self.selected_group = None;
+        self.apply_instrument_selection((slot + 1) as u8);
+        self.selected_sample = 0;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
+        self.wave_sel = None;
+        self.env_point_sel = None;
+        self.selected_field = None;
+        self.num_edit = None;
+        self.ensure_instrument_scroll();
+        self.set_status(format!(
+            "Sliced into {count} samples in instrument {:02X} (mapped from C-4)",
+            slot + 1
+        ));
     }
 
     pub(super) fn decode_audio_import_paths(
@@ -919,7 +1151,7 @@ impl App {
                     overflow += 1;
                     continue;
                 };
-                let frames = sample.data.len();
+                let frames = sample.frames();
                 let ins = &mut module.instruments[slot];
                 *ins = Instrument::default();
                 if ins.add_sample(sample).is_some() {
@@ -986,9 +1218,12 @@ impl App {
         if let Some(&(slot, _, _)) = imported.last() {
             self.selected_instrument_group = group_idx;
             self.instrument_sel = None;
+            self.instrument_multi.clear();
             self.selected_group = None;
             self.apply_instrument_selection((slot + 1) as u8);
             self.selected_sample = 0;
+            self.preview_cursor = None;
+            self.preview_scrub_active = false;
             self.wave_sel = None;
             self.env_point_sel = None;
             self.selected_field = None;
@@ -1098,6 +1333,8 @@ impl App {
         }
         if imported > 0 {
             self.selected_sample = last_sample_idx;
+            self.preview_cursor = None;
+            self.preview_scrub_active = false;
             self.wave_sel = None;
             self.selected_field = None;
             self.num_edit = None;
@@ -1148,7 +1385,7 @@ impl App {
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "Sample".into());
         let new_sample = audiofile::audio_to_sample(&audio, &stem);
-        let frames = new_sample.data.len();
+        let frames = new_sample.frames();
         let ins_idx = (self.selected_instrument - 1) as usize;
         let mut failed = false;
         let mut idx_out = 0usize;
@@ -1207,6 +1444,8 @@ impl App {
             self.last_dir = parent.to_path_buf();
         }
         self.selected_sample = idx_out;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         self.wave_sel = None;
         if idx_out > 0 {
             self.set_status(format!(
@@ -1293,6 +1532,7 @@ impl App {
         self.midi_sustained.clear();
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.selected_instrument = 1;
         self.selected_sample = 0;
         self.inst_list_scroll = 0;
@@ -1354,6 +1594,8 @@ impl App {
                 self.record_module_undo_labeled(before, "new sample");
             }
             self.selected_sample = idx;
+            self.preview_cursor = None;
+            self.preview_scrub_active = false;
             if idx > 0 {
                 self.set_status(format!(
                     "Added blank sample as {:02X} - use SAMPLE MAP or MAP ALL to assign notes",
@@ -1412,6 +1654,8 @@ impl App {
             }
             self.preview_active = false;
             self.sample_preview_active = false;
+            self.preview_cursor = None;
+            self.preview_scrub_active = false;
             self.preview_note = None;
             self.midi_preview_owned = false;
             self.midi_active_note = None;
@@ -1461,8 +1705,11 @@ impl App {
             Some(idx) => {
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 self.selected_instrument = (idx + 1) as u8;
                 self.selected_sample = 0;
+                self.preview_cursor = None;
+                self.preview_scrub_active = false;
                 self.env_point_sel = None;
                 self.selected_field = None;
                 self.num_edit = None;
@@ -1501,6 +1748,7 @@ impl App {
             Some(idx) => {
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 self.selected_group = None;
                 self.apply_instrument_selection((idx + 1) as u8);
                 self.selected_sample = 0;
@@ -1523,80 +1771,153 @@ impl App {
         }
     }
 
-    /// Ask before clearing a non-empty instrument slot; an empty slot just
-    /// reports that there is nothing to remove.
+    /// Ask before clearing the selected non-empty instrument(s); empty
+    /// selections just report that there is nothing to remove.
     pub fn request_remove_instrument(&mut self) {
         if self.selected_instrument_group.is_some() {
             self.set_status("Select an instrument in the list to remove");
             return;
         }
-        let idx = (self.current_instrument_number() - 1) as usize;
-        let info = {
+        let total = self.lock().module.instruments.len().min(MAX_INSTRUMENTS);
+        let selected = self.instrument_selection_within(total);
+        let targets: Vec<(usize, String)> = {
             let eng = self.lock();
-            eng.module
-                .instruments
-                .get(idx)
-                .map(|ins| (Self::instrument_is_empty(ins), ins.name.trim().to_string()))
+            selected
+                .iter()
+                .filter_map(|&idx| {
+                    let ins = eng.module.instruments.get(idx)?;
+                    (!Self::instrument_is_empty(ins)).then(|| (idx, ins.name.trim().to_string()))
+                })
+                .collect()
         };
-        let Some((empty, name)) = info else {
-            return;
-        };
-        if empty {
-            self.set_status(format!("Instrument {:02X} is already empty", idx + 1));
+        if targets.is_empty() {
+            if selected.len() == 1 {
+                self.set_status(format!(
+                    "Instrument {:02X} is already empty",
+                    selected[0] + 1
+                ));
+            } else {
+                self.set_status("Selected instruments are already empty");
+            }
             return;
         }
-        let label = if name.is_empty() {
-            format!("Instrument {:02X}", idx + 1)
+        let (title, message) = if targets.len() == 1 {
+            let (idx, name) = &targets[0];
+            let label = if name.is_empty() {
+                format!("Instrument {:02X}", idx + 1)
+            } else {
+                format!("Instrument {:02X} '{}'", idx + 1, name)
+            };
+            (
+                "Remove instrument".to_string(),
+                format!(
+                    "Remove {label}? Its samples, sample map and envelopes will be cleared; pattern notes stay."
+                ),
+            )
         } else {
-            format!("Instrument {:02X} '{}'", idx + 1, name)
+            let mut slots: Vec<String> = targets
+                .iter()
+                .take(8)
+                .map(|(idx, _)| format!("{:02X}", idx + 1))
+                .collect();
+            if targets.len() > 8 {
+                slots.push("...".to_string());
+            }
+            (
+                "Remove instruments".to_string(),
+                format!(
+                    "Remove {} instruments ({})? Their samples, sample maps and envelopes will be cleared; pattern notes stay.",
+                    targets.len(),
+                    slots.join(", ")
+                ),
+            )
         };
         self.dialog = Some(Dialog::Confirm {
-            title: "Remove instrument".into(),
-            message: format!(
-                "Remove {label}? Its samples, sample map and envelopes will be cleared; pattern notes stay."
-            ),
+            title,
+            message,
             action: ConfirmAction::RemoveInstrument,
         });
     }
 
-    /// Clear the selected instrument slot (samples, map, envelopes). Pattern
-    /// references by instrument number remain unchanged.
+    /// Clear the selected instrument slot(s) (samples, map, envelopes) as one
+    /// undo step. Pattern references by instrument number remain unchanged.
     pub fn remove_selected_instrument(&mut self) {
-        let idx = (self.current_instrument_number() - 1) as usize;
+        let total = self.lock().module.instruments.len().min(MAX_INSTRUMENTS);
+        let selected = self.instrument_selection_within(total);
+        let targets: Vec<usize> = {
+            let eng = self.lock();
+            selected
+                .iter()
+                .copied()
+                .filter(|&idx| {
+                    eng.module
+                        .instruments
+                        .get(idx)
+                        .is_some_and(|ins| !Self::instrument_is_empty(ins))
+                })
+                .collect()
+        };
+        if targets.is_empty() {
+            if selected.len() == 1 {
+                self.set_status(format!(
+                    "Instrument {:02X} is already empty",
+                    selected[0] + 1
+                ));
+            } else {
+                self.set_status("Selected instruments are already empty");
+            }
+            return;
+        }
         let before = {
             let mut eng = self.lock();
-            let Some(ins) = eng.module.instruments.get(idx) else {
-                return;
-            };
-            if Self::instrument_is_empty(ins) {
-                drop(eng);
-                self.set_status(format!("Instrument {:02X} is already empty", idx + 1));
-                return;
-            }
             let before = eng.module.clone();
-            eng.module.instruments[idx] = Instrument::default();
+            for &idx in &targets {
+                eng.module.instruments[idx] = Instrument::default();
+            }
             eng.module.modified = true;
-            Some(before)
-        };
-        let Some(before) = before else {
-            return;
+            before
         };
         if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
             self.lock().stop_preview();
         }
         self.preview_active = false;
         self.sample_preview_active = false;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         self.preview_note = None;
         self.midi_preview_owned = false;
         self.midi_active_note = None;
-        self.record_module_undo_labeled(before, "remove instrument");
+        let count = targets.len();
+        let label = if count == 1 {
+            "remove instrument"
+        } else {
+            "remove instruments"
+        };
+        self.record_module_undo_labeled(before, label);
+        self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.selected_sample = 0;
         self.wave_sel = None;
         self.env_point_sel = None;
         self.selected_field = None;
         self.num_edit = None;
         self.clamp_selection();
-        self.set_status(format!("Removed instrument {:02X}", idx + 1));
+        if count == 1 {
+            self.set_status(format!("Removed instrument {:02X}", targets[0] + 1));
+        } else {
+            let mut slots: Vec<String> = targets
+                .iter()
+                .take(8)
+                .map(|idx| format!("{:02X}", idx + 1))
+                .collect();
+            if count > 8 {
+                slots.push("...".to_string());
+            }
+            self.set_status(format!(
+                "Removed {count} instruments ({})",
+                slots.join(", ")
+            ));
+        }
     }
 
     pub fn duplicate_instrument(&mut self) {
@@ -1617,8 +1938,11 @@ impl App {
         self.record_module_undo_labeled(before, "duplicate instrument");
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.selected_instrument = (target + 1) as u8;
         self.selected_sample = 0;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         self.env_point_sel = None;
         self.ensure_instrument_scroll();
         self.set_status(format!(
@@ -1662,6 +1986,8 @@ impl App {
         drop(eng);
         self.record_module_undo_labeled(before, "duplicate sample");
         self.selected_sample = new_idx;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         self.wave_sel = None;
         self.set_status(format!(
             "Duplicated sample {:02X} '{}' to {:02X} '{}'",
@@ -1709,8 +2035,11 @@ impl App {
         self.record_module_undo_labeled(before, "move sample to instrument");
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.selected_instrument = (target + 1) as u8;
         self.selected_sample = 0;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         self.wave_sel = None;
         self.env_point_sel = None;
         self.selected_field = None;

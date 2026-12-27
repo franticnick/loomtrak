@@ -136,6 +136,22 @@ pub(super) fn draw_mixer_fader(f: &mut Frame, x: i32, y: i32, w: i32, value: u8,
     f.vline(unity, y - 1, h + 2, 0x7799BB);
 }
 
+/// Bipolar centered bar for per-channel pan/balance.
+fn draw_mixer_pan_bar(f: &mut Frame, x: i32, y: i32, w: i32, pan: u8, max: u8) {
+    let h = 7;
+    f.fill(x, y, w, h, BLACK);
+    let ratio = (pan.min(max) as f32 / max.max(1) as f32).clamp(0.0, 1.0);
+    let center = x + w / 2;
+    let pos = x + (ratio * (w - 1) as f32).round() as i32;
+    if pos > center {
+        f.fill(center + 1, y, pos - center, h, LCYAN);
+    } else if pos < center {
+        f.fill(pos, y, center - pos, h, LCYAN);
+    }
+    f.rect(x, y, w, h, PANEL_LINE_DIM);
+    f.vline(center, y - 1, h + 2, 0x7799BB);
+}
+
 fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
     let ox = SIDEBAR_X + 2;
     let oy = SIDEBAR_INSTRUMENTS_Y;
@@ -178,7 +194,8 @@ fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &m
     let rh = SIDEBAR_INSTRUMENTS_ROW_H;
     let row_x = ox + 2;
     let row_w = ow - 14;
-    let range = app.instrument_sel.map(|(a, b)| (a.min(b), a.max(b)));
+    let selected_set = app.instrument_selection_within(total_instruments);
+    let multi_selected = selected_set.len() > 1;
     for i in 0..visible {
         let lane_idx = scroll + i;
         let Some(lane) = lanes.get(lane_idx).copied() else {
@@ -256,7 +273,7 @@ fn draw_sidebar_instruments(f: &mut Frame, app: &App, module: &Module, spots: &m
             InstrumentLane::Instrument(idx) => {
                 let ins = &module.instruments[idx];
                 let sel = idx == selected_idx;
-                let in_range = range.is_some_and(|(a, b)| idx >= a && idx <= b);
+                let in_range = multi_selected && selected_set.contains(&idx);
                 let member_group = module.instrument_group_at(idx).and_then(|gi| {
                     module
                         .instrument_groups
@@ -434,6 +451,31 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
         &format!("MIXER CH {}-{}/{}", first + 1, last, channels),
         YELLOW,
     );
+    // Strip mode buttons: volume / pan-balance / stereo width.
+    let mode_w = 38;
+    let mode_y = my + 1;
+    for (i, (mode, label)) in [
+        (MixerMode::Volume, "VOL"),
+        (MixerMode::Pan, "PAN"),
+        (MixerMode::Width, "WID"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bx = ox + ow - 2 - (3 - i as i32) * mode_w;
+        let active = app.mixer_mode == mode;
+        f.button(
+            bx,
+            mode_y,
+            mode_w - 2,
+            10,
+            label,
+            if active { YELLOW } else { LCYAN },
+            if active { 0x102850 } else { 0x000044 },
+            active,
+        );
+        spot(spots, bx, mode_y, mode_w - 2, 10, Action::MixerMode(mode));
+    }
     for slot in 0..SIDEBAR_MIX_CHANNELS {
         let ch = first + slot;
         if ch >= channels {
@@ -474,18 +516,62 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             if ins > 0 { LGRAY } else { DGRAY },
         );
         let vol = eng.channel_volume.get(ch).copied().unwrap_or(100);
-        let vcol = if vol == 0 {
-            DGRAY
-        } else if muted {
-            RED
-        } else if vol > 100 {
-            YELLOW
-        } else if vol < 100 {
-            LBLUE
-        } else {
-            LGRAY
+        let (value_txt, vcol, bar_value, bar_max) = match app.mixer_mode {
+            MixerMode::Volume => {
+                let col = if vol == 0 {
+                    DGRAY
+                } else if muted {
+                    RED
+                } else if vol > 100 {
+                    YELLOW
+                } else if vol < 100 {
+                    LBLUE
+                } else {
+                    LGRAY
+                };
+                (vol, col, vol, MAX_CHANNEL_VOLUME)
+            }
+            MixerMode::Pan => {
+                let pan = eng
+                    .channel_pan
+                    .get(ch)
+                    .copied()
+                    .unwrap_or(DEFAULT_CHANNEL_PAN);
+                let col = if muted {
+                    RED
+                } else if pan == DEFAULT_CHANNEL_PAN {
+                    LGRAY
+                } else if pan < DEFAULT_CHANNEL_PAN {
+                    LBLUE
+                } else {
+                    YELLOW
+                };
+                (pan, col, pan, MAX_CHANNEL_PAN)
+            }
+            MixerMode::Width => {
+                let width = eng
+                    .channel_width
+                    .get(ch)
+                    .copied()
+                    .unwrap_or(DEFAULT_CHANNEL_WIDTH);
+                let col = if muted {
+                    RED
+                } else if width > DEFAULT_CHANNEL_WIDTH {
+                    YELLOW
+                } else if width < DEFAULT_CHANNEL_WIDTH {
+                    LBLUE
+                } else {
+                    LGRAY
+                };
+                (width, col, width, MAX_CHANNEL_WIDTH)
+            }
         };
-        f.text(SIDEBAR_MIX_VOL_TEXT_X, ry + 4, &format!("{:3}", vol), vcol);
+        f.text(
+            SIDEBAR_MIX_VOL_TEXT_X,
+            ry + 4,
+            &format!("{:3}", value_txt),
+            vcol,
+        );
         spot(
             spots,
             SIDEBAR_MIX_VOL_TEXT_X,
@@ -494,14 +580,25 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             SIDEBAR_MIX_ROW_H,
             Action::MixerVolumeReset(ch),
         );
-        draw_mixer_fader(
-            f,
-            SIDEBAR_MIX_VOL_BAR_X,
-            ry + 4,
-            SIDEBAR_MIX_VOL_BAR_W,
-            vol,
-            MAX_CHANNEL_VOLUME,
-        );
+        if app.mixer_mode == MixerMode::Pan {
+            draw_mixer_pan_bar(
+                f,
+                SIDEBAR_MIX_VOL_BAR_X,
+                ry + 4,
+                SIDEBAR_MIX_VOL_BAR_W,
+                bar_value,
+                bar_max,
+            );
+        } else {
+            draw_mixer_fader(
+                f,
+                SIDEBAR_MIX_VOL_BAR_X,
+                ry + 4,
+                SIDEBAR_MIX_VOL_BAR_W,
+                bar_value,
+                bar_max,
+            );
+        }
         let level = if eng.playing && !eng.is_muted_by_user(ch) {
             eng.vu_l[ch].max(eng.vu_r[ch])
         } else {
@@ -781,7 +878,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
                     info.push(format!(
                         "SMP {:02X}  {} fr  {} bit  VOL {}",
                         app.selected_sample,
-                        s.data.len(),
+                        s.frames(),
                         s.bits,
                         s.volume
                     ));
@@ -813,7 +910,12 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             ));
             if let Some(s) = ins.and_then(|i| i.samples.get(app.selected_sample)) {
                 let end = s.loop_start.saturating_add(s.loop_length);
-                info.push(format!("LEN {} fr  {} bit", s.data.len(), s.bits));
+                info.push(format!(
+                    "LEN {} fr  {} bit{}",
+                    s.frames(),
+                    s.bits,
+                    if s.is_stereo() { "  STEREO" } else { "" }
+                ));
                 info.push(format!("LOOP {:?}  {}..{}", s.loop_type, s.loop_start, end));
                 match app.wave_sel {
                     Some((a, b)) if b > a => info.push(format!("SEL {}..{} ({} fr)", a, b, b - a)),
@@ -856,7 +958,7 @@ pub(super) fn draw_sidebar(f: &mut Frame, app: &App, eng: &Engine, spots: &mut V
             ));
             &[
                 "Dbl-click pattern opens F2",
-                "MATRIX arranges slots/lanes",
+                "ARRANGER edits slots/lanes",
                 "Ctrl+M exports ProTracker MOD",
                 "F5/F6/F7 playback",
             ]

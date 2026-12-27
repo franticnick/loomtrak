@@ -84,9 +84,17 @@ pub const MAX_MASTER_VOLUME: u8 = 200;
 pub const DEFAULT_CHANNEL_VOLUME: u8 = 100;
 /// Highest per-channel mixer fader gain (percent).
 pub const MAX_CHANNEL_VOLUME: u8 = 200;
+/// Default per-channel mixer pan/balance (0..=255; 128 = center).
+pub const DEFAULT_CHANNEL_PAN: u8 = 128;
+/// Highest per-channel mixer pan/balance value.
+pub const MAX_CHANNEL_PAN: u8 = 255;
+/// Default per-channel stereo width (percent; 100 = unchanged, 0 = mono).
+pub const DEFAULT_CHANNEL_WIDTH: u8 = 100;
+/// Highest per-channel stereo width (percent).
+pub const MAX_CHANNEL_WIDTH: u8 = 200;
 /// Default output ceiling of the lookahead limiter, leaving a tiny margin for
 /// integer device conversion without waveshaping below the ceiling.
-const LIMITER_CEILING: f32 = 0.98;
+pub const LIMITER_CEILING: f32 = 0.98;
 /// Preset limiter ceilings (linear gain) matching the UI labels
 /// `-0.2 dB`, `-1 dB`, `-3 dB`, `-6 dB`. The first value keeps the historic
 /// default ceiling of 0.98.
@@ -128,11 +136,13 @@ use telemetry::{AudioSnapshot, TelemetryProducer};
 pub use vis::VisTap;
 
 /// Snapshot of the user mixer state, used to make background WAV exports
-/// match the live mix (fader levels, master volume, mute and solo).
+/// match the live mix (fader levels, master volume, pan/width, mute and solo).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MixSnapshot {
     pub master_volume: u8,
     pub channel_volume: [u8; MAX_CHANNELS],
+    pub channel_pan: [u8; MAX_CHANNELS],
+    pub channel_width: [u8; MAX_CHANNELS],
     pub mute: [bool; MAX_CHANNELS],
     pub solo: [bool; MAX_CHANNELS],
 }
@@ -142,10 +152,46 @@ impl Default for MixSnapshot {
         Self {
             master_volume: DEFAULT_MASTER_VOLUME,
             channel_volume: [DEFAULT_CHANNEL_VOLUME; MAX_CHANNELS],
+            channel_pan: [DEFAULT_CHANNEL_PAN; MAX_CHANNELS],
+            channel_width: [DEFAULT_CHANNEL_WIDTH; MAX_CHANNELS],
             mute: [false; MAX_CHANNELS],
             solo: [false; MAX_CHANNELS],
         }
     }
+}
+
+impl MixSnapshot {
+    /// Mixer fields of a song's stored mixer state.
+    pub fn from_mixer_state(state: &MixerState) -> Self {
+        let state = state.sanitized();
+        Self {
+            master_volume: state.master_volume,
+            channel_volume: state.channel_volume,
+            channel_pan: state.channel_pan,
+            channel_width: state.channel_width,
+            mute: state.mute,
+            solo: state.solo,
+        }
+    }
+}
+
+/// Combine a mixer snapshot with limiter settings into a song [`MixerState`].
+pub fn mixer_state_from_snapshot(
+    mix: &MixSnapshot,
+    limiter_enabled: bool,
+    limiter_ceiling: f32,
+) -> MixerState {
+    MixerState {
+        master_volume: mix.master_volume.min(MAX_MASTER_VOLUME),
+        channel_volume: mix.channel_volume.map(|v| v.min(MAX_CHANNEL_VOLUME)),
+        channel_pan: mix.channel_pan,
+        channel_width: mix.channel_width.map(|v| v.min(MAX_CHANNEL_WIDTH)),
+        mute: mix.mute,
+        solo: mix.solo,
+        limiter_enabled,
+        limiter_ceiling,
+    }
+    .sanitized()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,6 +273,8 @@ struct Channel {
     row_vol_col: u8,
     /// Increments on every note-on so the live SID voice retriggers.
     sid_retrig: u32,
+    /// Increments on every note-on for sidechain ducking trigger detection.
+    note_serial: u32,
     /// Pattern SID automation overrides (Yxx pulse width %, Zxx cutoff).
     sid_pwm: Option<u8>,
     sid_cutoff: Option<u16>,
@@ -316,6 +364,7 @@ impl Channel {
             row_instrument: 0,
             row_vol_col: 0,
             sid_retrig: 0,
+            note_serial: 0,
             sid_pwm: None,
             sid_cutoff: None,
             sid_freq: None,
@@ -479,6 +528,16 @@ impl JamQuantize {
     }
 }
 
+/// Stereo TPT state-variable low-pass state for one channel's automation /
+/// base filter.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ChannelFilterState {
+    pub ic1_l: f32,
+    pub ic2_l: f32,
+    pub ic1_r: f32,
+    pub ic2_r: f32,
+}
+
 pub struct Engine {
     pub module: TrackedModule,
     pub mix_rate: u32,
@@ -521,6 +580,11 @@ pub struct Engine {
     pub master_volume: u8,
     /// User per-channel mixer fader gains in percent (0..=200; 100 = unity).
     pub channel_volume: [u8; MAX_CHANNELS],
+    /// User per-channel mixer pan/balance (0..=255; 128 = center).
+    pub channel_pan: [u8; MAX_CHANNELS],
+    /// User per-channel stereo width in percent (0 = mono, 100 = normal,
+    /// 200 = extra wide). Stereo samples only; mono samples ignore width.
+    pub channel_width: [u8; MAX_CHANNELS],
     channels: [Channel; INTERNAL_CHANNELS],
     pub mute: [bool; MAX_CHANNELS],
     pub solo: [bool; MAX_CHANNELS],
@@ -560,6 +624,22 @@ pub struct Engine {
     pub vis: VisTap,
     limiter: LookaheadLimiter,
     master_fx: MasterFxDsp,
+    /// Shared send buses: Delay (A) and Reverb (B) wet processors.
+    delay_bus: MasterFxDsp,
+    reverb_bus: MasterFxDsp,
+    /// Per-frame send sums accumulated by `mix_frame` and consumed by
+    /// `process_output` (post channel fader/filter/duck, pre-master gain).
+    bus_send_l: [f32; MAX_SEND_BUSES],
+    bus_send_r: [f32; MAX_SEND_BUSES],
+    /// Sidechain ducking envelopes (1.0 = full level) and last seen source
+    /// trigger serials per target channel.
+    duck_env: [f32; MAX_CHANNELS],
+    duck_seen: [u32; MAX_CHANNELS],
+    duck_seen_src: [u8; MAX_CHANNELS],
+    /// Per-channel low-pass filter states.
+    chan_filter: [ChannelFilterState; MAX_CHANNELS],
+    /// Absolute song row where the current order/pattern starts (automation).
+    auto_base_row: u64,
     /// Last sample pair fed to the output stage, and the fade running after
     /// voices were cut, so playback does not end with a click.
     last_bus: (f32, f32),
@@ -671,6 +751,8 @@ impl Engine {
         self.swing = s.swing;
         self.master_volume = s.master_volume;
         self.channel_volume = s.channel_volume;
+        self.channel_pan = s.channel_pan;
+        self.channel_width = s.channel_width;
         self.mute = s.mute;
         self.solo = s.solo;
         self.frames_left = s.frames_left;
@@ -747,10 +829,15 @@ impl Engine {
         self.hard_clip_frames_display = s.hard_clip_frames_display;
     }
 
-    fn new_inner(module: Module, mix_rate: u32) -> Self {
+    fn new_inner(mut module: Module, mix_rate: u32) -> Self {
+        module.mixer = module.mixer.sanitized();
         let speed = module.speed.max(1) as u32;
         let bpm = module.bpm.clamp(MIN_BPM, MAX_BPM) as u32;
         let mix_rate = mix_rate.max(8000);
+        let mix = module.mixer;
+        let mut limiter = LookaheadLimiter::new(mix_rate);
+        limiter.enabled = mix.limiter_enabled;
+        limiter.ceiling = mix.limiter_ceiling;
         Engine {
             module: module.into(),
             mix_rate,
@@ -775,11 +862,13 @@ impl Engine {
             bpm,
             global_volume: 64,
             swing: 50,
-            master_volume: DEFAULT_MASTER_VOLUME,
-            channel_volume: [DEFAULT_CHANNEL_VOLUME; MAX_CHANNELS],
+            master_volume: mix.master_volume,
+            channel_volume: mix.channel_volume,
+            channel_pan: mix.channel_pan,
+            channel_width: mix.channel_width,
             channels: [Channel::silent(); INTERNAL_CHANNELS],
-            mute: [false; MAX_CHANNELS],
-            solo: [false; MAX_CHANNELS],
+            mute: mix.mute,
+            solo: mix.solo,
             pos_jump_flag: false,
             jump_order: None,
             break_row: None,
@@ -808,8 +897,17 @@ impl Engine {
             scope: [0.0; SCOPE_LEN],
             scope_pos: 0,
             vis: VisTap::new(),
-            limiter: LookaheadLimiter::new(mix_rate),
+            limiter,
             master_fx: MasterFxDsp::new(mix_rate),
+            delay_bus: MasterFxDsp::new(mix_rate),
+            reverb_bus: MasterFxDsp::new(mix_rate),
+            bus_send_l: [0.0; MAX_SEND_BUSES],
+            bus_send_r: [0.0; MAX_SEND_BUSES],
+            duck_env: [1.0; MAX_CHANNELS],
+            duck_seen: [0; MAX_CHANNELS],
+            duck_seen_src: [DUCK_OFF; MAX_CHANNELS],
+            chan_filter: [ChannelFilterState::default(); MAX_CHANNELS],
+            auto_base_row: 0,
             last_bus: (0.0, 0.0),
             stop_tail: None,
             activity_hint: false,
@@ -829,6 +927,8 @@ impl Engine {
         self.mix_rate = rate.max(8000);
         self.limiter.configure(self.mix_rate);
         self.master_fx.configure(self.mix_rate);
+        self.delay_bus.configure(self.mix_rate);
+        self.reverb_bus.configure(self.mix_rate);
         for v in self.sid_voices.iter_mut() {
             *v = None;
         }
@@ -925,6 +1025,7 @@ impl Engine {
             self.limiter.enabled = enabled;
             self.limiter.reset();
         }
+        self.sync_mixer_to_module();
     }
 
     /// Set the limiter ceiling (linear gain, clamped to 0.05..=1.0).
@@ -934,6 +1035,7 @@ impl Engine {
             self.limiter.ceiling = ceiling;
             self.limiter.reset();
         }
+        self.sync_mixer_to_module();
     }
 
     /// Clear cumulative limiter-hit and hard-clip counters.
@@ -949,6 +1051,39 @@ impl Engine {
     #[inline]
     fn process_output(&mut self, l: f32, r: f32, block_peak: &mut f32) -> (f32, f32) {
         let bpm = self.module.bpm.max(32);
+        let buses = self.module.send_buses;
+        let send_l = self.bus_send_l;
+        let send_r = self.bus_send_r;
+        self.bus_send_l = [0.0; MAX_SEND_BUSES];
+        self.bus_send_r = [0.0; MAX_SEND_BUSES];
+        let mut l = l;
+        let mut r = r;
+        let any_send = send_l.iter().any(|&v| v != 0.0) || send_r.iter().any(|&v| v != 0.0);
+        if any_send || self.bus_has_tail() {
+            let master = self.master_gain();
+            if buses.delay.enabled {
+                let cfg = crate::master_fx::delay_bus_config(&buses.delay);
+                if send_l[0] != 0.0 || send_r[0] != 0.0 || self.delay_bus.has_tail() {
+                    let (wl, wr) = self.delay_bus.process_wet(send_l[0], send_r[0], &cfg, bpm);
+                    let gain = master * buses.delay.return_level.min(100) as f32 / 100.0;
+                    l += wl * gain;
+                    r += wr * gain;
+                }
+            } else if self.delay_bus.has_tail() {
+                self.delay_bus.reset();
+            }
+            if buses.reverb.enabled {
+                let cfg = crate::master_fx::reverb_bus_config(&buses.reverb);
+                if send_l[1] != 0.0 || send_r[1] != 0.0 || self.reverb_bus.has_tail() {
+                    let (wl, wr) = self.reverb_bus.process_wet(send_l[1], send_r[1], &cfg, bpm);
+                    let gain = master * buses.reverb.return_level.min(100) as f32 / 100.0;
+                    l += wl * gain;
+                    r += wr * gain;
+                }
+            } else if self.reverb_bus.has_tail() {
+                self.reverb_bus.reset();
+            }
+        }
         let (l, r) = self.master_fx.process(l, r, &self.module.master_fx, bpm);
         let peak = l.abs().max(r.abs());
         if peak > *block_peak {
@@ -995,19 +1130,37 @@ impl Engine {
 
     /// Replace the module and stop playback. User mixer state (mute/solo,
     /// master and channel volumes) is preserved.
-    pub fn set_module(&mut self, module: Module) {
+    pub fn set_module(&mut self, mut module: Module) {
         self.stop();
+        module.mixer = module.mixer.sanitized();
         self.module = module.into();
         self.speed = self.module.speed.max(1) as u32;
         self.bpm = self.module.bpm.clamp(MIN_BPM, MAX_BPM) as u32;
         self.global_volume = 64;
         self.swing = 50;
+        // Songs carry their own mixer and limiter settings (`.loomtrak` MIXS).
+        let mix = self.module.mixer;
+        self.master_volume = mix.master_volume;
+        self.channel_volume = mix.channel_volume;
+        self.channel_pan = mix.channel_pan;
+        self.channel_width = mix.channel_width;
+        self.mute = mix.mute;
+        self.solo = mix.solo;
+        let limiter_changed = self.limiter.enabled != mix.limiter_enabled
+            || (self.limiter.ceiling - mix.limiter_ceiling).abs() > 1e-6;
+        self.limiter.enabled = mix.limiter_enabled;
+        self.limiter.ceiling = mix.limiter_ceiling;
+        if limiter_changed {
+            self.limiter.reset();
+        }
         self.song_pos = 0;
         self.pattern_index = self.module.pattern_for_order(0);
         self.row = 0;
         self.elapsed_seconds = 0.0;
         self.total_ticks = 0;
         self.clear_channels();
+        self.reset_routing_state();
+        self.auto_base_row = 0;
         self.vu_l = [0.0; MAX_CHANNELS];
         self.vu_r = [0.0; MAX_CHANNELS];
         self.scope = [0.0; SCOPE_LEN];
@@ -1058,9 +1211,26 @@ impl Engine {
         self.vis.clear();
         self.limiter.reset();
         self.master_fx.reset();
+        self.reset_routing_state();
+        self.auto_base_row = 0;
         self.meter_peak = 0.0;
         self.peak_display_db = -120.0;
         self.audio_display_frames = 0;
+    }
+
+    fn reset_routing_state(&mut self) {
+        self.delay_bus.reset();
+        self.reverb_bus.reset();
+        self.bus_send_l = [0.0; MAX_SEND_BUSES];
+        self.bus_send_r = [0.0; MAX_SEND_BUSES];
+        self.duck_env = [1.0; MAX_CHANNELS];
+        self.duck_seen = [0; MAX_CHANNELS];
+        self.duck_seen_src = [DUCK_OFF; MAX_CHANNELS];
+        self.chan_filter = [ChannelFilterState::default(); MAX_CHANNELS];
+    }
+
+    fn bus_has_tail(&self) -> bool {
+        self.delay_bus.has_tail() || self.reverb_bus.has_tail()
     }
 
     fn current_rows(&self) -> usize {
@@ -1239,6 +1409,7 @@ impl Engine {
         self.reset_song_state();
         self.mode = PlayMode::Pattern;
         self.pattern_index = pattern;
+        self.auto_base_row = self.module.first_song_row_of_pattern(pattern);
         self.row = row;
         self.playing = true;
         self.tick = 0;
@@ -1270,6 +1441,7 @@ impl Engine {
         let len = self.module.orders.len().max(1);
         self.song_pos = order.min(len - 1);
         self.pattern_index = self.module.pattern_for_order(self.song_pos);
+        self.auto_base_row = self.module.rows_before_order(self.song_pos);
         let rows = self.current_rows();
         self.row = row.min(rows.saturating_sub(1));
         self.playing = true;
@@ -1285,6 +1457,7 @@ impl Engine {
         self.reset_song_state();
         self.mode = PlayMode::Pattern;
         self.pattern_index = pattern.min(self.module.patterns.len().saturating_sub(1));
+        self.auto_base_row = self.module.first_song_row_of_pattern(self.pattern_index);
         let rows = self.current_rows();
         self.row = row.min(rows.saturating_sub(1));
         self.playing = true;
@@ -1303,6 +1476,7 @@ impl Engine {
         let len = self.module.orders.len().max(1);
         self.song_pos = order.min(len - 1);
         self.pattern_index = self.module.pattern_for_order(self.song_pos);
+        self.auto_base_row = self.module.rows_before_order(self.song_pos);
         self.row = 0;
         self.playing = true;
         self.tick = 0;
@@ -1446,7 +1620,7 @@ impl Engine {
             .instrument(instrument)?
             .samples
             .get(sample_idx)?;
-        let len = smp.data.len() as f64;
+        let len = smp.frames() as f64;
         if len <= 0.0 || pv.pos < 0.0 {
             return None;
         }
@@ -1613,12 +1787,41 @@ impl Engine {
         MixSnapshot {
             master_volume: self.master_volume,
             channel_volume: self.channel_volume,
+            channel_pan: self.channel_pan,
+            channel_width: self.channel_width,
             mute: self.mute,
             solo: self.solo,
         }
     }
 
-    /// Apply a mixer snapshot (used by background WAV export).
+    /// Current mixer + limiter state as stored on the song module.
+    pub fn mixer_state(&self) -> MixerState {
+        MixerState {
+            master_volume: self.master_volume.min(MAX_MASTER_VOLUME),
+            channel_volume: self.channel_volume,
+            channel_pan: self.channel_pan,
+            channel_width: self.channel_width,
+            mute: self.mute,
+            solo: self.solo,
+            limiter_enabled: self.limiter.enabled,
+            limiter_ceiling: self.limiter.ceiling,
+        }
+        .sanitized()
+    }
+
+    /// Mirror the live mixer and limiter state into the song module so
+    /// `.loomtrak` saves/autosave capture it. Marks the song modified only when
+    /// something actually changed.
+    pub fn sync_mixer_to_module(&mut self) {
+        let next = self.mixer_state();
+        if self.module.mixer != next {
+            self.module.mixer = next;
+            self.module.modified = true;
+        }
+    }
+
+    /// Apply a mixer snapshot (used by background WAV export and offline
+    /// renders).
     pub fn apply_mix_snapshot(&mut self, mix: &MixSnapshot) {
         self.master_volume = mix.master_volume.min(MAX_MASTER_VOLUME);
         for (dst, &src) in self
@@ -1628,8 +1831,15 @@ impl Engine {
         {
             *dst = src.min(MAX_CHANNEL_VOLUME);
         }
+        for (dst, &src) in self.channel_pan.iter_mut().zip(mix.channel_pan.iter()) {
+            *dst = src;
+        }
+        for (dst, &src) in self.channel_width.iter_mut().zip(mix.channel_width.iter()) {
+            *dst = src.min(MAX_CHANNEL_WIDTH);
+        }
         self.mute = mix.mute;
         self.solo = mix.solo;
+        self.sync_mixer_to_module();
     }
 
     pub fn channel_is_active(&self, ch: usize) -> bool {
@@ -1731,6 +1941,7 @@ impl Engine {
     /// Set the user master output gain in percent (0..=200).
     pub fn set_master_volume(&mut self, volume: u8) {
         self.master_volume = volume.min(MAX_MASTER_VOLUME);
+        self.sync_mixer_to_module();
     }
 
     /// Adjust the master output gain by a signed percentage delta.
@@ -1743,6 +1954,7 @@ impl Engine {
     pub fn set_channel_volume(&mut self, ch: usize, volume: u8) {
         if let Some(slot) = self.channel_volume.get_mut(ch) {
             *slot = volume.min(MAX_CHANNEL_VOLUME);
+            self.sync_mixer_to_module();
         }
     }
 
@@ -1750,6 +1962,67 @@ impl Engine {
     pub fn adjust_channel_volume(&mut self, ch: usize, delta: i32) {
         if let Some(slot) = self.channel_volume.get_mut(ch) {
             *slot = (*slot as i32 + delta).clamp(0, MAX_CHANNEL_VOLUME as i32) as u8;
+            self.sync_mixer_to_module();
+        }
+    }
+
+    /// Set one channel's mixer pan/balance (0..=255; 128 = center).
+    pub fn set_channel_pan(&mut self, ch: usize, pan: u8) {
+        if let Some(slot) = self.channel_pan.get_mut(ch) {
+            *slot = pan;
+            self.sync_mixer_to_module();
+        }
+    }
+
+    /// Adjust one channel's mixer pan/balance by a signed delta.
+    pub fn adjust_channel_pan(&mut self, ch: usize, delta: i32) {
+        if let Some(slot) = self.channel_pan.get_mut(ch) {
+            *slot = (*slot as i32 + delta).clamp(0, MAX_CHANNEL_PAN as i32) as u8;
+            self.sync_mixer_to_module();
+        }
+    }
+
+    /// Set one channel's stereo width in percent (0..=200; 100 = unchanged).
+    pub fn set_channel_width(&mut self, ch: usize, width: u8) {
+        if let Some(slot) = self.channel_width.get_mut(ch) {
+            *slot = width.min(MAX_CHANNEL_WIDTH);
+            self.sync_mixer_to_module();
+        }
+    }
+
+    /// Adjust one channel's stereo width by a signed percentage delta.
+    pub fn adjust_channel_width(&mut self, ch: usize, delta: i32) {
+        if let Some(slot) = self.channel_width.get_mut(ch) {
+            *slot = (*slot as i32 + delta).clamp(0, MAX_CHANNEL_WIDTH as i32) as u8;
+            self.sync_mixer_to_module();
+        }
+    }
+
+    /// Mute/unmute one channel, keeping the song mixer state in sync.
+    pub fn set_channel_mute(&mut self, ch: usize, muted: bool) {
+        if let Some(slot) = self.mute.get_mut(ch) {
+            if *slot != muted {
+                *slot = muted;
+                self.sync_mixer_to_module();
+            }
+        }
+    }
+
+    /// Solo/unsolo one channel, keeping the song mixer state in sync.
+    pub fn set_channel_solo(&mut self, ch: usize, solo: bool) {
+        if let Some(slot) = self.solo.get_mut(ch) {
+            if *slot != solo {
+                *slot = solo;
+                self.sync_mixer_to_module();
+            }
+        }
+    }
+
+    /// Clear every solo flag, keeping the song mixer state in sync.
+    pub fn clear_solo(&mut self) {
+        if self.solo.iter().any(|&s| s) {
+            self.solo = [false; MAX_CHANNELS];
+            self.sync_mixer_to_module();
         }
     }
 
@@ -1849,11 +2122,24 @@ impl Engine {
             self.preview = None;
             return;
         };
-        self.arm_preview(instrument, smp_idx, note);
+        self.arm_preview(instrument, smp_idx, note, 0.0);
     }
 
-    /// Preview one specific sample of an instrument (used by the sample editor).
+    /// Preview one specific sample of an instrument from its start (used by
+    /// the sample editor and layer list).
     pub fn preview_sample_on(&mut self, instrument: u8, sample_idx: usize, note: u8) {
+        self.preview_sample_on_at(instrument, sample_idx, note, 0.0);
+    }
+
+    /// Preview one specific sample starting at `start_frame` (used by the
+    /// scrubbable preview strip).
+    pub fn preview_sample_on_at(
+        &mut self,
+        instrument: u8,
+        sample_idx: usize,
+        note: u8,
+        start_frame: f64,
+    ) {
         if self.row_preview.is_some() {
             self.stop();
         }
@@ -1893,10 +2179,32 @@ impl Engine {
             });
             return;
         }
-        self.arm_preview(instrument, sample_idx, note);
+        self.arm_preview(instrument, sample_idx, note, start_frame);
     }
 
-    fn arm_preview(&mut self, instrument: u8, sample_idx: usize, note: u8) {
+    /// Move a running sample preview to `frame` (clamped to the sample).
+    /// Returns `false` when that instrument/sample is not previewing.
+    pub fn seek_preview_frame(&mut self, instrument: u8, sample_idx: usize, frame: f64) -> bool {
+        let len = self
+            .module
+            .instrument(instrument)
+            .and_then(|ins| ins.samples.get(sample_idx))
+            .map(|s| s.frames())
+            .unwrap_or(0);
+        if len == 0 {
+            return false;
+        }
+        let Some(pv) = self.preview.as_mut() else {
+            return false;
+        };
+        if pv.instrument != instrument || pv.sample_idx != sample_idx {
+            return false;
+        }
+        pv.pos = frame.clamp(0.0, (len - 1) as f64);
+        true
+    }
+
+    fn arm_preview(&mut self, instrument: u8, sample_idx: usize, note: u8, start_frame: f64) {
         let Some(ins) = self.module.instrument(instrument) else {
             self.preview = None;
             return;
@@ -1927,10 +2235,15 @@ impl Engine {
         } else {
             (0, 0)
         };
+        let start_frame = if start_frame.is_finite() {
+            start_frame.clamp(0.0, smp.frames().saturating_sub(1) as f64)
+        } else {
+            0.0
+        };
         self.preview = Some(PreviewState {
             instrument,
             sample_idx,
-            pos: 0.0,
+            pos: start_frame,
             step,
             base_period: period,
             tick_frames,

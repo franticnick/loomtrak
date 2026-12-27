@@ -13,7 +13,7 @@ use std::time::Instant;
 use crate::agent_api::{tool_definitions, AgentSession};
 use crate::json::Json;
 
-pub const MAX_TOOL_ROUNDS: usize = 6;
+pub const MAX_TOOL_ROUNDS: usize = 10;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct AiConfig {
@@ -212,6 +212,67 @@ pub struct AiTurnResult {
     pub tokens: usize,
     pub tok_per_sec: f64,
     pub elapsed_secs: f64,
+}
+
+/// Description of a file-writing tool call awaiting user approval in AI Assist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AiFileWrite {
+    pub tool: String,
+    /// Short human-readable action, e.g. `"Save song (.loomtrak project)"`.
+    pub action: String,
+    /// Destination file or folder shown to the user.
+    pub path: String,
+}
+
+/// Tools that create or overwrite files on disk.
+pub fn is_file_write_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "save_song" | "export_wav" | "export_mod" | "export_stems" | "export_midi"
+    )
+}
+
+/// Describe the destination of a file-writing tool call. Returns `None` for
+/// non-writing tools and for calls that are missing the required path (the
+/// tool itself rejects those before touching the filesystem).
+pub fn describe_file_write(
+    name: &str,
+    args: &Json,
+    module: &crate::model::Module,
+) -> Option<AiFileWrite> {
+    // Mirror the tools exactly: any string `path`/`dir` argument is used as-is
+    // (even blank/whitespace), so gate every call the tool would act on.
+    let arg_path =
+        |key: &str| -> Option<String> { args.get(key).and_then(Json::as_str).map(str::to_string) };
+    let (action, path) = match name {
+        "save_song" => {
+            let path = arg_path("path").or_else(|| {
+                module
+                    .path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+            })?;
+            let is_project = Path::new(&path)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("loomtrak"));
+            let action = if is_project {
+                "Save song (.loomtrak project)"
+            } else {
+                "Save song (.xm module)"
+            };
+            (action.to_string(), path)
+        }
+        "export_wav" => ("Export WAV".to_string(), arg_path("path")?),
+        "export_mod" => ("Export ProTracker MOD".to_string(), arg_path("path")?),
+        "export_stems" => ("Export WAV stems into folder".to_string(), arg_path("dir")?),
+        "export_midi" => ("Export Standard MIDI File".to_string(), arg_path("path")?),
+        _ => return None,
+    };
+    Some(AiFileWrite {
+        tool: name.to_string(),
+        action,
+        path,
+    })
 }
 
 fn curl_cmd() -> &'static str {
@@ -700,29 +761,116 @@ where
     })
 }
 
+struct ToolCallOutcome {
+    res: Result<Json, String>,
+    denied: bool,
+    elapsed_ms: u128,
+}
+
+/// Execute one tool call, asking `confirm_write` before any file-writing tool.
+/// A denied write is reported back to the model as a tool error.
+fn execute_ai_tool_call<C, P>(
+    session: &mut AgentSession,
+    name: &str,
+    args: &Json,
+    round: usize,
+    tokens: usize,
+    tok_per_sec: f64,
+    write_req: Option<&AiFileWrite>,
+    confirm_write: &mut C,
+    on_progress: &mut P,
+) -> ToolCallOutcome
+where
+    C: FnMut(&AiFileWrite) -> bool,
+    P: FnMut(AiProgress),
+{
+    let mut status = |phase: String| {
+        on_progress(AiProgress {
+            round,
+            max_rounds: MAX_TOOL_ROUNDS,
+            phase,
+            tokens,
+            tok_per_sec,
+            stream_text: String::new(),
+            tool_entry: None,
+        })
+    };
+    let Some(req) = write_req else {
+        status(format!("Tool: {name}..."));
+        let started = Instant::now();
+        let res = session.call_tool(name, args);
+        return ToolCallOutcome {
+            res,
+            denied: false,
+            elapsed_ms: started.elapsed().as_millis(),
+        };
+    };
+    status(format!("Confirm file write: {}", req.action));
+    if !confirm_write(req) {
+        return ToolCallOutcome {
+            res: Err(format!(
+                "User denied file write ({}): {}",
+                req.action, req.path
+            )),
+            denied: true,
+            elapsed_ms: 0,
+        };
+    }
+    status(format!("Tool: {name}..."));
+    let started = Instant::now();
+    let res = session.call_tool(name, args);
+    ToolCallOutcome {
+        res,
+        denied: false,
+        elapsed_ms: started.elapsed().as_millis(),
+    }
+}
+
 /// Run one user prompt through the OpenAI-compatible tool loop against a
 /// snapshot of `module`, returning the assistant reply + edited module (if any).
+/// File-writing tools are denied because no interactive confirmation is
+/// available; use [`run_prompt_with_progress`] to supply a confirmer.
 pub fn run_prompt(
     cfg: &AiConfig,
     module: crate::model::Module,
     user_prompt: &str,
 ) -> Result<AiTurnResult, String> {
-    run_prompt_with_progress(cfg, module, user_prompt, |_| {})
+    run_prompt_with_progress(
+        cfg,
+        module,
+        crate::engine::MixSnapshot::default(),
+        true,
+        -0.175_5,
+        user_prompt,
+        |_| {},
+        |_| false,
+    )
 }
 
 /// Same as `run_prompt`, emitting streaming progress updates (round, phase,
 /// live token count, tok/s, partial reply, and completed tool lines).
-pub fn run_prompt_with_progress<F>(
+/// `mix`/`limiter_enabled`/`limiter_ceiling_db` describe the live mixer so
+/// offline analysis and renders match what the user hears. `confirm_write` is
+/// called before any file-writing tool (`save_song`, `export_wav`,
+/// `export_mod`, `export_stems`, `export_midi`) and must return `true` to
+/// allow it; it may block while the UI asks the user.
+#[allow(clippy::too_many_arguments)]
+pub fn run_prompt_with_progress<F, C>(
     cfg: &AiConfig,
     module: crate::model::Module,
+    mix: crate::engine::MixSnapshot,
+    limiter_enabled: bool,
+    limiter_ceiling_db: f64,
     user_prompt: &str,
     mut on_progress: F,
+    mut confirm_write: C,
 ) -> Result<AiTurnResult, String>
 where
     F: FnMut(AiProgress),
+    C: FnMut(&AiFileWrite) -> bool,
 {
     let turn_started = Instant::now();
-    let mut session = AgentSession::new(module);
+    let mut session = AgentSession::with_mix(module, mix, limiter_enabled, limiter_ceiling_db);
     let summary = session
         .call_tool("get_song_summary", &Json::obj(vec![]))
         .unwrap_or(Json::Null)
@@ -733,7 +881,7 @@ where
         .collect::<Vec<_>>()
         .join(", ");
     let system_prompt = format!(
-        "You are LoomTrak AI Assist inside a retro XM/MOD/SID/LOOM3 tracker. Use the provided tools to inspect or edit the song cleanly. Current song summary: {summary}. Tracker FX codes (call list_effects for details): {fx_codes}. Respond concisely after finishing edits."
+        "You are LoomTrak AI Assist inside a retro XM/MOD/SID/LOOM3 tracker. Use the provided tools to inspect, edit and measure the song cleanly.\nCurrent song summary: {summary}.\nIterative composition workflow:\n1) Call get_agent_guide once for the tool map, mix targets and suggested next steps.\n2) Inspect only what you need (get_song_summary, get_mixer_state, get_pattern, get_instrument, list_instruments, get_matrix_orders).\n3) Compose/arrange with readable notes (C-4, F#3, OFF), then shape it: transform_pattern (transpose/euclidean/humanize/groove), batch_transform, arrange_song/edit_arrangement, clone_pattern, edit_sample (trim_silence/stereo/loops), slice_sample, render_to_sample, set_instrument_* and set_master_fx.\n4) Analyze offline through the real engine: analyze_mix (LUFS/true peak/spectrum/clipping + feedback), analyze_spectrum, analyze_masking (channel conflicts), analyze_clipping, compare_stems (stems vs master/pre-master), analyze_arrangement. Each returns deterministic feedback objects with code/severity/message/suggestion. Act on the highest severity, make one focused change, then re-run the relevant analysis to verify.\n5) Finish with export_midi/export_wav/export_stems/save_song when asked, and a concise summary of changes plus measured results.\nRules: instrument slots are 1-based; pattern/channel/row/order slots are 0-based. Analysis renders with fixed rate/seconds and the current mixer/limiter snapshot, and transforms are deterministic (pass 'seed' for humanize). Every mutating tool is one undo snapshot. File writes require user confirmation. You have up to {MAX_TOOL_ROUNDS} tool rounds: batch related reads/edits so you can analyze and refine within budget.\nTracker FX codes (call list_effects for details): {fx_codes}."
     );
     let mut messages = vec![
         Json::obj(vec![
@@ -816,31 +964,20 @@ where
                 Some(other) => other.clone(),
                 None => Json::obj(vec![]),
             };
-            on_progress(AiProgress {
+            let write_req = describe_file_write(&name, &args, &session.module);
+            let outcome = execute_ai_tool_call(
+                &mut session,
+                &name,
+                &args,
                 round,
-                max_rounds: MAX_TOOL_ROUNDS,
-                phase: format!("Tool: {name}..."),
-                tokens: total_tokens,
-                tok_per_sec: last_tps,
-                stream_text: String::new(),
-                tool_entry: None,
-            });
-            let tool_started = Instant::now();
-            let res = session.call_tool(&name, &args);
-            let tool_ms = tool_started.elapsed().as_millis();
-            let is_read = matches!(
-                name.as_str(),
-                "get_song_summary"
-                    | "list_scales"
-                    | "list_instruments"
-                    | "get_instrument"
-                    | "list_presets"
-                    | "list_effects"
-                    | "get_pattern"
-                    | "get_matrix_orders"
-                    | "get_master_fx"
-                    | "analyze_audio"
+                total_tokens,
+                last_tps,
+                write_req.as_ref(),
+                &mut confirm_write,
+                &mut on_progress,
             );
+            let (res, denied, tool_ms) = (outcome.res, outcome.denied, outcome.elapsed_ms);
+            let is_read = crate::agent_api::is_stateless_tool(&name);
             let (entry, content) = match res {
                 Ok(val) => {
                     if !is_read {
@@ -848,10 +985,19 @@ where
                     }
                     (format!("[ok] {name} ({tool_ms}ms)"), val.to_json_string())
                 }
-                Err(e) => (
-                    format!("[err] {name} ({tool_ms}ms): {e}"),
-                    Json::obj(vec![("error", Json::str(e))]).to_json_string(),
-                ),
+                Err(e) => {
+                    let mut fields = vec![("error", Json::str(e.clone()))];
+                    if denied {
+                        fields.push(("denied", Json::Bool(true)));
+                    }
+                    (
+                        format!(
+                            "{} {name} ({tool_ms}ms): {e}",
+                            if denied { "[denied]" } else { "[err]" }
+                        ),
+                        Json::obj(fields).to_json_string(),
+                    )
+                }
             };
             tool_log.push(entry.clone());
             on_progress(AiProgress {
@@ -964,6 +1110,169 @@ mod tests {
         let path = tmp.path().to_path_buf();
         drop(tmp);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn file_write_descriptions_cover_confirmable_tools() {
+        let mut module = crate::model::Module::new(4);
+        module.path = Some(PathBuf::from("/tmp/current.xm"));
+        let project = describe_file_write(
+            "save_song",
+            &Json::parse(r#"{"path":"/tmp/demo.loomtrak"}"#).unwrap(),
+            &module,
+        )
+        .unwrap();
+        assert_eq!(project.tool, "save_song");
+        assert_eq!(project.action, "Save song (.loomtrak project)");
+        assert_eq!(project.path, "/tmp/demo.loomtrak");
+
+        // Falls back to the current song path and labels non-project saves as XM.
+        let fallback = describe_file_write("save_song", &Json::obj(vec![]), &module).unwrap();
+        assert_eq!(fallback.action, "Save song (.xm module)");
+        assert_eq!(fallback.path, "/tmp/current.xm");
+        assert!(describe_file_write(
+            "save_song",
+            &Json::obj(vec![]),
+            &crate::model::Module::new(4)
+        )
+        .is_none());
+
+        let wav = describe_file_write(
+            "export_wav",
+            &Json::parse(r#"{"path":"/tmp/out.wav"}"#).unwrap(),
+            &module,
+        )
+        .unwrap();
+        assert_eq!(
+            (wav.action.as_str(), wav.path.as_str()),
+            ("Export WAV", "/tmp/out.wav")
+        );
+        let mod_export = describe_file_write(
+            "export_mod",
+            &Json::parse(r#"{"path":"/tmp/out.mod"}"#).unwrap(),
+            &module,
+        )
+        .unwrap();
+        assert_eq!(mod_export.action, "Export ProTracker MOD");
+        let stems = describe_file_write(
+            "export_stems",
+            &Json::parse(r#"{"dir":"/tmp/stems"}"#).unwrap(),
+            &module,
+        )
+        .unwrap();
+        assert_eq!(
+            (stems.action.as_str(), stems.path.as_str()),
+            ("Export WAV stems into folder", "/tmp/stems")
+        );
+        assert!(describe_file_write("export_wav", &Json::obj(vec![]), &module).is_none());
+
+        for read in [
+            "get_song_summary",
+            "get_pattern",
+            "get_master_fx",
+            "load_song",
+            "set_song_meta",
+        ] {
+            assert!(
+                describe_file_write(read, &Json::obj(vec![]), &module).is_none(),
+                "{read}"
+            );
+            assert!(!is_file_write_tool(read), "{read}");
+        }
+        for write in [
+            "save_song",
+            "export_wav",
+            "export_mod",
+            "export_stems",
+            "export_midi",
+        ] {
+            assert!(is_file_write_tool(write), "{write}");
+        }
+        let midi = describe_file_write(
+            "export_midi",
+            &Json::parse(r#"{"path":"/tmp/out.mid"}"#).unwrap(),
+            &module,
+        )
+        .unwrap();
+        assert_eq!(
+            (midi.action.as_str(), midi.path.as_str()),
+            ("Export Standard MIDI File", "/tmp/out.mid")
+        );
+    }
+
+    #[test]
+    fn file_writes_require_confirmation_and_denial_skips_the_write() {
+        let dir = std::env::temp_dir().join(format!("loomtrak_ai_gate_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("denied.xm");
+        let args = Json::parse(&format!(r#"{{"path":"{}"}}"#, target.display())).unwrap();
+        let mut session = AgentSession::new(crate::model::Module::new(4));
+
+        let mut seen = Vec::new();
+        let mut progress = Vec::new();
+        let request = describe_file_write("save_song", &args, &session.module);
+        assert!(request.is_some());
+        let outcome = execute_ai_tool_call(
+            &mut session,
+            "save_song",
+            &args,
+            1,
+            0,
+            0.0,
+            request.as_ref(),
+            &mut |req| {
+                seen.push(req.clone());
+                false
+            },
+            &mut |p| progress.push(p),
+        );
+        assert!(outcome.denied);
+        assert!(!target.exists());
+        assert!(outcome.res.is_err());
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].path.ends_with("denied.xm"));
+        assert!(progress
+            .iter()
+            .any(|p| p.phase.starts_with("Confirm file write:")));
+
+        // Approval runs the tool and creates the file.
+        let approved = describe_file_write("save_song", &args, &session.module);
+        let outcome = execute_ai_tool_call(
+            &mut session,
+            "save_song",
+            &args,
+            1,
+            0,
+            0.0,
+            approved.as_ref(),
+            &mut |_| true,
+            &mut |_| {},
+        );
+        assert!(!outcome.denied);
+        assert!(outcome.res.is_ok());
+        assert!(target.exists());
+
+        // Non-writing tools are not gated and never call the confirmer.
+        let mut called = false;
+        let outcome = execute_ai_tool_call(
+            &mut session,
+            "get_song_summary",
+            &Json::obj(vec![]),
+            1,
+            0,
+            0.0,
+            None,
+            &mut |_| {
+                called = true;
+                false
+            },
+            &mut |_| {},
+        );
+        assert!(!called);
+        assert!(!outcome.denied);
+        assert!(outcome.res.is_ok());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -844,7 +844,6 @@ mod tests {
                 let b = render_voice(v, &k, def.grit);
                 assert_eq!(a, b, "{} {:?} not deterministic", def.name, v);
                 assert!(a.len() > 100, "{:?} too short", v);
-                assert!(a.len() <= crate::model::MAX_SAMPLE_FRAMES);
                 assert!(a.iter().all(|s| s.is_finite()), "{:?} has NaN", v);
                 let peak = a.iter().fold(0.0f32, |m, s| m.max(s.abs()));
                 assert!(peak <= 0.98, "{:?} clips: {peak}", v);

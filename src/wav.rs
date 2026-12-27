@@ -5,14 +5,15 @@ use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use crate::error::{format_err, Result};
-use crate::model::{Sample, MAX_SAMPLE_FRAMES};
+use crate::model::{Pcm, Sample};
 
 #[derive(Clone, Debug)]
 pub struct WavData {
     pub sample_rate: u32,
     pub channels: u16,
     pub bits_per_sample: u16,
-    /// Mono, normalized to [-1.0, 1.0].
+    /// Mono frames, or interleaved `[L, R, ...]` stereo frames for
+    /// `channels == 2`, normalized to [-1.0, 1.0].
     pub samples: Vec<f32>,
 }
 
@@ -109,12 +110,11 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
     let frame_bytes = bytes_per_sample * channels as usize;
     let _ = block_align;
     let body = &data[data_start..data_start + data_len];
-    // Samples cannot hold more than MAX_SAMPLE_FRAMES; stop decoding there
-    // instead of building a buffer that is immediately thrown away.
-    let frames = (body.len() / frame_bytes).min(MAX_SAMPLE_FRAMES);
-    let mut mono = Vec::with_capacity(frames);
+    // Internal samples have no frame cap; decode every complete frame in the
+    // data chunk (XM/MOD exports truncate to their legacy limit separately).
+    let frames = body.len() / frame_bytes;
+    let mut frames_out = Vec::with_capacity(frames * channels as usize);
     for f in 0..frames {
-        let mut sum = 0.0f32;
         for c in 0..channels as usize {
             let off = f * frame_bytes + c * bytes_per_sample;
             let s = match (fmt_tag, bits) {
@@ -148,15 +148,14 @@ pub fn parse_wav(data: &[u8]) -> Result<WavData> {
                 }
                 _ => unreachable!("validated above"),
             };
-            sum += s;
+            frames_out.push(s.clamp(-1.0, 1.0));
         }
-        mono.push((sum / channels as f32).clamp(-1.0, 1.0));
     }
     Ok(WavData {
         sample_rate,
         channels,
         bits_per_sample: bits,
-        samples: mono,
+        samples: frames_out,
     })
 }
 
@@ -166,30 +165,29 @@ pub fn load_wav_file(path: &Path) -> Result<WavData> {
 }
 
 /// Convert WAV data into a tracker sample that keeps its original pitch
-/// (no loop, 16-bit storage preferred).
+/// (no loop, 16-bit storage preferred). Stereo WAV data stays interleaved
+/// stereo PCM.
 pub fn wav_to_sample(wav: &WavData, name: &str) -> Sample {
-    sample_from_f32_rate(&wav.samples, name, Some(wav.sample_rate))
+    if wav.channels == 2 {
+        sample_from_interleaved_stereo_rate(&wav.samples, name, Some(wav.sample_rate))
+    } else {
+        sample_from_f32_rate(&wav.samples, name, Some(wav.sample_rate))
+    }
 }
 
-/// Convert mono normalized samples into a tracker sample, truncating to the
-/// tracker's maximum sample length.
+/// Convert mono normalized samples into a tracker sample.
 pub fn sample_from_f32(samples: &[f32], name: &str) -> Sample {
     sample_from_f32_rate(samples, name, None)
 }
 
-/// Like [`sample_from_f32`], with the source `sample_rate`. XM plays C-4 at
-/// 8363 Hz, so audio recorded at another rate gets a relative note and
-/// finetune that make it play at its original speed and pitch (as FT2 does on
-/// WAV import); `None` assumes native rate.
-pub fn sample_from_f32_rate(samples: &[f32], name: &str, sample_rate: Option<u32>) -> Sample {
-    let len = samples.len().min(MAX_SAMPLE_FRAMES);
+fn sample_shell(name: &str, sample_rate: Option<u32>, data: crate::model::Pcm) -> Sample {
     let (rel_note, finetune) = match sample_rate {
         Some(hz) => crate::model::rate_to_relnote(hz),
         None => (0, 0),
     };
     Sample {
         name: name.chars().take(22).collect(),
-        data: samples[..len].to_vec().into(),
+        data,
         volume: 64,
         finetune,
         panning: 128,
@@ -200,6 +198,27 @@ pub fn sample_from_f32_rate(samples: &[f32], name: &str, sample_rate: Option<u32
         bits: 16,
         generator: None,
     }
+}
+
+/// Like [`sample_from_f32`], with the source `sample_rate`. XM plays C-4 at
+/// 8363 Hz, so audio recorded at another rate gets a relative note and
+/// finetune that make it play at its original speed and pitch (as FT2 does on
+/// WAV import); `None` assumes native rate.
+pub fn sample_from_f32_rate(samples: &[f32], name: &str, sample_rate: Option<u32>) -> Sample {
+    sample_shell(name, sample_rate, samples.to_vec().into())
+}
+
+/// Convert interleaved stereo samples into a stereo tracker sample.
+pub fn sample_from_interleaved_stereo_rate(
+    samples: &[f32],
+    name: &str,
+    sample_rate: Option<u32>,
+) -> Sample {
+    sample_shell(
+        name,
+        sample_rate,
+        crate::model::Pcm::from_interleaved_stereo(samples.to_vec()),
+    )
 }
 
 fn wav_header(sample_rate: u32, data_len: u32) -> Vec<u8> {
@@ -259,6 +278,20 @@ pub struct WavStreamWriter {
 impl WavStreamWriter {
     pub fn create(path: &Path, sample_rate: u32) -> Result<Self> {
         let file = File::create(path)?;
+        Self::from_file(file, sample_rate)
+    }
+
+    /// Create a brand-new streaming WAV, refusing to follow or overwrite an
+    /// existing path/symlink (used for background export temp files).
+    pub fn create_new(path: &Path, sample_rate: u32) -> Result<Self> {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        Self::from_file(file, sample_rate)
+    }
+
+    fn from_file(file: File, sample_rate: u32) -> Result<Self> {
         let mut writer = BufWriter::new(file);
         writer.write_all(&wav_header(sample_rate, 0))?;
         Ok(Self {
@@ -299,8 +332,7 @@ pub fn write_wav(path: &Path, sample_rate: u32, interleaved_stereo: &[f32]) -> R
     Ok(crate::write_file_atomic(path, &bytes)?)
 }
 
-/// Write a mono 16-bit PCM WAV. Used for exporting Starter Kit samples, which
-/// are mono XM sample data.
+/// Write a mono 16-bit PCM WAV. Used for exporting mono tracker samples.
 pub fn write_wav_mono(path: &Path, sample_rate: u32, samples: &[f32]) -> Result<()> {
     let max_bytes = (u32::MAX as usize).saturating_sub(36);
     if samples.len().saturating_mul(2) > max_bytes {
@@ -312,6 +344,17 @@ pub fn write_wav_mono(path: &Path, sample_rate: u32, samples: &[f32]) -> Result<
     pcm16_bytes(samples, &mut pcm);
     bytes.extend_from_slice(&pcm);
     Ok(crate::write_file_atomic(path, &bytes)?)
+}
+
+/// Write a tracker sample's PCM as a 16-bit WAV, preserving its layout:
+/// interleaved stereo samples become two-channel WAVs and mono samples become
+/// single-channel WAVs. Used by `loomtrak samplepack`.
+pub fn write_sample_wav(path: &Path, sample_rate: u32, pcm: &Pcm) -> Result<()> {
+    if pcm.is_stereo() {
+        write_wav(path, sample_rate, pcm.stereo_slice().unwrap_or(&[]))
+    } else {
+        write_wav_mono(path, sample_rate, pcm.mono_slice().unwrap_or(&[]))
+    }
 }
 
 #[cfg(test)]
@@ -365,10 +408,63 @@ mod tests {
         let wav = parse_wav(&bytes).unwrap();
         assert_eq!(wav.sample_rate, 44100);
         assert_eq!(wav.channels, 2);
-        // Stereo -> mono downmix: pairs (L,R) average.
+        // Stereo WAV stays interleaved stereo PCM.
+        assert_eq!(wav.samples.len(), 8);
+        for (got, want) in wav.samples.iter().zip(samples.iter()) {
+            assert!((got - want).abs() < 0.001, "{got} vs {want}");
+        }
+        let smp = wav_to_sample(&wav, "stereo");
+        assert!(smp.is_stereo());
+        assert_eq!(smp.frames(), 4);
+        assert_eq!(smp.channels(), 2);
+        assert_eq!(smp.data.stereo_slice().unwrap().len(), 8);
+    }
+
+    #[test]
+    fn wav_import_keeps_samples_longer_than_xm_export_limit() {
+        let frames = crate::model::EXPORT_MAX_SAMPLE_FRAMES + 123;
+        let total = frames * 2;
+        let mut interleaved = vec![0.0f32; total];
+        interleaved[0] = 0.5;
+        interleaved[total - 1] = -0.5;
+        let bytes = encode_wav(44100, &interleaved);
+        let wav = parse_wav(&bytes).unwrap();
+        assert_eq!(wav.samples.len(), frames * 2);
+        let smp = wav_to_sample(&wav, "long");
+        assert!(smp.is_stereo());
+        assert_eq!(smp.frames(), frames);
+        let mono = sample_from_f32_rate(&vec![0.0f32; frames], "long-mono", None);
+        assert_eq!(mono.frames(), frames);
+    }
+
+    #[test]
+    fn write_sample_wav_preserves_stereo_and_mono_layouts() {
+        let dir = std::env::temp_dir().join(format!(
+            "loomtrak_sample_wav_{}_{}",
+            std::process::id(),
+            "layout"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let stereo_path = dir.join("stereo.wav");
+        let stereo_pcm = Pcm::from_interleaved_stereo(vec![0.5, -0.5, 0.25, -0.25]);
+        write_sample_wav(&stereo_path, 8363, &stereo_pcm).unwrap();
+        let wav = parse_wav(&std::fs::read(&stereo_path).unwrap()).unwrap();
+        assert_eq!(wav.sample_rate, 8363);
+        assert_eq!(wav.channels, 2);
         assert_eq!(wav.samples.len(), 4);
-        assert!((wav.samples[0] - 0.25).abs() < 0.001);
-        assert!((wav.samples[1] - 0.25).abs() < 0.001);
+        for (got, want) in wav.samples.iter().zip([0.5, -0.5, 0.25, -0.25]) {
+            assert!((got - want).abs() < 1e-3, "{got} vs {want}");
+        }
+
+        let mono_path = dir.join("mono.wav");
+        let mono_pcm = Pcm::from_vec(vec![0.5, -0.5]);
+        write_sample_wav(&mono_path, 8363, &mono_pcm).unwrap();
+        let wav = parse_wav(&std::fs::read(&mono_path).unwrap()).unwrap();
+        assert_eq!(wav.channels, 1);
+        assert_eq!(wav.samples.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

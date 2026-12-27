@@ -11,7 +11,7 @@ use sidera::registers::*;
 use sidera::{ChipModel, Sid, NTSC_CLOCK, PAL_CLOCK};
 
 use crate::error::{format_err, Result};
-use crate::model::{Instrument, LoopType, Sample, SidPatch, MAX_SAMPLE_FRAMES};
+use crate::model::{Instrument, LoopType, Sample, SidPatch};
 
 /// Waveform names shown in Sound Lab.
 pub const SID_WAVEFORMS: [&str; 8] = [
@@ -546,8 +546,7 @@ fn render_voice(
     total_ms: u32,
     gate_ms: u32,
 ) -> Vec<f32> {
-    let frames =
-        ((total_ms as u64 * sample_rate as u64 / 1000) as usize).clamp(32, MAX_SAMPLE_FRAMES);
+    let frames = ((total_ms as u64 * sample_rate as u64 / 1000) as usize).max(32);
     let gate_frames = ((gate_ms as u64 * sample_rate as u64 / 1000) as usize).min(frames);
     let mut voice = SidVoice::new(*patch, note, sample_rate);
     let mut data = Vec::with_capacity(frames);
@@ -1112,7 +1111,11 @@ mod tests {
         assert_eq!(map[0], 0);
         assert_eq!(map[95], 15);
         for sample in &samples {
-            let peak = sample.data.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
+            let peak = sample
+                .data
+                .raw()
+                .iter()
+                .fold(0.0f32, |a, &v| a.max(v.abs()));
             assert!(peak > 0.5);
         }
     }

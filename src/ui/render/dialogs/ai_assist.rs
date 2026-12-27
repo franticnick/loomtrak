@@ -86,6 +86,58 @@ pub(super) fn draw_ai_assist_modal(f: &mut Frame, app: &App, spots: &mut Vec<Hot
     );
     f.button(x + AI_W - 86, fy, 76, 18, "CLOSE", WHITE, 0x000066, true);
     spot(spots, x + AI_W - 86, fy, 76, 18, Action::AiClose);
+
+    draw_ai_write_confirm(f, st, x, y, spots);
+}
+
+/// Modal confirmation shown before AI Assist executes a file-writing tool.
+fn draw_ai_write_confirm(
+    f: &mut Frame,
+    st: &crate::ui::app::AiAssistState,
+    x: i32,
+    y: i32,
+    spots: &mut Vec<Hotspot>,
+) {
+    let Some(pending) = st.pending_write.as_ref() else {
+        return;
+    };
+    let req = &pending.request;
+    let ow = AI_W - 56;
+    let oh = 174;
+    let ox = x + 28;
+    let oy = y + 120;
+    f.fill(ox, oy, ow, oh, 0x1A1204);
+    f.rect(ox, oy, ow, oh, YELLOW);
+    f.rect(ox + 2, oy + 2, ow - 4, oh - 4, 0x5A4208);
+    f.text(ox + 14, oy + 12, "CONFIRM FILE WRITE", YELLOW);
+    f.text_lim(ox + 14, oy + 30, &req.action, WHITE, 72);
+    f.text(ox + 14, oy + 48, "Destination:", LBLUE);
+    let clean: String = req
+        .path
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let path_lines = wrap_text(&clean, 74);
+    for (i, line) in path_lines.iter().take(3).enumerate() {
+        f.text_lim(ox + 14, oy + 62 + i as i32 * 13, line, LCYAN, 76);
+    }
+    if path_lines.len() > 3 {
+        f.text(ox + 14, oy + 101, "...", LCYAN);
+    }
+    f.text_lim(
+        ox + 14,
+        oy + 118,
+        "Enter = ALLOW   Esc = DENY   AI requested this file write",
+        DGRAY,
+        72,
+    );
+    let by = oy + 140;
+    let allow_x = ox + ow - 202;
+    f.button(allow_x, by, 90, 22, "ALLOW", WHITE, 0x105024, true);
+    spot(spots, allow_x, by, 90, 22, Action::AiWriteAllow);
+    let deny_x = ox + ow - 102;
+    f.button(deny_x, by, 90, 22, "DENY", YELLOW, 0x3A1A06, true);
+    spot(spots, deny_x, by, 90, 22, Action::AiWriteDeny);
 }
 
 fn draw_ai_chat_tab(
@@ -254,7 +306,7 @@ fn draw_ai_chat_tab(
         let short = match idx {
             0 => "Acid 126 BPM",
             1 => "Analyze mix",
-            _ => "Custom scale",
+            _ => "Arrange & fix",
         };
         let _ = prompt;
         f.button(cx, cy, chip_w, 16, short, LCYAN, 0x001A2C, false);

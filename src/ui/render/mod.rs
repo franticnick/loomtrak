@@ -1,6 +1,9 @@
 //! Screen rendering for the tracker UI, written into a 960x540 logical framebuffer.
 
-use crate::engine::{Engine, PlayMode, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME, SCOPE_LEN};
+use crate::engine::{
+    Engine, PlayMode, DEFAULT_CHANNEL_PAN, DEFAULT_CHANNEL_WIDTH, MAX_CHANNEL_PAN,
+    MAX_CHANNEL_VOLUME, MAX_CHANNEL_WIDTH, MAX_MASTER_VOLUME, SCOPE_LEN,
+};
 use crate::model::*;
 
 use super::app::*;
@@ -16,7 +19,8 @@ use super::visualizer;
 mod arranger;
 mod dialogs;
 pub(in crate::ui) use dialogs::{
-    master_fx_knob_at, master_fx_knob_value, set_master_fx_knob_value, MASTER_FX_KNOBS,
+    master_fx_knob_at, master_fx_knob_value, routing_knob_range, routing_knob_value,
+    set_master_fx_knob_value, set_routing_knob_value, MASTER_FX_KNOBS,
 };
 mod grid;
 pub mod help;
@@ -147,6 +151,119 @@ fn draw_waveform_view(
         let mut mn = f32::INFINITY;
         let mut mx = f32::NEG_INFINITY;
         for &v in &data[start..end.min(len)] {
+            if v < mn {
+                mn = v;
+            }
+            if v > mx {
+                mx = v;
+            }
+        }
+        if !mn.is_finite() {
+            continue;
+        }
+        let y0 = cy - (mx.clamp(-1.0, 1.0) * amp).round() as i32;
+        let y1 = cy - (mn.clamp(-1.0, 1.0) * amp).round() as i32;
+        let mut c = color;
+        if highlight_selection {
+            if let Some((a, b)) = sel {
+                if start < b && end > a {
+                    c = YELLOW;
+                }
+            }
+        }
+        let (ya, yb) = if y0 <= y1 { (y0, y1) } else { (y1, y0) };
+        f.vline(x + px, ya, yb - ya + 1, c);
+    }
+}
+
+/// Draw mono or stereo PCM into a rectangle. Mono keeps the single-lane
+/// waveform; stereo renders separate stacked L/R lanes.
+pub(super) fn draw_waveform_pcm(
+    f: &mut Frame,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    pcm: &Pcm,
+    selection: Option<(usize, usize)>,
+    color: u32,
+    highlight_selection: bool,
+) {
+    if pcm.is_mono() {
+        if let Some(data) = pcm.mono_slice() {
+            draw_waveform_view(f, x, y, w, h, data, selection, color, highlight_selection);
+        }
+        return;
+    }
+    let Some(data) = pcm.stereo_slice() else {
+        return;
+    };
+    let frames = data.len() / 2;
+    if frames == 0 || w <= 0 || h <= 0 {
+        return;
+    }
+    let top_h = (h / 2).max(1);
+    let bot_y = y + top_h;
+    let bot_h = (h - top_h).max(1);
+    draw_stereo_lane(
+        f,
+        x,
+        y,
+        w,
+        top_h,
+        data,
+        0,
+        frames,
+        selection,
+        color,
+        highlight_selection,
+    );
+    let right_color = if color == LCYAN { LGREEN } else { color };
+    draw_stereo_lane(
+        f,
+        x,
+        bot_y,
+        w,
+        bot_h,
+        data,
+        1,
+        frames,
+        selection,
+        right_color,
+        highlight_selection,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_stereo_lane(
+    f: &mut Frame,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    interleaved: &[f32],
+    channel: usize,
+    frames: usize,
+    selection: Option<(usize, usize)>,
+    color: u32,
+    highlight_selection: bool,
+) {
+    let cy = y + h / 2;
+    let amp = (h as f32 / 2.0 - 1.0).max(1.0);
+    let sel = selection.filter(|(a, b)| b > a && *b <= frames);
+    for px in 0..w {
+        let start = (px as usize * frames) / w as usize;
+        let mut end = ((px as usize + 1) * frames) / w as usize;
+        if end <= start {
+            end = (start + 1).min(frames);
+        }
+        if start >= frames {
+            break;
+        }
+        let mut mn = f32::INFINITY;
+        let mut mx = f32::NEG_INFINITY;
+        for i in start..end.min(frames) {
+            let v = interleaved[i * 2 + channel];
             if v < mn {
                 mn = v;
             }

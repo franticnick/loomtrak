@@ -1,0 +1,3 @@
+Repository: https://github.com/madsmtm/objc2
+Commit: 7b1abfd750a2cacaea71d6a56ecfb83cb7de560b
+Source files: LICENSE.md

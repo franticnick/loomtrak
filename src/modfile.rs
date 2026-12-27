@@ -311,7 +311,7 @@ pub fn parse_mod(data: &[u8]) -> Result<Module> {
             bits: 8,
             generator: None,
         };
-        let frames = sample.data.len();
+        let frames = sample.data.frames();
         let ls = header.loop_start_words * 2;
         let ll = header.loop_len_words * 2;
         if header.loop_len_words > 1 && frames > 0 && ls < frames {
@@ -785,12 +785,19 @@ pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
             sample_headers_out.extend_from_slice(&[0u8; 30]);
             continue;
         };
-        let max_frames = 131070usize; // 65535 words
-        let mut frames = src.data.len().min(max_frames);
-        if src.data.len() > max_frames {
+        let max_frames = EXPORT_MAX_SAMPLE_FRAMES;
+        if src.is_stereo() {
             warn(
                 &mut report,
-                "Samples longer than 131070 frames were truncated for MOD export.",
+                "Stereo samples were downmixed to mono for MOD export.",
+            );
+        }
+        let mono = src.data.to_mono_vec();
+        let mut frames = mono.len().min(max_frames);
+        if mono.len() > max_frames {
+            warn(
+                &mut report,
+                &format!("Samples longer than {max_frames} frames were truncated for MOD export."),
             );
             frames = max_frames;
         }
@@ -839,7 +846,7 @@ pub fn write_mod(module: &Module) -> Result<(Vec<u8>, ModExportReport)> {
         hdr[28..30].copy_from_slice(&loop_len_words.to_be_bytes());
         sample_headers_out.extend_from_slice(&hdr);
 
-        for &v in &src.data[..frames] {
+        for &v in &mono[..frames] {
             let b = (v * 128.0).round().clamp(-128.0, 127.0) as i8;
             sample_data_out.push(b as u8);
         }
@@ -938,10 +945,10 @@ mod tests {
         let ins = &m.instruments[0];
         assert_eq!(ins.name, "Kick");
         assert_eq!(ins.samples.len(), 1);
-        assert_eq!(ins.samples[0].data.len(), 64);
+        assert_eq!(ins.samples[0].data.frames(), 64);
         assert_eq!(ins.samples[0].volume, 64);
         assert_eq!(ins.samples[0].bits, 8);
-        assert!((ins.samples[0].data[1] - 2.0 / 128.0).abs() < 1e-6);
+        assert!((ins.samples[0].data.mono_slice().unwrap()[1] - 2.0 / 128.0).abs() < 1e-6);
     }
 
     #[test]
@@ -970,7 +977,7 @@ mod tests {
         assert_eq!(m.patterns.len(), 1);
         assert_eq!(m.orders, vec![0]);
         assert_eq!(m.instruments[0].samples.len(), 1);
-        assert_eq!(m.instruments[0].samples[0].data.len(), 1024);
+        assert_eq!(m.instruments[0].samples[0].data.frames(), 1024);
         let cell = m.patterns[0].get(0, 0, 4);
         assert_eq!(cell.note, 49);
         assert_eq!(cell.instrument, 1);
@@ -1019,12 +1026,14 @@ mod tests {
         let m = parse_mod(&data).unwrap();
         assert_eq!(m.orders, vec![0]);
         assert_eq!(m.patterns.len(), 3);
-        assert_eq!(m.instruments[0].samples[0].data.len(), 500);
+        assert_eq!(m.instruments[0].samples[0].data.frames(), 500);
         assert_eq!(m.instruments[0].samples[0].finetune, 48);
         assert_eq!(m.instruments[0].samples[0].volume, 48);
         // First decoded sample value matches the byte at the computed sample start.
         let expected = (data[sample_start] as i8) as f32 / 128.0;
-        assert!((m.instruments[0].samples[0].data[0] - expected).abs() < 1e-7);
+        assert!(
+            (m.instruments[0].samples[0].data.mono_slice().unwrap()[0] - expected).abs() < 1e-7
+        );
         let cell = m.patterns[0].get(0, 0, 4);
         assert_eq!(cell.note, 49);
         assert_eq!(cell.instrument, 1);
@@ -1153,7 +1162,7 @@ mod tests {
         let ri = &r.instruments[0];
         assert_eq!(ri.samples.len(), 1);
         let s = &ri.samples[0];
-        assert_eq!(s.data.len(), 400);
+        assert_eq!(s.data.frames(), 400);
         assert_eq!(s.volume, 50);
         assert_eq!(s.finetune, 32);
         assert_eq!(s.loop_type, LoopType::Forward);
@@ -1161,7 +1170,13 @@ mod tests {
         assert_eq!(s.loop_length, 280);
         assert_eq!(s.bits, 8);
         let mut max_err = 0.0f32;
-        for (a, b) in s.data.iter().zip(m.instruments[0].samples[0].data.iter()) {
+        for (a, b) in s.data.mono_slice().unwrap().iter().zip(
+            m.instruments[0].samples[0]
+                .data
+                .mono_slice()
+                .unwrap()
+                .iter(),
+        ) {
             max_err = max_err.max((a - b).abs());
         }
         assert!(

@@ -166,12 +166,16 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         f.text(
             wx,
             ry + 3,
-            &format!("{} FR  AUDIO SAMPLE", preview.data.len()),
+            &format!(
+                "{} FR  AUDIO SAMPLE{}",
+                preview.frames(),
+                if preview.is_stereo() { " (STEREO)" } else { "" }
+            ),
             0x6688AA,
         );
         f.fill(wx, wy, ww, wh, SCOPE_BG);
         f.rect(wx, wy, ww, wh, PANEL_LINE);
-        draw_waveform_view(
+        draw_waveform_pcm(
             f,
             wx + 1,
             wy + 1,
@@ -369,7 +373,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         } else {
             "LOOP"
         };
-        let meta = format!("{} FR  {}", preview.data.len(), loop_txt);
+        let meta = format!("{} FR  {}", preview.frames(), loop_txt);
         let meta_w = meta.chars().count() as i32 * 8;
         let meta_x = rx + rw - 10 - meta_w;
         f.text_lim(
@@ -393,7 +397,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         let wh = 46;
         f.fill(wx, wy, ww, wh, SCOPE_BG);
         f.rect(wx, wy, ww, wh, PANEL_LINE);
-        draw_waveform_view(
+        draw_waveform_pcm(
             f,
             wx + 1,
             wy + 1,

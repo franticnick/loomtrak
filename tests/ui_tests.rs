@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use loomtrak::demo::build_demo_song;
 use loomtrak::engine::{
-    render_module, Engine, LIMITER_CEILING_PRESETS, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME,
+    render_module, Engine, DEFAULT_CHANNEL_PAN, LIMITER_CEILING_PRESETS, MAX_CHANNEL_PAN,
+    MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME,
 };
 use loomtrak::midi::{MidiEvent, MidiInputEvent, MidiPortKind};
 use loomtrak::model::*;
@@ -15,13 +16,14 @@ use loomtrak::ui::context_help::{self, ContextHelpState, HelpTarget};
 use loomtrak::ui::fb::{LGREEN, LRED, SCREEN_H, SCREEN_W, WHITE, YELLOW};
 use loomtrak::ui::fx_assist;
 use loomtrak::ui::layout::{
-    ScaleMenuAnchor, ARR_CELL_W, ARR_GUTTER, ARR_ROWS_Y, ARR_ROW_H, DECK_ORDER_SCROLL_H,
-    DECK_ORDER_SCROLL_X, DECK_ORDER_SCROLL_Y, DECK_ORDER_VISIBLE, FILE_SCROLL_H, FILE_SCROLL_X,
-    FILE_SCROLL_Y, LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y,
-    LANE_PICKER_VISIBLE, ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE,
-    PATTERN_ROWS_SCROLL_H, PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X,
-    PAT_CH_TRACK_W, PAT_CH_TRACK_X, PAT_GROUP_H, PAT_GROUP_Y, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y,
-    PAT_ROW_H, PAT_SCROLL_Y, PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
+    arr_pan_slider_rect, routing_knob_cx, routing_knob_cy, ScaleMenuAnchor, ARR_CELL_W, ARR_GUTTER,
+    ARR_PAN_STEP, ARR_ROWS_Y, ARR_ROW_H, DECK_ORDER_SCROLL_H, DECK_ORDER_SCROLL_X,
+    DECK_ORDER_SCROLL_Y, DECK_ORDER_VISIBLE, FILE_SCROLL_H, FILE_SCROLL_X, FILE_SCROLL_Y,
+    LANE_PICKER_SCROLL_H, LANE_PICKER_SCROLL_X, LANE_PICKER_SCROLL_Y, LANE_PICKER_VISIBLE,
+    ORDERS_SCROLL_H, ORDERS_SCROLL_X, ORDERS_SCROLL_Y, ORDERS_VISIBLE, PATTERN_ROWS_SCROLL_H,
+    PATTERN_ROWS_SCROLL_X, PAT_CELL_W, PAT_CH_ARROW_L_X, PAT_CH_ARROW_R_X, PAT_CH_TRACK_W,
+    PAT_CH_TRACK_X, PAT_GROUP_H, PAT_GROUP_Y, PAT_GUTTER, PAT_HEADER_Y, PAT_ROWS_Y, PAT_ROW_H,
+    PAT_SCROLL_Y, PAT_VISIBLE_CHANNELS, PAT_VISIBLE_ROWS, SIDEBAR_INSTRUMENTS_SCROLL_H,
     SIDEBAR_INSTRUMENTS_SCROLL_X, SIDEBAR_INSTRUMENTS_SCROLL_Y, SIDEBAR_INSTRUMENTS_VISIBLE,
     SIDEBAR_MASTER_BAR_W, SIDEBAR_MASTER_BAR_X, SIDEBAR_MASTER_Y, SIDEBAR_MIX_ROW_H,
     SIDEBAR_MIX_VOL_BAR_W, SIDEBAR_MIX_VOL_BAR_X, SIDEBAR_MIX_Y, SOUND_LAB_SCROLL_H,
@@ -798,7 +800,7 @@ fn import_wav_and_sample_operations() {
         let eng = app.lock();
         let ins = &eng.module.instruments[1];
         assert_eq!(ins.samples.len(), 1);
-        assert_eq!(ins.samples[0].data.len(), 2000);
+        assert_eq!(ins.samples[0].data.frames(), 2000);
         assert_eq!(ins.samples[0].name, "tone");
         assert_eq!(ins.name, "tone");
         assert_eq!(app.selected_sample, 0);
@@ -811,6 +813,7 @@ fn import_wav_and_sample_operations() {
         let eng = app.lock();
         let peak = eng.module.instruments[1].samples[0]
             .data
+            .raw()
             .iter()
             .fold(0.0f32, |a, b| a.max(b.abs()));
         assert!(
@@ -819,7 +822,10 @@ fn import_wav_and_sample_operations() {
         );
     }
     app.execute_action(Action::SampleCrop);
-    assert_eq!(app.lock().module.instruments[1].samples[0].data.len(), 1000);
+    assert_eq!(
+        app.lock().module.instruments[1].samples[0].data.frames(),
+        1000
+    );
     assert!(app.wave_sel.is_none());
     app.execute_action(Action::SampleReverse);
     app.wave_sel = Some((100, 500));
@@ -852,6 +858,148 @@ fn import_wav_and_sample_operations() {
         app.lock().module.instruments[1].samples[0].loop_type,
         LoopType::None
     );
+}
+
+#[test]
+fn stereo_sample_editor_waveform_and_mid_side_tools() {
+    let stereo = vec![0.8f32, -0.2, 0.6, -0.4, 0.4, -0.6, 0.2, -0.8];
+    let mut m = Module::new(4);
+    m.instruments[0] = Instrument {
+        name: "Stereo".into(),
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            name: "st".into(),
+            data: Pcm::from_interleaved_stereo(stereo.clone()),
+            volume: 64,
+            bits: 16,
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    let mut app = make_app(m);
+    app.screen = Screen::Sample;
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+
+    // Waveform body draws separate L (cyan) and R (green) lanes.
+    let (frame, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    for action in [
+        Action::SampleStereoMono,
+        Action::SampleSwapChannels,
+        Action::SampleMsEncode,
+        Action::SampleMsDecode,
+        Action::SampleNarrow,
+        Action::SampleWiden,
+    ] {
+        assert!(
+            app.hotspots.iter().any(|h| h.action == action),
+            "missing {action:?}"
+        );
+    }
+    let wx = loomtrak::ui::layout::WAVE_X + 1;
+    let ww = loomtrak::ui::layout::WAVE_W - 2;
+    let by = loomtrak::ui::layout::WAVE_BODY_Y;
+    let bh = loomtrak::ui::layout::WAVE_BODY_H - 1;
+    let cy_top = by + bh / 4;
+    let has_col = |y0: i32, y1: i32, want: u32| {
+        (y0..y1)
+            .any(|y| (wx..wx + ww).any(|x| frame.px[y as usize * SCREEN_W + x as usize] == want))
+    };
+    assert!(
+        has_col(by, cy_top + bh / 4, loomtrak::ui::fb::LCYAN),
+        "stereo left lane should draw in cyan"
+    );
+    assert!(
+        has_col(by + bh / 2, by + bh, LGREEN),
+        "stereo right lane should draw in green"
+    );
+
+    let raw = |app: &App| {
+        app.lock().module.instruments[0].samples[0]
+            .data
+            .stereo_slice()
+            .unwrap()
+            .to_vec()
+    };
+    let undo = |app: &mut App| app.handle_keys(&[Key::Z], false, true);
+    let assert_orig = |got: &[f32]| {
+        for (g, w) in got.iter().zip(&stereo) {
+            assert!((g - w).abs() < 1e-6, "{g} vs {w}");
+        }
+    };
+
+    // Swap L/R, then undo.
+    assert!(click_spot(&mut app, Action::SampleSwapChannels));
+    assert_eq!(raw(&app), vec![-0.2, 0.8, -0.4, 0.6, -0.6, 0.4, -0.8, 0.2]);
+    undo(&mut app);
+    assert_eq!(raw(&app), stereo);
+
+    // To M/S encodes L=Mid, R=Side; To L/R decodes back exactly.
+    assert!(click_spot(&mut app, Action::SampleMsEncode));
+    let ms = raw(&app);
+    let expect_ms = [0.3, 0.5, 0.1, 0.5, -0.1, 0.5, -0.3, 0.5];
+    for (got, want) in ms.iter().zip(expect_ms) {
+        assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+    }
+    assert!(click_spot(&mut app, Action::SampleMsDecode));
+    for (got, want) in raw(&app).iter().zip(&stereo) {
+        assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+    }
+
+    // Narrow / Widen scale the side signal by 0.75 / 1.25.
+    assert!(click_spot(&mut app, Action::SampleNarrow));
+    let narrow = raw(&app);
+    let expect_narrow = [0.675, -0.075, 0.475, -0.275, 0.275, -0.475, 0.075, -0.675];
+    for (got, want) in narrow.iter().zip(expect_narrow) {
+        assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+    }
+    undo(&mut app);
+    assert_orig(&raw(&app));
+    assert!(click_spot(&mut app, Action::SampleWiden));
+    let wide = raw(&app);
+    let expect_wide = [0.925, -0.325, 0.725, -0.525, 0.525, -0.725, 0.325, -0.925];
+    for (got, want) in wide.iter().zip(expect_wide) {
+        assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+    }
+    undo(&mut app);
+    assert_orig(&raw(&app));
+
+    // Crop keeps L/R frame pairing.
+    app.wave_sel = Some((1, 3));
+    assert!(click_spot(&mut app, Action::SampleCrop));
+    for (got, want) in raw(&app).iter().zip(&stereo[2..6]) {
+        assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+    }
+    undo(&mut app);
+
+    // Mono downmix converts to mono frames; later stereo-only ops are no-ops.
+    assert!(click_spot(&mut app, Action::SampleStereoMono));
+    {
+        let eng = app.lock();
+        let s = &eng.module.instruments[0].samples[0];
+        assert!(s.data.is_mono());
+        let mono = s.data.mono_slice().unwrap();
+        for (got, want) in mono.iter().zip([0.3f32, 0.1, -0.1, -0.3]) {
+            assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+        }
+    }
+    undo(&mut app);
+    assert_orig(&raw(&app));
+
+    // Selection ops preserve both channels (normalize, fade, silence).
+    app.wave_sel = Some((0, 4));
+    assert!(click_spot(&mut app, Action::SampleFadeIn));
+    {
+        let s = &app.lock().module.instruments[0].samples[0].data;
+        assert!(s.is_stereo());
+        assert_eq!(s.frames(), 4);
+        assert!(s.raw()[0].abs() < 1e-6 && s.raw()[1].abs() < 1e-6);
+        assert!(s.raw()[7].abs() > 1e-3, "last R frame kept audible");
+    }
 }
 
 #[test]
@@ -2159,6 +2307,53 @@ fn sidebar_mixer_master_and_channel_volume_controls() {
 }
 
 #[test]
+fn mixer_strip_modes_edit_pan_and_stereo_width() {
+    let mut app = make_app(build_demo_song());
+    assert_eq!(app.mixer_mode, MixerMode::Volume);
+    let cy = SIDEBAR_MIX_Y + SIDEBAR_MIX_ROW_H / 2;
+    let bar_right = SIDEBAR_MIX_VOL_BAR_X + SIDEBAR_MIX_VOL_BAR_W - 1;
+
+    // PAN mode: drag sets balance 0..255; reset restores center 128.
+    assert!(click_spot(&mut app, Action::MixerMode(MixerMode::Pan)));
+    assert_eq!(app.mixer_mode, MixerMode::Pan);
+    assert!(click_spot(&mut app, Action::MixerVolumeReset(1))); // row 1
+    app.handle_mouse(bar_right, cy, true, false, None);
+    assert_eq!(app.lock().channel_pan[0], 255);
+    app.handle_mouse(SIDEBAR_MIX_VOL_BAR_X, cy, true, false, None);
+    assert_eq!(app.lock().channel_pan[0], 0);
+    app.handle_mouse(SIDEBAR_MIX_VOL_BAR_X, cy, false, false, None);
+    assert!(app.mixer_drag.is_none());
+    assert_eq!(app.lock().channel_volume[0], 100, "volume mode untouched");
+    assert!(click_spot(&mut app, Action::MixerVolumeReset(0)));
+    assert_eq!(app.lock().channel_pan[0], 128);
+    let cy1 = cy + SIDEBAR_MIX_ROW_H;
+    app.handle_mouse(bar_right, cy1, true, false, None);
+    app.handle_mouse(bar_right, cy1, false, false, None);
+    assert_eq!(app.lock().channel_pan[1], 255);
+    assert_eq!(app.lock().channel_pan[0], 128, "only channel 1 changed");
+
+    // WIDTH mode: drag sets 0..200%; reset restores 100%.
+    assert!(click_spot(&mut app, Action::MixerMode(MixerMode::Width)));
+    assert_eq!(app.mixer_mode, MixerMode::Width);
+    app.handle_mouse(bar_right, cy, true, false, None);
+    assert_eq!(app.lock().channel_width[0], 200);
+    app.handle_mouse(SIDEBAR_MIX_VOL_BAR_X, cy, true, false, None);
+    assert_eq!(app.lock().channel_width[0], 0);
+    app.handle_mouse(SIDEBAR_MIX_VOL_BAR_X, cy, false, false, None);
+    assert!(click_spot(&mut app, Action::MixerVolumeReset(0)));
+    assert_eq!(app.lock().channel_width[0], 100);
+    assert_eq!(app.lock().channel_pan[0], 128, "PAN value untouched");
+
+    // VOL mode restores volume drag/reset behavior.
+    assert!(click_spot(&mut app, Action::MixerMode(MixerMode::Volume)));
+    app.handle_mouse(bar_right, cy, true, false, None);
+    assert_eq!(app.lock().channel_volume[0], MAX_CHANNEL_VOLUME);
+    app.handle_mouse(SIDEBAR_MIX_VOL_BAR_X, cy, false, false, None);
+    assert!(click_spot(&mut app, Action::MixerVolumeReset(0)));
+    assert_eq!(app.lock().channel_volume[0], 100);
+}
+
+#[test]
 fn fx_assist_picker_sliders_keyboard_and_apply_next() {
     let mut app = make_app(Module::new(4));
     app.screen = Screen::Pattern;
@@ -2678,7 +2873,7 @@ fn gui_mod_export_dialog_and_roundtrip() {
     assert_eq!(c1.note, 55);
     assert_eq!(c1.effect, FX_VOLUME_SLIDE);
     let smp = &loaded.instruments[0].samples[0];
-    assert_eq!(smp.data.len(), 200);
+    assert_eq!(smp.data.frames(), 200);
     assert_eq!(smp.volume, 60);
     assert_eq!(smp.bits, 8);
 
@@ -5751,7 +5946,7 @@ fn sound_lab_audio_sample_is_readonly_with_new_and_add_sample_paths() {
             );
             assert!(st.target.is_audio());
             assert_eq!(st.controls().len(), 0);
-            assert_eq!(st.preview_sample().data.len(), 128);
+            assert_eq!(st.preview_sample().data.frames(), 128);
         }
         other => panic!("expected audio sample view, got {other:?}"),
     }
@@ -6708,6 +6903,25 @@ fn every_context_help_topic_renders_and_dialogs_expose_help_button() {
     app.open_audio_devices();
     check(&mut app, HelpTarget::AudioDevices);
 
+    app.dialog = Some(Dialog::AudioRecord(AudioRecordState {
+        devices: Vec::new(),
+        device_row: 0,
+        scroll: 0,
+        target_new: true,
+        recording: false,
+        message: String::new(),
+    }));
+    check(&mut app, HelpTarget::AudioRecord);
+
+    app.dialog = Some(Dialog::SampleRender(SampleRenderState {
+        scope: SampleRenderScope::Pattern,
+        channel: 0,
+        target_new: true,
+        normalize: false,
+        message: String::new(),
+    }));
+    check(&mut app, HelpTarget::SampleRender);
+
     for (mode, target) in [
         (FileMode::OpenModule, HelpTarget::FileOpen),
         (FileMode::SaveModule, HelpTarget::FileSave),
@@ -6870,8 +7084,8 @@ fn instrument_sample_preview_toggle_playhead_and_space() {
     {
         let eng = app.lock();
         let after = &eng.module.instruments[0].samples[0].data;
-        assert_eq!(after.len(), before.len());
-        assert_eq!(after[0], before[before.len() - 1]);
+        assert_eq!(after.frames(), before.frames());
+        assert_eq!(after.raw()[0], before.raw()[before.frames() - 1]);
         assert!(
             eng.preview_sample_pos(1, 0).is_some(),
             "active preview should restart after an edit"
@@ -7149,8 +7363,8 @@ fn global_undo_redo_buttons_and_mixed_pattern_module_history() {
     let before_data = app.lock().module.instruments[0].samples[0].data.clone();
     app.execute_action(Action::SampleReverse);
     assert_eq!(
-        app.lock().module.instruments[0].samples[0].data[0],
-        *before_data.last().unwrap()
+        app.lock().module.instruments[0].samples[0].data.raw()[0],
+        *before_data.raw().last().unwrap()
     );
     app.handle_keys(&[Key::Z], false, true);
     assert_eq!(
@@ -8732,7 +8946,7 @@ fn open_dialog_lists_and_loads_s3m_and_it() {
         assert_eq!(eng.module.tracker, "S3M import");
         assert_eq!(eng.module.channels, 2);
         assert_eq!(eng.module.patterns[0].get(0, 0, 2).note, 49);
-        assert_eq!(eng.module.instruments[0].samples[0].data.len(), 32);
+        assert_eq!(eng.module.instruments[0].samples[0].data.frames(), 32);
         assert_eq!(eng.module.path.as_deref(), Some(path.as_path()));
     }
     // Song Info shows the source format.
@@ -9380,6 +9594,887 @@ fn stable_frame_hash(app: &mut App) -> u64 {
 /// Golden pixel hashes for stable screens/dialogs. When a UI change is
 /// intentional, update the expected table after visually checking the diff.
 #[test]
+fn sample_trim_auto_silence_and_slice_by_transient_keep_stereo() {
+    let frames = 6000usize;
+    let bursts = [500usize, 2000, 3500];
+    let mut interleaved = vec![0.0f32; frames * 2];
+    for &start in &bursts {
+        for i in start..start + 220 {
+            interleaved[i * 2] = 0.6;
+            interleaved[i * 2 + 1] = -0.3;
+        }
+    }
+    let pcm = Pcm::from_interleaved_stereo(interleaved);
+    let mut m = Module::new(4);
+    m.instruments[0] = Instrument {
+        name: "Drums".into(),
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            name: "Loop".into(),
+            data: pcm,
+            volume: 64,
+            bits: 16,
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    let mut app = make_app(m);
+    app.screen = Screen::Sample;
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+
+    // Trim strips 500 leading and 2280 trailing silent frames, keeping L/R.
+    assert!(click_spot(&mut app, Action::SampleTrim));
+    {
+        let eng = app.lock();
+        let s = &eng.module.instruments[0].samples[0];
+        assert_eq!(s.frames(), 3220);
+        assert!(s.data.is_stereo());
+        assert_eq!(s.data.raw()[0], 0.6);
+        assert_eq!(s.data.raw()[1], -0.3);
+        let n = s.data.raw().len();
+        assert_eq!(s.data.raw()[n - 2], 0.6);
+        assert_eq!(s.data.raw()[n - 1], -0.3);
+    }
+    // A second trim finds nothing left and does not push another edit.
+    let undo_before = app.undo.len();
+    assert!(click_spot(&mut app, Action::SampleTrim));
+    assert_eq!(app.undo.len(), undo_before);
+    assert!(app
+        .status
+        .as_ref()
+        .is_some_and(|(msg, _)| msg.contains("no silence to trim")));
+    // Undo restores the original full sample.
+    app.handle_keys(&[Key::Z], false, true);
+    assert_eq!(app.lock().module.instruments[0].samples[0].frames(), frames);
+
+    // Slice by transient: leading silence before the first hit is dropped, so
+    // the three bursts become three stereo slices in a new instrument.
+    assert!(click_spot(&mut app, Action::SampleSliceTransient));
+    assert_eq!(app.selected_instrument, 2);
+    assert_eq!(app.selected_sample, 0);
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[1];
+        assert_eq!(ins.name, "Loop SLC");
+        assert_eq!(ins.samples.len(), 3);
+        let lens: Vec<usize> = ins.samples.iter().map(|s| s.frames()).collect();
+        assert_eq!(lens, vec![1500, 1500, 2500]);
+        for (i, slice) in ins.samples.iter().enumerate() {
+            assert!(slice.data.is_stereo(), "slice {i} lost stereo");
+            assert_eq!(slice.data.raw()[0], 0.6);
+            assert_eq!(slice.data.raw()[1], -0.3);
+            assert_eq!(slice.name, format!("Loop {:02}", i + 1));
+            assert_eq!(slice.rel_note, -(i as i8));
+            assert_eq!(slice.loop_type, LoopType::None);
+            assert_eq!(ins.sample_map[48 + i], i as u8);
+        }
+    }
+    // One undo removes the whole slice instrument and keeps the source intact.
+    app.handle_keys(&[Key::Z], false, true);
+    {
+        let eng = app.lock();
+        assert!(eng.module.instruments[1].samples.is_empty());
+        assert_eq!(eng.module.instruments[0].samples[0].frames(), frames);
+    }
+
+    // A selection limits slicing to that region.
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+    app.wave_sel = Some((1800, 3800));
+    assert!(click_spot(&mut app, Action::SampleSliceTransient));
+    {
+        let eng = app.lock();
+        let ins = &eng.module.instruments[1];
+        assert_eq!(ins.samples.len(), 2);
+        assert_eq!(ins.samples[0].frames(), 1500);
+        assert_eq!(ins.samples[1].frames(), 300);
+    }
+    app.handle_keys(&[Key::Z], false, true);
+
+    // A continuous tone has no attacks: Slice refuses and leaves the module be.
+    let mut flat = Module::new(4);
+    flat.instruments[0].name = "Flat".into();
+    flat.instruments[0].sample_map = [0; 96];
+    flat.instruments[0].samples.push(Sample {
+        name: "Steady".into(),
+        data: vec![0.4; 4000].into(),
+        ..Sample::default()
+    });
+    let mut flat_app = make_app(flat);
+    flat_app.screen = Screen::Sample;
+    flat_app.selected_instrument = 1;
+    flat_app.selected_sample = 0;
+    assert!(click_spot(&mut flat_app, Action::SampleSliceTransient));
+    assert!(flat_app
+        .status
+        .as_ref()
+        .is_some_and(|(msg, _)| msg.contains("No transients")));
+    assert!(flat_app.lock().module.instruments[1].samples.is_empty());
+    assert_eq!(flat_app.undo.len(), 0);
+}
+
+fn bounce_test_module(orders: Vec<u16>) -> Module {
+    let mut m = Module::new(6);
+    m.channels = 2;
+    m.speed = 1;
+    m.bpm = 125;
+    m.orders = orders;
+    m.patterns[0] = Pattern::new(4, 2);
+    for (ch, amp) in [(0usize, 0.2f32), (1usize, 0.3f32)] {
+        m.instruments[ch] = Instrument {
+            name: format!("Tone{}", ch + 1),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: format!("tone{}", ch + 1),
+                data: vec![amp; 400].into(),
+                volume: 64,
+                loop_start: 0,
+                loop_length: 400,
+                loop_type: LoopType::Forward,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+        m.patterns[0].set(
+            0,
+            ch,
+            2,
+            Cell {
+                note: 49,
+                instrument: (ch + 1) as u8,
+                ..Cell::default()
+            },
+        );
+    }
+    m
+}
+
+fn stereo_peaks(sample: &Sample) -> (f32, f32) {
+    let mut left = 0.0f32;
+    let mut right = 0.0f32;
+    for pair in sample.data.raw().chunks_exact(2) {
+        left = left.max(pair[0].abs());
+        right = right.max(pair[1].abs());
+    }
+    (left, right)
+}
+
+#[test]
+fn render_to_sample_dialog_bounces_pattern_channel_and_song() {
+    let mut app = make_app(bounce_test_module(vec![0, 0]));
+    app.screen = Screen::Sample;
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+    app.cursor_channel = 0;
+    {
+        let mut eng = app.lock();
+        eng.channel_pan[0] = 0; // hard left
+        eng.channel_pan[1] = 255; // hard right
+    }
+
+    // Open through the Sample header Render hotspot.
+    assert!(click_spot(&mut app, Action::OpenSampleRender));
+    match app.dialog.as_ref() {
+        Some(Dialog::SampleRender(st)) => {
+            assert_eq!(st.scope, SampleRenderScope::Pattern);
+            assert_eq!(st.channel, 0);
+            assert!(st.target_new);
+            assert!(!st.normalize);
+        }
+        other => panic!("expected SampleRender dialog, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    for action in [
+        Action::SampleRenderScope(0),
+        Action::SampleRenderScope(1),
+        Action::SampleRenderScope(2),
+        Action::SampleRenderChannel(-1),
+        Action::SampleRenderChannel(1),
+        Action::SampleRenderSetTarget(true),
+        Action::SampleRenderSetTarget(false),
+        Action::SampleRenderToggleNormalize,
+        Action::SampleRenderConfirm,
+        Action::SampleRenderCancel,
+    ] {
+        assert!(
+            app.hotspots.iter().any(|h| h.action == action),
+            "missing render hotspot {action:?}"
+        );
+    }
+
+    // Scope/channel/normalize/target keyboard controls.
+    app.handle_keys(&[Key::Right], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::SampleRender(st)) if st.scope == SampleRenderScope::Channel
+    ));
+    app.handle_keys(&[Key::Down], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::SampleRender(st)) if st.channel == 1
+    ));
+    app.handle_keys(&[Key::Up], false, false);
+    app.handle_keys(&[Key::N], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::SampleRender(st)) if st.normalize && st.channel == 0
+    ));
+    app.handle_keys(&[Key::T], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::SampleRender(st)) if !st.target_new
+    ));
+    app.handle_keys(&[Key::T], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::SampleRender(st)) if st.target_new
+    ));
+
+    // CHANNEL render (channel 1 soloed, normalized): new stereo sample in the
+    // first empty instrument, containing only the hard-left channel.
+    assert!(click_spot(&mut app, Action::SampleRenderConfirm));
+    assert!(app.dialog.is_none());
+    assert_eq!(app.selected_instrument, 3);
+    assert_eq!(app.selected_sample, 0);
+    let channel_sample = app.lock().module.instruments[2].samples[0].clone();
+    assert_eq!(app.lock().module.instruments[2].samples[0].name, "P00 ch01");
+    assert!(channel_sample.is_stereo());
+    assert!(
+        channel_sample.frames() > 3000,
+        "{} frames",
+        channel_sample.frames()
+    );
+    assert!((channel_sample.data.peak() - 0.95).abs() < 0.01);
+    let (left, right) = stereo_peaks(&channel_sample);
+    assert!(left > 0.1, "left should carry channel 0: {left}");
+    assert!(right < 0.002, "right should be silent: {right}");
+    let (rel, fine) = rate_to_relnote(44_100);
+    assert_eq!(channel_sample.rel_note, rel);
+    assert_eq!(channel_sample.finetune, fine);
+    assert!(app.undo_label().is_some_and(|l| l.contains("render")));
+    app.handle_keys(&[Key::Z], false, true);
+    assert!(app.lock().module.instruments[2].samples.is_empty());
+
+    // PATTERN render into the CURRENT instrument keeps both channels (left
+    // and right now both audible) and adds a second sample.
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+    assert!(click_spot(&mut app, Action::OpenSampleRender));
+    app.handle_keys(&[Key::T], false, false);
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.selected_instrument, 1);
+    assert_eq!(app.selected_sample, 1);
+    let pattern_sample = app.lock().module.instruments[0].samples[1].clone();
+    assert_eq!(pattern_sample.name, "P00 mix");
+    assert_eq!(app.lock().module.instruments[0].samples.len(), 2);
+    let (left, right) = stereo_peaks(&pattern_sample);
+    assert!(
+        left > 0.1 && right > 0.1,
+        "pattern mix should be stereo: {left} {right}"
+    );
+    let pattern_frames = pattern_sample.frames();
+    app.handle_keys(&[Key::Z], false, true);
+    assert_eq!(app.lock().module.instruments[0].samples.len(), 1);
+
+    // SONG render runs both orders and is longer than one pattern.
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+    assert!(click_spot(&mut app, Action::OpenSampleRender));
+    assert!(click_spot(&mut app, Action::SampleRenderScope(2)));
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::SampleRender(st)) if st.scope == SampleRenderScope::Song
+    ));
+    assert!(click_spot(&mut app, Action::SampleRenderConfirm));
+    assert!(app.dialog.is_none());
+    let song_sample = app.lock().module.instruments[2].samples[0].clone();
+    assert!(
+        song_sample.frames() > pattern_frames + 1000,
+        "song {} vs pattern {pattern_frames}",
+        song_sample.frames()
+    );
+    app.handle_keys(&[Key::Z], false, true);
+
+    // Cancelling leaves the module untouched.
+    assert!(click_spot(&mut app, Action::OpenSampleRender));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(app
+        .status
+        .as_ref()
+        .is_some_and(|(msg, _)| msg.contains("cancelled")));
+
+    // A silent/empty pattern reports an error in the dialog and stays open.
+    let mut empty = make_app(Module::new(4));
+    empty.screen = Screen::Sample;
+    empty.open_sample_render();
+    empty.handle_keys(&[Key::Enter], false, false);
+    match empty.dialog.as_ref() {
+        Some(Dialog::SampleRender(st)) => {
+            assert!(
+                st.message.contains("Nothing audible"),
+                "unexpected message: {}",
+                st.message
+            );
+        }
+        other => panic!("expected render error dialog to stay open, got {other:?}"),
+    }
+}
+
+#[test]
+fn audio_record_dialog_controls_devices_and_context_help() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Sample;
+
+    // Open through the Sample header Record hotspot (headless session has no
+    // capture device, so the dialog explains that instead of opening a stream).
+    assert!(click_spot(&mut app, Action::OpenAudioRecord));
+    assert!(app.recorder.is_none());
+    match app.dialog.as_ref() {
+        Some(Dialog::AudioRecord(st)) => {
+            assert!(!st.recording);
+            assert!(st.target_new);
+            assert!(st.devices.is_empty());
+            assert!(st.message.contains("interactive audio session"));
+        }
+        other => panic!("expected AudioRecord dialog, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    for action in [
+        Action::RecorderDeviceSelect(0),
+        Action::RecorderRescan,
+        Action::RecorderSetTarget(true),
+        Action::RecorderSetTarget(false),
+        Action::RecorderToggle,
+        Action::AudioRecordClose,
+    ] {
+        assert!(
+            app.hotspots.iter().any(|h| h.action == action),
+            "missing record hotspot {action:?}"
+        );
+    }
+    assert!(click_spot(&mut app, Action::RecorderSetTarget(false)));
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::AudioRecord(st)) if !st.target_new
+    ));
+    app.handle_keys(&[Key::T], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::AudioRecord(st)) if st.target_new
+    ));
+
+    // Without an input stream Enter/click reports why and keeps the dialog.
+    app.handle_keys(&[Key::Enter], false, false);
+    match app.dialog.as_ref() {
+        Some(Dialog::AudioRecord(st)) => {
+            assert!(!st.recording);
+            assert!(st.message.contains("No input device"), "{}", st.message);
+        }
+        other => panic!("record dialog should stay open, got {other:?}"),
+    }
+    assert!(click_spot(&mut app, Action::RecorderToggle));
+    assert!(matches!(app.dialog, Some(Dialog::AudioRecord(_))));
+
+    // F1 opens the record topic and Esc backs out to the dialog.
+    app.handle_keys(&[Key::F1], false, false);
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::AudioRecord)
+    );
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.context_help.is_none());
+    assert!(matches!(app.dialog, Some(Dialog::AudioRecord(_))));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(app
+        .status
+        .as_ref()
+        .is_some_and(|(msg, _)| msg.contains("Audio record closed")));
+
+    // Device list with more rows than fit scrolls with End/Up and clicks.
+    app.dialog = Some(Dialog::AudioRecord(AudioRecordState {
+        devices: (0..9)
+            .map(|i| loomtrak::recorder::InputDevice {
+                name: format!("Input {}", i + 1),
+                is_default: false,
+            })
+            .collect(),
+        device_row: 0,
+        scroll: 0,
+        target_new: true,
+        recording: false,
+        message: "Ready".into(),
+    }));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    assert!(
+        app.hotspots
+            .iter()
+            .any(|h| h.action == Action::RecorderDeviceSelect(1)),
+        "first named input row should be clickable"
+    );
+    assert!(click_spot(&mut app, Action::RecorderDeviceSelect(1)));
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::AudioRecord(st)) if st.device_row == 1
+    ));
+    app.handle_keys(&[Key::End], false, false);
+    match app.dialog.as_ref() {
+        Some(Dialog::AudioRecord(st)) => {
+            assert_eq!(st.device_row, 9);
+            assert_eq!(st.scroll, 3, "scrolls 10 rows to keep row 9 visible");
+        }
+        other => panic!("expected record dialog, got {other:?}"),
+    }
+    app.handle_keys(&[Key::Up], false, false);
+    assert!(matches!(
+        app.dialog.as_ref(),
+        Some(Dialog::AudioRecord(st)) if st.device_row == 8
+    ));
+    assert!(click_spot(&mut app, Action::AudioRecordClose));
+    assert!(app.dialog.is_none());
+
+    // F1 on the render dialog maps to its own topic, and the dialog exposes ?.
+    app.open_sample_render();
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    assert!(app
+        .hotspots
+        .iter()
+        .any(|h| h.action == Action::OpenContextHelp));
+    assert!(click_spot(&mut app, Action::OpenContextHelp));
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::SampleRender)
+    );
+}
+
+#[test]
+fn instrument_preview_edit_button_and_enter_open_layer_editor() {
+    let mut m = Module::new(4);
+    m.instruments[0] = Instrument {
+        name: "Audio".into(),
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            name: "Wave".into(),
+            data: vec![0.2; 400].into(),
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    let mut app = make_app(m);
+    app.screen = Screen::Instrument;
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    let edit = app
+        .hotspots
+        .iter()
+        .find(|h| h.action == Action::OpenSelectedLayerEditor)
+        .expect("SAMPLE PREVIEW EDIT hotspot");
+    assert!(
+        edit.y >= loomtrak::ui::layout::BOTTOM_PANEL_Y,
+        "EDIT button should sit on the preview strip: {edit:?}"
+    );
+    assert!(click_spot(&mut app, Action::OpenSelectedLayerEditor));
+    assert_eq!(app.screen, Screen::Sample);
+
+    // F3 back to Instrument, then Enter opens the audio layer's Sample editor.
+    app.execute_action(Action::Tab(Screen::Instrument));
+    assert_eq!(app.screen, Screen::Instrument);
+    app.handle_keys(&[Key::Enter], false, false);
+    assert_eq!(app.screen, Screen::Sample);
+
+    // Generated layers route the same EDIT action to Sound Lab.
+    let mut gen = Module::new(4);
+    let params = loomtrak::synth::SoundParams::defaults(loomtrak::synth::SoundModel::Synth);
+    let sample = loomtrak::synth::generate_sound(&params, "Synth");
+    gen.instruments[0].sample_map = [0; 96];
+    gen.instruments[0].samples.push(sample);
+    let mut gen_app = make_app(gen);
+    gen_app.screen = Screen::Instrument;
+    gen_app.selected_instrument = 1;
+    gen_app.selected_sample = 0;
+    assert!(click_spot(&mut gen_app, Action::OpenSelectedLayerEditor));
+    assert!(matches!(gen_app.dialog, Some(Dialog::SoundLab(_))));
+}
+
+#[test]
+fn instrument_preview_lmb_moves_playhead_and_space_plays_pauses() {
+    let frames = 10_000usize;
+    let mut m = Module::new(4);
+    m.instruments[0] = Instrument {
+        name: "Long".into(),
+        sample_map: [0; 96],
+        samples: vec![Sample {
+            name: "Long".into(),
+            data: vec![0.25; frames].into(),
+            volume: 64,
+            bits: 16,
+            ..Sample::default()
+        }],
+        ..Instrument::default()
+    };
+    let mut app = make_app(m);
+    app.screen = Screen::Instrument;
+    app.selected_instrument = 1;
+    app.selected_sample = 0;
+
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    app.hotspots = spots;
+    assert!(
+        app.hotspots
+            .iter()
+            .any(|h| h.action == Action::PreviewScrub),
+        "preview waveform should expose the scrub hotspot"
+    );
+    assert!(app
+        .hotspots
+        .iter()
+        .any(|h| h.action == Action::ToggleSamplePreview));
+    assert!(app.preview_cursor.is_none());
+    assert!(!app.sample_preview_active);
+
+    let inner_x = loomtrak::ui::layout::PREVIEW_WAVE_X + 1;
+    let inner_w = loomtrak::ui::layout::PREVIEW_WAVE_W - 2;
+    let wave_y = loomtrak::ui::layout::PREVIEW_WAVE_Y + loomtrak::ui::layout::PREVIEW_WAVE_H / 2;
+    let x_at = |frac: f32| inner_x + (inner_w as f32 * frac) as i32;
+    let expected_at = |frac: f32| {
+        loomtrak::ui::layout::px_to_sample(x_at(frac), inner_x, inner_w, frames).min(frames - 1)
+    };
+    let cursor_frame = |app: &App| app.preview_cursor.expect("preview cursor").frame;
+
+    // LMB click moves the playhead while stopped — no sound starts.
+    let x25 = x_at(0.25);
+    app.handle_mouse(x25, wave_y, true, false, None);
+    app.handle_mouse(x25, wave_y, false, false, None);
+    assert!(!app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_none());
+    let f25 = cursor_frame(&app);
+    assert_eq!(f25, expected_at(0.25));
+
+    // Space plays from the moved playhead, advances, pauses in place, and
+    // resumes from the same frame.
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.sample_preview_active);
+    let start = app
+        .lock()
+        .preview_sample_pos(1, 0)
+        .expect("preview running from cursor");
+    assert!(
+        start >= f25 as f64 && start < f25 as f64 + 2.0,
+        "should start at cursor {f25}, got {start}"
+    );
+    let mut buf = vec![0.0f32; 2 * 60];
+    app.lock().render(&mut buf);
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(!app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_none());
+    let paused = cursor_frame(&app);
+    assert!(paused > f25, "paused after advancing: {paused} vs {f25}");
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.sample_preview_active);
+    let resumed = app
+        .lock()
+        .preview_sample_pos(1, 0)
+        .expect("preview resumed at cursor");
+    assert!(
+        (resumed - paused as f64).abs() < 2.0,
+        "resume should start at paused frame {paused}, got {resumed}"
+    );
+
+    // While playing, LMB click and drag seek live and keep playing.
+    let x75 = x_at(0.75);
+    app.handle_mouse(x75, wave_y, true, false, None);
+    let f75 = cursor_frame(&app);
+    assert_eq!(f75, expected_at(0.75));
+    let live = app.lock().preview_sample_pos(1, 0).expect("still playing");
+    assert!((live - f75 as f64).abs() < 2.0, "live seek {live} vs {f75}");
+    assert!(app.sample_preview_active);
+    let x50 = x_at(0.50);
+    app.handle_mouse(x50, wave_y, true, false, None);
+    let f50 = cursor_frame(&app);
+    assert_eq!(f50, expected_at(0.50));
+    let dragged = app.lock().preview_sample_pos(1, 0).expect("still playing");
+    assert!(
+        (dragged - f50 as f64).abs() < 2.0,
+        "drag seek {dragged} vs {f50}"
+    );
+    app.handle_mouse(x50, wave_y, false, false, None);
+    assert!(!app.preview_scrub_active);
+
+    // Pause, then LMB while paused only moves the needle; Space starts there.
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(!app.sample_preview_active);
+    let x10 = x_at(0.10);
+    app.handle_mouse(x10, wave_y, true, false, None);
+    app.handle_mouse(x10, wave_y, false, false, None);
+    let f10 = cursor_frame(&app);
+    assert_eq!(f10, expected_at(0.10));
+    assert!(!app.sample_preview_active);
+    assert!(app.lock().preview_sample_pos(1, 0).is_none());
+    app.handle_keys(&[Key::Space], false, false);
+    assert!(app.sample_preview_active);
+    let from10 = app
+        .lock()
+        .preview_sample_pos(1, 0)
+        .expect("playing from 10%");
+    assert!(
+        from10 >= f10 as f64 && from10 < f10 as f64 + 2.0,
+        "should play from {f10}, got {from10}"
+    );
+}
+
+fn instrument_row_click(app: &mut App, idx: usize, shift: bool, ctrl: bool) {
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(app, &eng)
+    };
+    app.hotspots = spots;
+    let h = app
+        .hotspots
+        .iter()
+        .find(|h| h.action == Action::InstrumentSelect(idx))
+        .cloned()
+        .unwrap_or_else(|| panic!("sidebar instrument hotspot {idx} missing"));
+    let (x, y) = (h.x + h.w / 2, h.y + h.h / 2);
+    app.mouse_ctrl = ctrl;
+    app.handle_mouse(x, y, true, shift, None);
+    app.handle_mouse(x, y, false, shift, None);
+    app.mouse_ctrl = false;
+}
+
+#[test]
+fn instrument_list_multi_select_shift_ctrl_and_delete() {
+    let mut m = Module::new(8);
+    for i in 0..7 {
+        m.instruments[i] = Instrument {
+            name: format!("Inst {:02X}", i + 1),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: format!("S{}", i + 1),
+                data: vec![0.1; 32].into(),
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+
+    // Plain click selects one row and starts a fresh selection.
+    instrument_row_click(&mut app, 0, false, false);
+    assert_eq!(app.selected_instrument, 1);
+    assert!(app.instrument_sel.is_none());
+    assert!(app.instrument_multi.is_empty());
+    assert!(app.instrument_list_focus);
+    assert_eq!(app.instrument_selection_within(8), vec![0]);
+
+    // Shift+LMB extends a contiguous range from the selected anchor.
+    instrument_row_click(&mut app, 2, true, false);
+    assert_eq!(app.instrument_sel, Some((0, 2)));
+    assert!(app.instrument_multi.is_empty());
+    assert_eq!(app.selected_instrument, 3);
+    assert_eq!(app.instrument_selection_within(8), vec![0, 1, 2]);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Instruments 01-03"));
+
+    // Ctrl+LMB adds a cherry-picked row to the range -> non-contiguous set.
+    instrument_row_click(&mut app, 4, false, true);
+    assert!(app.instrument_sel.is_none());
+    assert_eq!(app.instrument_multi, vec![0, 1, 2, 4]);
+    assert_eq!(app.selected_instrument, 5);
+    assert_eq!(app.instrument_selection_within(8), vec![0, 1, 2, 4]);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("4 instruments selected"));
+
+    // Ctrl+LMB toggles a row off; remaining contiguous set collapses to a range.
+    instrument_row_click(&mut app, 2, false, true);
+    assert_eq!(app.instrument_multi, vec![0, 1, 4]);
+    assert_eq!(
+        app.selected_instrument, 2,
+        "focus moves to nearest selected"
+    );
+    instrument_row_click(&mut app, 4, false, true);
+    assert_eq!(app.instrument_sel, Some((0, 1)));
+    assert!(app.instrument_multi.is_empty());
+    assert_eq!(app.instrument_selection_within(8), vec![0, 1]);
+
+    // Removing down to one row collapses to a single selected instrument.
+    instrument_row_click(&mut app, 1, false, true);
+    assert!(app.instrument_sel.is_none());
+    assert!(app.instrument_multi.is_empty());
+    assert_eq!(app.selected_instrument, 1);
+    assert_eq!(app.instrument_selection_within(8), vec![0]);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Instrument 01 selected"));
+    // Ctrl-clicking the sole selected row is a no-op.
+    instrument_row_click(&mut app, 0, false, true);
+    assert_eq!(app.selected_instrument, 1);
+    assert!(app.instrument_sel.is_none());
+    assert!(app.instrument_multi.is_empty());
+
+    // Ctrl-click never opens the rename prompt; the rows stay selected for Del.
+    assert!(app.dialog.is_none());
+
+    // Build a range + cherry-pick selection and remove it with Del while the
+    // INSTRUMENTS list has focus on another screen (Pattern).
+    app.screen = Screen::Pattern;
+    instrument_row_click(&mut app, 0, false, false);
+    instrument_row_click(&mut app, 2, true, false);
+    instrument_row_click(&mut app, 5, false, true);
+    assert_eq!(app.instrument_selection_within(8), vec![0, 1, 2, 5]);
+    assert_eq!(app.selected_instrument, 6);
+    app.handle_keys(&[Key::Delete], false, false);
+    match &app.dialog {
+        Some(Dialog::Confirm {
+            title,
+            message,
+            action: ConfirmAction::RemoveInstrument,
+        }) => {
+            assert_eq!(title, "Remove instruments");
+            assert!(message.contains("Remove 4 instruments"));
+            assert!(message.contains("01, 02, 03, 06"));
+        }
+        other => panic!("expected multi RemoveInstrument confirmation, got {other:?}"),
+    }
+    app.execute_action(Action::ConfirmNo);
+    assert!(!app.lock().module.instruments[0].is_unused_slot());
+    app.handle_keys(&[Key::Delete], false, false);
+    app.confirm_yes();
+    assert!(app.dialog.is_none());
+    assert!(app.instrument_sel.is_none());
+    assert!(app.instrument_multi.is_empty());
+    {
+        let eng = app.lock();
+        for i in [0usize, 1, 2, 5] {
+            assert!(
+                eng.module.instruments[i].is_unused_slot(),
+                "instrument {} should be cleared",
+                i + 1
+            );
+        }
+        for i in [3usize, 4, 6] {
+            assert!(
+                !eng.module.instruments[i].is_unused_slot(),
+                "instrument {} should remain",
+                i + 1
+            );
+        }
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Removed 4 instruments (01, 02, 03, 06)"));
+    assert_eq!(app.undo_label(), Some("remove instruments"));
+    assert_eq!(app.redo_label(), None);
+    app.do_undo();
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Undo: remove instruments"));
+    for i in 0..7 {
+        assert_eq!(
+            app.lock().module.instruments[i].name,
+            format!("Inst {:02X}", i + 1)
+        );
+    }
+
+    // On F3, Del removes Ctrl-cherry-picked rows (no list focus needed).
+    app.screen = Screen::Instrument;
+    app.instrument_list_focus = false;
+    app.select_instrument(1);
+    instrument_row_click(&mut app, 2, false, true);
+    instrument_row_click(&mut app, 4, false, true);
+    assert_eq!(app.instrument_selection_within(8), vec![0, 2, 4]);
+    app.handle_keys(&[Key::Delete], false, false);
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Confirm {
+            action: ConfirmAction::RemoveInstrument,
+            ..
+        })
+    ));
+    app.confirm_yes();
+    {
+        let eng = app.lock();
+        for i in [0usize, 2, 4] {
+            assert!(eng.module.instruments[i].is_unused_slot());
+        }
+        for i in [1usize, 3, 5] {
+            assert!(!eng.module.instruments[i].is_unused_slot());
+        }
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Removed 3 instruments (01, 03, 05)"));
+    app.do_undo();
+
+    // A Ctrl-picked non-contiguous set cannot become one instrument group.
+    app.screen = Screen::Instrument;
+    app.select_instrument(1);
+    instrument_row_click(&mut app, 2, false, true);
+    assert_eq!(app.instrument_multi, vec![0, 2]);
+    let groups_before = app.lock().module.instrument_groups.len();
+    app.handle_keys(&[Key::G], false, true);
+    assert_eq!(app.lock().module.instrument_groups.len(), groups_before);
+    assert!(app.status_message().unwrap_or("").contains("contiguous"));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.instrument_sel.is_none());
+    assert!(app.instrument_multi.is_empty());
+
+    // Sidebar focus wins over Grid Delete (removes selected instrument(s),
+    // not a GRID column).
+    app.screen = Screen::Grid;
+    instrument_row_click(&mut app, 1, false, false);
+    assert!(app.instrument_list_focus);
+    app.handle_keys(&[Key::Delete], false, false);
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Confirm {
+            action: ConfirmAction::RemoveInstrument,
+            ..
+        })
+    ));
+    assert!(app
+        .dialog
+        .as_ref()
+        .is_some_and(|d| matches!(d, Dialog::Confirm { message, .. } if message.contains("02"))));
+}
+
+#[test]
 fn visual_regression_golden_pixel_hashes() {
     let mut app = make_app(build_demo_song());
     let mut actual: Vec<(&str, u64)> = Vec::new();
@@ -9411,24 +10506,55 @@ fn visual_regression_golden_pixel_hashes() {
     app.execute_action(Action::SongInfoNotes);
     actual.push(("dialog_import_notes", stable_frame_hash(&mut app)));
 
+    app.screen = Screen::Sample;
+    app.dialog = Some(Dialog::AudioRecord(AudioRecordState {
+        devices: vec![
+            loomtrak::recorder::InputDevice {
+                name: "Studio Mic".into(),
+                is_default: false,
+            },
+            loomtrak::recorder::InputDevice {
+                name: "Line In".into(),
+                is_default: false,
+            },
+        ],
+        device_row: 1,
+        scroll: 0,
+        target_new: true,
+        recording: false,
+        message: "Studio Mic @ 48000 Hz  stereo ready to record".into(),
+    }));
+    actual.push(("dialog_record", stable_frame_hash(&mut app)));
+    app.dialog = Some(Dialog::SampleRender(SampleRenderState {
+        scope: SampleRenderScope::Channel,
+        channel: 1,
+        target_new: true,
+        normalize: true,
+        message: String::new(),
+    }));
+    actual.push(("dialog_render", stable_frame_hash(&mut app)));
+
+    app.screen = Screen::Pattern;
     app.dialog = None;
     app.import_notes.clear();
     app.open_context_help();
     actual.push(("context_help_pattern", stable_frame_hash(&mut app)));
 
     let expected: &[(&str, u64)] = &[
-        ("pattern", 0xd7db65f1fd3528f0),
-        ("instrument", 0xc9e40c9eee8add5a),
-        ("sample", 0x339237d3b7101616),
-        ("orders", 0x0e327df611ff235b),
-        ("arranger", 0x702034cd4bccf35a),
-        ("jam", 0x7e5b9e1378f8d018),
-        ("help", 0xf7535c6fcd8d2f87),
-        ("tutorial", 0x6d03b1030d865672),
-        ("visualizer", 0x9fd2d5738bc57085),
-        ("dialog_song_info", 0x1c19f0e7f4ab364a),
-        ("dialog_import_notes", 0x94ed1f41091e1963),
-        ("context_help_pattern", 0x199e77577fb50427),
+        ("pattern", 0xd16111f8489a1d61),
+        ("instrument", 0x4274a668b8e04c55),
+        ("sample", 0xb130f339339f7d1d),
+        ("orders", 0x68631465a9060320),
+        ("arranger", 0x0dd17e87003982a0),
+        ("jam", 0x62a9d56ce65516dd),
+        ("help", 0x8c34b17eb2d49bdb),
+        ("tutorial", 0x5ac559bb2f2bd757),
+        ("visualizer", 0x0882ba1191b11238),
+        ("dialog_song_info", 0xded74149ed914b17),
+        ("dialog_import_notes", 0xcedf8e2e1b3765c6),
+        ("dialog_record", 0x8aa2341882c990af),
+        ("dialog_render", 0x5f51730ea73d4632),
+        ("context_help_pattern", 0x8e652dab202ffdcc),
     ];
     assert_eq!(actual.len(), expected.len());
     let mut wrong = Vec::new();
@@ -9560,10 +10686,10 @@ fn dropped_wavs_add_instruments_and_save_inside_loomtrak() {
         assert_eq!(m.instruments[0].name, "My Kick");
         assert_eq!(m.instruments[0].samples.len(), 1);
         assert_eq!(m.instruments[0].samples[0].name, "My Kick");
-        assert_eq!(m.instruments[0].samples[0].data.len(), 441);
+        assert_eq!(m.instruments[0].samples[0].data.frames(), 441);
         assert!(m.instruments[0].sample_map.iter().all(|&v| v == 0));
         assert_eq!(m.instruments[1].name, "Snare");
-        assert_eq!(m.instruments[1].samples[0].data.len(), 220);
+        assert_eq!(m.instruments[1].samples[0].data.frames(), 220);
         assert!(m.modified);
     }
     assert_eq!(app.selected_instrument, 2);
@@ -9592,12 +10718,13 @@ fn dropped_wavs_add_instruments_and_save_inside_loomtrak() {
     let loaded = loomtrak::load_module(&project).unwrap();
     assert_eq!(loaded.instruments[0].name, "My Kick");
     assert_eq!(loaded.instruments[0].samples.len(), 1);
-    assert_eq!(loaded.instruments[0].samples[0].data.len(), 441);
+    assert_eq!(loaded.instruments[0].samples[0].data.frames(), 441);
     assert_eq!(loaded.instruments[1].name, "Snare");
-    assert_eq!(loaded.instruments[1].samples[0].data.len(), 220);
+    assert_eq!(loaded.instruments[1].samples[0].data.frames(), 220);
     let orig_peak = kick_data.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     let loaded_peak = loaded.instruments[0].samples[0]
         .data
+        .raw()
         .iter()
         .fold(0.0f32, |a, b| a.max(b.abs()));
     assert!((orig_peak - loaded_peak).abs() < 0.001);
@@ -9637,22 +10764,26 @@ fn dropped_mp3_and_flac_decode_and_embed_in_loomtrak() {
         assert_eq!(m.instruments[0].samples[0].name, "Lead");
         let mp3_samples = &m.instruments[0].samples[0].data;
         assert!(
-            (2000..=2700).contains(&mp3_samples.len()),
+            (2000..=2700).contains(&mp3_samples.frames()),
             "unexpected mp3 frames {}",
-            mp3_samples.len()
+            mp3_samples.frames()
         );
-        let mp3_peak = mp3_samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        let mp3_peak = mp3_samples.raw().iter().fold(0.0f32, |a, b| a.max(b.abs()));
         assert!(mp3_peak > 0.05, "mp3 peak too low: {mp3_peak}");
         assert!(m.instruments[0].sample_map.iter().all(|&v| v == 0));
         assert_eq!(m.instruments[1].name, "Pad");
         assert_eq!(m.instruments[1].samples.len(), 1);
         assert_eq!(m.instruments[1].samples[0].name, "Pad");
         let flac_samples = &m.instruments[1].samples[0].data;
-        assert_eq!(flac_samples.len(), 2205);
-        let flac_peak = flac_samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert_eq!(flac_samples.frames(), 2205);
+        assert!(flac_samples.is_stereo());
+        let flac_peak = flac_samples
+            .raw()
+            .iter()
+            .fold(0.0f32, |a, b| a.max(b.abs()));
         assert!(flac_peak > 0.05, "flac peak too low: {flac_peak}");
         assert!(m.modified);
-        (mp3_samples.len(), flac_samples.len())
+        (mp3_samples.frames(), flac_samples.frames())
     };
     assert_eq!(app.selected_instrument, 2);
     assert!(app
@@ -9683,7 +10814,7 @@ fn dropped_mp3_and_flac_decode_and_embed_in_loomtrak() {
         let eng = folder_app.lock();
         assert_eq!(eng.module.instruments[0].name, "A");
         assert_eq!(eng.module.instruments[1].name, "B");
-        assert_eq!(eng.module.instruments[1].samples[0].data.len(), 2205);
+        assert_eq!(eng.module.instruments[1].samples[0].data.frames(), 2205);
     }
 
     // A corrupt file with a supported extension reports a decoder error.
@@ -9716,9 +10847,9 @@ fn dropped_mp3_and_flac_decode_and_embed_in_loomtrak() {
     std::fs::remove_file(&flac).unwrap();
     let loaded = loomtrak::load_module(&project).unwrap();
     assert_eq!(loaded.instruments[0].name, "Lead");
-    assert_eq!(loaded.instruments[0].samples[0].data.len(), mp3_len);
+    assert_eq!(loaded.instruments[0].samples[0].data.frames(), mp3_len);
     assert_eq!(loaded.instruments[1].name, "Pad");
-    assert_eq!(loaded.instruments[1].samples[0].data.len(), flac_len);
+    assert_eq!(loaded.instruments[1].samples[0].data.frames(), flac_len);
 }
 
 #[test]
@@ -9772,8 +10903,8 @@ fn multiple_dropped_files_prompt_grouped_separately_or_cancel() {
         let m = &eng.module;
         assert_eq!(m.instruments[0].name, "One");
         assert_eq!(m.instruments[1].name, "Two");
-        assert_eq!(m.instruments[0].samples[0].data.len(), 64);
-        assert_eq!(m.instruments[1].samples[0].data.len(), 48);
+        assert_eq!(m.instruments[0].samples[0].data.frames(), 64);
+        assert_eq!(m.instruments[1].samples[0].data.frames(), 48);
         assert_eq!(m.instrument_groups.len(), 1);
         let g = &m.instrument_groups[0];
         assert_eq!(
@@ -9896,7 +11027,7 @@ fn import_audio_browser_lists_and_imports_mp3_flac() {
         let ins = &eng.module.instruments[1];
         assert_eq!(ins.samples.len(), 1);
         assert_eq!(ins.samples[0].name, "tone_mono");
-        assert!((2000..=2700).contains(&ins.samples[0].data.len()));
+        assert!((2000..=2700).contains(&ins.samples[0].data.frames()));
         assert_eq!(ins.name, "tone_mono");
     }
 
@@ -9918,7 +11049,7 @@ fn import_audio_browser_lists_and_imports_mp3_flac() {
         let ins = &eng.module.instruments[1];
         assert_eq!(ins.samples.len(), 2);
         assert_eq!(ins.samples[1].name, "tone_stereo");
-        assert_eq!(ins.samples[1].data.len(), 2205);
+        assert_eq!(ins.samples[1].data.frames(), 2205);
         assert!(ins.sample_map.iter().all(|&v| v == 0));
     }
 }
@@ -10050,9 +11181,9 @@ fn import_browser_multi_select_and_group_instruments() {
         assert_eq!(m.instruments[0].name, "Hat");
         assert_eq!(m.instruments[1].name, "Kick");
         assert_eq!(m.instruments[2].name, "Snare");
-        assert_eq!(m.instruments[0].samples[0].data.len(), 80);
-        assert_eq!(m.instruments[1].samples[0].data.len(), 100);
-        assert_eq!(m.instruments[2].samples[0].data.len(), 120);
+        assert_eq!(m.instruments[0].samples[0].data.frames(), 80);
+        assert_eq!(m.instruments[1].samples[0].data.frames(), 100);
+        assert_eq!(m.instruments[2].samples[0].data.frames(), 120);
         assert!(m.instruments[0..3]
             .iter()
             .all(|ins| ins.sample_map.iter().all(|&v| v == 0)));
@@ -12491,6 +13622,10 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
     let ry = PAT_ROWS_Y + 5;
     app.handle_mouse_right(rx, ry, true);
     app.handle_mouse_right(rx, ry, false);
+    assert!(
+        app.pattern_sel_loop,
+        "right-click selection preview must auto-arm the Loop? checkbox"
+    );
     {
         let mut eng = app.lock();
         assert!(eng.playing);
@@ -12521,14 +13656,21 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
         );
     }
     app.execute_action(Action::Stop);
+    assert!(
+        app.pattern_sel_loop,
+        "Loop? stays armed after stopping the selection preview"
+    );
     {
         let eng = app.lock();
         assert!(!eng.playing);
         assert_eq!(eng.preview_channels, None);
         assert_eq!(eng.loop_rows, None);
     }
-    // Toolbar PLAY SEL button restarts the same selection preview.
+    // Toolbar PLAY SEL button restarts the same selection preview (and keeps
+    // Loop? armed even if it was unchecked).
+    app.pattern_sel_loop = false;
     assert!(click_spot(&mut app, Action::PlaySelection));
+    assert!(app.pattern_sel_loop);
     {
         let eng = app.lock();
         assert!(eng.playing);
@@ -12541,6 +13683,7 @@ fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
     app.handle_mouse_right(rx, ry, true);
     app.handle_mouse_right(rx, ry, false);
     assert!(!app.lock().playing);
+    assert!(!app.pattern_sel_loop);
     assert!(app.status_message().unwrap_or("").contains("Drag-select"));
 }
 
@@ -13772,7 +14915,7 @@ fn undo_history_shares_sample_pcm_and_counts_only_its_own_buffers() {
     for step in 0..6u32 {
         app.push_module_undo("sample edit");
         let mut eng = app.lock();
-        eng.module.instruments[0].samples[0].data[0] = 0.2 + 0.1 * step as f32;
+        eng.module.instruments[0].samples[0].data.raw_mut()[0] = 0.2 + 0.1 * step as f32;
         eng.module.modified = true;
     }
     // The original buffer plus one per earlier sample edit are owned by the
@@ -13802,9 +14945,9 @@ fn undo_history_shares_sample_pcm_and_counts_only_its_own_buffers() {
     );
     assert!(owned <= 2 * buffer, "history owns {owned} bytes");
     // Undo still restores the exact audio of each step.
-    let before = app.lock().module.instruments[0].samples[0].data[0];
+    let before = app.lock().module.instruments[0].samples[0].data.raw()[0];
     app.do_undo();
-    let after = app.lock().module.instruments[0].samples[0].data[0];
+    let after = app.lock().module.instruments[0].samples[0].data.raw()[0];
     assert!((before - 0.7).abs() < 1e-6, "live value {before}");
     assert!(
         (after - 0.6).abs() < 1e-6,
@@ -14060,7 +15203,7 @@ fn dropped_song_files_open_like_file_open() {
     assert!(!other
         .instruments
         .iter()
-        .any(|ins| ins.samples.iter().any(|s| s.data.len() == 2205)));
+        .any(|ins| ins.samples.iter().any(|s| s.data.frames() == 2205)));
     app.handle_dropped_files(vec![dir.join("b_song.mod"), wav_path.clone()]);
     assert!(app.dialog.is_none(), "{:?}", app.dialog.is_some());
     let has_tone = |app: &App| {
@@ -14068,7 +15211,7 @@ fn dropped_song_files_open_like_file_open() {
             .module
             .instruments
             .iter()
-            .any(|ins| ins.samples.iter().any(|s| s.data.len() == 2205))
+            .any(|ins| ins.samples.iter().any(|s| s.data.frames() == 2205))
     };
     assert_eq!(
         app.lock().module.name,
@@ -14140,7 +15283,7 @@ fn interactive_async_io_loads_songs_and_imports_audio_off_the_ui_thread() {
         .module
         .instruments
         .iter()
-        .any(|ins| ins.samples.iter().any(|s| s.data.len() == 2205)));
+        .any(|ins| ins.samples.iter().any(|s| s.data.frames() == 2205)));
 
     // Failing loads report the error after the worker finishes.
     app.lock().module.modified = false;
@@ -14293,6 +15436,54 @@ fn file_browser_typed_path_and_bookmarks() {
     app.handle_keys(&[Key::B], false, false);
     app.handle_keys(&[Key::B], false, false);
     assert!(app.bookmarks.is_empty());
+    app.execute_action(Action::FileCancel);
+}
+
+#[test]
+fn file_browser_parent_navigation_from_relative_dir() {
+    let mut app = make_app(Module::new(8));
+    // Launching with a relative song path (or an old relative last_dir) must
+    // not make ".." resolve to an empty path and blank the list.
+    app.last_dir = std::path::PathBuf::from(".");
+    app.open_file_browser(FileMode::OpenModule);
+    let (dir, up_idx) = match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert!(
+                st.dir.is_absolute(),
+                "file browser must resolve relative dirs, got {:?}",
+                st.dir
+            );
+            let idx = st
+                .entries
+                .iter()
+                .position(|e| e.name == "..")
+                .expect("parent entry");
+            assert!(st.entries[idx].path.is_absolute());
+            (st.dir.clone(), idx)
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    };
+    let parent = dir.parent().expect("cwd parent").to_path_buf();
+    app.file_click_entry(up_idx);
+    match &app.dialog {
+        Some(Dialog::File(st)) => {
+            assert_eq!(st.dir, parent);
+            assert!(st.entries.iter().any(|e| e.name == ".."));
+            assert!(!st.entries.is_empty());
+        }
+        other => panic!("expected file dialog, got {other:?}"),
+    }
+    // The Up button uses the same absolute parent resolution.
+    if let Some(grandparent) = parent.parent() {
+        app.execute_action(Action::FileUp);
+        match &app.dialog {
+            Some(Dialog::File(st)) => {
+                assert_eq!(st.dir, grandparent);
+                assert!(!st.entries.is_empty());
+            }
+            other => panic!("expected file dialog, got {other:?}"),
+        }
+    }
     app.execute_action(Action::FileCancel);
 }
 
@@ -14546,6 +15737,133 @@ fn arranger_insert_new_copy_cut_paste_and_slot_menu() {
     ] {
         assert!(spots.iter().any(|h| h.action == act), "missing {:?}", act);
     }
+}
+
+#[test]
+fn arranger_channel_header_route_and_pan_controls() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Arranger;
+    let channels = app.lock().module.channels.min(MAX_CHANNELS);
+    assert!(channels >= 3);
+
+    // Every visible channel header renders ROUTE and PAN buttons.
+    let (base_frame, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for ch in 0..channels.min(8) {
+        assert!(spots
+            .iter()
+            .any(|h| h.action == Action::ArrangerRouteChannel(ch)));
+        assert!(spots
+            .iter()
+            .any(|h| h.action == Action::ArrangerPanChannel(ch)));
+    }
+
+    // ROUTE opens Routing & Automation on the CHANNELS tab focused on that channel.
+    assert!(click_spot(&mut app, Action::ArrangerRouteChannel(1)));
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.tab, 0);
+            assert_eq!(st.channel, 1);
+        }
+        other => panic!("expected Routing dialog, got {other:?}"),
+    }
+    assert_eq!(app.cursor_channel, 1);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+
+    // Non-default routing/pan flags light up the header indicators and buttons.
+    {
+        let mut eng = app.lock();
+        eng.module.channel_send_a[0] = 40;
+        eng.module.channel_filter[1] = 50;
+        eng.module.channel_duck[1] = ChannelDucking {
+            source: 0,
+            depth: 60,
+            release_ms: 200,
+        };
+        eng.set_channel_pan(2, 20);
+    }
+    let (flags_frame, _) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert_ne!(base_frame.px, flags_frame.px);
+
+    // PAN opens the anchored popup; presets, steps, slider and keys edit live pan.
+    assert!(click_spot(&mut app, Action::ArrangerPanChannel(2)));
+    let popup = app.arr_pan_popup.expect("pan popup open");
+    assert_eq!(popup.channel, 2);
+    app.lock().module.modified = false;
+    let (_, pop_spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for act in [
+        Action::ArrangerPanPreset(2, 0),
+        Action::ArrangerPanPreset(2, DEFAULT_CHANNEL_PAN),
+        Action::ArrangerPanPreset(2, MAX_CHANNEL_PAN),
+        Action::ArrangerPanStep(2, -ARR_PAN_STEP),
+        Action::ArrangerPanStep(2, ARR_PAN_STEP),
+    ] {
+        assert!(
+            pop_spots.iter().any(|h| h.action == act),
+            "missing {:?}",
+            act
+        );
+    }
+
+    assert!(click_spot(&mut app, Action::ArrangerPanPreset(2, 0)));
+    assert_eq!(app.lock().channel_pan[2], 0);
+    assert!(app.lock().module.modified);
+    assert!(click_spot(
+        &mut app,
+        Action::ArrangerPanPreset(2, DEFAULT_CHANNEL_PAN)
+    ));
+    assert_eq!(app.lock().channel_pan[2], DEFAULT_CHANNEL_PAN);
+    assert!(click_spot(
+        &mut app,
+        Action::ArrangerPanStep(2, ARR_PAN_STEP)
+    ));
+    assert_eq!(
+        app.lock().channel_pan[2],
+        DEFAULT_CHANNEL_PAN + ARR_PAN_STEP as u8
+    );
+    assert!(click_spot(
+        &mut app,
+        Action::ArrangerPanStep(2, -ARR_PAN_STEP)
+    ));
+    assert_eq!(app.lock().channel_pan[2], DEFAULT_CHANNEL_PAN);
+
+    // Slider drag maps the bar edges to hard left/right.
+    let popup = app.arr_pan_popup.expect("popup stays open");
+    let (sx, sy, sw, sh) = arr_pan_slider_rect(popup.anchor_x);
+    let mid_y = sy + sh / 2;
+    app.handle_mouse(sx + sw - 1, mid_y, true, false, None);
+    assert_eq!(app.lock().channel_pan[2], MAX_CHANNEL_PAN);
+    assert!(app.arr_pan_drag);
+    app.handle_mouse(sx, mid_y, false, false, None);
+    assert!(!app.arr_pan_drag);
+    assert_eq!(app.lock().channel_pan[2], MAX_CHANNEL_PAN);
+    app.handle_mouse(sx, mid_y, true, false, None);
+    assert_eq!(app.lock().channel_pan[2], 0);
+    app.handle_mouse(sx, mid_y, false, false, None);
+
+    // Left/Right keys step the open popup; Esc closes it.
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(app.lock().channel_pan[2], ARR_PAN_STEP as u8);
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(app.lock().channel_pan[2], 0);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.arr_pan_popup.is_none());
+
+    // Clicking outside the popup dismisses it.
+    assert!(click_spot(&mut app, Action::ArrangerPanChannel(2)));
+    assert!(app.arr_pan_popup.is_some());
+    app.handle_mouse(400, 400, true, false, None);
+    app.handle_mouse(400, 400, false, false, None);
+    assert!(app.arr_pan_popup.is_none());
 }
 
 #[test]
@@ -14937,6 +16255,75 @@ fn clicking_channel_header_while_playing_exclusively_solos_channel() {
 }
 
 #[test]
+fn shift_clicking_channel_group_title_toggles_mute_for_group() {
+    let mut m = Module::new(8);
+    m.patterns[0] = Pattern::new(8, 8);
+    m.channel_groups = vec![ChannelGroup {
+        name: "DRUMS".into(),
+        start: 1,
+        count: 3,
+        collapsed: false,
+    }];
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    let click_title = |app: &mut App, shift: bool| {
+        let (x, y, w, h) = action_rect(app, Action::GroupSelect(0));
+        let (cx, cy) = (x + w / 2, y + h / 2);
+        app.handle_mouse(cx, cy, true, shift, None);
+        app.handle_mouse(cx, cy, false, shift, None);
+    };
+
+    // Stopped: Shift+click title mutes every member without selecting/soloing.
+    click_title(&mut app, true);
+    {
+        let eng = app.lock();
+        for ch in 0..8 {
+            assert_eq!(eng.mute[ch], (1..4).contains(&ch), "mute mismatch ch {ch}");
+        }
+        assert!(eng.solo.iter().all(|&s| !s));
+    }
+    assert!(app.selected_group.is_none());
+    assert!(app.status_message().unwrap_or("").contains("muted"));
+
+    // Second Shift+click unmutes the group again.
+    click_title(&mut app, true);
+    assert!(app.lock().mute.iter().all(|&m| !m));
+    assert!(app.status_message().unwrap_or("").contains("unmuted"));
+
+    // Partially muted group: Shift+click mutes all remaining members.
+    app.lock().mute[3] = true;
+    click_title(&mut app, true);
+    {
+        let eng = app.lock();
+        for ch in 0..8 {
+            assert_eq!(eng.mute[ch], (1..4).contains(&ch), "mute mismatch ch {ch}");
+        }
+    }
+
+    // While playing, Shift+click still toggles group mute instead of soloing.
+    {
+        let mut eng = app.lock();
+        eng.mute.fill(false);
+        eng.play_pattern(0, 0);
+    }
+    click_title(&mut app, true);
+    {
+        let eng = app.lock();
+        assert!(eng.solo.iter().all(|&s| !s));
+        for ch in 0..8 {
+            assert_eq!(eng.mute[ch], (1..4).contains(&ch), "mute mismatch ch {ch}");
+        }
+    }
+    app.execute_action(Action::Stop);
+
+    // Collapsed group header uses the same Shift+click mute toggle.
+    app.toggle_channel_group(0);
+    assert!(app.lock().module.channel_groups[0].collapsed);
+    click_title(&mut app, true);
+    assert!(app.lock().mute.iter().all(|&m| !m));
+}
+
+#[test]
 fn clicking_channel_group_header_while_playing_exclusively_solos_group() {
     let mut app = make_app(build_demo_song());
     app.execute_action(Action::Tab(Screen::Grid));
@@ -15061,6 +16448,62 @@ fn ai_assist_supports_arrow_keys_home_end_delete_and_history() {
     assert_eq!(app.ai_state.prompt, "second prompt");
     app.handle_keys(&[Key::Down], false, false);
     assert_eq!(app.ai_state.prompt, "");
+}
+
+#[test]
+fn ai_file_write_confirmation_requires_explicit_allow_or_deny() {
+    let mut app = make_app(build_demo_song());
+    app.open_ai_assist();
+    let request = loomtrak::ai_assist::AiFileWrite {
+        tool: "export_wav".into(),
+        action: "Export WAV".into(),
+        path: "/tmp/ai-out.wav".into(),
+    };
+    let arm = |app: &mut App| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.ai_state.pending_write = Some(AiPendingWrite {
+            request: request.clone(),
+            reply: tx,
+        });
+        rx
+    };
+
+    // Enter allows the pending write and resolves the worker channel.
+    let rx = arm(&mut app);
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(rx.try_recv().unwrap());
+    assert!(app.ai_state.pending_write.is_none());
+    assert!(matches!(app.dialog, Some(Dialog::AiAssist)));
+
+    // Esc denies the write instead of closing the dialog.
+    let rx = arm(&mut app);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(!rx.try_recv().unwrap());
+    assert!(app.ai_state.pending_write.is_none());
+    assert!(matches!(app.dialog, Some(Dialog::AiAssist)));
+
+    // Other keys are ignored while the prompt is open.
+    let rx = arm(&mut app);
+    app.handle_keys(&[Key::Tab, Key::X], false, false);
+    assert_eq!(app.ai_state.prompt, "");
+    assert!(app.ai_state.pending_write.is_some());
+    assert!(click_spot(&mut app, Action::AiWriteDeny));
+    assert!(!rx.try_recv().unwrap());
+    assert!(app.ai_state.pending_write.is_none());
+
+    // Clicks on underlying controls (e.g. CLOSE) are ignored until answered;
+    // the overlay ALLOW button approves the write.
+    let rx = arm(&mut app);
+    assert!(click_spot(&mut app, Action::AiClose));
+    assert!(app.ai_state.pending_write.is_some());
+    assert!(matches!(app.dialog, Some(Dialog::AiAssist)));
+    assert!(click_spot(&mut app, Action::AiWriteAllow));
+    assert!(rx.try_recv().unwrap());
+    assert!(app.ai_state.pending_write.is_none());
+
+    // Without a pending write, Esc still closes the dialog normally.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
 }
 
 #[test]
@@ -15379,6 +16822,68 @@ fn pattern_selection_frame_shift_transpose_moves_whole_octave() {
 }
 
 #[test]
+fn firebreather_demo_opens_with_acid_and_riff_stab_expanded() {
+    let expected_channels = [
+        ("DRUMS", true),
+        ("ACID", false),
+        ("RIFF+STAB", false),
+        ("FX", true),
+        ("PAD", true),
+    ];
+    let check_module = |m: &Module| {
+        assert_eq!(m.name, "FIREBREATHER");
+        let actual: Vec<(&str, bool)> = m
+            .channel_groups
+            .iter()
+            .map(|g| (g.name.as_str(), g.collapsed))
+            .collect();
+        assert_eq!(actual, expected_channels);
+        assert!(!m.instrument_groups.is_empty());
+        assert!(
+            m.instrument_groups.iter().all(|g| g.collapsed),
+            "all Firebreather instrument groups should start collapsed"
+        );
+        assert_eq!(
+            m.pattern_lanes(),
+            vec![
+                PatternLane::Group(0),
+                PatternLane::Channel(10),
+                PatternLane::Channel(11),
+                PatternLane::Channel(12),
+                PatternLane::Group(3),
+                PatternLane::Group(4),
+            ]
+        );
+        let group_count = m.instrument_groups.len();
+        let lanes = m.instrument_lanes();
+        assert!(lanes
+            .iter()
+            .take(group_count)
+            .all(|lane| matches!(lane, InstrumentLane::Group(_))));
+        assert!(!lanes
+            .iter()
+            .take(group_count)
+            .any(|lane| matches!(lane, InstrumentLane::Instrument(_))));
+    };
+
+    let mut app = make_app(Module::new(4));
+    app.dialog = Some(Dialog::Welcome);
+    app.welcome_open_embedded_demo(2);
+    check_module(&app.lock().module);
+
+    // The shipped file and the embedded bytes agree, and clicking the Welcome
+    // demo button keeps the same collapsed groups.
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("demos/firebreather.loomtrak");
+    if path.is_file() {
+        let m = loomtrak::load_module(&path).unwrap();
+        check_module(&m);
+    }
+    app.dialog = Some(Dialog::Welcome);
+    assert!(click_spot(&mut app, Action::WelcomeOpenDemo(2)));
+    check_module(&app.lock().module);
+}
+
+#[test]
 fn welcome_demo_buttons_load_the_right_song_without_a_demos_folder() {
     let mut app = make_app(Module::new(4));
     for (idx, expected) in [
@@ -15402,4 +16907,1002 @@ fn welcome_demo_buttons_load_the_right_song_without_a_demos_folder() {
         );
         assert_eq!(app.lock().module.name, expected, "clicked demo {idx}");
     }
+}
+
+#[test]
+fn midi_export_dialog_scopes_and_file_flow() {
+    let dir = temp_dir("midi_export_ui");
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Orders;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::OpenMidiExport));
+    assert!(spots.iter().any(|h| h.action == Action::OpenMixAnalysis));
+    assert!(click_spot(&mut app, Action::OpenMidiExport));
+    match &app.dialog {
+        Some(Dialog::MidiExport(st)) => {
+            assert_eq!(st.scope, MidiExportScopeUi::Song);
+            assert!(!st.current_channel_only);
+        }
+        other => panic!("expected MIDI export dialog, got {other:?}"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for act in [
+        Action::MidiExportScope(0),
+        Action::MidiExportScope(1),
+        Action::MidiExportScope(2),
+        Action::MidiExportToggleChannel,
+        Action::MidiExportConfirm,
+        Action::MidiExportCancel,
+        Action::OpenContextHelp,
+    ] {
+        assert!(spots.iter().any(|h| h.action == act), "missing {act:?}");
+    }
+    // F1 opens the dedicated MIDI export topic and preserves the dialog.
+    app.handle_keys(&[Key::F1], false, false);
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::MidiExport)
+    );
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::MidiExport(_))));
+
+    // Key shortcuts select scopes and toggle the channel filter.
+    app.handle_keys(&[Key::P], false, false);
+    match &app.dialog {
+        Some(Dialog::MidiExport(st)) => assert_eq!(st.scope, MidiExportScopeUi::Pattern),
+        _ => panic!("MIDI dialog expected"),
+    }
+    app.handle_keys(&[Key::C], false, false);
+    match &app.dialog {
+        Some(Dialog::MidiExport(st)) => assert!(st.current_channel_only),
+        _ => panic!("MIDI dialog expected"),
+    }
+    app.handle_keys(&[Key::L], false, false);
+    // Selection without a block selection is rejected inside the dialog.
+    app.handle_keys(&[Key::Enter], false, false);
+    match &app.dialog {
+        Some(Dialog::MidiExport(st)) => {
+            assert_eq!(st.scope, MidiExportScopeUi::Selection);
+            assert!(
+                st.message.contains("No Pattern block selection"),
+                "{}",
+                st.message
+            );
+        }
+        _ => panic!("MIDI dialog should stay open without a selection"),
+    }
+
+    // Select a block and export it. The destination opens in ExportMidi mode
+    // with a _SEL.mid default name.
+    app.current_pattern_index(&app.lock().module);
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 16,
+        anchor_ch: 0,
+        row: 23,
+        ch: 1,
+    });
+    app.handle_keys(&[Key::Enter], false, false);
+    let (mode, mut filename) = match &app.dialog {
+        Some(Dialog::File(st)) => (st.mode, st.filename.clone()),
+        other => panic!("expected file dialog after MIDI confirm, got {other:?}"),
+    };
+    assert_eq!(mode, FileMode::ExportMidi);
+    assert!(filename.ends_with("_SEL.mid"), "{filename}");
+    filename = "selection_block.mid".into();
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.dir = dir.clone();
+        st.filename = filename;
+        st.filename_cursor = st.filename.chars().count();
+    }
+    assert!(click_spot(&mut app, Action::FileConfirm));
+    let sel_path = dir.join("selection_block.mid");
+    let sel_bytes = std::fs::read(&sel_path).expect("selection MIDI file");
+    assert_eq!(&sel_bytes[0..4], b"MThd");
+    let expected = {
+        let m = app.lock().module.clone();
+        let pat = app.current_pattern_index(&m);
+        loomtrak::midi_export::export_midi(
+            &m,
+            &loomtrak::midi_export::MidiExportOptions {
+                channels: None,
+                bpm: None,
+                scope: loomtrak::midi_export::MidiExportScope::Selection {
+                    pattern: pat,
+                    row_start: 16,
+                    row_end: 24,
+                    channels: vec![0, 1],
+                },
+            },
+        )
+        .unwrap()
+        .bytes
+    };
+    assert_eq!(sel_bytes, expected);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Exported MIDI (selection"));
+
+    // Pattern scope + current channel only compares byte-for-byte with the
+    // shared exporter and defaults to _Pxx.mid.
+    app.execute_action(Action::OpenMidiExport);
+    app.midi_export_set_scope(1);
+    if let Some(Dialog::MidiExport(st)) = app.dialog.as_mut() {
+        st.current_channel_only = true;
+    }
+    app.handle_keys(&[Key::Enter], false, false);
+    let (mode, filename) = match &app.dialog {
+        Some(Dialog::File(st)) => (st.mode, st.filename.clone()),
+        other => panic!("expected file dialog, got {other:?}"),
+    };
+    assert_eq!(mode, FileMode::ExportMidi);
+    assert!(filename.ends_with("_P00.mid"), "{filename}");
+    let pat_path = dir.join("pattern_ch0.mid");
+    if let Some(Dialog::File(st)) = app.dialog.as_mut() {
+        st.dir = dir.clone();
+        st.filename = "pattern_ch0.mid".into();
+        st.filename_cursor = st.filename.chars().count();
+    }
+    app.perform_save(pat_path.clone(), FileMode::ExportMidi);
+    let pat_bytes = std::fs::read(&pat_path).unwrap();
+    let expected_pat = {
+        let m = app.lock().module.clone();
+        let pat = app.current_pattern_index(&m);
+        loomtrak::midi_export::export_midi(
+            &m,
+            &loomtrak::midi_export::MidiExportOptions {
+                channels: Some(vec![app.cursor_channel.min(m.channels - 1)]),
+                bpm: None,
+                scope: loomtrak::midi_export::MidiExportScope::Pattern { pattern: pat },
+            },
+        )
+        .unwrap()
+        .bytes
+    };
+    assert_eq!(pat_bytes, expected_pat);
+
+    // Song export uses the default options and the full order list.
+    let song_path = dir.join("song.mid");
+    app.midi_export = MidiExportState::default();
+    app.perform_save(song_path.clone(), FileMode::ExportMidi);
+    let song_bytes = std::fs::read(&song_path).unwrap();
+    let expected_song = {
+        let m = app.lock().module.clone();
+        loomtrak::midi_export::export_midi(&m, &loomtrak::midi_export::MidiExportOptions::default())
+            .unwrap()
+            .bytes
+    };
+    assert_eq!(song_bytes, expected_song);
+
+    // Cancel closes the options dialog without opening the browser.
+    app.execute_action(Action::OpenMidiExport);
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+
+    // File dialog maps to its help topic too.
+    app.open_file_browser(FileMode::ExportMidi);
+    app.handle_keys(&[Key::F1], false, false);
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::FileExportMidi)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn mix_analysis_dialog_tabs_feedback_and_read_only() {
+    let mut app = make_app(build_demo_song());
+    let before_modified = app.lock().module.modified;
+    let undo_before = app.undo.len();
+    app.handle_keys(&[Key::A], true, true);
+    assert!(matches!(app.dialog, Some(Dialog::MixAnalysis(_))));
+    match &app.dialog {
+        Some(Dialog::MixAnalysis(st)) => {
+            assert_eq!(st.tab, 0);
+            assert!(st.title.contains("MIX"));
+            let text = st.lines.join("\n");
+            assert!(text.contains("LUFS integrated"), "{text}");
+            assert!(text.contains("FEEDBACK"), "{text}");
+        }
+        _ => unreachable!(),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for i in 0..6 {
+        assert!(spots.iter().any(|h| h.action == Action::MixAnalysisTab(i)));
+    }
+    for act in [
+        Action::MixAnalysisRefresh,
+        Action::MixAnalysisClose,
+        Action::OpenContextHelp,
+    ] {
+        assert!(spots.iter().any(|h| h.action == act), "missing {act:?}");
+    }
+    // Tabs via key and click; each produces its own report section.
+    for (key, needle) in [
+        (Key::Key2, "10 MIX BANDS"),
+        (Key::Key3, "ACTIVE CHANNEL STEMS"),
+        (Key::Key4, "Raw (limiter bypassed)"),
+        (Key::Key5, "MASTER / PRE-MASTER / SUM OF STEMS"),
+        (Key::Key6, "ORDER ENERGY CURVE"),
+    ] {
+        app.handle_keys(&[key], false, false);
+        match &app.dialog {
+            Some(Dialog::MixAnalysis(st)) => {
+                let text = st.lines.join("\n");
+                assert!(text.contains(needle), "tab missing {needle}: {text}");
+            }
+            _ => panic!("analysis dialog expected"),
+        }
+    }
+    assert!(click_spot(&mut app, Action::MixAnalysisTab(0)));
+    match &app.dialog {
+        Some(Dialog::MixAnalysis(st)) => assert_eq!(st.tab, 0),
+        _ => panic!("analysis dialog expected"),
+    }
+    // Scroll clamps and refresh keeps the current tab.
+    app.handle_keys(&[Key::End], false, false);
+    app.handle_keys(&[Key::Home], false, false);
+    app.handle_keys(&[Key::R], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::MixAnalysis(_))));
+    // Analysis never edits the module or pushes undo.
+    assert_eq!(app.lock().module.modified, before_modified);
+    assert_eq!(app.undo.len(), undo_before);
+    // F1 topic and restore; Esc closes.
+    app.handle_keys(&[Key::F1], false, false);
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::MixAnalysis)
+    );
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::MixAnalysis(_))));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn pattern_tools_humanize_and_groove_share_mcp_transform_semantics() {
+    let mut m = Module::new(4);
+    m.channels = 4;
+    m.patterns[0].resize_rows(16, 4);
+    for r in 0..4 {
+        m.patterns[0].set(
+            r,
+            0,
+            4,
+            Cell {
+                note: 49 + r as u8,
+                instrument: 1,
+                volume: 0x10 + 56,
+                ..Cell::default()
+            },
+        );
+    }
+    let mut app = make_app(m);
+    app.screen = Screen::Pattern;
+    app.pattern_sel = Some(PatternSelection {
+        anchor_row: 0,
+        anchor_ch: 0,
+        row: 3,
+        ch: 0,
+    });
+
+    // HUMANIZE: seed + timing delay + pan jitter share the MCP transform.
+    app.open_pattern_tools();
+    app.pattern_tools_select(6);
+    if let Some(Dialog::PatternTools(st)) = app.dialog.as_mut() {
+        st.hum_amount = 1;
+        st.hum_timing = 15;
+        st.hum_pan = 16;
+        st.hum_seed = 7;
+    }
+    app.pattern_tools_apply();
+    assert!(app.dialog.is_none());
+    let pat_after_hum = app.lock().module.patterns[0].clone();
+    let mut delayed = 0;
+    let mut panned = 0;
+    let mut vol_changed = false;
+    for r in 0..4 {
+        let cell = pat_after_hum.get(r, 0, 4);
+        if cell.effect == FX_EXTENDED && (cell.param & 0xF0) == 0xD0 {
+            delayed += 1;
+        }
+        if cell.effect == 0x08 {
+            panned += 1;
+        }
+        if cell.volume != 0x10 + 56 {
+            vol_changed = true;
+        }
+    }
+    assert!(delayed > 0, "humanize timing should write EDx delays");
+    assert!(vol_changed, "humanize velocity should jitter volumes");
+    assert!(
+        panned > 0 || delayed == 4,
+        "free-effect rows may get 8xx pan"
+    );
+    assert!(app.undo_label().is_some());
+    app.do_undo();
+    app.clamp_all();
+    assert_eq!(app.lock().module.patterns[0].get(0, 0, 4).volume, 0x10 + 56);
+    assert_eq!(app.lock().module.patterns[0].get(1, 0, 4).effect, 0);
+
+    // GROOVE: swing odd rows, accent every 4, ghost every 4 at offset 2.
+    app.open_pattern_tools();
+    app.pattern_tools_select(7);
+    if let Some(Dialog::PatternTools(st)) = app.dialog.as_mut() {
+        st.groove_swing = 2;
+        st.groove_accent_every = 4;
+        st.groove_accent = 8;
+        st.groove_ghost_every = 4;
+        st.groove_ghost_offset = 2;
+        st.groove_ghost_vel = 20;
+    }
+    let undo_before = app.undo.len();
+    app.pattern_tools_apply();
+    assert!(app.dialog.is_none());
+    assert_eq!(app.undo.len(), undo_before + 1);
+    {
+        let eng = app.lock();
+        let p = &eng.module.patterns[0];
+        assert_eq!(p.get(0, 0, 4).volume, 0x10 + 64);
+        assert_eq!(p.get(1, 0, 4).effect, FX_EXTENDED);
+        assert_eq!(p.get(1, 0, 4).param, 0xD2);
+        assert_eq!(p.get(2, 0, 4).volume, 0x10 + 20);
+    }
+    // The rendered modal lists all 8 tools including HUMANIZE and GROOVE.
+    app.open_pattern_tools();
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::PatternToolSelect(6)));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::PatternToolSelect(7)));
+    app.execute_action(Action::PatternToolCancel);
+}
+
+fn send_cc(app: &mut App, channel: u8, controller: u8, value: u8, port: MidiPortKind) {
+    app.handle_midi_input_event(MidiInputEvent {
+        event: MidiEvent::ControlChange {
+            channel,
+            controller,
+            value,
+        },
+        port,
+    });
+}
+
+#[test]
+fn routing_modal_channels_buses_automation_macros_and_midi_learn() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Orders;
+    app.cursor_channel = 1;
+    app.cursor_row = 8;
+    app.selected_order = 0;
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(
+        spots.iter().any(|h| h.action == Action::OpenRouting),
+        "Orders needs a ROUTE button"
+    );
+    assert!(click_spot(&mut app, Action::OpenRouting));
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.tab, 0);
+            assert_eq!(st.channel, 1);
+            assert_eq!(st.edit_row, 8);
+        }
+        other => panic!("expected routing dialog, got {other:?}"),
+    }
+    // Dialog exposes all four tabs, channel/bus steppers and close.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for i in 0..4 {
+        assert!(spots.iter().any(|h| h.action == Action::RoutingTab(i)));
+    }
+    assert!(spots.iter().any(|h| h.action == Action::RoutingClose));
+    for field in 0..ROUTING_CH_FIELDS {
+        assert!(
+            spots
+                .iter()
+                .any(|h| h.action == Action::RoutingSelectField(field)),
+            "routing knob {field} missing"
+        );
+    }
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::RoutingSelectChannel(0)));
+
+    // F1 opens the dedicated Routing topic; Esc closes help only.
+    app.handle_keys(&[Key::F1], false, false);
+    assert_eq!(
+        app.context_help.as_ref().map(|h| h.target),
+        Some(HelpTarget::Routing)
+    );
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(matches!(app.dialog, Some(Dialog::Routing(_))));
+
+    // ---- CHANNELS tab keyboard edits ------------------------------------
+    app.handle_keys(&[Key::Right], false, false); // SEND A +5
+    assert_eq!(app.lock().module.channel_send_a[1], 5);
+    assert_eq!(app.undo_label(), Some("routing"));
+    for _ in 0..3 {
+        app.handle_keys(&[Key::Right], false, false);
+    }
+    assert_eq!(app.lock().module.channel_send_a[1], 20);
+    app.handle_keys(&[Key::Down, Key::Right], false, false); // SEND B +5
+    assert_eq!(app.lock().module.channel_send_b[1], 5);
+    app.handle_keys(&[Key::Down, Key::Left], false, false); // FILTER -5
+    assert_eq!(app.lock().module.channel_filter[1], 95);
+    app.handle_keys(&[Key::Down, Key::Right], false, false); // DUCK SOURCE off -> CH00
+    assert_eq!(app.lock().module.channel_duck[1].source, 0);
+    app.handle_keys(
+        &[Key::Down, Key::Right, Key::Right, Key::Right, Key::Right],
+        false,
+        false,
+    );
+    assert_eq!(app.lock().module.channel_duck[1].depth, 20);
+    app.handle_keys(&[Key::Down, Key::Right], false, false); // RELEASE 150 -> 160
+    assert_eq!(app.lock().module.channel_duck[1].release_ms, 160);
+    // Mouse knob drag selects the knob/channel and changes its value with one
+    // undo entry on release; wheel over a knob also steps it.
+    let cx = routing_knob_cx(0);
+    let cy = routing_knob_cy(0);
+    app.handle_mouse(cx, cy, true, false, None);
+    app.handle_mouse(cx, cy - 11, true, false, None);
+    app.handle_mouse(cx, cy - 11, false, false, None);
+    assert_eq!(app.lock().module.channel_send_a[1], 30);
+    assert_eq!(app.undo_label(), Some("routing"));
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.channel, 1);
+            assert_eq!(st.ch_field, 0);
+        }
+        _ => panic!("routing dialog expected"),
+    }
+    let cx1 = routing_knob_cx(1);
+    let cy1 = routing_knob_cy(1);
+    app.handle_mouse(cx1, cy1, false, false, Some((0.0, 1.0)));
+    assert_eq!(app.lock().module.channel_send_b[1], 10);
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::Routing(st)) if st.ch_field == 1
+    ));
+    app.handle_keys(&[Key::PageDown], false, false);
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::Routing(st)) if st.channel == 2
+    ));
+
+    // ---- BUSES tab ------------------------------------------------------
+    app.handle_keys(&[Key::Key2], false, false);
+    app.handle_keys(&[Key::Down, Key::Right], false, false); // SYNC -> FREE
+    assert!(!app.lock().module.send_buses.delay.sync);
+    app.handle_keys(&[Key::Down, Key::Right], false, false); // DIV 1 -> 2
+    assert_eq!(app.lock().module.send_buses.delay.div, 2);
+    app.handle_keys(&[Key::Down, Key::Right], false, false); // ms 320 -> 330
+    assert_eq!(app.lock().module.send_buses.delay.ms, 330);
+    app.handle_keys(&[Key::B], false, false); // switch to Reverb bus
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::Routing(st)) if st.bus == 1 && st.bus_field == 0
+    ));
+    app.handle_keys(&[Key::Down, Key::Right, Key::Right], false, false); // SIZE 64 -> 68
+    assert_eq!(app.lock().module.send_buses.reverb.size, 68);
+    assert!(click_spot(&mut app, Action::RoutingSelectBus(0)));
+    assert!(click_spot(&mut app, Action::RoutingStepBus(0, 4, 1))); // FEEDBACK 42 -> 44
+    assert_eq!(app.lock().module.send_buses.delay.feedback, 44);
+
+    // ---- AUTOMATION tab -------------------------------------------------
+    app.handle_keys(&[Key::Key3], false, false);
+    app.handle_keys(&[Key::N], false, false); // new Volume lane on channel 2 at row 8
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.automation.len(), 1);
+        assert_eq!(eng.module.automation[0].channel, 2);
+        assert_eq!(eng.module.automation[0].param, AutomationParam::Volume);
+        assert_eq!(eng.module.automation[0].points.len(), 1);
+        assert_eq!(eng.module.automation[0].points[0].row, 8);
+        assert_eq!(eng.module.automation[0].points[0].value, 100);
+    }
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.tab, 2);
+            assert_eq!(st.lane, 0);
+            assert_eq!(st.lane_field, 4);
+        }
+        _ => panic!("routing dialog expected"),
+    }
+    // Up 3 times from VALUE -> PARAM; Right cycles Volume -> Pan.
+    app.handle_keys(&[Key::Up, Key::Up, Key::Up, Key::Right], false, false);
+    assert_eq!(app.lock().module.automation[0].param, AutomationParam::Pan);
+    // Add a second point at row 64 and edit its value/row.
+    if let Some(Dialog::Routing(st)) = app.dialog.as_mut() {
+        st.edit_row = 64;
+    }
+    app.handle_keys(&[Key::Insert], false, false);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.automation[0].points.len(), 2);
+        assert_eq!(eng.module.automation[0].points[1].row, 64);
+    }
+    // Point 2 is selected; its value field is current (lane_field=4 after add).
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(app.lock().module.automation[0].points[1].value, 99);
+    // Move to ROW field and shift it +4 then back.
+    app.handle_keys(&[Key::Up, Key::Right], false, false);
+    assert_eq!(app.lock().module.automation[0].points[1].row, 68);
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(app.lock().module.automation[0].points[1].row, 64);
+    // Delete the selected point, then delete the lane.
+    app.handle_keys(&[Key::Delete], false, false);
+    assert_eq!(app.lock().module.automation[0].points.len(), 1);
+    app.handle_keys(&[Key::X], false, false);
+    assert!(app.lock().module.automation.is_empty());
+    // Pointer clicks work for lane creation/point/lane deletion too.
+    app.handle_keys(&[Key::N], false, false);
+    assert_eq!(app.lock().module.automation.len(), 1);
+    assert!(click_spot(&mut app, Action::RoutingDeleteLane));
+    assert!(app.lock().module.automation.is_empty());
+
+    // ---- MACROS tab -----------------------------------------------------
+    app.handle_keys(&[Key::Key4], false, false);
+    app.handle_keys(&[Key::T], false, false); // kind None -> MasterFx
+    app.handle_keys(&[Key::RightBracket], false, false); // knob 0 -> 1 (BITS)
+    for _ in 0..10 {
+        app.handle_keys(&[Key::Right], false, false); // +5% each -> 50%
+    }
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.macros[0].value, 50);
+        assert_eq!(eng.module.macros[0].target.kind, MacroTargetKind::MasterFx);
+        assert_eq!(eng.module.macros[0].target.index, 1);
+        assert_eq!(eng.module.master_fx.bits, 10);
+    }
+    // MIDI learn for the selected macro: L arms, next CC binds and applies.
+    app.handle_keys(&[Key::L], false, false);
+    assert_eq!(app.midi_learn, Some(MidiTarget::Macro(0)));
+    send_cc(&mut app, 2, 55, 127, MidiPortKind::Generic);
+    assert!(app.midi_learn.is_none());
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.midi_map.len(), 1);
+        assert_eq!(eng.module.midi_map[0].channel, 2);
+        assert_eq!(eng.module.midi_map[0].controller, 55);
+        assert_eq!(eng.module.midi_map[0].target, MidiTarget::Macro(0));
+        // Learning only binds; the learning CC itself does not move the macro.
+        assert_eq!(eng.module.macros[0].value, 50);
+        assert_eq!(eng.module.master_fx.bits, 10);
+    }
+    assert!(app.status_message().unwrap_or("").contains("MIDI learn"));
+    // Learned CC works while the dialog is open and across dialogs.
+    send_cc(&mut app, 2, 55, 127, MidiPortKind::Generic);
+    assert_eq!(app.lock().module.macros[0].value, 100);
+    assert_eq!(app.lock().module.master_fx.bits, 16);
+    send_cc(&mut app, 2, 55, 0, MidiPortKind::Generic);
+    assert_eq!(app.lock().module.macros[0].value, 0);
+    assert_eq!(app.lock().module.master_fx.bits, 4);
+    app.handle_keys(&[Key::U], false, false);
+    assert!(app.lock().module.midi_map.is_empty());
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Cleared MIDI mapping"));
+
+    // Esc closes routing.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+}
+
+#[test]
+fn master_fx_midi_learn_covers_all_knobs_and_overrides_launchkey() {
+    let mut app = make_app(Module::new(2));
+    app.execute_action(Action::OpenMasterFx);
+    assert!(matches!(app.dialog, Some(Dialog::MasterFx)));
+
+    // Select knob 1 (BITS) with Right, arm learn, bind CH0 CC10.
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(app.master_fx_selected, 1);
+    app.handle_keys(&[Key::L], false, false);
+    assert_eq!(app.midi_learn, Some(MidiTarget::MasterFx(1)));
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::OpenContextHelp));
+    send_cc(&mut app, 0, 10, 64, MidiPortKind::Generic);
+    assert!(app.midi_learn.is_none());
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.midi_map.len(), 1);
+        assert_eq!(eng.module.midi_map[0].target, MidiTarget::MasterFx(1));
+        // Learning only binds; the knob does not jump on the learning CC.
+        assert_eq!(eng.module.master_fx.bits, 16);
+    }
+    // Mapped CC drives the knob 0..127 -> 0..100% -> knob range 4..16.
+    send_cc(&mut app, 0, 10, 0, MidiPortKind::Generic);
+    assert_eq!(app.lock().module.master_fx.bits, 4);
+    send_cc(&mut app, 0, 10, 127, MidiPortKind::Generic);
+    assert_eq!(app.lock().module.master_fx.bits, 16);
+
+    // Unmapped CC is swallowed by the modal (does not touch Launchkey).
+    let bpm_before = app.lock().module.bpm;
+    send_cc(&mut app, 0, 21, 127, MidiPortKind::LaunchkeyMain);
+    assert_eq!(app.lock().module.bpm, bpm_before);
+
+    // Learn knob 0 (DRIVE) to Launchkey CC21: the mapping wins over the
+    // Launchkey tempo knob while the dialog is open.
+    app.handle_keys(&[Key::Left], false, false);
+    assert_eq!(app.master_fx_selected, 0);
+    app.handle_keys(&[Key::L], false, false);
+    send_cc(&mut app, 0, 21, 64, MidiPortKind::LaunchkeyMain);
+    assert!(app.dialog.is_some(), "CC consumed by MIDI learn");
+    send_cc(&mut app, 0, 21, 127, MidiPortKind::LaunchkeyMain);
+    assert_eq!(app.lock().module.master_fx.drive, 100);
+    assert_eq!(app.lock().module.bpm, bpm_before);
+
+    // Esc cancels an armed learn first, then closes on the next press.
+    app.handle_keys(&[Key::L], false, false);
+    assert!(app.midi_learn.is_some());
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.midi_learn.is_none());
+    assert!(matches!(app.dialog, Some(Dialog::MasterFx)));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+
+    // Learned mappings keep working with the dialog closed.
+    send_cc(&mut app, 0, 10, 0, MidiPortKind::Generic);
+    assert_eq!(app.lock().module.master_fx.bits, 4);
+    send_cc(&mut app, 0, 21, 0, MidiPortKind::LaunchkeyMain);
+    assert_eq!(app.lock().module.master_fx.drive, 0);
+
+    // U clears the selected knob's mapping; reopening selects knob 0.
+    app.execute_action(Action::OpenMasterFx);
+    let before_clear = app.lock().module.midi_map.len();
+    app.handle_keys(&[Key::U], false, false);
+    assert_eq!(app.lock().module.midi_map.len(), before_clear - 1);
+    assert!(app
+        .lock()
+        .module
+        .midi_map
+        .iter()
+        .all(|m| m.target != MidiTarget::MasterFx(0)));
+}
+
+#[test]
+fn mixer_and_limiter_state_persist_per_song_in_loomtrak() {
+    let dir = temp_dir("mixer_song_state");
+    let mut app = make_app(Module::new(4));
+    app.edit_mode = true;
+    app.cursor_row = 0;
+    app.cursor_pos = 0;
+    app.handle_keys(&[Key::Z], false, false); // one note + undo snapshot
+    app.set_master_volume(73);
+    app.set_channel_mix_volume(1, 140);
+    app.set_channel_mix_pan(1, 20);
+    app.set_channel_mix_width(1, 150);
+    {
+        let mut eng = app.lock();
+        eng.set_channel_mute(2, true);
+        eng.set_channel_solo(3, true);
+        eng.set_limiter_enabled(false);
+        eng.set_limiter_ceiling(LIMITER_CEILING_PRESETS[2]);
+    }
+    assert!(app.lock().module.modified);
+
+    // Mixer/limiter changes are not undo steps, and undoing a musical edit
+    // must not revert the live mix.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert_eq!(eng.master_volume, 73);
+        assert_eq!(eng.module.mixer.master_volume, 73);
+        assert_eq!(eng.module.mixer.channel_volume[1], 140);
+        assert!(eng.module.mixer.mute[2]);
+        assert!(!eng.limiter_enabled());
+    }
+
+    let p1 = dir.join("mix_a.loomtrak");
+    app.perform_save(p1.clone(), FileMode::SaveProject);
+    assert!(!app.lock().module.modified);
+
+    // New songs start from neutral mixer/limiter defaults.
+    app.new_module();
+    {
+        let eng = app.lock();
+        assert_eq!(eng.master_volume, 100);
+        assert!(eng.channel_volume.iter().all(|&v| v == 100));
+        assert!(eng.channel_pan.iter().all(|&v| v == 128));
+        assert!(eng.channel_width.iter().all(|&v| v == 100));
+        assert!(!eng.mute.iter().any(|&m| m));
+        assert!(!eng.solo.iter().any(|&s| s));
+        assert!(eng.limiter_enabled());
+        assert_eq!(eng.limiter_ceiling_preset(), 0);
+        assert_eq!(eng.module.mixer, MixerState::default());
+    }
+
+    // Loading project A restores its stored mixer and limiter.
+    app.load_module_from(&p1);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.master_volume, 73);
+        assert_eq!(eng.channel_volume[1], 140);
+        assert_eq!(eng.channel_pan[1], 20);
+        assert_eq!(eng.channel_width[1], 150);
+        assert!(eng.mute[2]);
+        assert!(eng.solo[3]);
+        assert!(!eng.limiter_enabled());
+        assert_eq!(eng.limiter_ceiling_preset(), 2);
+        assert_eq!(eng.module.mixer.master_volume, 73);
+    }
+
+    // Project B has a different mixer; switching projects swaps the settings.
+    app.set_master_volume(55);
+    app.set_channel_mix_volume(1, 80);
+    {
+        let mut eng = app.lock();
+        eng.set_channel_mute(2, false);
+        eng.set_channel_solo(3, false);
+        eng.set_limiter_enabled(true);
+        eng.set_limiter_ceiling(LIMITER_CEILING_PRESETS[0]);
+    }
+    let p2 = dir.join("mix_b.loomtrak");
+    app.perform_save(p2.clone(), FileMode::SaveProject);
+    app.load_module_from(&p2);
+    {
+        let eng = app.lock();
+        assert_eq!(eng.master_volume, 55);
+        assert_eq!(eng.channel_volume[1], 80);
+        assert_eq!(eng.channel_pan[1], 20);
+        assert!(!eng.mute[2]);
+        assert!(!eng.solo[3]);
+        assert!(eng.limiter_enabled());
+        assert_eq!(eng.limiter_ceiling_preset(), 0);
+    }
+    app.load_module_from(&p1);
+    assert_eq!(app.lock().master_volume, 73);
+    assert_eq!(app.lock().channel_volume[1], 140);
+    assert!(!app.lock().limiter_enabled());
+
+    // Switching to the Firebreather demo (which has no stored MIXS) resets the
+    // previous song's mixer/limiter instead of carrying it over.
+    app.load_module_from(std::path::Path::new("demos/firebreather.loomtrak"));
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.name, "FIREBREATHER");
+        assert_eq!(eng.master_volume, 100);
+        assert!(eng.channel_volume.iter().all(|&v| v == 100));
+        assert!(eng.channel_pan.iter().all(|&v| v == 128));
+        assert!(eng.channel_width.iter().all(|&v| v == 100));
+        assert!(!eng.mute.iter().any(|&m| m));
+        assert!(!eng.solo.iter().any(|&s| s));
+        assert!(eng.limiter_enabled());
+        assert_eq!(eng.limiter_ceiling_preset(), 0);
+        assert_eq!(eng.module.mixer, MixerState::default());
+    }
+    // The embedded Firebreather path behaves the same way.
+    app.set_master_volume(33);
+    app.welcome_open_embedded_demo(2);
+    assert_eq!(app.lock().master_volume, 100);
+    assert!(app.lock().limiter_enabled());
+    assert_eq!(app.lock().module.mixer, MixerState::default());
+
+    // A project with top-level mixer state is reported as project-only data
+    // when saving XM (so the lossless .loomtrak save prompt is offered).
+    app.load_module_from(&p1);
+    let xm = dir.join("mix_a.xm");
+    app.perform_save(xm.clone(), FileMode::SaveModule);
+    assert!(app.module_modified());
+    assert!(app.status_message().unwrap_or("").contains("mixer/limiter"));
+    app.dialog = None;
+}
+
+#[test]
+fn routing_channel_list_fits_columns_and_scrolls_by_wheel_and_scrollbar() {
+    use loomtrak::ui::layout::{
+        ROUTING_CH_SCROLL_H, ROUTING_CH_SCROLL_W, ROUTING_CH_SCROLL_X, ROUTING_CH_SCROLL_Y,
+        ROUTING_LIST_X, ROUTING_LIST_Y, ROUTING_VISIBLE_CHANNELS,
+    };
+    let mut app = make_app(Module::new(16));
+    app.screen = Screen::Orders;
+    app.execute_action(Action::OpenRouting);
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.tab, 0);
+            assert_eq!(st.channel, 0);
+            assert_eq!(st.ch_scroll, 0);
+        }
+        other => panic!("expected routing dialog, got {other:?}"),
+    }
+    // Column layout stays inside the left list panel: DUCK column is visible
+    // and the header/data columns do not reach the scrollbar strip.
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    for ch in 0..ROUTING_VISIBLE_CHANNELS {
+        assert!(
+            spots
+                .iter()
+                .any(|h| h.action == Action::RoutingSelectChannel(ch)),
+            "visible channel row {ch} missing"
+        );
+    }
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::RoutingSelectChannel(ROUTING_VISIBLE_CHANNELS)));
+
+    // Wheel over the channel list scrolls the viewport without losing the
+    // selected channel.
+    let lx = ROUTING_LIST_X + 40;
+    let ly = ROUTING_LIST_Y + 60;
+    app.handle_mouse(lx, ly, false, false, Some((0.0, -1.0)));
+    app.handle_mouse(lx, ly, false, false, Some((0.0, -1.0)));
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.ch_scroll, 2);
+            assert_eq!(st.channel, 0, "wheel scroll must not change selection");
+        }
+        _ => panic!("routing dialog expected"),
+    }
+    app.handle_mouse(lx, ly, false, false, Some((0.0, 1.0)));
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => assert_eq!(st.ch_scroll, 1),
+        _ => panic!("routing dialog expected"),
+    }
+
+    // Clicking near the bottom of the scrollbar track jumps to the last page.
+    let sx = ROUTING_CH_SCROLL_X + ROUTING_CH_SCROLL_W / 2;
+    let sy = ROUTING_CH_SCROLL_Y + ROUTING_CH_SCROLL_H - 12;
+    app.handle_mouse(sx, sy, true, false, None);
+    app.handle_mouse(sx, sy, false, false, None);
+    let at_bottom = match &app.dialog {
+        Some(Dialog::Routing(st)) => st.ch_scroll,
+        _ => panic!("routing dialog expected"),
+    };
+    assert_eq!(at_bottom, 16 - ROUTING_VISIBLE_CHANNELS);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::RoutingSelectChannel(15)));
+    assert!(!spots
+        .iter()
+        .any(|h| h.action == Action::RoutingSelectChannel(0)));
+
+    // Dragging the thumb to the top returns to the first page.
+    let (thumb_top, _) = loomtrak::ui::layout::vscroll_thumb(
+        ROUTING_CH_SCROLL_Y,
+        ROUTING_CH_SCROLL_H,
+        16,
+        ROUTING_VISIBLE_CHANNELS,
+        at_bottom,
+    );
+    drag_scrollbar_down_up(&mut app, sx, thumb_top + 2, ROUTING_CH_SCROLL_Y + 1);
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => assert_eq!(st.ch_scroll, 0),
+        _ => panic!("routing dialog expected"),
+    }
+
+    // Keyboard navigation keeps the selected channel in view, wrapping to
+    // channel 16 and scrolling the list to the last page.
+    app.handle_keys(&[Key::PageUp], false, false);
+    match &app.dialog {
+        Some(Dialog::Routing(st)) => {
+            assert_eq!(st.channel, 15);
+            assert_eq!(st.ch_scroll, 16 - ROUTING_VISIBLE_CHANNELS);
+        }
+        _ => panic!("routing dialog expected"),
+    }
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::RoutingSelectChannel(15)));
+    // Clicking the visible last row selects it.
+    let h = spots
+        .iter()
+        .find(|h| h.action == Action::RoutingSelectChannel(15))
+        .unwrap();
+    let (cx, cy) = (h.x + h.w / 2, h.y + h.h / 2);
+    app.handle_mouse(cx, cy, true, false, None);
+    app.handle_mouse(cx, cy, false, false, None);
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::Routing(st)) if st.channel == 15 && st.ch_scroll == 4
+    ));
+}
+
+#[test]
+fn routing_macro_row_buttons_step_the_clicked_row() {
+    let mut app = make_app(Module::new(2));
+    app.screen = Screen::Orders;
+    app.execute_action(Action::OpenRouting);
+    app.routing_tab(3);
+    app.handle_keys(&[Key::Key4], false, false);
+    assert!(click_spot(&mut app, Action::RoutingStepMacro(3, 0, 1)));
+    {
+        let eng = app.lock();
+        assert_eq!(eng.module.macros[3].value, 5);
+        assert_eq!(eng.module.macros[0].value, 0);
+    }
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::Routing(st)) if st.macro_idx == 3
+    ));
+}
+
+#[test]
+fn mix_analysis_wheel_scrolls_report_and_modals_block_background_wheel() {
+    let mut app = make_app(Module::new(4));
+    app.dialog = Some(Dialog::MixAnalysis(MixAnalysisState {
+        tab: 0,
+        scroll: 0,
+        title: "Test".into(),
+        lines: (0..100).map(|i| format!("line {i}")).collect(),
+    }));
+    // Wheel down (negative sy) scrolls the report instead of selecting an
+    // underlying order/instrument.
+    app.selected_order = 0;
+    app.handle_mouse(
+        loomtrak::ui::layout::DECK_ORDER_X + 10,
+        loomtrak::ui::layout::DECK_ORDER_Y + 10,
+        false,
+        false,
+        Some((0.0, -1.0)),
+    );
+    match &app.dialog {
+        Some(Dialog::MixAnalysis(st)) => assert_eq!(st.scroll, 3),
+        other => panic!("expected mix analysis, got {other:?}"),
+    }
+    app.handle_mouse(10, 10, false, false, Some((0.0, 1.0)));
+    match &app.dialog {
+        Some(Dialog::MixAnalysis(st)) => assert_eq!(st.scroll, 0),
+        other => panic!("expected mix analysis, got {other:?}"),
+    }
+    assert_eq!(app.selected_order, 0);
+
+    // An unrelated modal must not let wheel events mutate the deck/sidebar
+    // selection behind it.
+    app.selected_instrument = 1;
+    app.dialog = Some(Dialog::Message {
+        title: "Blocking".into(),
+        lines: vec!["modal".into()],
+        error: false,
+    });
+    app.handle_mouse(
+        loomtrak::ui::layout::DECK_ORDER_X + 10,
+        loomtrak::ui::layout::DECK_ORDER_Y + 10,
+        false,
+        false,
+        Some((0.0, -1.0)),
+    );
+    assert_eq!(app.selected_order, 0);
+    app.handle_mouse(
+        loomtrak::ui::layout::SIDEBAR_X + 10,
+        loomtrak::ui::layout::SIDEBAR_INSTRUMENTS_Y + 10,
+        false,
+        false,
+        Some((0.0, -1.0)),
+    );
+    assert_eq!(app.selected_instrument, 1);
 }

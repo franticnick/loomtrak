@@ -94,6 +94,7 @@ impl Engine {
         let Some(ins) = self.module.instruments.get(idx) else {
             ch.note = note;
             ch.sid_retrig = ch.sid_retrig.wrapping_add(1);
+            ch.note_serial = ch.note_serial.wrapping_add(1);
             ch.key_off = false;
             ch.active = false;
             return;
@@ -137,6 +138,7 @@ impl Engine {
             }
             ch.note = note;
             ch.sid_retrig = ch.sid_retrig.wrapping_add(1);
+            ch.note_serial = ch.note_serial.wrapping_add(1);
             ch.key_off = false;
             ch.sample_idx = target_sample;
             ch.relative_note = 0;
@@ -171,6 +173,7 @@ impl Engine {
             ch.acid_slide = slide && ch.active && !ch.key_off && ch.sample_idx == mapped_smp_idx;
             ch.acid_accent = accent;
             ch.acid_retrig = ch.acid_retrig.wrapping_add(1);
+            ch.note_serial = ch.note_serial.wrapping_add(1);
             // Clear previous step's Zxx/Yxx override when this note carries no
             // lock of its own, so cleared locks return control to the live knobs.
             if effect != FX_SID_CUTOFF {
@@ -194,6 +197,7 @@ impl Engine {
         }
         ch.note = note;
         ch.sid_retrig = ch.sid_retrig.wrapping_add(1);
+        ch.note_serial = ch.note_serial.wrapping_add(1);
         ch.key_off = false;
         let smp_idx = mapped_smp_idx;
         let Some(sample) = ins.samples.get(smp_idx) else {
@@ -1257,6 +1261,7 @@ impl Engine {
                     self.queued_jam_order = None;
                     self.song_pos = target;
                     self.pattern_index = self.module.pattern_for_order(target);
+                    self.auto_base_row = self.module.rows_before_order(target);
                     self.row = 0;
                     self.pos_jump_flag = false;
                     self.break_row = None;
@@ -1287,6 +1292,7 @@ impl Engine {
                 let changed = target != self.song_pos || queued.is_some();
                 self.song_pos = target;
                 self.pattern_index = self.module.pattern_for_order(target);
+                self.auto_base_row = self.module.rows_before_order(target);
                 self.row = 0;
                 self.pos_jump_flag = false;
                 self.break_row = None;
@@ -1336,6 +1342,7 @@ impl Engine {
                 } else {
                     self.song_pos = next_order.min(len - 1);
                 }
+                self.auto_base_row = self.module.rows_before_order(self.song_pos);
                 self.pattern_index = self.module.pattern_for_order(self.song_pos);
             }
             let new_rows = self.current_rows().max(1);

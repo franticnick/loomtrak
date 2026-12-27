@@ -354,7 +354,7 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
             LoopType::Forward => format!("F{:04X}+{:04X}", s.loop_start, s.loop_length),
             LoopType::PingPong => format!("P{:04X}+{:04X}", s.loop_start, s.loop_length),
         };
-        let line4 = format!("LEN {:5}  LOOP {}", s.data.len(), loop_txt);
+        let line4 = format!("LEN {:5}  LOOP {}", s.frames(), loop_txt);
         f.text_lim(6, y3 + 10, &line4, LGRAY, 27);
     } else {
         f.text(6, y3, "No sample in slot", DGRAY);
@@ -404,7 +404,7 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
     // Waveform preview
     if let Some(s) = smp {
         if !s.data.is_empty() {
-            draw_waveform_view(
+            draw_waveform_pcm(
                 f,
                 gx2 + 2,
                 gy + 2,
@@ -733,7 +733,7 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
         (Screen::Instrument, "F3 INST"),
         (Screen::Grid, "F4 GRID"),
         (Screen::Orders, "F12 SONG"),
-        (Screen::Arranger, "MATRIX"),
+        (Screen::Arranger, "ARRANGER"),
         (Screen::Jam, "JAM"),
         (Screen::Visualizer, "VIS"),
     ];
@@ -863,7 +863,7 @@ pub(super) fn draw_tabs(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
                     app.selected_instrument,
                     app.selected_sample + 1,
                     n,
-                    s.data.len()
+                    s.frames()
                 ),
                 None => format!("I{:02X} S0/{}", app.selected_instrument, n),
             }

@@ -3,11 +3,93 @@
 use super::*;
 
 impl App {
+    /// Clamped preview playhead for `instrument`/`sample_idx` when a cursor
+    /// exists for that sample.
+    pub fn preview_cursor_frame(
+        &self,
+        instrument: u8,
+        sample_idx: usize,
+        frames: usize,
+    ) -> Option<usize> {
+        let cursor = self.preview_cursor?;
+        if cursor.instrument != instrument || cursor.sample != sample_idx || frames == 0 {
+            return None;
+        }
+        Some(cursor.frame.min(frames - 1))
+    }
+
+    fn set_preview_cursor(&mut self, instrument: u8, sample_idx: usize, frame: f64, frames: usize) {
+        if frames == 0 {
+            self.preview_cursor = None;
+            return;
+        }
+        let frame = if frame.is_finite() {
+            frame.round().clamp(0.0, (frames - 1) as f64) as usize
+        } else {
+            0
+        };
+        self.preview_cursor = Some(PreviewCursor {
+            instrument,
+            sample: sample_idx,
+            frame,
+        });
+    }
+
+    /// Move the sample-preview playhead (LMB on the preview waveform). A
+    /// running preview seeks live and keeps playing; a paused/stopped preview
+    /// only moves the cursor so Space/PLAY starts from there.
+    pub fn scrub_preview_to_frame(&mut self, frame: usize) {
+        let ins = self.current_instrument_number();
+        let sample_idx = self.selected_sample;
+        let (frames, sid_active) = {
+            let eng = self.lock();
+            let frames = eng
+                .module
+                .instrument(ins)
+                .and_then(|i| i.samples.get(sample_idx))
+                .map(|s| s.frames())
+                .unwrap_or(0);
+            (frames, eng.sid_preview_active())
+        };
+        if frames == 0 {
+            return;
+        }
+        let frame = frame.min(frames - 1);
+        self.set_preview_cursor(ins, sample_idx, frame as f64, frames);
+        let seeking = {
+            let mut eng = self.lock();
+            eng.seek_preview_frame(ins, sample_idx, frame as f64)
+        };
+        if seeking {
+            self.sample_preview_active = true;
+            self.preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
+            self.set_status(format!("Sample preview at frame {frame} - Space pauses"));
+        } else if !sid_active {
+            self.sample_preview_active = false;
+            self.set_status(format!("Preview playhead at frame {frame} - Space plays"));
+        }
+    }
+
     /// Start (or restart) one-shot/looped audition of the currently selected
-    /// sample at C-4. Used by double-clicking a sample in the F3 sample list.
+    /// sample at C-4 from the preview cursor (or frame 0). Used by clicking a
+    /// layer row, Space/PLAY, and sample selection browsing.
     pub fn start_sample_preview(&mut self) {
         let ins = self.current_instrument_number();
         let sample_idx = self.selected_sample;
+        let frames = {
+            let eng = self.lock();
+            eng.module
+                .instrument(ins)
+                .and_then(|i| i.samples.get(sample_idx))
+                .map(|s| s.frames())
+                .unwrap_or(0)
+        };
+        let start_frame = self
+            .preview_cursor_frame(ins, sample_idx, frames)
+            .unwrap_or(0);
         let sid_patch = {
             let eng = self.lock();
             eng.module.instrument(ins).and_then(|i| i.sid)
@@ -51,10 +133,11 @@ impl App {
         let started = {
             let mut eng = self.lock();
             eng.stop_preview();
-            eng.preview_sample_on(ins, sample_idx, 49);
+            eng.preview_sample_on_at(ins, sample_idx, 49, start_frame as f64);
             eng.preview_sample_pos(ins, sample_idx).is_some()
         };
         if started {
+            self.set_preview_cursor(ins, sample_idx, start_frame as f64, frames);
             self.sample_preview_active = true;
             self.preview_active = false;
             self.preview_note = None;
@@ -62,7 +145,13 @@ impl App {
             self.midi_active_note = None;
             self.midi_keys_down.clear();
             self.midi_sustained.clear();
-            self.set_status("Sample preview playing - PLAY/Space stops");
+            if start_frame > 0 {
+                self.set_status(format!(
+                    "Sample preview playing from frame {start_frame} - Space pauses"
+                ));
+            } else {
+                self.set_status("Sample preview playing - Space pauses");
+            }
         }
     }
 
@@ -468,11 +557,39 @@ impl App {
     pub fn toggle_sample_preview(&mut self) {
         let ins = self.current_instrument_number();
         let sample_idx = self.selected_sample;
-        let active = {
+        let (active_pos, sid_active, frames) = {
             let eng = self.lock();
-            eng.preview_sample_pos(ins, sample_idx).is_some() || eng.sid_preview_active()
+            let frames = eng
+                .module
+                .instrument(ins)
+                .and_then(|i| i.samples.get(sample_idx))
+                .map(|s| s.frames())
+                .unwrap_or(0);
+            (
+                eng.preview_sample_pos(ins, sample_idx),
+                eng.sid_preview_active(),
+                frames,
+            )
         };
-        if active {
+        if let Some(pos) = active_pos {
+            // Pause: keep the needle where the preview stopped so Space/PLAY
+            // resumes from the same frame.
+            self.set_preview_cursor(ins, sample_idx, pos, frames);
+            let frame = self
+                .preview_cursor_frame(ins, sample_idx, frames)
+                .unwrap_or(0);
+            self.lock().stop_preview();
+            self.sample_preview_active = false;
+            self.preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
+            self.set_status(format!(
+                "Sample preview paused at frame {frame} - Space plays"
+            ));
+            return;
+        }
+        if sid_active {
             self.lock().stop_preview();
             self.sample_preview_active = false;
             self.preview_active = false;
@@ -755,13 +872,27 @@ impl App {
             eng.stop();
             eng.play_selection_preview(pat_idx, r0, r1 + 1, c0, c1 + 1);
         }
-        self.set_status(format!(
-            "Selection preview (loop): rows {:02X}-{:02X}, CH{:02}-CH{:02} - F8 stops",
-            r0,
-            r1,
-            c0 + 1,
-            c1 + 1
-        ));
+        // Right-click / PLAY SEL always loops the selected block; arm the
+        // frame's Loop? checkbox too so the UI state matches the audio and
+        // F5/Space keep looping the same block. A single cell has no frame.
+        self.pattern_sel_loop = !sel.is_single_cell();
+        if self.pattern_sel_loop {
+            self.set_status(format!(
+                "Selection preview (loop): rows {:02X}-{:02X}, CH{:02}-CH{:02} - Loop? armed, F8 stops",
+                r0,
+                r1,
+                c0 + 1,
+                c1 + 1
+            ));
+        } else {
+            self.set_status(format!(
+                "Selection preview (loop): rows {:02X}-{:02X}, CH{:02}-CH{:02} - F8 stops",
+                r0,
+                r1,
+                c0 + 1,
+                c1 + 1
+            ));
+        }
     }
 
     /// Copy the selected block (or the current cell when nothing is selected)

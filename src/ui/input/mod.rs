@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use minifb::Key;
 
-use crate::engine::{PlayMode, MAX_CHANNEL_VOLUME, MAX_MASTER_VOLUME};
+use crate::engine::{
+    PlayMode, MAX_CHANNEL_PAN, MAX_CHANNEL_VOLUME, MAX_CHANNEL_WIDTH, MAX_MASTER_VOLUME,
+};
 use crate::midi::{MidiEvent, MidiInputEvent, MidiPortKind, StampedMidiEvent};
 use crate::model::*;
 
@@ -295,6 +297,8 @@ impl App {
         self.pattern_preview_active = false;
         self.preview_active = false;
         self.sample_preview_active = false;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         self.preview_note = None;
         self.midi_preview_owned = false;
         self.midi_active_note = None;
@@ -326,6 +330,9 @@ impl App {
         }
         if matches!(self.dialog, Some(Dialog::SoundLab(_))) {
             self.handle_sound_lab_midi_event(input.event);
+            return;
+        }
+        if self.handle_midi_mapping(input.event) {
             return;
         }
         if self.dialog.is_some() {

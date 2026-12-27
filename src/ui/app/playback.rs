@@ -120,6 +120,8 @@ impl App {
 
     pub(super) fn apply_instrument_selection(&mut self, number: u8) {
         let n = number.clamp(1, MAX_INSTRUMENTS as u8);
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
         if n != self.selected_instrument {
             self.selected_instrument = n;
             self.selected_sample = 0;
@@ -127,6 +129,8 @@ impl App {
             self.wave_sel = None;
             self.selected_field = None;
             self.num_edit = None;
+            self.preview_cursor = None;
+            self.preview_scrub_active = false;
         }
         let (total_lanes, lane) = {
             let eng = self.lock();
@@ -158,6 +162,7 @@ impl App {
     pub fn select_instrument(&mut self, number: u8) {
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.apply_instrument_selection(number);
     }
 
@@ -180,6 +185,8 @@ impl App {
         self.env_point_sel = None;
         self.selected_field = None;
         self.num_edit = None;
+        self.preview_cursor = None;
+        self.preview_scrub_active = false;
     }
 
     /// Jump playback immediately to an order (double-click while playing).
@@ -539,6 +546,40 @@ impl App {
             v
         };
         self.set_status(format!("Channel {:02} volume {}%", ch + 1, channels));
+    }
+
+    /// Set one channel's mixer pan/balance (0..=255, 128 = center).
+    pub fn set_channel_mix_pan(&mut self, ch: usize, pan: u8) {
+        let pan = {
+            let mut eng = self.lock();
+            if ch >= eng.module.channels.min(MAX_CHANNELS) {
+                return;
+            }
+            eng.set_channel_pan(ch, pan);
+            pan
+        };
+        let label = if pan == 128 {
+            "C".to_string()
+        } else if pan < 128 {
+            format!("L{}", 128 - pan)
+        } else {
+            format!("R{}", pan - 128)
+        };
+        self.set_status(format!("Channel {:02} pan {} ({})", ch + 1, pan, label));
+    }
+
+    /// Set one channel's stereo width in percent (0..=200, 100 = normal).
+    pub fn set_channel_mix_width(&mut self, ch: usize, width: u8) {
+        let width = {
+            let mut eng = self.lock();
+            if ch >= eng.module.channels.min(MAX_CHANNELS) {
+                return;
+            }
+            let v = width.min(MAX_CHANNEL_WIDTH);
+            eng.set_channel_width(ch, v);
+            v
+        };
+        self.set_status(format!("Channel {:02} stereo width {}%", ch + 1, width));
     }
 
     /// Start a non-blocking WAV render on a background thread and show the

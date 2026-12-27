@@ -1,10 +1,9 @@
 //! Core tracker data model: modules, patterns, cells, instruments and samples.
 //!
 //! The representation mirrors the XM file format closely so that loading and
-//! saving is lossless for the features FastTracker II supports. All sample data
-//! is held as mono `f32` in the range [-1.0, 1.0].
+//! saving is lossless for the features FastTracker II supports. Sample data is
+//! held as mono or interleaved stereo `f32` in the range [-1.0, 1.0].
 
-use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -15,6 +14,21 @@ pub const MAX_INSTRUMENTS: usize = 128;
 pub const MAX_CHANNEL_GROUPS: usize = 32;
 pub const MAX_INSTRUMENT_GROUPS: usize = 32;
 pub const MAX_GROUP_NAME_CHARS: usize = 20;
+/// Fixed number of shared FX send buses (0 = Delay, 1 = Reverb).
+pub const MAX_SEND_BUSES: usize = 2;
+/// Fixed number of assignable macro controls.
+pub const MAX_MACROS: usize = 8;
+/// Automatable per-channel parameters.
+pub const MAX_AUTOMATION_LANES: usize = 64;
+pub const MAX_AUTOMATION_POINTS: usize = 256;
+/// Maximum stored MIDI CC -> parameter mappings per song.
+pub const MAX_MIDI_MAPPINGS: usize = 64;
+/// `ChannelDucking::source` value meaning "no sidechain source".
+pub const DUCK_OFF: u8 = 0xFF;
+/// Default channel low-pass filter cutoff (100 = fully open / bypass).
+pub const DEFAULT_CHANNEL_FILTER: u8 = 100;
+/// Default sidechain release time in milliseconds.
+pub const DEFAULT_DUCK_RELEASE_MS: u16 = 150;
 pub const MAX_ENVELOPE_POINTS: usize = 12;
 pub const MAX_SAMPLES_PER_INSTRUMENT: usize = 16;
 pub const DEFAULT_ROWS: usize = 64;
@@ -27,8 +41,10 @@ pub const MAX_SPEED: u16 = 31;
 pub const NOTE_OFF: u8 = 97;
 /// Default note written by GRID steps (C-4).
 pub const DEFAULT_GRID_NOTE: u8 = 49;
-/// Maximum sample length in frames (FT2's 16-bit sample limit).
-pub const MAX_SAMPLE_FRAMES: usize = 65535 * 2;
+/// Maximum sample frames written by XM/MOD exports (FT2's 16-bit sample
+/// limit). LoomTrak's internal samples and `.loomtrak` projects are not
+/// limited; only these legacy formats truncate on export.
+pub const EXPORT_MAX_SAMPLE_FRAMES: usize = 65535 * 2;
 
 // XM effect numbers (stored in [`Cell::effect`]).
 pub const FX_ARPEGGIO: u8 = 0x00;
@@ -580,96 +596,361 @@ impl LoopType {
     }
 }
 
-/// Mono sample PCM shared between module snapshots (undo history, the UI's
-/// render shadow, offline renders) so cloning a [`Module`] never copies audio
-/// data. Mutating a buffer that is still shared elsewhere copies it first
+/// Backing storage for sample PCM.
+///
+/// [`Storage::InterleavedStereo`] holds frames as `[L, R, L, R, ...]`.
+#[derive(Clone, Debug)]
+pub enum Storage {
+    /// Mono frames in [-1.0, 1.0].
+    Mono(Arc<[f32]>),
+    /// Interleaved stereo frames `[L, R, ...]` in [-1.0, 1.0].
+    InterleavedStereo(Arc<[f32]>),
+}
+
+/// Sample PCM shared between module snapshots (undo history, the UI's render
+/// shadow, offline renders) so cloning a [`Module`] never copies audio data.
+/// Mutating a buffer that is still shared elsewhere copies it first
 /// (copy-on-write), so a snapshot always keeps the audio it was taken with.
 #[derive(Clone, Debug)]
-pub struct Pcm(Arc<[f32]>);
+pub struct Pcm(Storage);
 
 impl Default for Pcm {
     fn default() -> Self {
-        Pcm(Arc::from(Vec::new().into_boxed_slice()))
+        Pcm(Storage::Mono(Arc::from(Vec::new().into_boxed_slice())))
     }
 }
 
 impl Pcm {
     pub fn from_vec(data: Vec<f32>) -> Self {
-        Pcm(Arc::from(data))
+        Pcm(Storage::Mono(Arc::from(data)))
+    }
+
+    /// Build interleaved stereo PCM; an odd trailing float is dropped.
+    pub fn from_interleaved_stereo(mut data: Vec<f32>) -> Self {
+        if data.len() % 2 != 0 {
+            data.pop();
+        }
+        Pcm(Storage::InterleavedStereo(Arc::from(data)))
+    }
+
+    #[inline]
+    pub fn storage(&self) -> &Storage {
+        &self.0
+    }
+
+    #[inline]
+    pub fn is_stereo(&self) -> bool {
+        matches!(self.0, Storage::InterleavedStereo(_))
+    }
+
+    #[inline]
+    pub fn is_mono(&self) -> bool {
+        !self.is_stereo()
+    }
+
+    #[inline]
+    pub fn channels(&self) -> usize {
+        if self.is_stereo() {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Number of sample frames (stereo frames hold two floats).
+    #[inline]
+    pub fn frames(&self) -> usize {
+        match &self.0 {
+            Storage::Mono(a) => a.len(),
+            Storage::InterleavedStereo(a) => a.len() / 2,
+        }
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.frames() == 0
+    }
+
+    #[inline]
+    fn arc(&self) -> &Arc<[f32]> {
+        match &self.0 {
+            Storage::Mono(a) | Storage::InterleavedStereo(a) => a,
+        }
+    }
+
+    #[inline]
+    fn arc_mut(&mut self) -> &mut Arc<[f32]> {
+        match &mut self.0 {
+            Storage::Mono(a) | Storage::InterleavedStereo(a) => a,
+        }
+    }
+
+    /// Raw backing floats: mono frames, or interleaved stereo `[L, R, ...]`.
+    #[inline]
+    pub fn raw(&self) -> &[f32] {
+        self.arc()
+    }
+
+    /// Copy-on-write mutable raw backing floats.
+    #[inline]
+    pub fn raw_mut(&mut self) -> &mut [f32] {
+        Arc::make_mut(self.arc_mut())
+    }
+
+    #[inline]
+    pub fn mono_slice(&self) -> Option<&[f32]> {
+        match &self.0 {
+            Storage::Mono(a) => Some(a),
+            Storage::InterleavedStereo(_) => None,
+        }
+    }
+
+    #[inline]
+    pub fn stereo_slice(&self) -> Option<&[f32]> {
+        match &self.0 {
+            Storage::InterleavedStereo(a) => Some(a),
+            Storage::Mono(_) => None,
+        }
+    }
+
+    /// Average a stereo buffer down to mono frames (mono buffers clone).
+    pub fn to_mono_vec(&self) -> Vec<f32> {
+        match &self.0 {
+            Storage::Mono(a) => a.to_vec(),
+            Storage::InterleavedStereo(a) => {
+                a.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5).collect()
+            }
+        }
+    }
+
+    /// Interleaved stereo frames; mono buffers duplicate each frame to L/R.
+    pub fn to_interleaved_stereo_vec(&self) -> Vec<f32> {
+        match &self.0 {
+            Storage::InterleavedStereo(a) => a.to_vec(),
+            Storage::Mono(a) => {
+                let mut out = Vec::with_capacity(a.len() * 2);
+                for &v in a.iter() {
+                    out.push(v);
+                    out.push(v);
+                }
+                out
+            }
+        }
+    }
+
+    /// Permanently downmix stereo PCM to mono. Returns false for mono PCM.
+    pub fn downmix_to_mono(&mut self) -> bool {
+        if !self.is_stereo() {
+            return false;
+        }
+        *self = Pcm::from_vec(self.to_mono_vec());
+        true
+    }
+
+    /// Swap L/R channels in place. Returns false for mono PCM.
+    pub fn swap_channels(&mut self) -> bool {
+        if !self.is_stereo() {
+            return false;
+        }
+        for frame in self.raw_mut().chunks_exact_mut(2) {
+            frame.swap(0, 1);
+        }
+        true
+    }
+
+    /// Encode stereo L/R into Mid/Side stored as `L=Mid, R=Side`.
+    pub fn ms_encode(&mut self) -> bool {
+        if !self.is_stereo() {
+            return false;
+        }
+        for frame in self.raw_mut().chunks_exact_mut(2) {
+            let (l, r) = (frame[0], frame[1]);
+            frame[0] = (l + r) * 0.5;
+            frame[1] = (l - r) * 0.5;
+        }
+        true
+    }
+
+    /// Decode Mid/Side stored as `L=Mid, R=Side` back to L/R.
+    pub fn ms_decode(&mut self) -> bool {
+        if !self.is_stereo() {
+            return false;
+        }
+        for frame in self.raw_mut().chunks_exact_mut(2) {
+            let (m, s) = (frame[0], frame[1]);
+            frame[0] = (m + s).clamp(-1.0, 1.0);
+            frame[1] = (m - s).clamp(-1.0, 1.0);
+        }
+        true
+    }
+
+    /// Decode to L/R, scale the side signal by `factor`, and re-encode.
+    pub fn scale_side(&mut self, factor: f32) -> bool {
+        if !self.is_stereo() {
+            return false;
+        }
+        for frame in self.raw_mut().chunks_exact_mut(2) {
+            let (l, r) = (frame[0], frame[1]);
+            let mid = (l + r) * 0.5;
+            let side = (l - r) * 0.5 * factor;
+            frame[0] = (mid + side).clamp(-1.0, 1.0);
+            frame[1] = (mid - side).clamp(-1.0, 1.0);
+        }
+        true
+    }
+
+    /// Return a scaled copy preserving mono/stereo storage.
+    pub fn scaled(&self, gain: f32) -> Pcm {
+        let data: Vec<f32> = self.raw().iter().map(|v| v * gain).collect();
+        match &self.0 {
+            Storage::Mono(_) => Pcm::from_vec(data),
+            Storage::InterleavedStereo(_) => Pcm::from_interleaved_stereo(data),
+        }
+    }
+
+    /// Largest absolute sample across all channels.
+    pub fn peak(&self) -> f32 {
+        self.raw().iter().fold(0.0f32, |a, b| a.max(b.abs()))
+    }
+
+    /// Per-channel peak as `(left, right)`; mono returns the same value twice.
+    pub fn peak_lr(&self) -> (f32, f32) {
+        match &self.0 {
+            Storage::Mono(a) => {
+                let p = a.iter().fold(0.0f32, |acc, b| acc.max(b.abs()));
+                (p, p)
+            }
+            Storage::InterleavedStereo(a) => {
+                let (mut l, mut r) = (0.0f32, 0.0f32);
+                for f in a.chunks_exact(2) {
+                    l = l.max(f[0].abs());
+                    r = r.max(f[1].abs());
+                }
+                (l, r)
+            }
+        }
+    }
+
+    /// Replace non-finite floats with silence (only copies on write if needed).
+    pub fn sanitize_finite(&mut self) {
+        if self.raw().iter().any(|v| !v.is_finite()) {
+            for v in self.raw_mut() {
+                if !v.is_finite() {
+                    *v = 0.0;
+                }
+            }
+        }
     }
 
     /// Heap bytes held by this buffer.
     pub fn heap_bytes(&self) -> usize {
-        self.0.len() * std::mem::size_of::<f32>()
+        self.arc().len() * std::mem::size_of::<f32>()
     }
 
     /// True when another module snapshot still shares this buffer.
     #[inline]
     pub fn is_shared(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
+        Arc::strong_count(self.arc()) > 1
     }
 
     #[inline]
     pub fn strong_count(&self) -> usize {
-        Arc::strong_count(&self.0)
+        Arc::strong_count(self.arc())
     }
 
     /// Identity of the underlying allocation (for shared-memory accounting).
     #[inline]
     pub fn ptr_id(&self) -> usize {
-        Arc::as_ptr(&self.0) as *const u8 as usize
+        Arc::as_ptr(self.arc()) as *const u8 as usize
     }
 
     #[inline]
     pub fn ptr_eq(&self, other: &Pcm) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-
-    /// Keep the first `len` frames. Rebuilds the buffer, so only use this for
-    /// one-off edits (loading, crop), never per rendered frame.
-    pub fn truncate(&mut self, len: usize) {
-        if len < self.0.len() {
-            *self = self[..len].to_vec().into();
+        match (&self.0, &other.0) {
+            (Storage::Mono(a), Storage::Mono(b))
+            | (Storage::InterleavedStereo(a), Storage::InterleavedStereo(b)) => Arc::ptr_eq(a, b),
+            _ => false,
         }
     }
 
+    /// Keep the first `frames` frames. Rebuilds the buffer, so only use this
+    /// for one-off edits (loading, crop), never per rendered frame.
+    pub fn truncate(&mut self, frames: usize) {
+        let cur = self.frames();
+        if frames >= cur {
+            return;
+        }
+        *self = match &self.0 {
+            Storage::Mono(a) => Pcm::from_vec(a[..frames].to_vec()),
+            Storage::InterleavedStereo(a) => Pcm::from_interleaved_stereo(a[..frames * 2].to_vec()),
+        };
+    }
+
+    /// Reverse frames in place, keeping each stereo frame's L/R pairing.
     pub fn reverse(&mut self) {
-        Arc::make_mut(&mut self.0).reverse();
+        let frames = self.frames();
+        if frames <= 1 {
+            return;
+        }
+        match &mut self.0 {
+            Storage::Mono(a) => Arc::make_mut(a).reverse(),
+            Storage::InterleavedStereo(a) => {
+                let data = Arc::make_mut(a);
+                for i in 0..frames / 2 {
+                    let j = frames - 1 - i;
+                    data.swap(i * 2, j * 2);
+                    data.swap(i * 2 + 1, j * 2 + 1);
+                }
+            }
+        }
     }
-}
 
-impl<'a> IntoIterator for &'a Pcm {
-    type Item = &'a f32;
-    type IntoIter = std::slice::Iter<'a, f32>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+    /// Keep the half-open frame range `start..end` (clamped).
+    pub fn crop(&mut self, start: usize, end: usize) {
+        let frames = self.frames();
+        let start = start.min(frames);
+        let end = end.clamp(start, frames);
+        if start == 0 && end == frames {
+            return;
+        }
+        *self = match &self.0 {
+            Storage::Mono(a) => Pcm::from_vec(a[start..end].to_vec()),
+            Storage::InterleavedStereo(a) => {
+                Pcm::from_interleaved_stereo(a[start * 2..end * 2].to_vec())
+            }
+        };
     }
-}
 
-impl<'a> IntoIterator for &'a mut Pcm {
-    type Item = &'a mut f32;
-    type IntoIter = std::slice::IterMut<'a, f32>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        (*self).iter_mut()
+    /// Zero the half-open frame range `start..end`.
+    pub fn zero_range(&mut self, start: usize, end: usize) {
+        let frames = self.frames();
+        let start = start.min(frames);
+        let end = end.clamp(start, frames);
+        if start >= end {
+            return;
+        }
+        let ch = self.channels();
+        self.raw_mut()[start * ch..end * ch].fill(0.0);
     }
-}
 
-impl Deref for Pcm {
-    type Target = [f32];
-
-    #[inline]
-    fn deref(&self) -> &[f32] {
-        &self.0
-    }
-}
-
-impl DerefMut for Pcm {
-    /// Copy-on-write: clones the buffer only while another holder shares it.
-    #[inline]
-    fn deref_mut(&mut self) -> &mut [f32] {
-        Arc::make_mut(&mut self.0)
+    /// Apply a linear fade to the half-open frame range `start..end`.
+    pub fn fade_range(&mut self, start: usize, end: usize, fade_in: bool) {
+        let frames = self.frames();
+        let start = start.min(frames);
+        let end = end.clamp(start, frames);
+        let n = end - start;
+        if n == 0 {
+            return;
+        }
+        let ch = self.channels();
+        let raw = self.raw_mut();
+        for i in 0..n {
+            let g = i as f32 / n as f32;
+            let g = if fade_in { g } else { 1.0 - g };
+            for c in 0..ch {
+                raw[(start + i) * ch + c] *= g;
+            }
+        }
     }
 }
 
@@ -688,7 +969,13 @@ impl FromIterator<f32> for Pcm {
 impl PartialEq for Pcm {
     fn eq(&self, other: &Self) -> bool {
         // Snapshots of the same buffer are equal without a sample compare.
-        Arc::ptr_eq(&self.0, &other.0) || **self == **other
+        match (&self.0, &other.0) {
+            (Storage::Mono(a), Storage::Mono(b))
+            | (Storage::InterleavedStereo(a), Storage::InterleavedStereo(b)) => {
+                Arc::ptr_eq(a, b) || **a == **b
+            }
+            _ => false,
+        }
     }
 }
 
@@ -697,7 +984,8 @@ impl Eq for Pcm {}
 #[derive(Clone, Debug)]
 pub struct Sample {
     pub name: String,
-    /// Mono PCM in [-1.0, 1.0], shared with module snapshots (see [`Pcm`]).
+    /// Mono or interleaved stereo PCM in [-1.0, 1.0], shared with module
+    /// snapshots (see [`Pcm`]).
     pub data: Pcm,
     /// Default volume 0..=64.
     pub volume: u8,
@@ -743,8 +1031,19 @@ impl Sample {
         self.data.is_empty()
     }
 
+    /// Number of sample frames.
     pub fn frames(&self) -> usize {
-        self.data.len()
+        self.data.frames()
+    }
+
+    #[inline]
+    pub fn is_stereo(&self) -> bool {
+        self.data.is_stereo()
+    }
+
+    #[inline]
+    pub fn channels(&self) -> usize {
+        self.data.channels()
     }
 
     /// Loop end in frames (clamped).
@@ -753,16 +1052,17 @@ impl Sample {
         let len = self.loop_length as usize;
         match self.loop_type {
             LoopType::None => 0,
-            _ => start.saturating_add(len).min(self.data.len()),
+            _ => start.saturating_add(len).min(self.frames()),
         }
     }
 
     /// True when loop parameters describe a usable loop.
     pub fn has_valid_loop(&self) -> bool {
+        let frames = self.frames();
         self.loop_type != LoopType::None
             && self.loop_length >= 2
-            && (self.loop_start as usize) < self.data.len()
-            && (self.loop_start as usize + self.loop_length as usize) <= self.data.len()
+            && (self.loop_start as usize) < frames
+            && (self.loop_start as usize + self.loop_length as usize) <= frames
     }
 
     /// Default panning as a normalized 0..1 value.
@@ -1353,6 +1653,484 @@ impl GridDevice {
 /// Runs right before the master lookahead limiter so live playback, previews,
 /// and offline WAV export sound identical. Disabled by default so existing
 /// modules remain bit-exact.
+/// Per-channel sidechain ducking configuration: when the source channel
+/// receives a note-on, this channel is attenuated by `depth` percent and
+/// recovers exponentially over `release_ms`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChannelDucking {
+    /// Source channel index (0..MAX_CHANNELS) or `DUCK_OFF` (255).
+    pub source: u8,
+    /// Instant attenuation at trigger, 0..=100 (percent).
+    pub depth: u8,
+    /// Exponential recovery time in milliseconds (10..=2000).
+    pub release_ms: u16,
+}
+
+impl Default for ChannelDucking {
+    fn default() -> Self {
+        Self {
+            source: DUCK_OFF,
+            depth: 0,
+            release_ms: DEFAULT_DUCK_RELEASE_MS,
+        }
+    }
+}
+
+impl ChannelDucking {
+    pub fn sanitized(self) -> Self {
+        let source = if (self.source as usize) < MAX_CHANNELS {
+            self.source
+        } else {
+            DUCK_OFF
+        };
+        Self {
+            source,
+            depth: self.depth.min(100),
+            release_ms: self.release_ms.clamp(10, 2000),
+        }
+    }
+
+    pub fn source_channel(&self, channels: usize) -> Option<usize> {
+        let src = self.source as usize;
+        (src < channels.min(MAX_CHANNELS)).then_some(src)
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.source != DUCK_OFF && self.depth > 0
+    }
+}
+
+/// Shared tempo-synced stereo delay send bus (wet-only return).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DelayBus {
+    pub enabled: bool,
+    /// Sync delay time to module BPM when true.
+    pub sync: bool,
+    /// Beat division index when synced: 0=1/16, 1=1/8D, 2=1/8, 3=1/4, 4=3/8, 5=1/2.
+    pub div: u8,
+    /// Free delay time in milliseconds (40..=1500) when not synced.
+    pub ms: u16,
+    /// Ping-pong feedback (0..=92%).
+    pub feedback: u8,
+    /// Tape-style HF damping on the feedback loop (0..=100).
+    pub tone: u8,
+    /// Return level into the mix (0..=100%).
+    pub return_level: u8,
+}
+
+impl Default for DelayBus {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sync: true,
+            div: 1, // 1/8D
+            ms: 320,
+            feedback: 42,
+            tone: 62,
+            return_level: 80,
+        }
+    }
+}
+
+impl DelayBus {
+    pub fn sanitized(self) -> Self {
+        Self {
+            enabled: self.enabled,
+            sync: self.sync,
+            div: self.div.min(5),
+            ms: self.ms.clamp(40, 1500),
+            feedback: self.feedback.min(92),
+            tone: self.tone.min(100),
+            return_level: self.return_level.min(100),
+        }
+    }
+}
+
+/// Shared stereo reverb send bus (wet-only return).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReverbBus {
+    pub enabled: bool,
+    /// Room/hall decay size (0..=100%).
+    pub size: u8,
+    /// High-frequency absorption damping (0..=100%).
+    pub damp: u8,
+    /// Pre-delay in milliseconds (0..=80).
+    pub predelay: u8,
+    /// Return level into the mix (0..=100%).
+    pub return_level: u8,
+}
+
+impl Default for ReverbBus {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            size: 64,
+            damp: 48,
+            predelay: 12,
+            return_level: 72,
+        }
+    }
+}
+
+impl ReverbBus {
+    pub fn sanitized(self) -> Self {
+        Self {
+            enabled: self.enabled,
+            size: self.size.min(100),
+            damp: self.damp.min(100),
+            predelay: self.predelay.min(80),
+            return_level: self.return_level.min(100),
+        }
+    }
+}
+
+/// The two shared send buses fed by per-channel send levels (`channel_send_a`
+/// and `channel_send_b`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct SendBuses {
+    pub delay: DelayBus,
+    pub reverb: ReverbBus,
+}
+
+impl SendBuses {
+    pub fn sanitized(self) -> Self {
+        Self {
+            delay: self.delay.sanitized(),
+            reverb: self.reverb.sanitized(),
+        }
+    }
+}
+
+/// Automatable channel parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutomationParam {
+    Volume,
+    Pan,
+    Filter,
+    Pwm,
+}
+
+impl AutomationParam {
+    pub const ALL: [AutomationParam; 4] = [
+        AutomationParam::Volume,
+        AutomationParam::Pan,
+        AutomationParam::Filter,
+        AutomationParam::Pwm,
+    ];
+
+    pub fn index(self) -> usize {
+        match self {
+            AutomationParam::Volume => 0,
+            AutomationParam::Pan => 1,
+            AutomationParam::Filter => 2,
+            AutomationParam::Pwm => 3,
+        }
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        match i {
+            1 => AutomationParam::Pan,
+            2 => AutomationParam::Filter,
+            3 => AutomationParam::Pwm,
+            _ => AutomationParam::Volume,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        Self::from_index((self.index() + 1) % Self::ALL.len())
+    }
+
+    pub fn prev(self) -> Self {
+        Self::from_index((self.index() + Self::ALL.len() - 1) % Self::ALL.len())
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AutomationParam::Volume => "VOLUME",
+            AutomationParam::Pan => "PAN",
+            AutomationParam::Filter => "FILTER",
+            AutomationParam::Pwm => "PWM",
+        }
+    }
+
+    /// Neutral/default value (percent 0..=100) for a fresh point.
+    pub fn default_value(self) -> u8 {
+        match self {
+            AutomationParam::Volume => 100,
+            AutomationParam::Pan => 50,
+            AutomationParam::Filter => 100,
+            AutomationParam::Pwm => 50,
+        }
+    }
+}
+
+/// One automation breakpoint at an absolute song row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AutomationPoint {
+    pub row: u32,
+    /// Normalized 0..=100 percent (see [`AutomationParam`] for meaning).
+    pub value: u8,
+}
+
+/// A song-timeline automation envelope for one channel parameter. Values
+/// linearly interpolate between points and hold the first/last value outside
+/// the point range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutomationLane {
+    pub channel: u8,
+    pub param: AutomationParam,
+    pub points: Vec<AutomationPoint>,
+}
+
+impl AutomationLane {
+    pub fn sanitized(mut self) -> Self {
+        self.channel = self.channel.min((MAX_CHANNELS - 1) as u8);
+        self.points.truncate(MAX_AUTOMATION_POINTS);
+        for p in &mut self.points {
+            p.value = p.value.min(100);
+        }
+        self.points.sort_by_key(|p| p.row);
+        // Keep the last point written at a duplicate row.
+        let mut dedup: Vec<AutomationPoint> = Vec::with_capacity(self.points.len());
+        for p in self.points.drain(..) {
+            if let Some(last) = dedup.last_mut() {
+                if last.row == p.row {
+                    *last = p;
+                    continue;
+                }
+            }
+            dedup.push(p);
+        }
+        self.points = dedup;
+        self
+    }
+
+    /// Evaluate the envelope at a fractional song row.
+    pub fn value_at(&self, row: f32) -> Option<f32> {
+        let first = self.points.first()?;
+        let last = self.points.last()?;
+        if row <= first.row as f32 {
+            return Some(first.value as f32);
+        }
+        if row >= last.row as f32 {
+            return Some(last.value as f32);
+        }
+        for pair in self.points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if row <= b.row as f32 {
+                if b.row == a.row {
+                    return Some(b.value as f32);
+                }
+                let t = (row - a.row as f32) / (b.row - a.row) as f32;
+                return Some(a.value as f32 + (b.value as f32 - a.value as f32) * t);
+            }
+        }
+        Some(last.value as f32)
+    }
+}
+
+/// What a macro control writes when its value changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MacroTargetKind {
+    None,
+    MasterFx,
+    SendA,
+    SendB,
+    ChannelFilter,
+    BusReturn,
+    DuckDepth,
+}
+
+impl MacroTargetKind {
+    pub const ALL: [MacroTargetKind; 7] = [
+        MacroTargetKind::None,
+        MacroTargetKind::MasterFx,
+        MacroTargetKind::SendA,
+        MacroTargetKind::SendB,
+        MacroTargetKind::ChannelFilter,
+        MacroTargetKind::BusReturn,
+        MacroTargetKind::DuckDepth,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&k| k == self).unwrap_or(0)
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        Self::ALL
+            .get(i % Self::ALL.len())
+            .copied()
+            .unwrap_or(Self::None)
+    }
+
+    pub fn next(self) -> Self {
+        Self::from_index(self.index() + 1)
+    }
+
+    pub fn prev(self) -> Self {
+        Self::from_index((self.index() + Self::ALL.len() - 1) % Self::ALL.len())
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MacroTargetKind::None => "NONE",
+            MacroTargetKind::MasterFx => "MASTER FX",
+            MacroTargetKind::SendA => "SEND A",
+            MacroTargetKind::SendB => "SEND B",
+            MacroTargetKind::ChannelFilter => "CH FILTER",
+            MacroTargetKind::BusReturn => "BUS RETURN",
+            MacroTargetKind::DuckDepth => "DUCK DEPTH",
+        }
+    }
+
+    /// Number of distinct targets for this kind.
+    pub fn target_count(self) -> usize {
+        match self {
+            MacroTargetKind::None => 1,
+            MacroTargetKind::MasterFx => 12,
+            MacroTargetKind::SendA
+            | MacroTargetKind::SendB
+            | MacroTargetKind::ChannelFilter
+            | MacroTargetKind::DuckDepth => MAX_CHANNELS,
+            MacroTargetKind::BusReturn => MAX_SEND_BUSES,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MacroTarget {
+    pub kind: MacroTargetKind,
+    pub index: u8,
+}
+
+impl Default for MacroTarget {
+    fn default() -> Self {
+        Self {
+            kind: MacroTargetKind::None,
+            index: 0,
+        }
+    }
+}
+
+impl MacroTarget {
+    pub fn sanitized(self) -> Self {
+        let count = self.kind.target_count();
+        let index = if self.kind == MacroTargetKind::None {
+            0
+        } else {
+            (self.index as usize).min(count.saturating_sub(1)) as u8
+        };
+        Self {
+            kind: self.kind,
+            index,
+        }
+    }
+
+    /// Human-readable target including the target index.
+    pub fn label(self) -> String {
+        match self.kind {
+            MacroTargetKind::None => "NONE".to_string(),
+            MacroTargetKind::MasterFx => {
+                let name = MASTER_FX_KNOB_NAMES
+                    .get(self.index as usize)
+                    .copied()
+                    .unwrap_or("?");
+                format!("MFX {}", name)
+            }
+            MacroTargetKind::SendA => format!("SEND A CH{:02}", self.index + 1),
+            MacroTargetKind::SendB => format!("SEND B CH{:02}", self.index + 1),
+            MacroTargetKind::ChannelFilter => format!("FILTER CH{:02}", self.index + 1),
+            MacroTargetKind::BusReturn => {
+                format!(
+                    "RETURN {}",
+                    if self.index == 0 { "DELAY" } else { "REVERB" }
+                )
+            }
+            MacroTargetKind::DuckDepth => format!("DUCK CH{:02}", self.index + 1),
+        }
+    }
+}
+
+/// Fixed names for the 12 Master FX rack knobs (shared by macro labels).
+pub const MASTER_FX_KNOB_NAMES: [&str; 12] = [
+    "DRIVE",
+    "BITS",
+    "CRUSH",
+    "DRIVE TONE",
+    "DELAY TIME",
+    "DELAY FEEDBACK",
+    "DELAY TONE",
+    "DELAY MIX",
+    "REVERB SIZE",
+    "REVERB DAMP",
+    "REVERB PREDELAY",
+    "REVERB MIX",
+];
+
+/// One assignable macro control (value 0..=100, writes its target absolutely).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Macro {
+    pub value: u8,
+    pub target: MacroTarget,
+}
+
+impl Macro {
+    pub fn sanitized(self) -> Self {
+        Self {
+            value: self.value.min(100),
+            target: self.target.sanitized(),
+        }
+    }
+}
+
+/// What a MIDI CC mapping drives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MidiTarget {
+    /// One of the 12 Master FX rack knobs (0..=11).
+    MasterFx(u8),
+    /// One of the 8 macro controls (0..=7).
+    Macro(u8),
+}
+
+impl MidiTarget {
+    pub fn sanitized(self) -> Self {
+        match self {
+            MidiTarget::MasterFx(k) => MidiTarget::MasterFx(k.min(11)),
+            MidiTarget::Macro(m) => MidiTarget::Macro(m.min((MAX_MACROS - 1) as u8)),
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            MidiTarget::MasterFx(k) => format!(
+                "MFX {}",
+                MASTER_FX_KNOB_NAMES.get(k as usize).copied().unwrap_or("?")
+            ),
+            MidiTarget::Macro(m) => format!("MACRO {}", m + 1),
+        }
+    }
+}
+
+/// MIDI CC binding: an incoming (channel, controller) pair drives `target`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MidiMapping {
+    /// MIDI channel 0..=15.
+    pub channel: u8,
+    /// MIDI continuous controller 0..=127.
+    pub controller: u8,
+    pub target: MidiTarget,
+}
+
+impl MidiMapping {
+    pub fn sanitized(self) -> Self {
+        Self {
+            channel: self.channel.min(15),
+            controller: self.controller.min(127),
+            target: self.target.sanitized(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MasterFx {
     pub enabled: bool,
@@ -1443,6 +2221,57 @@ impl MasterFx {
     }
 }
 
+/// Per-song mixer and master-limiter state persisted in `.loomtrak` (`MIXS`
+/// chunk). Volumes are percentages (100 = unity), pan is 0..=255 (128 =
+/// center), width is 0..=200% (100 = normal), and the limiter ceiling is a
+/// linear gain (0.98 default ≈ -0.2 dBFS).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MixerState {
+    pub master_volume: u8,
+    pub channel_volume: [u8; MAX_CHANNELS],
+    pub channel_pan: [u8; MAX_CHANNELS],
+    pub channel_width: [u8; MAX_CHANNELS],
+    pub mute: [bool; MAX_CHANNELS],
+    pub solo: [bool; MAX_CHANNELS],
+    pub limiter_enabled: bool,
+    pub limiter_ceiling: f32,
+}
+
+impl Default for MixerState {
+    fn default() -> Self {
+        Self {
+            master_volume: crate::engine::DEFAULT_MASTER_VOLUME,
+            channel_volume: [crate::engine::DEFAULT_CHANNEL_VOLUME; MAX_CHANNELS],
+            channel_pan: [crate::engine::DEFAULT_CHANNEL_PAN; MAX_CHANNELS],
+            channel_width: [crate::engine::DEFAULT_CHANNEL_WIDTH; MAX_CHANNELS],
+            mute: [false; MAX_CHANNELS],
+            solo: [false; MAX_CHANNELS],
+            limiter_enabled: true,
+            limiter_ceiling: crate::engine::LIMITER_CEILING,
+        }
+    }
+}
+
+impl MixerState {
+    pub fn sanitized(mut self) -> Self {
+        self.master_volume = self.master_volume.min(crate::engine::MAX_MASTER_VOLUME);
+        for i in 0..MAX_CHANNELS {
+            self.channel_volume[i] = self.channel_volume[i].min(crate::engine::MAX_CHANNEL_VOLUME);
+            self.channel_width[i] = self.channel_width[i].min(crate::engine::MAX_CHANNEL_WIDTH);
+        }
+        self.limiter_ceiling = if self.limiter_ceiling.is_finite() {
+            self.limiter_ceiling.clamp(0.05, 1.0)
+        } else {
+            crate::engine::LIMITER_CEILING
+        };
+        self
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.sanitized() == Self::default()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: String,
@@ -1472,6 +2301,23 @@ pub struct Module {
     pub grids: Vec<GridDevice>,
     /// Retro Send/Master FX bus (Drive/Crush + Ping-Pong Delay + Stereo Reverb).
     pub master_fx: MasterFx,
+    /// Per-song mixer faders/pan/width/mute/solo and limiter state (`MIXS`).
+    pub mixer: MixerState,
+    /// Per-channel send levels into the shared Delay (A) and Reverb (B) buses (0..=100).
+    pub channel_send_a: [u8; MAX_CHANNELS],
+    pub channel_send_b: [u8; MAX_CHANNELS],
+    /// Per-channel base low-pass filter cutoff (0..=100; 100 = open/bypass).
+    pub channel_filter: [u8; MAX_CHANNELS],
+    /// Per-channel sidechain ducking configuration.
+    pub channel_duck: [ChannelDucking; MAX_CHANNELS],
+    /// Shared send bus parameters.
+    pub send_buses: SendBuses,
+    /// Song-timeline automation envelopes (volume/pan/filter/PWM).
+    pub automation: Vec<AutomationLane>,
+    /// Assignable macro controls.
+    pub macros: [Macro; MAX_MACROS],
+    /// MIDI CC -> Master FX knob / macro bindings.
+    pub midi_map: Vec<MidiMapping>,
     /// Song-level scale key (0=C .. 11=B), scale index into `JAM_SCALES` +
     /// `custom_scales`, and optional lock/snap toggle shared across windows.
     pub scale_root: u8,
@@ -1513,6 +2359,15 @@ impl Module {
             instrument_groups: Vec::new(),
             grids: Vec::new(),
             master_fx: MasterFx::default(),
+            mixer: MixerState::default(),
+            channel_send_a: [0; MAX_CHANNELS],
+            channel_send_b: [0; MAX_CHANNELS],
+            channel_filter: [DEFAULT_CHANNEL_FILTER; MAX_CHANNELS],
+            channel_duck: [ChannelDucking::default(); MAX_CHANNELS],
+            send_buses: SendBuses::default(),
+            automation: Vec::new(),
+            macros: [Macro::default(); MAX_MACROS],
+            midi_map: Vec::new(),
             scale_root: 0,
             scale: 0,
             scale_lock: false,
@@ -1524,6 +2379,138 @@ impl Module {
 
     pub fn linear(&self) -> bool {
         self.flags & 1 != 0
+    }
+
+    /// Apply macro `idx` by writing its current value (0..=100) absolutely to
+    /// its target parameter.
+    pub fn apply_macro(&mut self, idx: usize) {
+        let Some(m) = self.macros.get(idx).copied() else {
+            return;
+        };
+        let pct = m.value.min(100);
+        let t = m.target.sanitized();
+        match t.kind {
+            MacroTargetKind::None => {}
+            MacroTargetKind::MasterFx => {
+                crate::master_fx::set_master_fx_knob_percent(
+                    &mut self.master_fx,
+                    t.index as usize,
+                    pct,
+                );
+            }
+            MacroTargetKind::SendA => {
+                let ch = t.index as usize;
+                if ch < MAX_CHANNELS {
+                    self.channel_send_a[ch] = pct;
+                }
+            }
+            MacroTargetKind::SendB => {
+                let ch = t.index as usize;
+                if ch < MAX_CHANNELS {
+                    self.channel_send_b[ch] = pct;
+                }
+            }
+            MacroTargetKind::ChannelFilter => {
+                let ch = t.index as usize;
+                if ch < MAX_CHANNELS {
+                    self.channel_filter[ch] = pct;
+                }
+            }
+            MacroTargetKind::BusReturn => match t.index {
+                0 => self.send_buses.delay.return_level = pct,
+                _ => self.send_buses.reverb.return_level = pct,
+            },
+            MacroTargetKind::DuckDepth => {
+                let ch = t.index as usize;
+                if ch < MAX_CHANNELS {
+                    self.channel_duck[ch].depth = pct;
+                }
+            }
+        }
+    }
+
+    /// Set macro `idx`'s value and write it to its target.
+    pub fn set_macro_value(&mut self, idx: usize, value: u8) {
+        if let Some(m) = self.macros.get_mut(idx) {
+            m.value = value.min(100);
+            self.apply_macro(idx);
+        }
+    }
+
+    /// Set macro `idx`'s target (sanitized) and re-apply its value.
+    pub fn set_macro_target(&mut self, idx: usize, target: MacroTarget) {
+        if let Some(m) = self.macros.get_mut(idx) {
+            m.target = target.sanitized();
+            self.apply_macro(idx);
+        }
+    }
+
+    /// Apply a MIDI CC value (0..=127) to a learned target.
+    pub fn apply_midi_target(&mut self, target: MidiTarget, value: u8) {
+        let value = value.min(127);
+        let pct = ((value as u32 * 100 + 63) / 127) as u8;
+        match target.sanitized() {
+            MidiTarget::MasterFx(knob) => {
+                crate::master_fx::set_master_fx_knob_percent(
+                    &mut self.master_fx,
+                    knob as usize,
+                    pct,
+                );
+            }
+            MidiTarget::Macro(idx) => self.set_macro_value(idx as usize, pct),
+        }
+    }
+
+    /// Bind (or replace) a MIDI CC mapping. Returns true when a new mapping was
+    /// added; a binding for the same channel/controller is replaced in place.
+    pub fn set_midi_mapping(&mut self, mapping: MidiMapping) -> bool {
+        let mapping = mapping.sanitized();
+        if let Some(existing) = self
+            .midi_map
+            .iter_mut()
+            .find(|m| m.channel == mapping.channel && m.controller == mapping.controller)
+        {
+            *existing = mapping;
+            return false;
+        }
+        if self.midi_map.len() < MAX_MIDI_MAPPINGS {
+            self.midi_map.push(mapping);
+            return true;
+        }
+        false
+    }
+
+    /// Remove every mapping that drives `target`.
+    pub fn clear_midi_target(&mut self, target: MidiTarget) -> usize {
+        let target = target.sanitized();
+        let before = self.midi_map.len();
+        self.midi_map.retain(|m| m.target != target);
+        before - self.midi_map.len()
+    }
+
+    /// Absolute song row at the start of an order slot, counting each order's
+    /// primary pattern rows (the engine's slot length).
+    pub fn rows_before_order(&self, order: usize) -> u64 {
+        let mut rows = 0u64;
+        for slot in 0..order.min(self.orders.len()) {
+            let pat = self.pattern_for_order(slot);
+            rows += self
+                .pattern_at(pat)
+                .map(|p| p.rows as u64)
+                .unwrap_or(DEFAULT_ROWS as u64);
+        }
+        rows
+    }
+
+    /// First absolute song row where `pattern` appears as an order's primary
+    /// pattern (0 when the pattern is not referenced by any order).
+    pub fn first_song_row_of_pattern(&self, pattern: usize) -> u64 {
+        for slot in 0..self.orders.len() {
+            if self.pattern_for_order(slot) == pattern {
+                return self.rows_before_order(slot);
+            }
+        }
+        0
     }
 
     pub fn set_linear(&mut self, linear: bool) {
@@ -1642,7 +2629,7 @@ impl Module {
     }
 
     /// Delete one or more unreferenced patterns, reindexing orders and
-    /// arranger lane references. Patterns used by any order or MATRIX lane
+    /// arranger lane references. Patterns used by any order or Arranger lane
     /// override are refused, and at least one pattern must remain.
     pub fn delete_patterns(&mut self, indices: &[usize]) -> Result<PatternDelete, String> {
         let mut indices: Vec<usize> = indices
@@ -1672,7 +2659,7 @@ impl Module {
                     for ch in 0..ch_count {
                         if matches!(arr.slots[slot][ch], LaneRef::Pattern(p) if p as usize == idx) {
                             return Err(format!(
-                                "Cannot delete P{:02X}: used by a MATRIX lane (slot {:02X} ch {:02X})",
+                                "Cannot delete P{:02X}: used by an ARRANGER lane (slot {:02X} ch {:02X})",
                                 idx,
                                 slot,
                                 ch + 1
@@ -2496,32 +3483,52 @@ impl Module {
         self.restart_pos = self
             .restart_pos
             .min(self.orders.len().saturating_sub(1) as u16);
+
+        for i in 0..MAX_CHANNELS {
+            self.channel_send_a[i] = self.channel_send_a[i].min(100);
+            self.channel_send_b[i] = self.channel_send_b[i].min(100);
+            self.channel_filter[i] = self.channel_filter[i].min(100);
+            self.channel_duck[i] = self.channel_duck[i].sanitized();
+        }
+        self.send_buses = self.send_buses.sanitized();
+        self.mixer = self.mixer.sanitized();
+        self.automation.truncate(MAX_AUTOMATION_LANES);
+        let channels = self.channels.max(1);
+        self.automation = self
+            .automation
+            .drain(..)
+            .map(|lane| {
+                let mut lane = lane.sanitized();
+                lane.channel = lane.channel.min((channels - 1).min(MAX_CHANNELS - 1) as u8);
+                lane
+            })
+            .filter(|lane| !lane.points.is_empty())
+            .collect();
+        for m in &mut self.macros {
+            *m = m.sanitized();
+        }
+        self.midi_map.truncate(MAX_MIDI_MAPPINGS);
+        for m in &mut self.midi_map {
+            *m = m.sanitized();
+        }
         self.speed = self.speed.clamp(1, MAX_SPEED);
         self.bpm = self.bpm.clamp(MIN_BPM, MAX_BPM);
         for ins in &mut self.instruments {
             ins.samples.truncate(MAX_SAMPLES_PER_INSTRUMENT);
             for s in &mut ins.samples {
                 s.volume = s.volume.min(64);
-                if s.data.len() > MAX_SAMPLE_FRAMES {
-                    s.data.truncate(MAX_SAMPLE_FRAMES);
-                }
                 // Only copy-on-write a freshly loaded buffer when it actually
                 // contains a non-finite sample.
-                if s.data.iter().any(|v| !v.is_finite()) {
-                    for v in &mut s.data {
-                        if !v.is_finite() {
-                            *v = 0.0;
-                        }
-                    }
-                }
+                s.data.sanitize_finite();
                 if s.loop_type != LoopType::None {
-                    let len = s.data.len() as u32;
-                    if s.loop_start >= len {
+                    let len = s.data.frames();
+                    let ls = s.loop_start as usize;
+                    if ls >= len {
                         s.loop_start = 0;
                         s.loop_length = 0;
                         s.loop_type = LoopType::None;
-                    } else if s.loop_start.saturating_add(s.loop_length) > len {
-                        s.loop_length = len - s.loop_start;
+                    } else if ls.saturating_add(s.loop_length as usize) > len {
+                        s.loop_length = (len - ls).min(u32::MAX as usize) as u32;
                     }
                     if s.loop_length < 2 {
                         s.loop_type = LoopType::None;
@@ -2888,27 +3895,77 @@ mod tests {
         assert!(a.is_shared());
         assert_eq!(a, b);
         // Reads never copy.
-        let peak = copy.instruments[0].samples[0]
-            .data
-            .iter()
-            .fold(0.0f32, |p, v| p.max(v.abs()));
-        assert_eq!(peak, 0.25);
+        assert_eq!(copy.instruments[0].samples[0].data.peak(), 0.25);
         assert!(a.ptr_eq(&copy.instruments[0].samples[0].data));
         // The first write through one holder detaches only that holder.
         let sample = &mut copy.instruments[0].samples[0];
-        sample.data[0] = -1.0;
+        sample.data.raw_mut()[0] = -1.0;
         sample.data.reverse();
         assert!(!a.ptr_eq(&copy.instruments[0].samples[0].data));
         assert!(!a.is_shared());
-        assert_eq!(a[0], 0.25, "the snapshot keeps the audio it was taken with");
-        assert_eq!(copy.instruments[0].samples[0].data[0], 0.25);
-        assert_eq!(copy.instruments[0].samples[0].data[1023], -1.0);
+        assert_eq!(
+            a.raw()[0],
+            0.25,
+            "the snapshot keeps the audio it was taken with"
+        );
+        assert_eq!(copy.instruments[0].samples[0].data.raw()[0], 0.25);
+        assert_eq!(copy.instruments[0].samples[0].data.raw()[1023], -1.0);
         assert_ne!(a, &copy.instruments[0].samples[0].data);
         // Whole-buffer replacement and truncation also leave others untouched.
         copy.instruments[0].samples[0].data.truncate(10);
-        assert_eq!(copy.instruments[0].samples[0].data.len(), 10);
-        assert_eq!(a.len(), 1024);
+        assert_eq!(copy.instruments[0].samples[0].data.frames(), 10);
+        assert_eq!(a.frames(), 1024);
         assert_eq!(a.heap_bytes(), 1024 * 4);
+    }
+
+    #[test]
+    fn pcm_stereo_storage_roundtrips_and_edits_frames() {
+        let mut pcm = Pcm::from_interleaved_stereo(vec![1.0, -1.0, 0.5, 0.0, -0.5, 0.25]);
+        assert!(pcm.is_stereo());
+        assert_eq!(pcm.channels(), 2);
+        assert_eq!(pcm.frames(), 3);
+        assert_eq!(pcm.peak_lr(), (1.0, 1.0));
+        assert_eq!(pcm.to_mono_vec(), vec![0.0, 0.25, -0.125]);
+
+        pcm.scale_side(0.0);
+        assert_eq!(
+            pcm.stereo_slice().unwrap(),
+            &[0.0, 0.0, 0.25, 0.25, -0.125, -0.125]
+        );
+        let mut wide = Pcm::from_interleaved_stereo(vec![0.5, 0.0]);
+        assert!(wide.scale_side(2.0));
+        assert!((wide.stereo_slice().unwrap()[0] - 0.75).abs() < 1e-6);
+        assert!((wide.stereo_slice().unwrap()[1] + 0.25).abs() < 1e-7);
+
+        let mut ms = Pcm::from_interleaved_stereo(vec![0.8, 0.2, -0.4, 0.6]);
+        assert!(ms.ms_encode());
+        assert!((ms.stereo_slice().unwrap()[0] - 0.5).abs() < 1e-6);
+        assert!((ms.stereo_slice().unwrap()[1] - 0.3).abs() < 1e-6);
+        assert!(ms.ms_decode());
+        for (got, want) in ms.stereo_slice().unwrap().iter().zip([0.8, 0.2, -0.4, 0.6]) {
+            assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+        }
+
+        let mut pcm = Pcm::from_interleaved_stereo(vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        pcm.reverse();
+        assert_eq!(pcm.stereo_slice().unwrap(), &[5.0, 6.0, 3.0, 4.0, 1.0, 2.0]);
+        pcm.crop(1, 2);
+        assert_eq!(pcm.stereo_slice().unwrap(), &[3.0, 4.0]);
+        pcm.swap_channels();
+        assert_eq!(pcm.stereo_slice().unwrap(), &[4.0, 3.0]);
+        pcm.truncate(1);
+        assert_eq!(pcm.frames(), 1);
+
+        let mut mono = Pcm::from_vec(vec![0.1, 0.2]);
+        assert!(!mono.swap_channels());
+        assert!(!mono.ms_encode());
+        assert!(!mono.downmix_to_mono());
+        assert_eq!(mono.mono_slice().unwrap(), &[0.1, 0.2]);
+
+        let mut down = Pcm::from_interleaved_stereo(vec![1.0, 0.0, -1.0, 1.0]);
+        assert!(down.downmix_to_mono());
+        assert!(down.is_mono());
+        assert_eq!(down.mono_slice().unwrap(), &[0.5, 0.0]);
     }
 
     #[test]

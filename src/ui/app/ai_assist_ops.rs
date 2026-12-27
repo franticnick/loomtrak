@@ -33,10 +33,35 @@ pub struct AiChatEntry {
     pub text: String,
 }
 
+/// A file-writing AI tool call waiting for the user to allow or deny it.
+/// The AI worker thread blocks on `reply` until the UI answers.
+pub struct AiPendingWrite {
+    pub request: ai_assist::AiFileWrite,
+    pub reply: mpsc::Sender<bool>,
+}
+
+impl Clone for AiPendingWrite {
+    fn clone(&self) -> Self {
+        Self {
+            request: self.request.clone(),
+            reply: self.reply.clone(),
+        }
+    }
+}
+
+impl std::fmt::Debug for AiPendingWrite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiPendingWrite")
+            .field("request", &self.request)
+            .finish()
+    }
+}
+
 pub enum AiWorkerEvent {
     Progress(Box<AiProgress>),
     Turn(Box<Result<AiTurnResult, String>>),
     Discovered(Vec<DiscoveredModel>),
+    ConfirmWrite(ai_assist::AiFileWrite, mpsc::Sender<bool>),
 }
 
 #[derive(Clone, Debug)]
@@ -64,6 +89,8 @@ pub struct AiAssistState {
     /// Active title-bar drag offset `(mouse_x - win_x, mouse_y - win_y)`.
     pub drag: Option<(i32, i32)>,
     pub log: Vec<AiChatEntry>,
+    /// Pending confirmation for an AI file-writing tool (`save_song`/exports).
+    pub pending_write: Option<AiPendingWrite>,
 }
 
 impl AiAssistState {
@@ -113,6 +140,7 @@ impl Default for AiAssistState {
                 }
                 .into(),
             }],
+            pending_write: None,
         }
     }
 }
@@ -127,7 +155,7 @@ pub const AI_PROVIDER_PRESETS: [(&str, &str, &str); 4] = [
 pub const AI_STARTER_PROMPTS: [&str; 3] = [
     "Create a 126 BPM C Minor acid bassline with drums",
     "Analyze my mix levels and suggest fixes",
-    "Add a custom dark pentatonic scale and lock it",
+    "Build intro/A/B sections, add groove, then analyze the mix and fix clipping or masking",
 ];
 
 impl App {
@@ -188,26 +216,26 @@ impl App {
                             r
                         }
                         _ => {
-                            let is_read = matches!(
-                                name.as_str(),
-                                "get_song_summary"
-                                    | "list_scales"
-                                    | "list_instruments"
-                                    | "get_instrument"
-                                    | "list_presets"
-                                    | "list_effects"
-                                    | "get_pattern"
-                                    | "get_matrix_orders"
-                                    | "get_master_fx"
-                                    | "analyze_audio"
-                            );
-                            let (before, res) = {
+                            let is_read = crate::agent_api::is_stateless_tool(&name);
+                            // Snapshot under the engine lock, then release it before
+                            // running the tool so offline analysis/renders never block
+                            // the audio thread or UI.
+                            let (before, mix, limiter_enabled, limiter_ceiling_db) = {
                                 let eng = self.lock();
-                                let before = eng.module.clone();
-                                let mut session = AgentSession::new(before.clone());
-                                let res = session.call_tool(&name, &args);
-                                (before, res.map(|v| (v, session.module)))
+                                (
+                                    eng.module.clone(),
+                                    eng.mix_snapshot(),
+                                    eng.limiter_enabled(),
+                                    eng.limiter_ceiling_db() as f64,
+                                )
                             };
+                            let mut session = AgentSession::with_mix(
+                                before.clone(),
+                                mix,
+                                limiter_enabled,
+                                limiter_ceiling_db,
+                            );
+                            let res = session.call_tool(&name, &args).map(|v| (v, session.module));
                             match res {
                                 Ok((val, updated)) => {
                                     if !is_read {
@@ -294,7 +322,7 @@ impl App {
                     .get("enabled")
                     .and_then(Json::as_bool)
                     .unwrap_or(!eng.mute[ch]);
-                eng.mute[ch] = next;
+                eng.set_channel_mute(ch, next);
             }
             "solo" => {
                 let ch = args
@@ -310,12 +338,12 @@ impl App {
                     .and_then(Json::as_bool)
                     .unwrap_or(!eng.solo[ch]);
                 for c in 0..eng.module.channels {
-                    eng.solo[c] = next && c == ch;
+                    eng.set_channel_solo(c, next && c == ch);
                 }
             }
             "unsolo_all" => {
                 let mut eng = self.lock();
-                eng.solo.fill(false);
+                eng.clear_solo();
             }
             other => return Err(format!("unknown transport action '{other}'")),
         }
@@ -327,12 +355,15 @@ impl App {
     }
 
     fn mcp_live_set_mixer(&mut self, args: &Json) -> Result<Json, String> {
+        use crate::engine::{
+            MAX_CHANNEL_PAN, MAX_CHANNEL_VOLUME, MAX_CHANNEL_WIDTH, MAX_MASTER_VOLUME,
+        };
         let mut eng = self.lock();
         if let Some(gv) = args.get("global_volume").and_then(Json::as_u64) {
             eng.set_global_volume(gv.min(64) as u8);
         }
         if let Some(mv) = args.get("master_volume").and_then(Json::as_u64) {
-            eng.set_master_volume(mv.min(100) as u8);
+            eng.set_master_volume(mv.min(MAX_MASTER_VOLUME as u64) as u8);
         }
         if let Some(sw) = args.get("swing").and_then(Json::as_u64) {
             eng.swing = sw.clamp(20, 80) as u8;
@@ -346,7 +377,7 @@ impl App {
             eng.set_limiter_enabled(le);
         }
         if let Some(cdb) = args.get("limiter_ceiling_db").and_then(Json::as_f64) {
-            let lin = 10.0f32.powf((cdb.clamp(-12.0, 0.0) / 20.0) as f32);
+            let lin = 10.0f32.powf((cdb.clamp(-24.0, 0.0) / 20.0) as f32);
             eng.set_limiter_ceiling(lin);
         }
         if let Some(chs) = args.get("channels").and_then(Json::as_array) {
@@ -359,13 +390,19 @@ impl App {
                     continue;
                 }
                 if let Some(vol) = item.get("volume").and_then(Json::as_u64) {
-                    eng.set_channel_volume(ch, vol.min(100) as u8);
+                    eng.set_channel_volume(ch, vol.min(MAX_CHANNEL_VOLUME as u64) as u8);
+                }
+                if let Some(pan) = item.get("pan").and_then(Json::as_u64) {
+                    eng.set_channel_pan(ch, pan.min(MAX_CHANNEL_PAN as u64) as u8);
+                }
+                if let Some(width) = item.get("width").and_then(Json::as_u64) {
+                    eng.set_channel_width(ch, width.min(MAX_CHANNEL_WIDTH as u64) as u8);
                 }
                 if let Some(m) = item.get("mute").and_then(Json::as_bool) {
-                    eng.mute[ch] = m;
+                    eng.set_channel_mute(ch, m);
                 }
                 if let Some(s) = item.get("solo").and_then(Json::as_bool) {
-                    eng.solo[ch] = s;
+                    eng.set_channel_solo(ch, s);
                 }
             }
         }
@@ -374,6 +411,11 @@ impl App {
             ("master_volume", Json::int(eng.master_volume as i64)),
             ("swing", Json::int(eng.swing as i64)),
             ("restart_pos", Json::int(eng.module.restart_pos as i64)),
+            ("limiter_enabled", Json::Bool(eng.limiter_enabled())),
+            (
+                "limiter_ceiling_db",
+                Json::Number((eng.limiter_ceiling_db() as f64 * 100.0).round() / 100.0),
+            ),
         ]);
         drop(eng);
         self.set_status("MCP live: set_mixer");
@@ -382,6 +424,7 @@ impl App {
 
     pub fn open_ai_assist(&mut self) {
         if matches!(self.dialog, Some(Dialog::AiAssist)) {
+            self.ai_resolve_write(false);
             self.dialog = None;
             return;
         }
@@ -609,7 +652,15 @@ impl App {
             return;
         }
         let cfg = self.ai_state.config.clone();
-        let module_snapshot = self.lock().module.clone();
+        let (module_snapshot, mix_snapshot, limiter_enabled, limiter_ceiling_db) = {
+            let eng = self.lock();
+            (
+                eng.module.clone(),
+                eng.mix_snapshot(),
+                eng.limiter_enabled(),
+                eng.limiter_ceiling_db() as f64,
+            )
+        };
         self.ai_state.log.push(AiChatEntry {
             role: "YOU",
             text: prompt.clone(),
@@ -640,12 +691,44 @@ impl App {
         self.ai_rx = Some(rx);
         thread::spawn(move || {
             let tx_prog = tx.clone();
-            let res = ai_assist::run_prompt_with_progress(&cfg, module_snapshot, &prompt, |p| {
-                let _ = tx_prog.send(AiWorkerEvent::Progress(Box::new(p)));
-            });
+            let tx_confirm = tx.clone();
+            let res = ai_assist::run_prompt_with_progress(
+                &cfg,
+                module_snapshot,
+                mix_snapshot,
+                limiter_enabled,
+                limiter_ceiling_db,
+                &prompt,
+                |p| {
+                    let _ = tx_prog.send(AiWorkerEvent::Progress(Box::new(p)));
+                },
+                |req| {
+                    let (reply_tx, reply_rx) = mpsc::channel();
+                    if tx_confirm
+                        .send(AiWorkerEvent::ConfirmWrite(req.clone(), reply_tx))
+                        .is_err()
+                    {
+                        return false;
+                    }
+                    reply_rx.recv().unwrap_or(false)
+                },
+            );
             let _ = tx.send(AiWorkerEvent::Turn(Box::new(res)));
         });
         self.set_status("AI Assist working...");
+    }
+
+    /// Answer the pending AI file-write confirmation (allow or deny).
+    pub fn ai_resolve_write(&mut self, allow: bool) {
+        let Some(pending) = self.ai_state.pending_write.take() else {
+            return;
+        };
+        let _ = pending.reply.send(allow);
+        self.set_status(if allow {
+            format!("AI file write allowed: {}", pending.request.action)
+        } else {
+            format!("AI file write denied: {}", pending.request.action)
+        });
     }
 
     /// Poll background AI Assist worker. Returns `true` when UI state changed.
@@ -692,6 +775,24 @@ impl App {
                     } else {
                         "Found local AI model(s) - click one to select"
                     });
+                }
+                AiWorkerEvent::ConfirmWrite(req, reply) => {
+                    if matches!(self.dialog, Some(Dialog::AiAssist))
+                        && self.ai_state.pending_write.is_none()
+                    {
+                        let path = req.path.replace(['\r', '\n'], " ");
+                        self.set_status(format!(
+                            "AI wants to {} -> {path} (Enter = ALLOW, Esc = DENY)",
+                            req.action
+                        ));
+                        self.ai_state.pending_write = Some(AiPendingWrite {
+                            request: req,
+                            reply,
+                        });
+                    } else {
+                        // Dialog closed or another confirmation is active: deny safely.
+                        let _ = reply.send(false);
+                    }
                 }
                 AiWorkerEvent::Turn(boxed) => {
                     clear_rx = true;
@@ -761,5 +862,55 @@ impl App {
             self.ai_state.scanning = false;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    fn test_app() -> App {
+        let engine = Arc::new(Mutex::new(crate::engine::Engine::new(
+            crate::model::Module::new(4),
+            44_100,
+        )));
+        App::new(engine, false, "test".into(), None)
+    }
+
+    fn sample_request() -> ai_assist::AiFileWrite {
+        ai_assist::AiFileWrite {
+            tool: "save_song".into(),
+            action: "Save song (.xm module)".into(),
+            path: "/tmp/loomtrak-denied.xm".into(),
+        }
+    }
+
+    #[test]
+    fn confirm_write_is_auto_denied_when_ai_dialog_is_closed() {
+        let mut app = test_app();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let (ev_tx, ev_rx) = mpsc::channel();
+        app.ai_rx = Some(ev_rx);
+        let _ = ev_tx.send(AiWorkerEvent::ConfirmWrite(sample_request(), reply_tx));
+        assert!(app.poll_ai_assist());
+        assert!(!reply_rx.try_recv().unwrap());
+        assert!(app.ai_state.pending_write.is_none());
+    }
+
+    #[test]
+    fn confirm_write_becomes_pending_while_ai_dialog_is_open() {
+        let mut app = test_app();
+        app.open_ai_assist();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let (ev_tx, ev_rx) = mpsc::channel();
+        app.ai_rx = Some(ev_rx);
+        let _ = ev_tx.send(AiWorkerEvent::ConfirmWrite(sample_request(), reply_tx));
+        assert!(app.poll_ai_assist());
+        let pending = app.ai_state.pending_write.as_ref().unwrap();
+        assert_eq!(pending.request.path, "/tmp/loomtrak-denied.xm");
+        app.ai_resolve_write(false);
+        assert!(!reply_rx.try_recv().unwrap());
+        assert!(app.ai_state.pending_write.is_none());
     }
 }

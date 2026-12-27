@@ -123,13 +123,16 @@ fn decode_sample_data(bytes: &[u8], sixteen_bit: bool) -> Vec<f32> {
     }
 }
 
-/// Average the left and right non-interleaved delta-decoded channels of a
-/// ModPlug/OpenMPT stereo XM sample into mono.
-fn mixdown_non_interleaved(left: Vec<f32>, right: &[f32]) -> Vec<f32> {
-    left.into_iter()
-        .zip(right.iter().copied())
-        .map(|(l, r)| (l + r) * 0.5)
-        .collect()
+/// Interleave the left and right non-interleaved delta-decoded channels of a
+/// ModPlug/OpenMPT stereo XM sample into `[L, R, ...]` frames.
+fn interleave_stereo(left: &[f32], right: &[f32]) -> Vec<f32> {
+    let frames = left.len().min(right.len());
+    let mut out = Vec::with_capacity(frames * 2);
+    for i in 0..frames {
+        out.push(left[i]);
+        out.push(right[i]);
+    }
+    out
 }
 
 /// Parse an XM file from bytes.
@@ -137,8 +140,8 @@ pub fn parse_xm(data: &[u8]) -> Result<Module> {
     parse_xm_with_notes(data).map(|(module, _)| module)
 }
 
-/// Parse an XM file, also reporting samples that were mixed down, left out or
-/// truncated (readable from Song Info -> NOTES).
+/// Parse an XM file, also reporting converted, unsupported or left-out
+/// samples (readable from Song Info -> NOTES).
 pub fn parse_xm_with_notes(data: &[u8]) -> Result<(Module, Vec<String>)> {
     let mut notes: Vec<String> = Vec::new();
     let module = parse_xm_inner(data, &mut notes)?;
@@ -448,43 +451,26 @@ fn parse_xm_inner(data: &[u8], notes: &mut Vec<String>) -> Result<Module> {
                 // followed by all right frames delta-encoded separately.
                 let channels = if meta.stereo { 2 } else { 1 };
                 if !meta.compressed {
-                    let data = if meta.stereo {
+                    let (data, frames) = if meta.stereo {
                         let pair_bytes = frame_bytes * 2;
                         let usable = (bytes.len() / pair_bytes) * pair_bytes;
                         let half = usable / 2;
-                        let max_ch_bytes = MAX_SAMPLE_FRAMES * frame_bytes;
-                        let keep_ch_bytes = half.min(max_ch_bytes);
-                        if keep_ch_bytes < half {
-                            notes.push(format!(
-                                "Instrument {:02X} sample '{}': longer than {} frames; truncated",
-                                ins_idx + 1,
-                                meta.name,
-                                MAX_SAMPLE_FRAMES
-                            ));
-                        }
-                        let left = decode_sample_data(&bytes[..keep_ch_bytes], meta.sixteen);
-                        let right =
-                            decode_sample_data(&bytes[half..half + keep_ch_bytes], meta.sixteen);
+                        let left = decode_sample_data(&bytes[..half], meta.sixteen);
+                        let right = decode_sample_data(&bytes[half..usable], meta.sixteen);
                         notes.push(format!(
-                            "Instrument {:02X} sample '{}': stereo sample mixed to mono",
+                            "Instrument {:02X} sample '{}': stereo sample kept as stereo",
                             ins_idx + 1,
                             meta.name
                         ));
-                        mixdown_non_interleaved(left, &right)
+                        let interleaved = interleave_stereo(&left, &right);
+                        let frames = interleaved.len() / 2;
+                        (Pcm::from_interleaved_stereo(interleaved), frames)
                     } else {
-                        let decode_bytes = bytes.len().min(MAX_SAMPLE_FRAMES * frame_bytes);
-                        if decode_bytes < bytes.len() {
-                            notes.push(format!(
-                                "Instrument {:02X} sample '{}': longer than {} frames; truncated",
-                                ins_idx + 1,
-                                meta.name,
-                                MAX_SAMPLE_FRAMES
-                            ));
-                        }
-                        decode_sample_data(&bytes[..decode_bytes], meta.sixteen)
+                        let mono = decode_sample_data(bytes, meta.sixteen);
+                        let frames = mono.len();
+                        (Pcm::from_vec(mono), frames)
                     };
-                    let frames = data.len();
-                    sample.data = data.into();
+                    sample.data = data;
                     let has_loop = meta.flags & 0x03 != 0;
                     if has_loop && frames > 0 {
                         let ping = meta.flags & 0x02 != 0;
@@ -537,6 +523,15 @@ fn parse_xm_inner(data: &[u8], notes: &mut Vec<String>) -> Result<Module> {
         instrument_groups: Vec::new(),
         grids: Vec::new(),
         master_fx: crate::model::MasterFx::default(),
+        mixer: crate::model::MixerState::default(),
+        channel_send_a: [0; crate::model::MAX_CHANNELS],
+        channel_send_b: [0; crate::model::MAX_CHANNELS],
+        channel_filter: [crate::model::DEFAULT_CHANNEL_FILTER; crate::model::MAX_CHANNELS],
+        channel_duck: [crate::model::ChannelDucking::default(); crate::model::MAX_CHANNELS],
+        send_buses: crate::model::SendBuses::default(),
+        automation: Vec::new(),
+        macros: [crate::model::Macro::default(); crate::model::MAX_MACROS],
+        midi_map: Vec::new(),
         scale_root: 0,
         scale: 0,
         scale_lock: false,
@@ -777,9 +772,11 @@ fn write_instrument(out: &mut Vec<u8>, ins: &Instrument) -> Result<()> {
     hdr[239..241].copy_from_slice(&ins.fadeout.min(0x0FFF).to_le_bytes());
     out.extend_from_slice(&hdr);
 
-    // Sample headers (all sizes in bytes; 16-bit counts are doubled).
+    // Sample headers (all sizes in bytes; 16-bit counts are doubled). XM
+    // export truncates samples longer than the classic 131,070-frame limit;
+    // `.loomtrak` preserves them in its STRS chunk.
     for s in &samples {
-        let frames = s.data.len().min(MAX_SAMPLE_FRAMES);
+        let frames = s.frames().min(EXPORT_MAX_SAMPLE_FRAMES);
         let sixteen = s.bits != 8;
         let mul = if sixteen { 2usize } else { 1usize };
         let len_bytes = (frames * mul).min(u32::MAX as usize) as u32;
@@ -805,12 +802,14 @@ fn write_instrument(out: &mut Vec<u8>, ins: &Instrument) -> Result<()> {
         out.extend_from_slice(&sh);
     }
 
-    // Delta-encoded sample data.
+    // Delta-encoded sample data. Stereo samples are downmixed to mono for
+    // standard XM files (`.loomtrak` keeps the stereo PCM in its STRS chunk).
     for s in &samples {
-        let frames = s.data.len().min(MAX_SAMPLE_FRAMES);
+        let mono = s.data.to_mono_vec();
+        let frames = mono.len().min(EXPORT_MAX_SAMPLE_FRAMES);
         if s.bits == 8 {
             let mut prev: i8 = 0;
-            for &f in &s.data[..frames] {
+            for &f in &mono[..frames] {
                 let cur = (f * 128.0).round().clamp(-128.0, 127.0) as i8;
                 let delta = cur.wrapping_sub(prev) as u8;
                 out.push(delta);
@@ -818,7 +817,7 @@ fn write_instrument(out: &mut Vec<u8>, ins: &Instrument) -> Result<()> {
             }
         } else {
             let mut prev: i16 = 0;
-            for &f in &s.data[..frames] {
+            for &f in &mono[..frames] {
                 let cur = (f * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
                 let delta = cur.wrapping_sub(prev);
                 out.extend_from_slice(&delta.to_le_bytes());
@@ -1016,11 +1015,12 @@ mod tests {
         assert_eq!(ins.samples[0].loop_type, LoopType::Forward);
         assert_eq!(ins.samples[0].loop_start, 100);
         assert_eq!(ins.samples[0].loop_length, 500);
-        assert_eq!(ins.samples[0].data.len(), 1000);
+        assert_eq!(ins.samples[0].data.frames(), 1000);
         for (a, b) in ins.samples[0]
             .data
+            .raw()
             .iter()
-            .zip(m.instruments[0].samples[0].data.iter())
+            .zip(m.instruments[0].samples[0].data.raw().iter())
         {
             assert!((a - b).abs() < 1.0 / 16000.0);
         }
@@ -1070,15 +1070,16 @@ mod tests {
         assert_eq!(ri.samples[0].loop_length, 300);
         assert_eq!(ri.samples[0].finetune, 48);
         assert_eq!(ri.samples[0].rel_note, -12);
-        assert_eq!(ri.samples[0].data.len(), 777);
+        assert_eq!(ri.samples[0].data.frames(), 777);
         for (a, b) in ri.samples[0]
             .data
+            .raw()
             .iter()
-            .zip(m.instruments[0].samples[0].data.iter())
+            .zip(m.instruments[0].samples[0].data.raw().iter())
         {
             assert!((a - b).abs() < 1.0 / 120.0, "{a} vs {b}");
         }
-        assert_eq!(ri.samples[1].data.len(), 64);
+        assert_eq!(ri.samples[1].data.frames(), 64);
         assert_eq!(ri.samples[1].loop_type, LoopType::None);
         assert_eq!(ri.sample_map[0], 0);
         assert_eq!(ri.sample_map[47], 0);
@@ -1195,16 +1196,23 @@ mod tests {
         let bytes = build_xm_sample_file(b"stereo", 0x31, 0, b"L+R", 24, 8, 16, &data);
         let (m, notes) = parse_xm_with_notes(&bytes).unwrap();
         let smp = &m.instruments[0].samples[0];
-        assert_eq!(smp.data.len(), 6);
-        for (i, &v) in smp.data.iter().enumerate() {
-            assert!((v - 0.25).abs() < 1e-3, "frame {i}: {v}");
+        // Stereo XM samples stay interleaved stereo.
+        assert!(smp.is_stereo());
+        assert_eq!(smp.frames(), 6);
+        assert_eq!(smp.channels(), 2);
+        let expected_l = [0.0f32, 0.25, 0.5, 0.75, 0.5, 0.25];
+        let expected_r = [0.5f32, 0.25, 0.0, -0.25, 0.0, 0.25];
+        let raw = smp.data.stereo_slice().unwrap();
+        for i in 0..6 {
+            assert!((raw[i * 2] - expected_l[i]).abs() < 1e-3, "L frame {i}");
+            assert!((raw[i * 2 + 1] - expected_r[i]).abs() < 1e-3, "R frame {i}");
         }
         assert_eq!(smp.loop_type, LoopType::Forward);
         assert_eq!(smp.loop_start, 2);
         assert_eq!(smp.loop_length, 4);
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(
-            notes[0].contains("stereo sample mixed to mono"),
+            notes[0].contains("stereo sample kept as stereo"),
             "{notes:?}"
         );
         assert!(notes[0].contains("Instrument 01"), "{notes:?}");
@@ -1229,14 +1237,28 @@ mod tests {
     }
 
     #[test]
-    fn oversized_samples_are_truncated_and_reported() {
-        let values = vec![0i16; MAX_SAMPLE_FRAMES + 10];
+    fn xm_samples_longer_than_export_limit_import_untruncated() {
+        let frames = EXPORT_MAX_SAMPLE_FRAMES + 10;
+        let values = vec![0i16; frames];
         let data = delta16(&values);
         let bytes = build_xm_sample_file(b"long", 0x10, 0, b"long", data.len() as u32, 0, 0, &data);
         let (m, notes) = parse_xm_with_notes(&bytes).unwrap();
-        assert_eq!(m.instruments[0].samples[0].data.len(), MAX_SAMPLE_FRAMES);
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("truncated"), "{notes:?}");
+        assert_eq!(m.instruments[0].samples[0].data.frames(), frames);
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    #[test]
+    fn xm_export_truncates_samples_at_legacy_limit() {
+        let mut m = test_module();
+        let frames = EXPORT_MAX_SAMPLE_FRAMES + 10;
+        m.instruments[0].samples[0].data = vec![0.25; frames].into();
+        m.instruments[0].samples[0].loop_type = LoopType::None;
+        let bytes = write_xm(&m).unwrap();
+        let r = parse_xm(&bytes).unwrap();
+        assert_eq!(
+            r.instruments[0].samples[0].data.frames(),
+            EXPORT_MAX_SAMPLE_FRAMES
+        );
     }
 
     #[test]

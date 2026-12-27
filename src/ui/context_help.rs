@@ -26,6 +26,7 @@ pub enum HelpTarget {
     FileExportWav,
     FileExportPatternWav,
     FileExportMod,
+    FileExportMidi,
     FileImport,
     FxAssist,
     PatternTools,
@@ -38,8 +39,18 @@ pub enum HelpTarget {
     AudioMonitor,
     /// Output device picker (Audio Monitor, D).
     AudioDevices,
+    /// Audio input capture dialog (Sample editor Record).
+    AudioRecord,
+    /// Offline render-to-sample dialog (Sample editor Render).
+    SampleRender,
+    /// MIDI export options (song / pattern / selection).
+    MidiExport,
+    /// Mix & arrangement analysis report.
+    MixAnalysis,
     /// Master FX Rack (Drive/Crush, Ping-Pong Delay, Stereo Reverb).
     MasterFx,
+    /// Channel routing (sends/filter/ducking), send buses, automation & macros.
+    Routing,
     Confirm,
     Prompt,
     Message,
@@ -76,6 +87,7 @@ impl HelpTarget {
         HelpTarget::FileExportWav,
         HelpTarget::FileExportPatternWav,
         HelpTarget::FileExportMod,
+        HelpTarget::FileExportMidi,
         HelpTarget::FileImport,
         HelpTarget::FxAssist,
         HelpTarget::PatternTools,
@@ -87,7 +99,12 @@ impl HelpTarget {
         HelpTarget::ImportNotes,
         HelpTarget::AudioMonitor,
         HelpTarget::AudioDevices,
+        HelpTarget::AudioRecord,
+        HelpTarget::SampleRender,
+        HelpTarget::MidiExport,
+        HelpTarget::MixAnalysis,
         HelpTarget::MasterFx,
+        HelpTarget::Routing,
         HelpTarget::Confirm,
         HelpTarget::Prompt,
         HelpTarget::Message,
@@ -117,6 +134,7 @@ impl HelpTarget {
                 FileMode::ExportWav => HelpTarget::FileExportWav,
                 FileMode::ExportPatternWav => HelpTarget::FileExportPatternWav,
                 FileMode::ExportMod => HelpTarget::FileExportMod,
+                FileMode::ExportMidi => HelpTarget::FileExportMidi,
                 FileMode::ImportSample => HelpTarget::FileImport,
             },
             Dialog::Confirm { .. } => HelpTarget::Confirm,
@@ -138,7 +156,12 @@ impl HelpTarget {
             Dialog::SongInfo => HelpTarget::SongInfo,
             Dialog::AudioMonitor => HelpTarget::AudioMonitor,
             Dialog::AudioDevices(_) => HelpTarget::AudioDevices,
+            Dialog::AudioRecord(_) => HelpTarget::AudioRecord,
+            Dialog::SampleRender(_) => HelpTarget::SampleRender,
+            Dialog::MidiExport(_) => HelpTarget::MidiExport,
+            Dialog::MixAnalysis(_) => HelpTarget::MixAnalysis,
             Dialog::MasterFx => HelpTarget::MasterFx,
+            Dialog::Routing(_) => HelpTarget::Routing,
             Dialog::ScaleEditor(_) => HelpTarget::Jam,
             Dialog::Welcome => HelpTarget::HelpScreen,
             Dialog::AiAssist => HelpTarget::HelpScreen,
@@ -354,7 +377,7 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
         0.30,
         0.715,
         0.08,
-        "TABS: F2-F4 F12 MATRIX JAM",
+        "TABS: F2-F4 F12 ARRANGER JAM",
         Tone::Accent,
     ),
     b(
@@ -381,11 +404,11 @@ static PATTERN_BLOCKS: &[HelpBlock] = &[
 static PATTERN_ITEMS: &[HelpItem] = &[
     i("Top bar / transport", "F5-F8, P pause, REC; RESCAN MIDI, PAT WAV; THEME dropdown; ? F1 help; title click = song actions + folder."),
     i("Deck", "Instrument/sample, waveform, order list (+ - N P- P+ buttons); pattern, speed, BPM, global volume, engine, scope. Double-click order to jump while playing."),
-    i("Tabs / PAT picker", "Editors: F2 Pattern, F3 Inst, F4 GRID, F12 Orders, MATRIX, JAM. On Pattern, PAT xx v picker: +NEW/DEL, Space marks."),
-    i("Pattern grid", "Rows x channels (8 visible); follow band. Amber=EDIT, red=REC. Click or move cursor Up/Down for note+FX preview stopped/paused; drag cells/row numbers for a selection (Loop?+F5 loops; frame down/up transpose); header selects track; PLAY SEL/right-click plays block."),
+    i("Tabs / PAT picker", "Editors: F2 Pattern, F3 Inst, F4 GRID, F12 Orders, ARRANGER, JAM. PAT xx v picker: +NEW/DEL, Space marks."),
+    i("Pattern grid", "Rows x channels (8 visible); follow band. Amber=EDIT, red=REC. Click or move cursor Up/Down for note+FX preview; drag cells/rows for a selection (Loop?+F5 loops; PLAY SEL/right-click loops and arms Loop?); header selects track."),
     i("Toolbar & channel bar", "TOOLS, STEP, WRAP, CP, CHORD, EDIT, PLAY SEL; bar scrolls channels (REC top bar, UNDO/REDO Inspector)."),
     i("Sidebar Instruments", "All 128 slots with names/sample counts; click/wheel selects; + adds (audio/kits), - removes (confirm)."),
-    i("Sidebar Mixer", "Volume/fader 0-200%, VU, M mute, S solo; MSTR master + FX button (Master FX Rack). AUDIO strip: DSP/peak/limiter."),
+    i("Sidebar Mixer", "VOL/PAN/WID strips (0-200 / pan 0-255 / width 0-200), VU, M mute, S solo; MSTR + FX. AUDIO: DSP/peak/limiter."),
     i("Inspector", "Live state, selection, clipboard, follow, tools and UNDO/REDO buttons with counts."),
     i("Status bar", "Hints/messages on the left; octave, channel, instrument, edit step, EDIT/REC and copy scope on the right."),
 ];
@@ -413,7 +436,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "The status bar right side shows octave, channel, instrument, edit step and EDIT/REC mode.",
     },
     HelpDetail {
-        body: "The deck summarises the selected instrument/sample, current pattern and order, speed, BPM, global volume, period engine and oscilloscope. The expanded ORDER panel uses the full right side as a compact MATRIX lane grid: each line shows the order number and per-channel cells (Pxx primary, *Pxx override, OFF) with a horizontal scrollbar for wide modules. Left-click a lane cell to increase its pattern number; right-click to decrease it (undoable). Order buttons (+ - N P- P+) edit the order list; wheel steps orders; double-clicking an order while playing jumps to it (Song mode).",
+        body: "The deck summarises the selected instrument/sample, current pattern and order, speed, BPM, global volume, period engine and oscilloscope. The expanded ORDER panel uses the full right side as a compact Arranger lane grid: each line shows the order number and per-channel cells (Pxx primary, *Pxx override, OFF) with a horizontal scrollbar for wide modules. Left-click a lane cell to increase its pattern number; right-click to decrease it (undoable). Order buttons (+ - N P- P+) edit the order list; wheel steps orders; double-clicking an order while playing jumps to it (Song mode).",
         steps: &[
             "Use the deck order buttons or F12 Orders to edit the sequence.",
             "Click the engine badge (XM-LIN / PT-AMI) to switch period behaviour.",
@@ -422,7 +445,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "Deck order preview and transport reflect the active pattern; editing still happens in the tabs.",
     },
     HelpDetail {
-        body: "Tabs choose the active editor; the highlighted tab is what F1 explains. Keyboard shortcuts: F2 Pattern, F3 Instrument, F4 GRID (also Ctrl+Shift+B), F12 Orders, Ctrl+Shift+M Arranger/Matrix, Ctrl+J Jam, Ctrl+K Visualizer and F1 help. Switching screens stops transient click/sample audition previews while active song or selection-loop playback keeps running.",
+        body: "Tabs choose the active editor; the highlighted tab is what F1 explains. Keyboard shortcuts: F2 Pattern, F3 Instrument, F4 GRID (also Ctrl+Shift+B), F12 Orders, Ctrl+Shift+M Arranger, Ctrl+J Jam, Ctrl+K Visualizer and F1 help. Switching screens stops transient click/sample audition previews while active song or selection-loop playback keeps running.",
         steps: &[
             "Click a tab or use its keyboard shortcut to switch editors.",
             "Press F1 to get help for the tab you just opened.",
@@ -431,13 +454,13 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "A dialog open over a tab takes F1 priority for its own help; TAB HELP returns to the tab guide.",
     },
     HelpDetail {
-        body: "Rows are time, columns are channels (8 visible; scroll horizontally). Space toggles play/pause; Shift+Space restarts the current pattern from row 0; Ctrl+Space toggles EDIT for step entry; REC live-records while playing. Stopped/paused: click a cell or move Up/Down to preview note+FX (only that channel, row held, auto-stops). Drag cells to select a block (edges auto-scroll), or drag row numbers to select whole lines across channels: the selection is framed with a Loop? checkbox plus down/up transpose buttons (scale steps while LOCK is on, else semitones; Shift+click transposes whole octaves); tick Loop?, then F5 or Space loop-previews selected rows/channels (row lines play all channels). Click a channel header for its track; right-click or PLAY SEL plays the selection. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
+        body: "Rows are time, columns are channels (8 visible; scroll horizontally). Space toggles play/pause; Shift+Space restarts the current pattern from row 0; Ctrl+Space toggles EDIT for step entry; REC live-records while playing. Stopped/paused: click a cell or move Up/Down to preview note+FX (only that channel, row held, auto-stops). Drag cells to select a block (edges auto-scroll), or drag row numbers to select whole lines across channels: the selection is framed with a Loop? checkbox plus down/up transpose buttons (scale steps while LOCK is on, else semitones; Shift+click transposes whole octaves); tick Loop?, then F5 or Space loop-previews selected rows/channels (row lines play all channels). Click a channel header for its track; right-click or PLAY SEL loops the selection and automatically arms Loop?. Playback follows with centered smooth scrolling and dimmed neighbouring patterns.",
         steps: &[
             "Space play/pause; Shift+Space restarts pattern from row 0; F5 plays from start; Ctrl+Space toggles EDIT; arrows/Tab move and enter notes/hex.",
             "Click or move cursor Up/Down while stopped/paused to audition note+FX; playback never interrupts.",
             "Drag cells or row numbers (whole lines, all channels), or hold Shift+arrows, to select; Delete clears it.",
             "Tick Loop? on the frame and press F5 to hear selected rows/channels looped (all channels for row lines).",
-            "Right-click plays a selection; click a channel header to select that track.",
+            "Right-click / PLAY SEL loops the selection and arms Loop?; click a channel header to select that track.",
             "Press Enter on a cell to open FX Assist (or Shift+Enter for FX Assist next).",
         ],
         tip: "EDIT/STEP live in the toolbar; Ctrl+F pauses or resumes playback follow.",
@@ -445,7 +468,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
     HelpDetail {
         body: "The toolbar groups editing commands: TOOLS (Pattern Tools), STEP (edit-step rows), WRAP (auto-advance to next pattern), CP (copy scope), CHORD + chord type, EDIT/JAZZ (Ctrl+Space), PLAY SEL and the selection size readout. REC lives in the top bar; UNDO/REDO live in the Inspector footer. The channel bar below scrolls channels and selects them; the channel cursor is shared with Orders, Arranger and GRID. For ChipTune/SID voices, effect Yxx sets pulse width and Zxx sets filter cutoff (FX Assist SID category); they are live/.loomtrak automation and bake to the patch in XM/MOD exports.",
         steps: &[
-            "Click PLAY SEL to audition just the selected rows/channels.",
+            "Click PLAY SEL to loop the selected rows/channels (arms Loop? too).",
             "Tick Loop? on the selection frame, then press F5 to loop-preview that block with other channels filtered out.",
             "Use Ctrl+1-9/0 to change edit step without opening a menu.",
             "Click the chord type (e.g. MAJOR) for a drop-up menu; Ctrl+Shift+H cycles.",
@@ -454,7 +477,7 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
         tip: "CP sets copy scope (all / note+instrument / note only) for track copy and paste operations.",
     },
     HelpDetail {
-        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, and use the + / - buttons to add (blank, audio, Starter Kit or drum kit) or remove an instrument. Collapsible groups organise slots (drag rows between groups or onto headers) and stay saved in .loomtrak projects.",
+        body: "The INSTRUMENTS sidebar lists all 128 slots with names and sample counts. Click/wheel scrolls and selects; click a row to preview (or open its editor), double-click to rename, Shift-click a range, Ctrl-click to cherry-pick multiple rows, and press Del (with list focus) or - to remove all selected instruments after one confirmation. + adds blank/audio/Starter Kit/drum-kit instruments; collapsible groups organise slots (drag rows between groups or onto headers) and stay saved in .loomtrak projects.",
         steps: &[
             "Click an instrument row to select it; click again or use the Instrument tab to edit.",
             "Double-click a row or group to rename it.",
@@ -466,12 +489,12 @@ static PATTERN_DETAILS: &[HelpDetail] = &[
     HelpDetail {
         body: "The MIXER sidebar shows per-channel faders (0-200%), VU meters, mute (M) and solo (S), plus the MSTR master strip (default 100%; boost up to 200%). The AUDIO strip shows DSP load, pre-limiter peak and limiter/clip counters and opens the Audio Monitor & Limiter dialog.",
         steps: &[
-            "Drag a channel or MSTR fader to change playback and export levels.",
-            "Click M or S to mute or solo a channel; click a fader value to reset to 100%.",
+            "Drag a channel or MSTR bar to change volume, pan/balance or stereo width.",
+            "Click M or S to mute or solo; click a value to reset the active strip parameter.",
+            "Click VOL/PAN/WID in the header to switch what the channel rows edit.",
             "Click AUDIO for limiter status, ceiling presets and counters.",
-            "Use the mouse wheel over mixer rows to page channels.",
         ],
-        tip: "Mixer levels apply to playback, previews and GUI WAV exports, and are captured when export starts.",
+        tip: "Mixer levels, pan and width apply to playback and GUI WAV exports.",
     },
     HelpDetail {
         body: "The INSPECTOR shows live state, pattern/channel/selection details, clipboard, playback follow, tool settings and UNDO/REDO buttons with stack counts. Short tips rotate below; it is the quickest place to verify what a shortcut or edit changed.",
@@ -520,8 +543,8 @@ static INSTRUMENT_ITEMS: &[HelpItem] = &[
     i("Sample map", "96-note map: click cycles, drag paints selected sample, MAP ALL assigns all. Yellow = selected sample."),
     i("Layer list & actions", "16 mixed layers (audio/Synth/Drum/FX/SID/LOOM3): click preview, double-click edit, New type chooser, Starter Kit adds a kit layer, Import/Delete/Name."),
     i("Layer properties", "Selected layer volume, finetune, panning, relative note, loop mode, start/length and 8/16-bit storage."),
-    i("Sample preview", "Live preview: PLAY/Space starts or stops; moving playhead, shaded loop region; piano keys also preview."),
-    i("Sidebar", "Instruments (+/-, preview, shift-range, Ctrl+G, rename; drop audio), Mixer/MSTR, Inspector."),
+    i("Sample preview", "Preview: LMB click/drag moves playhead; Space plays/pauses; EDIT/Enter edits layer."),
+    i("Sidebar", "Instruments: click preview, Shift range, Ctrl cherry-pick, Del removes, Ctrl+G groups; +/-, drop audio."),
     i("Status bar", "Context hints and messages; right side shows instrument/sample counts and active envelope."),
 ];
 static INSTRUMENT_KEYS: &[HelpKey] = &[
@@ -533,7 +556,7 @@ static INSTRUMENT_KEYS: &[HelpKey] = &[
     k("Shift+E/S/L", "Toggle ON / SUS / LOOP"),
     k("Ctrl+I", "Import audio"),
     k("Ctrl+Up/Down", "Prev / next instrument"),
-    k("Space", "Play / stop sample preview"),
+    k("Space / Enter", "Play-pause / edit layer"),
 ];
 
 static INSTRUMENT_DETAILS: &[HelpDetail] = &[
@@ -601,16 +624,17 @@ static INSTRUMENT_DETAILS: &[HelpDetail] = &[
         tip: "Changing storage bits is destructive only when applied; edits remain undoable in the session.",
     },
     HelpDetail {
-        body: "The sample preview strip draws the selected sample waveform with a moving playhead and shaded loop region. PLAY/Space starts or stops preview; piano keys audition the sample at different pitches; moving the playhead and loop selection updates live as you edit.",
+        body: "The sample preview strip draws the selected waveform, loop shade and yellow playhead. LMB click or drag moves the playhead (seeking live while playing, otherwise moving the paused needle). Space or PLAY toggles play/pause from the playhead; pausing leaves it in place and Space resumes there. EDIT [Enter] or double-clicking the layer opens its editor (audio -> Sample editor with Record/Render/Trim/Slice; generated/SID -> Sound Lab). Piano keys audition the sample.",
         steps: &[
-            "Press Space or click PLAY to preview the selected sample.",
+            "Click or drag the waveform with LMB to move the playhead.",
+            "Press Space or click PLAY/PAUSE to play or pause at the playhead.",
+            "Click EDIT [Enter] or double-click the layer row to open its editor.",
             "Use piano keys to audition pitches; release to stop.",
-            "Watch the waveform lane for the loop region and playhead.",
         ],
         tip: "Preview audio uses the selected instrument/sample and mixer levels; switching tabs stops it.",
     },
     HelpDetail {
-        body: "The sidebar remains live while Instrument is open: INSTRUMENTS switches/previews instruments and groups, MIXER adjusts channel/master levels with mute/solo, and INSPECTOR shows instrument state and undo/redo. Drop audio files from Finder/File Explorer onto the window to add them as new instruments. Press Del with the list focused (or on F3 with no envelope point selected) to remove the selected instrument. The help overlay sits above without discarding edits.",
+        body: "The sidebar remains live while Instrument is open: INSTRUMENTS switches/previews instruments and groups, MIXER adjusts channel/master levels with mute/solo, and INSPECTOR shows instrument state and undo/redo. Drop audio files from Finder/File Explorer onto the window to add them as new instruments. Shift-click selects a range; Ctrl-click cherry-picks rows; Ctrl+G groups a contiguous selection. Press Del with the list focused (or on F3 with no envelope point selected) or click - to remove all selected instruments after one confirmation (one undo step).",
         steps: &[
             "Click another instrument row to switch editing targets.",
             "Use +/- , Del (focused list) or Ctrl+G for instrument actions.",
@@ -635,7 +659,7 @@ static SAMPLE_BLOCKS: &[HelpBlock] = &[
         0.00,
         0.715,
         0.20,
-        "TOP + TABS + SAMPLE HEADER",
+        "SAMPLE HEADER (REC/RENDER)",
         Tone::Header,
     ),
     b(
@@ -651,7 +675,7 @@ static SAMPLE_BLOCKS: &[HelpBlock] = &[
         0.53,
         0.715,
         0.12,
-        "EDIT OPS (NORM/FADE/LOOP)",
+        "EDIT OPS (NORM/TRIM/SLICE/LOOP)",
         Tone::Accent,
     ),
     b(
@@ -674,9 +698,9 @@ static SAMPLE_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static SAMPLE_ITEMS: &[HelpItem] = &[
-    i("Sample header", "BACK [F3] returns to layers; PLAY/STOP [Space] previews; Starter Kit adds a kit layer; Name, < >, Import, New, Delete."),
+    i("Sample header", "BACK [F3], PLAY/PAUSE [Space], Record (mic/line-in), Render (bounce pattern/channel/song), Starter Kit; Name, < >, Import, New, Delete."),
     i("Waveform & lanes", "Top lane sets loop range by dragging; middle lane shows selection; drag waveform to select. Delete clears."),
-    i("Edit operations", "Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/-, LoopSel and LoopOff act on the selection."),
+    i("Edit operations", "Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/-, LoopSel/LoopOff, Trim (auto silence) and Slice (transients to a new instrument), plus stereo tools."),
     i("Sample parameters", "Name, Volume, Finetune, Panning, Relative Note, Loop mode and 8/16-bit Bits. Click a field and type digits."),
     i("Stats strip", "Frames, duration at C-4, peak/RMS/DC, zero crossings, loop details and selection percentage."),
     i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector with Undo/Redo; help overlays without losing edits."),
@@ -696,11 +720,11 @@ static SAMPLE_KEYS: &[HelpKey] = &[
 
 static SAMPLE_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "The sample child editor header exposes BACK [F3], PLAY/STOP (Space) preview, Starter Kit (adds a kit sound as a layer), Rename, previous/next sample, Import, New and Delete. The layer number and waveform below update with the selection.",
+        body: "The sample child editor header exposes BACK [F3], PLAY/PAUSE (Space) preview, Record (capture mic/line-in), Render (bounce pattern/channel/song to a sample), Starter Kit (adds a kit sound as a layer), Rename, previous/next sample, Import, New and Delete. The layer number and waveform below update with the selection.",
         steps: &[
             "Choose a sample in the sample list or with Left/Right.",
-            "Press Space or click PLAY/STOP to audition it.",
-            "Import audio, or use F3 New to create a Synth/Drum/FX/SID layer.",
+            "Press Space or click PLAY/PAUSE to audition it; Space pauses at the playhead and resumes from it.",
+            "Use Record/Render to capture or resample audio, or Import / F3 New for files and generators.",
         ],
         tip: "Select an instrument first in the sidebar/instrument tab; sample actions target that instrument.",
     },
@@ -714,13 +738,14 @@ static SAMPLE_DETAILS: &[HelpDetail] = &[
         tip: "A selection restricts Normalize/Fade/Crop/Silence/Amp operations to the chosen range.",
     },
     HelpDetail {
-        body: "Edit operations transform the selected sample (or the whole sample when no range is selected): Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/- and loop actions LoopSel/LoopOff. Each operation is one undoable sample edit; destructive operations ask or report via status.",
+        body: "Edit operations transform the selected sample (or the whole sample when no range is selected): Normalize, Reverse, Crop, Silence, Fade In/Out, Amp +/-, LoopSel/LoopOff, Trim (auto-remove leading/trailing silence) and Slice (split at detected transients into a new instrument mapped from C-4), plus stereo Mono/Swap/To M/S/To L/R/Narrow/Widen. Each is one undoable sample edit.",
         steps: &[
             "Select a range or leave none for the whole sample.",
-            "Click an edit button (Normalize, Reverse, Crop, Silence, Fade, Amp).",
+            "Click an edit button (Normalize, Reverse, Crop, Silence, Fade, Amp, Trim, Slice).",
+            "Slice reads the selection when present; each slice keeps the source speed via relative note.",
             "Use Undo/Ctrl+Z if the result is not what you wanted.",
         ],
-        tip: "LoopSel sets the loop from the selection; LoopOff disables looping.",
+        tip: "LoopSel sets the loop from the selection; LoopOff disables looping; Trim and Slice keep stereo channels intact.",
     },
     HelpDetail {
         body: "Sample parameters include Name, Volume, Finetune, Panning, Relative Note, Loop mode and 8/16-bit storage. Click a field and type digits or cycle choices; values apply to playback, preview and export and are clamped to valid tracker ranges.",
@@ -781,9 +806,9 @@ static ORDERS_ITEMS: &[HelpItem] = &[
     i("Pattern usage list", "Every pattern in the module with row/event counts and effective lane usage (xN or unused). Double-click to open in F2 PATTERN."),
     i("Name", "Song name and Rename Module button. XM/MOD store 20 chars; .loomtrak projects keep the full name."),
     i("Timing & engine", "Channels/Speed/BPM/Restart steppers; click the engine button (or top badge) to switch XM linear / PT Amiga."),
-    i("Song & export actions", "Matrix jumps to slot/lane arranging; New Pat creates a pattern; Info opens Song Info; Exp MOD / Exp WAV / Pat WAV export."),
+    i("Song actions", "Arranger edits lanes; New Pat adds a pattern; Info opens Song Info; MIDI, ANALYZE and ROUTE open MIDI export, Mix Analysis and Routing; Exp MOD/WAV/Pat WAV export."),
     i("Pattern + transport", "Order pattern assigns Pxx to the selected slot; Pattern rows changes by 4; Play Song/Pattern/From Cursor."),
-    i("Engine & export notes", "Slot/order arranging lives in MATRIX; MOD export: 4 ch, 31 smp, 64 rows, 8-bit; .loomtrak keeps lanes, FX & groups."),
+    i("Engine & export notes", "Slot/order arranging lives in ARRANGER; MOD export: 4 ch, 31 smp, 64 rows, 8-bit; .loomtrak keeps lanes, FX & groups."),
     i("Sidebar", "Orders stay in the deck list and this F12 screen; sidebar shows Instruments, Mixer faders/M/S/MSTR and Inspector."),
     i("Status bar", "Hints and recent messages; right side shows selected order/pattern information."),
 ];
@@ -837,7 +862,7 @@ static ORDERS_DETAILS: &[HelpDetail] = &[
         tip: "XM/MOD files load with the matching engine; switching is saved in .loomtrak projects.",
     },
     HelpDetail {
-        body: "Order actions manage sequence length and export entry points: +Ord appends a slot, -Ord removes the selected slot, Up/Down reorder slots, New creates a pattern, and Exp MOD / Exp WAV open exporters. Each order edit is undoable; removing an order does not delete its pattern data.",
+        body: "Order actions manage sequence length and export entry points: +Ord appends a slot, -Ord removes the selected slot, Up/Down reorder slots, New creates a pattern; MIDI exports song/pattern/selection; ANALYZE opens Mix Analysis; ROUTE opens channel sends, sidechain, buses, automation and macros; Exp MOD/WAV export. Each order edit is undoable; removing an order does not delete pattern data.",
         steps: &[
             "Press Insert / Ctrl+Delete for add/remove; Ctrl+Up/Down to move an order.",
             "Click New to create a fresh pattern for the selected slot.",
@@ -855,7 +880,7 @@ static ORDERS_DETAILS: &[HelpDetail] = &[
         tip: "Order pattern changes only the slot's primary pattern; Arranger lanes can override individual channels.",
     },
     HelpDetail {
-        body: "Export notes explain the limitations applied when writing ProTracker MOD or WAV: MOD export uses 4 channels, 31 samples, 64-row patterns, 8-bit samples and reports unsupported effects/limits; WAV export renders the live mixer mixdown to 44.1 kHz stereo. XM saving keeps the full model.",
+        body: "Export notes explain the limits when writing ProTracker MOD or WAV: MOD uses 4 channels, 31 samples, 64-row patterns, 8-bit samples and reports unsupported effects/limits; WAV renders the live mixer to 44.1 kHz stereo. XM/MOD downmix stereo samples; XM keeps the full model.",
         steps: &[
             "Press Ctrl+M or click Exp MOD for a 4-channel MOD export.",
             "Press F11 or click Exp WAV for a WAV mixdown.",
@@ -900,15 +925,15 @@ static ARRANGER_BLOCKS: &[HelpBlock] = &[
         "SLOTS x CHANNELS LANES",
         Tone::Panel,
     ),
-    b(0.00, 0.87, 0.715, 0.06, "CHANNEL BAR", Tone::Accent),
+    b(0.00, 0.87, 0.715, 0.06, "CH HEADER / BAR", Tone::Accent),
     b(0.715, 0.00, 0.285, 0.93, "SIDEBAR", Tone::Sidebar),
     b(0.00, 0.94, 0.715, 0.06, "STATUS BAR", Tone::Status),
 ];
 static ARRANGER_ITEMS: &[HelpItem] = &[
-    i("Top bar / deck / tabs", "Transport, song header, tabs and sidebar remain live while arranging; Ctrl+Shift+M opens Matrix."),
+    i("Top bar / deck / tabs", "Transport, song header, tabs and sidebar remain live while arranging; Ctrl+Shift+M opens the Arranger."),
     i("Arranger actions", "+New inserts a blank pattern slot; Dup clones the slot; Del removes; Up/Dn move; Copy/Cut/Paste copy full lanes; Pick edits a lane; To Pat bakes a slot; Save writes .loomtrak."),
-    i("Matrix grid", "Row = song slot/order, column = channel. Pxx primary; *Pxx borrowed; OFF silenced. Double-click SLOT to play; right-click SLOT for menu; right scrollbar scrolls long songs."),
-    i("Channel bar", "< > arrows, track click and thumb drag scroll 8 visible channels of up to 32; shared with the Pattern screen."),
+    i("Arranger grid", "Row = song slot/order, column = channel. Pxx primary; *Pxx borrowed; OFF silenced. Double-click SLOT to play; right-click SLOT for menu; right scrollbar scrolls long songs."),
+    i("Channel header/bar", "CHxx shows A/B/F/D route flags; ROUTE opens Routing for that channel, PAN opens the quick pan popup; < > arrows and thumb drag scroll channels."),
     i("Sidebar", "Instruments, Mixer faders/M/S/MSTR and Inspector stay available; F1 help sits above and preserves edits."),
     i("Status bar", "Hints and messages; inspector shows selected slot, primary pattern, current lane and store format."),
 ];
@@ -926,7 +951,7 @@ static ARRANGER_KEYS: &[HelpKey] = &[
 
 static ARRANGER_DETAILS: &[HelpDetail] = &[
     HelpDetail {
-        body: "The top bar, deck, tabs and sidebar are shared by every editor and stay live while Matrix is open. F1 opens help for the tab or dialog you are currently using; the overlay freezes editing until you close it and then returns you to the exact state underneath.",
+        body: "The top bar, deck, tabs and sidebar are shared by every editor and stay live while the Arranger is open. F1 opens help for the tab or dialog you are currently using; the overlay freezes editing until you close it and then returns you to the exact state underneath.",
         steps: &[
             "Use PLAY/PTN/STOP or F5/F6/F8 for transport while arranging.",
             "Switch editors with the top tabs or F2/F3/F4, F12, Ctrl+Shift+M and Ctrl+J; double-click a layer in F3 to edit it.",
@@ -964,7 +989,7 @@ static ARRANGER_DETAILS: &[HelpDetail] = &[
         tip: "Moving the cursor past the visible edge channels also makes the channel bar follow the selection.",
     },
     HelpDetail {
-        body: "The sidebar stays live in Matrix: INSTRUMENTS previews and selects sounds, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR reports the selected slot, primary pattern, active lane and undo/redo buttons. The sidebar is never frozen by the matrix itself; only the F1 help overlay sits above it while open.",
+        body: "The sidebar stays live in the Arranger: INSTRUMENTS previews and selects sounds, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR reports the selected slot, primary pattern, active lane and undo/redo buttons. The sidebar is never frozen by the arranger itself; only the F1 help overlay sits above it while open.",
         steps: &[
             "Click an instrument row to select or preview it.",
             "Drag mixer faders or click M/S to mute or solo channels during playback.",
@@ -1139,7 +1164,7 @@ static GRID_DETAILS: &[HelpDetail] = &[
         body: "The sidebar stays live on GRID with the normal instrument list: INSTRUMENTS selects/previews sounds and manages slots/groups, MIXER adjusts per-channel and master levels with mute/solo, and INSPECTOR shows GRID state plus undo/redo. The SOUND PALETTE is a floating popup over the grid, not the sidebar; right-click the grid to open it.",
         steps: &[
             "Click an instrument row to select it or audition it.",
-            "+ / - add or remove instruments; Ctrl+G manages instrument groups.",
+            "+ / - add or remove instruments; Shift/Ctrl-click rows + Del removes; Ctrl+G groups.",
             "Adjust mixer levels or use Inspector undo/redo while editing.",
         ],
         tip: "Sidebar instrument selection is the fallback for + COL when no palette paint color is active.",
@@ -1498,8 +1523,8 @@ static TOOLS_BLOCKS: &[HelpBlock] = &[
 ];
 static TOOLS_ITEMS: &[HelpItem] = &[
     i("Header", "Shows the selected block size (rows x channels) or NO SELECTION; `?` or F1 opens this help."),
-    i("Tool list", "Fill Down, Reverse, Fade Out, Fade In, Echo, Log Interp. Click or Up/Down/PgUp/PgDn/Home/End to choose."),
-    i("Tool detail", "Description, current selection bounds and parameters (end row, echo offset/copies/decay, fade curve, etc.)."),
+    i("Tool list", "Fill Down, Reverse, Fade, Echo, Log Interp, Humanize and Groove. Click or Up/Down/PgUp/PgDn/Home/End to choose."),
+    i("Tool detail", "Description, selection bounds and parameters (end row, echo, humanize velocity/timing/pan/seed, groove swing/accent/ghost)."),
     i("Selection required", "Every tool operates on a Pattern block selection: close help, Esc, then Shift+Arrows in Pattern."),
     i("Footer actions", "APPLY/Enter runs on the selection (undo with Ctrl+Z); CLOSE/Esc cancels; Tab selects params, Left/Right adjusts."),
 ];
@@ -1861,6 +1886,116 @@ static AUDIO_DEVICES_KEYS: &[HelpKey] = &[
     k("F1 / ?", "Contextual help"),
 ];
 
+static RECORD_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.10,
+        "RECORD AUDIO HEADER + ?",
+        Tone::Header,
+    ),
+    b(
+        0.00,
+        0.12,
+        1.00,
+        0.30,
+        "INPUT DEVICE LIST + RESCAN",
+        Tone::Panel,
+    ),
+    b(
+        0.00,
+        0.44,
+        1.00,
+        0.16,
+        "LIVE L/R METERS / TIME / MESSAGE",
+        Tone::Accent,
+    ),
+    b(
+        0.00,
+        0.60,
+        1.00,
+        0.18,
+        "DESTINATION: NEW / CURRENT INSTRUMENT",
+        Tone::Panel,
+    ),
+    b(
+        0.00,
+        0.79,
+        1.00,
+        0.21,
+        "START/STOP + CLOSE + HINTS",
+        Tone::Header,
+    ),
+];
+static RECORD_ITEMS: &[HelpItem] = &[
+    i("Header", "Opened from the Sample editor Record button (`--dialog record` shows it too). The input line lists the open device, rate and mono/stereo layout, or why no stream is open; `?` or F1 opens this help."),
+    i("Input device", "Row 0 follows the system default; the other rows list host inputs. Click or press Up/Down to switch (the stream reopens); RESCAN (R) refreshes the list for newly plugged devices."),
+    i("Meters & message", "LIVE L/R peaks, elapsed time and frame count update while armed. The line above shows ready, recording or error messages; a backend input error stops the take and closes the stream."),
+    i("Destination", "NEW INSTRUMENT creates a fresh instrument with the take; CURRENT INSTRUMENT appends it as a new sample on the selected instrument (up to 16 samples). Both are one undo step."),
+    i("Start / stop", "Enter, Space or the big button arms and stops. Stopping converts the take (stereo when the input has 2+ channels), folds the input sample rate into relative note/finetune, selects the new sample and closes. Esc/CLOSE discards a take in progress."),
+];
+static RECORD_KEYS: &[HelpKey] = &[
+    k("Enter / Space", "Start / stop recording"),
+    k("Up / Down", "Choose input device"),
+    k("R", "Rescan input devices"),
+    k("T", "Toggle New / Current instrument"),
+    k("Esc", "Close and discard"),
+    k("F1 / ?", "Contextual help"),
+];
+
+static RENDER_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.10,
+        "RENDER TO SAMPLE HEADER + ?",
+        Tone::Header,
+    ),
+    b(
+        0.00,
+        0.12,
+        1.00,
+        0.22,
+        "SCOPE: PATTERN / CHANNEL / SONG",
+        Tone::Accent,
+    ),
+    b(0.00, 0.36, 1.00, 0.14, "CHANNEL SELECTOR", Tone::Panel),
+    b(
+        0.00,
+        0.52,
+        1.00,
+        0.24,
+        "DESTINATION + NORMALIZE",
+        Tone::Panel,
+    ),
+    b(
+        0.00,
+        0.79,
+        1.00,
+        0.21,
+        "RENDER / CANCEL / RESULT MESSAGE",
+        Tone::Header,
+    ),
+];
+static RENDER_ITEMS: &[HelpItem] = &[
+    i("Header", "Opened from the Sample editor Render button (`--dialog render` also shows it). Bounces offline at 44.1 kHz stereo into a normal sample; `?` or F1 opens this help."),
+    i("Scope", "PATTERN renders the current pattern through the live mixer (master, faders, pan/width, mute/solo). CHANNEL renders only one soloed channel while keeping its fader/pan/width. SONG renders the order list once with arranger lanes, capped at 2:00."),
+    i("Channel selector", "For CHANNEL scope, click < > or press Up/Down to choose the channel (shown 01..N). The selector dims while PATTERN or SONG is selected."),
+    i("Destination & output", "NEW INSTRUMENT creates a fresh instrument; CURRENT INSTRUMENT adds the result as a sample on the selected instrument. NORMALIZE (N) scales the peak to 0.95 after the short end fade; off keeps the mix level."),
+    i("Render & result", "Enter or RENDER bounces, inserts the resulting stereo sample (undoable), selects it and closes. Errors stay shown in the dialog; Esc or CANCEL closes without rendering. Long or looping songs report when the 2:00 cap stopped the render."),
+];
+static RENDER_KEYS: &[HelpKey] = &[
+    k("Left / Right", "Cycle scope (Tab advances)"),
+    k("Up / Down", "Change channel (CHANNEL)"),
+    k("T", "Toggle New / Current instrument"),
+    k("N", "Toggle normalize"),
+    k("Enter", "Render and add sample"),
+    k("Esc", "Cancel without rendering"),
+    k("F1 / ?", "Contextual help"),
+];
+
 static CONFIRM_BLOCKS: &[HelpBlock] = &[
     b(0.00, 0.00, 1.00, 0.16, "CONFIRM HEADER + ?", Tone::Header),
     b(
@@ -1948,7 +2083,7 @@ static MASTER_FX_BLOCKS: &[HelpBlock] = &[
     b(0.68, 0.36, 0.32, 0.50, "3 STEREO REVERB", Tone::Panel),
 ];
 static MASTER_FX_ITEMS: &[HelpItem] = &[
-    i("Master FX bypass", "Header FX ON/OFF (or B) bypasses the entire rack cleanly. Press Ctrl+Shift+E from anywhere or click FX on the MSTR bar to open."),
+    i("Master FX bypass", "Header FX ON/OFF (or B) bypasses the entire rack cleanly. Ctrl+Shift+E opens it anywhere. Left/Right selects any of the 12 knobs; L arms MIDI learn (the next CC binds), U clears its mapping; learned CCs also work with the dialog closed."),
     i("Presets", "Six one-click presets (OFF, TAPE WARM, DUB ECHO, DARK HALL, CRUNCH BUS, ACID SPACE). [ and ] cycle presets."),
     i("Drive / Crush (1)", "Asymmetric saturation, bit depth (4-16 b), sample-rate hold (1-16x), and post-drive tone filter."),
     i("Ping-Pong Delay (2)", "Tempo-synced (S toggles SYNC/FREE) stereo ping-pong delay with feedback, damping tone and wet/dry mix."),
@@ -1962,6 +2097,38 @@ static MASTER_FX_KEYS: &[HelpKey] = &[
     k("[ / ]", "Previous / next preset"),
     k("Space / Esc", "Play/pause / close"),
     k("Drag / Wheel", "Turn rotary knobs"),
+    k("Left / Right", "Select knob"),
+    k("L / U", "MIDI learn / clear mapping"),
+];
+
+static ROUTING_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.12,
+        "ROUTING HEADER + TABS",
+        Tone::Header,
+    ),
+    b(0.00, 0.14, 0.31, 0.70, "CHANNELS", Tone::Panel),
+    b(0.33, 0.14, 0.31, 0.70, "BUSES", Tone::Panel),
+    b(0.66, 0.14, 0.34, 0.70, "AUTOMATION / MACROS", Tone::Panel),
+];
+static ROUTING_ITEMS: &[HelpItem] = &[
+    i("Header / tabs", "CHANNELS, BUSES, AUTOMATION and MACROS switch with 1-4, Tab or by clicking a tab; Esc closes (or cancels MIDI learn). All edits are live and undoable."),
+    i("Channels", "Six rotary knobs per channel: SEND A (Delay bus), SEND B (Reverb bus) 0-100%, low-pass FILTER (OPEN = bypass), and sidechain DUCK source/depth/release. Drag vertically or wheel; Up/Down+Left/Right also edit."),
+    i("Buses", "Shared wet-only Delay and Reverb sends: enable, SYNC/FREE time with division or ms, feedback, tone, reverb size/damp/pre-delay and return level. Returns join the master before Master FX and the limiter."),
+    i("Automation / Macros", "Automation lanes (Volume, Pan, Filter, PWM) interpolate points over absolute song rows and hold first/last values. Eight macros write Master FX knobs, sends, filters, bus returns or duck depth; L learns a MIDI CC for the selected macro, U clears it."),
+];
+static ROUTING_KEYS: &[HelpKey] = &[
+    k("1-4 / Tab", "Switch routing tab"),
+    k("Up/Down", "Select knob / field / macro"),
+    k("Left/Right", "Adjust value (Shift bigger)"),
+    k("PgUp/PgDn", "Channel / lane; B swaps bus"),
+    k("N / Ins / Del", "New lane / add / delete point"),
+    k("T / [ ]", "Macro target kind / index"),
+    k("L / U", "MIDI learn / clear mapping"),
+    k("Esc", "Close routing"),
 ];
 
 static MESSAGE_BLOCKS: &[HelpBlock] = &[
@@ -1996,7 +2163,90 @@ static FILE_PROJECT_SUMMARY: &str = "Save a native .loomtrak project containing 
 static FILE_WAV_SUMMARY: &str = "Choose the destination filename for a 44.1 kHz 16-bit stereo WAV mixdown. Rendering runs on a background thread with progress.";
 static FILE_PATTERN_WAV_SUMMARY: &str = "Export only the currently selected pattern/order slot as a 44.1 kHz stereo WAV once, using the live master, faders, mute and solo; other orders and arranger lanes are ignored.";
 static FILE_MOD_SUMMARY: &str = "Choose the destination filename for a 4-channel ProTracker MOD export. Conversion limits and warnings are reported afterwards.";
-static FILE_IMPORT_SUMMARY: &str = "Pick one or more WAV, MP3 or FLAC files to import into the selected instrument as new samples, or as new instruments from Add Instrument. Ctrl/Shift-click or Space marks files, Ctrl+A marks all, and GROUP IMPORTED (G) puts imported new instruments in a sidebar group. WAV supports 8/16/24/32-bit PCM and float; all formats are downmixed to mono.";
+static FILE_IMPORT_SUMMARY: &str = "Pick one or more WAV, MP3 or FLAC files to import into the selected instrument as new samples, or as new instruments from Add Instrument. Ctrl/Shift-click or Space marks files, Ctrl+A marks all, and GROUP IMPORTED (G) puts imported new instruments in a sidebar group. WAV supports 8/16/24/32-bit PCM and float; stereo files import as stereo.";
+
+static FILE_MIDI_SUMMARY: &str = "Choose the destination .mid filename for a Standard MIDI File type 1 export. The scope (song, pattern or selection) was chosen in the Export MIDI dialog.";
+
+static MIDI_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.10,
+        "MIDI EXPORT HEADER + ?",
+        Tone::Header,
+    ),
+    b(0.00, 0.12, 1.00, 0.08, "SCOPE BUTTONS", Tone::Accent),
+    b(
+        0.00,
+        0.23,
+        1.00,
+        0.25,
+        "SCOPE DETAILS + CHANNEL FILTER",
+        Tone::Panel,
+    ),
+    b(0.00, 0.51, 1.00, 0.19, "FORMAT NOTES", Tone::Panel),
+    b(0.00, 0.78, 1.00, 0.20, "EXPORT / CANCEL", Tone::Header),
+];
+static MIDI_ITEMS: &[HelpItem] = &[
+    i("Header", "Shows the MIDI export scope dialog; `?` or F1 opens this help."),
+    i("Scope buttons", "SONG exports the full order list, PATTERN the current pattern, SELECTION the selected block. Click or press S/P/L; Left/Right cycles."),
+    i("Scope details + channel filter", "Shows the chosen range and CURRENT CHANNEL ONLY (C). Selection scope uses only the selected channels and compacts rows to start at row 0."),
+    i("Format notes", "SMF type 1, 96 PPQ, tempo from BPM, markers per order, note delay EDx, volume CC7, pan 8xx to CC10 and Program = instrument-1."),
+    i("Footer actions", "EXPORT opens the destination file browser for a .mid filename; CANCEL or Esc closes without writing."),
+];
+static MIDI_KEYS: &[HelpKey] = &[
+    k("S / P / L", "Pick song, pattern or block"),
+    k("Left / Right", "Cycle scope"),
+    k("C", "Toggle current channel only"),
+    k("Enter", "Choose MIDI destination file"),
+    k("Esc", "Cancel MIDI export"),
+];
+
+static ANALYSIS_BLOCKS: &[HelpBlock] = &[
+    b(
+        0.00,
+        0.00,
+        1.00,
+        0.10,
+        "MIX ANALYSIS HEADER + ?",
+        Tone::Header,
+    ),
+    b(0.00, 0.11, 1.00, 0.08, "REPORT TABS", Tone::Accent),
+    b(
+        0.00,
+        0.21,
+        1.00,
+        0.56,
+        "METRICS + FEEDBACK REPORT",
+        Tone::Panel,
+    ),
+    b(0.00, 0.80, 1.00, 0.08, "SCROLLBAR", Tone::Sidebar),
+    b(
+        0.00,
+        0.88,
+        1.00,
+        0.10,
+        "FOOTER / REFRESH / CLOSE",
+        Tone::Header,
+    ),
+];
+static ANALYSIS_ITEMS: &[HelpItem] = &[
+    i("Header", "MIX ANALYSIS opens from the ORDERS screen ANALYZE button or Ctrl+Shift+A; `?` or F1 opens this help."),
+    i("Report tabs", "MIX, SPECTRUM, MASKING, CLIPPING, STEMS and ARRANGE. Click a tab or use Left/Right, Tab, or 1-6."),
+    i("Report pane", "Deterministic offline render using the current mixer and limiter snapshot; shows metrics, per-channel or per-order detail and feedback warnings with suggestions."),
+    i("Scrollbar", "Long reports scroll with Up/Down, PgUp/PgDn, Home/End or the mouse wheel; the footer shows the visible line range."),
+    i("Footer / refresh / close", "R recomputes the current tab after changing the song or mixer; CLOSE or Esc returns to the screen. Analysis never edits the song or undo history."),
+];
+static ANALYSIS_KEYS: &[HelpKey] = &[
+    k("Left / Right", "Previous / next report tab"),
+    k("1-6 / Tab", "Jump to analysis tab"),
+    k("R", "Recompute current tab"),
+    k("Up / Down", "Scroll one report line"),
+    k("PgUp / PgDn", "Scroll one report page"),
+    k("Home / End", "Top / bottom of report"),
+    k("Esc / Enter", "Close mix analysis"),
+];
 
 pub fn topic(target: HelpTarget) -> HelpTopic {
     match target {
@@ -2019,7 +2269,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::Sample => HelpTopic {
             title: "SAMPLE EDITOR",
             tagline: "View, trim, loop and process audio samples",
-            summary: "Inspect the waveform, drag selection and loop ranges, apply destructive edits with undo, and tune playback properties for the selected sample.",
+            summary: "Inspect mono or stereo L/R waveforms, drag selection and loops, apply edits with undo (incl. stereo mid/side tools), and tune playback properties.",
             blocks: SAMPLE_BLOCKS,
             items: SAMPLE_ITEMS,
             keys: SAMPLE_KEYS,
@@ -2027,13 +2277,13 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::Orders => HelpTopic {
             title: "SONG SETTINGS & PATTERNS",
             tagline: "Tempo, engine, exports and pattern usage",
-            summary: "Tune channels/speed/BPM/restart, switch the period engine, browse pattern usage (click to open in F2) and launch exports. Use MATRIX (Ctrl+Shift+M) to arrange order slots and lanes.",
+            summary: "Tune channels/speed/BPM/restart, switch the period engine, browse pattern usage and launch MIDI/WAV/MOD exports, Mix Analysis (ANALYZE, Ctrl+Shift+A) or Routing (ROUTE). Use the Arranger (Ctrl+Shift+M) to arrange slots and lanes.",
             blocks: ORDERS_BLOCKS,
             items: ORDERS_ITEMS,
             keys: ORDERS_KEYS,
         },
         HelpTarget::Arranger => HelpTopic {
-            title: "SONG ARRANGER / MATRIX",
+            title: "SONG ARRANGER",
             tagline: "Layer patterns per channel without duplicating them",
             summary: "Every slot (song row) has one lane per channel: use the slot's primary pattern, borrow another pattern, or silence the lane. Lanes play in Song, Jam and WAV; .loomtrak keeps them.",
             blocks: ARRANGER_BLOCKS,
@@ -2128,6 +2378,14 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             items: FILE_ITEMS,
             keys: FILE_KEYS,
         },
+        HelpTarget::FileExportMidi => HelpTopic {
+            title: "EXPORT MIDI FILE",
+            tagline: "Choose the destination .mid filename",
+            summary: FILE_MIDI_SUMMARY,
+            blocks: FILE_BLOCKS,
+            items: FILE_ITEMS,
+            keys: FILE_KEYS,
+        },
         HelpTarget::FileImport => HelpTopic {
             title: "IMPORT AUDIO LAYER",
             tagline: "Turn an audio file into a tracker sample",
@@ -2147,7 +2405,7 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
         HelpTarget::PatternTools => HelpTopic {
             title: "PATTERN TOOLS",
             tagline: "Transform the selected block in one action",
-            summary: "Fill Down, Reverse, Fade Out, Fade In, Echo and Log Interp operate on the Pattern block selection. Adjust the tool's parameters, preview the selection bounds, then apply (undoable).",
+            summary: "Fill Down, Reverse, Fade Out, Fade In, Echo, Log Interp, Humanize and Groove operate on the Pattern block selection. Adjust parameters, preview the bounds, then apply (undoable).",
             blocks: TOOLS_BLOCKS,
             items: TOOLS_ITEMS,
             keys: TOOLS_KEYS,
@@ -2216,13 +2474,53 @@ pub fn topic(target: HelpTarget) -> HelpTopic {
             items: AUDIO_DEVICES_ITEMS,
             keys: AUDIO_DEVICES_KEYS,
         },
+        HelpTarget::AudioRecord => HelpTopic {
+            title: "RECORD AUDIO",
+            tagline: "Capture mic, line-in or wave into a sample",
+            summary: "Choose an audio input, watch the live L/R meters and record straight into a new instrument or as a new sample on the current instrument. Stereo inputs stay stereo and the capture rate is folded into relative note/finetune.",
+            blocks: RECORD_BLOCKS,
+            items: RECORD_ITEMS,
+            keys: RECORD_KEYS,
+        },
+        HelpTarget::SampleRender => HelpTopic {
+            title: "RENDER TO SAMPLE",
+            tagline: "Bounce a pattern, channel or song into a sample",
+            summary: "Offline-render the current pattern, one soloed channel, or the whole song through the live mixer at stereo 44.1 kHz. The result becomes a new instrument or an extra sample, optionally normalized, with a 2:00 cap for songs.",
+            blocks: RENDER_BLOCKS,
+            items: RENDER_ITEMS,
+            keys: RENDER_KEYS,
+        },
+        HelpTarget::MidiExport => HelpTopic {
+            title: "EXPORT MIDI",
+            tagline: "Write song, pattern or selection as SMF",
+            summary: "Choose Song, Pattern or Selection and optionally Current Channel Only, then pick a .mid destination. Arrangement lanes are flattened for Song scope; Selection compacts the selected rows and channels to start at row 0.",
+            blocks: MIDI_BLOCKS,
+            items: MIDI_ITEMS,
+            keys: MIDI_KEYS,
+        },
+        HelpTarget::MixAnalysis => HelpTopic {
+            title: "MIX ANALYSIS",
+            tagline: "Measure loudness, spectrum, masking and stems",
+            summary: "Read-only offline analysis with MIX, SPECTRUM, MASKING, CLIPPING, STEMS and ARRANGE tabs. Each report computes through the real engine using the current mixer and limiter state and includes actionable feedback.",
+            blocks: ANALYSIS_BLOCKS,
+            items: ANALYSIS_ITEMS,
+            keys: ANALYSIS_KEYS,
+        },
         HelpTarget::MasterFx => HelpTopic {
             title: "MASTER FX RACK",
             tagline: "Stereo Drive/Crush, Ping-Pong Delay & Reverb",
-            summary: "Master bus effects processed immediately before the lookahead limiter so live playback and WAV exports match identically. Stored in .loomtrak (MFX1).",
+            summary: "Master bus effects processed before the limiter so playback and WAV export match. Left/Right selects a knob, L arms MIDI learn for it, U clears the mapping. Stored in .loomtrak (MFX1).",
             blocks: MASTER_FX_BLOCKS,
             items: MASTER_FX_ITEMS,
             keys: MASTER_FX_KEYS,
+        },
+        HelpTarget::Routing => HelpTopic {
+            title: "ROUTING & AUTOMATION",
+            tagline: "Sends, sidechain, envelopes and macros",
+            summary: "Route channels to shared Delay/Reverb buses, per-channel low-pass filters, sidechain ducking, song-row volume/pan/filter/PWM automation and 8 macros. Undoable; saved in .loomtrak (MIXR).",
+            blocks: ROUTING_BLOCKS,
+            items: ROUTING_ITEMS,
+            keys: ROUTING_KEYS,
         },
         HelpTarget::Confirm => HelpTopic {
             title: "CONFIRM ACTION",

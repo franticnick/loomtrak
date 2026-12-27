@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use crate::audiofile;
 use crate::demo::build_demo_song;
 use crate::engine::{
-    Engine, PlayMode, DEFAULT_CHANNEL_VOLUME, DEFAULT_MASTER_VOLUME, MAX_CHANNEL_VOLUME,
+    Engine, PlayMode, DEFAULT_CHANNEL_PAN, DEFAULT_CHANNEL_VOLUME, DEFAULT_CHANNEL_WIDTH,
+    DEFAULT_MASTER_VOLUME, MAX_CHANNEL_PAN, MAX_CHANNEL_VOLUME, MAX_CHANNEL_WIDTH,
     MAX_MASTER_VOLUME,
 };
 use crate::model::*;
@@ -28,10 +29,12 @@ use super::visualizer::VisState;
 
 mod actions;
 mod ai_assist_ops;
+mod analysis_ops;
 pub use ai_assist_ops::{
-    AiAssistState, AiChatEntry, AiField, AiTab, AiWorkerEvent, AI_LOG_VISIBLE, AI_MODAL_H,
-    AI_MODAL_W, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
+    AiAssistState, AiChatEntry, AiField, AiPendingWrite, AiTab, AiWorkerEvent, AI_LOG_VISIBLE,
+    AI_MODAL_H, AI_MODAL_W, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
 };
+pub(crate) use analysis_ops::{analysis_visible_lines, MIX_ANALYSIS_TABS};
 mod arranger;
 mod autosave;
 mod background;
@@ -44,6 +47,8 @@ mod instrument_groups;
 mod layers;
 mod pattern_tools_ops;
 mod playback;
+mod record_render;
+mod routing_ops;
 mod samples;
 mod scale_editor;
 mod welcome;
@@ -58,11 +63,29 @@ pub const MAX_EDIT_STEP: usize = 64;
 /// Status-bar reminder shown when browsing detaches playback follow.
 pub const FOLLOW_PAUSED_HINT: &str = "Follow paused - dbl-click order jumps, Ctrl+F resumes";
 
+/// Which mixer parameter the sidebar channel strips edit/drag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MixerMode {
+    Volume,
+    Pan,
+    Width,
+}
+
+/// Anchored per-channel PAN popup on the Arranger channel header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrPanPopup {
+    pub channel: usize,
+    /// Left x of the channel header's PAN button (anchors/clamps the popup).
+    pub anchor_x: i32,
+}
+
 /// Which mixer fader is currently being dragged with the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MixerTarget {
     Master,
     Channel(usize),
+    ChannelPan(usize),
+    ChannelWidth(usize),
 }
 
 /// Visual drop target while dragging an instrument row in the sidebar list.
@@ -242,6 +265,8 @@ pub enum Action {
     GroupCreate,
     /// Select a channel-group header in the Pattern editor.
     GroupSelect(usize),
+    /// Shift+click a channel-group title: toggle mute for every member channel.
+    GroupMute(usize),
     /// Collapse/expand a channel group.
     GroupToggle(usize),
     /// Collapse/expand the selected group / group under the cursor.
@@ -252,6 +277,8 @@ pub enum Action {
     GroupRenameSelected,
     /// Extend the sidebar instrument selection range to this instrument slot.
     InstrumentExtend(usize),
+    /// Ctrl+click an instrument row: toggle it in a cherry-picked multi-selection.
+    InstrumentTogglePick(usize),
     /// Create an instrument group from the selected range (or selected instrument).
     InstrumentGroupCreate,
     /// Select an instrument-group header in the INSTRUMENTS sidebar.
@@ -383,6 +410,9 @@ pub enum Action {
     Undo,
     Redo,
     ToggleSamplePreview,
+    /// Preview-waveform scrub hotspot (hover hint only; clicks are handled
+    /// directly by coordinates in `handle_preview_scrub_mouse`).
+    PreviewScrub,
     ToggleEditMode,
     EditStepDec,
     EditStepInc,
@@ -410,6 +440,93 @@ pub enum Action {
     AudioResetCounters,
     /// Open the output device picker from the Audio Monitor (D).
     OpenAudioDevices,
+    /// Open the audio input record dialog from the Sample editor.
+    OpenAudioRecord,
+    /// Select an input device row (0 = system default) in the record dialog.
+    RecorderDeviceSelect(usize),
+    /// Enumerate input devices again in the record dialog.
+    RecorderRescan,
+    /// Choose NEW INSTRUMENT / CURRENT INSTRUMENT in the record dialog.
+    RecorderSetTarget(bool),
+    /// Arm / stop recording in the record dialog.
+    RecorderToggle,
+    /// Close the record dialog (discarding any take in progress).
+    AudioRecordClose,
+    /// Open the offline render-to-sample dialog from the Sample editor.
+    OpenSampleRender,
+    /// Choose Pattern (0), Channel (1) or Song (2) in the render dialog.
+    SampleRenderScope(usize),
+    /// Step the render channel selection by delta.
+    SampleRenderChannel(i32),
+    /// Choose NEW INSTRUMENT / CURRENT INSTRUMENT in the render dialog.
+    SampleRenderSetTarget(bool),
+    /// Toggle normalize on the rendered sample.
+    SampleRenderToggleNormalize,
+    /// Render and insert the bounced sample.
+    SampleRenderConfirm,
+    /// Close the render dialog without rendering.
+    SampleRenderCancel,
+    /// Open the MIDI export scope dialog (song / pattern / selection).
+    OpenMidiExport,
+    /// Choose MIDI export scope index (0 song, 1 pattern, 2 selection).
+    MidiExportScope(usize),
+    /// Toggle "current channel only" for MIDI export.
+    MidiExportToggleChannel,
+    /// Confirm MIDI export options and open the destination file browser.
+    MidiExportConfirm,
+    /// Cancel the MIDI export options dialog.
+    MidiExportCancel,
+    /// Open the deterministic mix / spectrum / masking / clipping / stems /
+    /// arrangement analysis report dialog.
+    OpenMixAnalysis,
+    /// Select one analysis tab (0..=5).
+    MixAnalysisTab(usize),
+    /// Recompute the current analysis tab.
+    MixAnalysisRefresh,
+    /// Close the analysis report dialog.
+    MixAnalysisClose,
+    /// Open the Routing / buses / automation / macros modal.
+    OpenRouting,
+    /// Close the Routing modal.
+    RoutingClose,
+    /// Select Routing tab (0 channels, 1 buses, 2 automation, 3 macros).
+    RoutingTab(usize),
+    /// Select a channel in the Routing modal.
+    RoutingSelectChannel(usize),
+    /// Select an editable channel field (sends/filter/duck).
+    RoutingSelectField(usize),
+    /// Step one channel routing field: (channel, field, units).
+    RoutingStepChannel(usize, usize, i32),
+    /// Select one of the two send buses in the Routing modal.
+    RoutingSelectBus(usize),
+    /// Select an editable bus field.
+    RoutingSelectBusField(usize),
+    /// Step one bus field: (bus, field, units).
+    RoutingStepBus(usize, usize, i32),
+    /// Select an automation lane.
+    RoutingSelectLane(usize),
+    /// Select an editable automation lane field.
+    RoutingSelectLaneField(usize),
+    /// Step the selected lane field: (field, units) (Shift handled by key handler).
+    RoutingStepLane(usize, i32),
+    /// Add a new automation lane targeting the selected channel.
+    RoutingNewLane,
+    /// Delete the selected automation lane.
+    RoutingDeleteLane,
+    /// Add an automation point at the edit row.
+    RoutingAddPoint,
+    /// Delete the selected automation point.
+    RoutingDeletePoint,
+    /// Select a macro control row.
+    RoutingSelectMacro(usize),
+    /// Step a macro field: (macro row, 0 value / 1 target kind / 2 target index, delta).
+    RoutingStepMacro(usize, usize, i32),
+    /// Select a Master FX knob in the Master FX modal (for MIDI learn).
+    MasterFxSelectKnob(usize),
+    /// Arm MIDI learn for the selected Master FX knob (L).
+    MasterFxLearnMidi,
+    /// Clear MIDI mappings for the selected Master FX knob (U).
+    MasterFxClearMidi,
     /// Open the retro rotary-knob Master FX Rack modal.
     OpenMasterFx,
     /// Close the Master FX Rack modal.
@@ -478,8 +595,10 @@ pub enum Action {
     /// Step the master output gain (percent) and reset it to 100%.
     MixerMasterStep(i32),
     MixerMasterReset,
-    /// Reset one channel's mixer fader to 100%.
+    /// Reset one channel's current mixer parameter (volume/pan/width) to default.
     MixerVolumeReset(usize),
+    /// Switch sidebar mixer strips between volume, pan/balance and stereo width.
+    MixerMode(MixerMode),
     OrderAdd,
     OrderRemove,
     OrderMoveUp,
@@ -509,6 +628,8 @@ pub enum Action {
     SampleSelect(usize),
     SampleImport,
     SampleNew,
+    /// Open the selected layer's editor (audio -> Sample editor, generator -> Sound Lab).
+    OpenSelectedLayerEditor,
     SampleDelete,
     SampleDuplicate,
     SampleMapAll,
@@ -543,6 +664,15 @@ pub enum Action {
     SampleLoopSel,
     SampleLoopOff,
     SampleClearSel,
+    /// Stereo sample tools: downmix, swap, mid/side encode/decode, width.
+    SampleStereoMono,
+    SampleSwapChannels,
+    SampleMsEncode,
+    SampleMsDecode,
+    SampleNarrow,
+    SampleWiden,
+    SampleTrim,
+    SampleSliceTransient,
     ExportMod,
     ExportWav,
     ExportPatternWav,
@@ -604,6 +734,9 @@ pub enum Action {
     AiSaveConfig,
     AiScanLocal,
     AiSelectDiscovered(usize),
+    /// Approve / deny the pending AI Assist file-write confirmation.
+    AiWriteAllow,
+    AiWriteDeny,
     JamViewToggle,
     JamQuantizeCycle,
     JamAutoChainToggle,
@@ -650,6 +783,14 @@ pub enum Action {
     ArrangerPasteInsertSlot,
     ArrangerPlaySlot(usize),
     ArrangerSlotMenuAction(usize),
+    /// Open the Routing modal focused on this channel from the Arranger header.
+    ArrangerRouteChannel(usize),
+    /// Toggle the anchored PAN popup for this channel.
+    ArrangerPanChannel(usize),
+    /// Set the popup channel's pan to one of the L/C/R presets.
+    ArrangerPanPreset(usize, u8),
+    /// Step the popup channel's pan by a signed delta.
+    ArrangerPanStep(usize, i32),
     LanePickChoose(usize),
     LanePickCancel,
     SongInfo,
@@ -731,6 +872,7 @@ pub enum FileMode {
     ExportWav,
     ExportPatternWav,
     ExportMod,
+    ExportMidi,
     ImportSample,
 }
 
@@ -980,8 +1122,18 @@ pub enum Dialog {
     AudioMonitor,
     /// Output device picker opened from the Audio Monitor.
     AudioDevices(AudioDevicesState),
+    /// Audio input capture dialog (microphone / line-in / wave to a sample).
+    AudioRecord(AudioRecordState),
+    /// Offline pattern / channel / song bounce into a sample.
+    SampleRender(SampleRenderState),
+    /// MIDI export scope chooser (Song / Pattern / Selection).
+    MidiExport(MidiExportState),
+    /// Deterministic offline mix & arrangement analysis report.
+    MixAnalysis(MixAnalysisState),
     /// Retro rotary-knob Master FX Rack modal (Drive/Crush + Delay + Reverb).
     MasterFx,
+    /// Channel routing (sends/filter/ducking), send buses, automation & macros.
+    Routing(RoutingState),
     /// Custom Scale Editor dialog (create/edit/delete user scales + 12-note pad strip).
     ScaleEditor(ScaleEditorState),
     /// Startup Welcome dialog (logo, version, recovery, recents, templates, updates).
@@ -1034,6 +1186,146 @@ pub struct AudioDevicesState {
     pub scroll: usize,
     /// Outcome of the last switch attempt, shown under the list.
     pub message: String,
+}
+
+/// Audio input record dialog state. The open input stream lives on
+/// `App::recorder` so rendering stays read-only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioRecordState {
+    pub devices: Vec<crate::recorder::InputDevice>,
+    /// 0 = system default, 1.. = `devices[row - 1]`.
+    pub device_row: usize,
+    pub scroll: usize,
+    /// True = create a new instrument, false = add to the current instrument.
+    pub target_new: bool,
+    pub recording: bool,
+    pub message: String,
+}
+
+/// Which part of the song the render-to-sample dialog bounces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SampleRenderScope {
+    Pattern,
+    Channel,
+    Song,
+}
+
+impl SampleRenderScope {
+    pub fn index(self) -> usize {
+        match self {
+            SampleRenderScope::Pattern => 0,
+            SampleRenderScope::Channel => 1,
+            SampleRenderScope::Song => 2,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SampleRenderScope::Pattern => "PATTERN",
+            SampleRenderScope::Channel => "CHANNEL",
+            SampleRenderScope::Song => "SONG",
+        }
+    }
+}
+
+/// Offline render-to-sample dialog state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SampleRenderState {
+    pub scope: SampleRenderScope,
+    /// 0-based channel used by `Channel` scope.
+    pub channel: usize,
+    pub target_new: bool,
+    pub normalize: bool,
+    pub message: String,
+}
+
+/// Which part of the song the UI MIDI exporter writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum MidiExportScopeUi {
+    #[default]
+    Song,
+    Pattern,
+    Selection,
+}
+
+impl MidiExportScopeUi {
+    pub fn index(self) -> usize {
+        match self {
+            MidiExportScopeUi::Song => 0,
+            MidiExportScopeUi::Pattern => 1,
+            MidiExportScopeUi::Selection => 2,
+        }
+    }
+
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => MidiExportScopeUi::Pattern,
+            2 => MidiExportScopeUi::Selection,
+            _ => MidiExportScopeUi::Song,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MidiExportScopeUi::Song => "SONG",
+            MidiExportScopeUi::Pattern => "PATTERN",
+            MidiExportScopeUi::Selection => "SELECTION",
+        }
+    }
+}
+
+/// MIDI export scope dialog state (also remembers the last choice).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MidiExportState {
+    pub scope: MidiExportScopeUi,
+    /// For Song/Pattern: export only the pattern cursor channel.
+    pub current_channel_only: bool,
+    pub message: String,
+}
+
+impl Default for MidiExportState {
+    fn default() -> Self {
+        Self {
+            scope: MidiExportScopeUi::Song,
+            current_channel_only: false,
+            message: String::new(),
+        }
+    }
+}
+
+/// Tabs of the Routing / automation / macros modal.
+pub const ROUTING_TABS: [&str; 4] = ["CHANNELS", "BUSES", "AUTOMATION", "MACROS"];
+/// Editable field counts per tab (selection only; values live in the module).
+pub const ROUTING_CH_FIELDS: usize = 6;
+pub const ROUTING_BUS_DELAY_FIELDS: usize = 7;
+pub const ROUTING_BUS_REVERB_FIELDS: usize = 5;
+pub const ROUTING_LANE_FIELDS: usize = 5;
+
+/// Selection / cursor state of the Routing modal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RoutingState {
+    pub tab: usize,
+    pub channel: usize,
+    /// Scroll offset (first visible row) of the CHANNELS overview list.
+    pub ch_scroll: usize,
+    pub ch_field: usize,
+    pub bus: usize,
+    pub bus_field: usize,
+    pub lane: usize,
+    pub lane_field: usize,
+    pub point: usize,
+    pub macro_idx: usize,
+    /// Absolute song row used when adding a new automation point.
+    pub edit_row: u32,
+}
+
+/// In-app mix/arrangement analysis report dialog state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MixAnalysisState {
+    pub tab: usize,
+    pub scroll: usize,
+    pub title: String,
+    pub lines: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -1548,6 +1840,16 @@ pub enum DragState {
     WaveLoop { anchor: usize },
 }
 
+/// Persistent playhead position for the Instrument-screen SAMPLE PREVIEW
+/// while paused or after scrubbing. Bound to one instrument/sample so changing
+/// the selection never revives a stale position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreviewCursor {
+    pub instrument: u8,
+    pub sample: usize,
+    pub frame: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArrangerSlotClip {
     pub primary: u16,
@@ -1564,6 +1866,7 @@ pub enum ScrollTarget {
     DeckOrders,
     LanePicker,
     SoundLabPresets,
+    RoutingChannels,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1660,6 +1963,9 @@ pub struct App {
     pub selected_instrument_group: Option<usize>,
     /// Sidebar instrument range selection as (anchor, end) 0-based slots.
     pub instrument_sel: Option<(usize, usize)>,
+    /// Non-contiguous cherry-picked sidebar instruments (Ctrl+click), sorted
+    /// 0-based slots. Contiguous selections live in `instrument_sel`.
+    pub instrument_multi: Vec<usize>,
     /// Active drag-and-drop of an instrument row in the sidebar list.
     pub instrument_drag: Option<InstrumentDrag>,
     /// Field filter used by block and whole-track copy/cut/paste.
@@ -1738,6 +2044,8 @@ pub struct App {
     pub grid_acid_seed: u32,
     /// First channel shown in the sidebar mixer panel (page of 10).
     pub ch_page: usize,
+    /// Sidebar mixer strip mode: volume, pan/balance, or stereo width.
+    pub mixer_mode: MixerMode,
 
     // Instrument editor
     pub env_edit: EnvKind,
@@ -1761,6 +2069,13 @@ pub struct App {
     pub acid_knob_drag: Option<(usize, i32, i32)>,
     /// Active vertical drag on a Master FX Rack knob: `(knob_idx, start_y, start_val, undo_before)`.
     pub master_fx_knob_drag: Option<(usize, i32, i32, Option<Module>)>,
+    /// Active vertical drag on a Routing CHANNELS knob:
+    /// `(channel, field, start_y, start_value, undo_before)`.
+    pub routing_knob_drag: Option<(usize, usize, i32, i32, Module)>,
+    /// Currently selected Master FX knob (Left/Right, click, scroll) for MIDI learn.
+    pub master_fx_selected: usize,
+    /// Armed MIDI-learn target, captured by the next incoming CC.
+    pub midi_learn: Option<MidiTarget>,
     /// FX Assist audition: auto-preview on changes, active loop state and the
     /// auto-stop deadline for short previews.
     pub fx_assist_auto_preview: bool,
@@ -1770,12 +2085,16 @@ pub struct App {
 
     // Background WAV export job (while Dialog::WavExport is open)
     pub wav_export: Option<WavExportHandle>,
+    /// Last MIDI export options chosen in the scope dialog.
+    pub midi_export: MidiExportState,
 
     // Song Arranger viewport (vertical slot scroll; channels reuse scroll_channel)
     pub arr_scroll: usize,
     pub arranger_clip: Option<ArrangerSlotClip>,
     pub arr_slot_menu: Option<(usize, i32, i32)>,
     pub arr_slot_menu_hover: Option<usize>,
+    pub arr_pan_popup: Option<ArrPanPopup>,
+    pub arr_pan_drag: bool,
     /// Last guided-tutorial lesson index (persists across Ctrl+T toggles).
     pub tutorial_step: usize,
 
@@ -1807,6 +2126,11 @@ pub struct App {
     pub midi_rescan_requested: bool,
     pub preview_active: bool,
     pub sample_preview_active: bool,
+    /// Sample-preview playhead shown while paused; LMB on the preview
+    /// waveform moves it, Space toggles play/pause from it.
+    pub preview_cursor: Option<PreviewCursor>,
+    /// True while the left button is dragging the preview playhead.
+    pub preview_scrub_active: bool,
     /// Pattern-cell click audition currently sounding through the engine.
     pub pattern_preview_active: bool,
     pub preview_note: Option<u8>,
@@ -1841,6 +2165,8 @@ pub struct App {
     pub audio_label: String,
     /// Owns the output stream; polled every frame to notice a lost device.
     pub audio: crate::audio::Audio,
+    /// Input stream owned by the audio record dialog while it is open.
+    pub recorder: Option<crate::recorder::Recorder>,
     /// Signed extra shift applied to live-recorded MIDI notes in
     /// milliseconds: positive moves them earlier, negative later. The
     /// output latency is compensated on top of it.
@@ -1950,6 +2276,7 @@ impl App {
             .unwrap_or_else(|| PathBuf::from("."));
         let mut app = App {
             audio: crate::audio::Audio::muted(Arc::clone(&engine)),
+            recorder: None,
             engine,
             screen: Screen::Pattern,
             dialog: None,
@@ -1999,6 +2326,7 @@ impl App {
             selected_group: None,
             selected_instrument_group: None,
             instrument_sel: None,
+            instrument_multi: Vec::new(),
             instrument_drag: None,
             copy_scope: CopyScope::All,
             jam_page: 0,
@@ -2044,6 +2372,7 @@ impl App {
             grid_acid_lock_before: None,
             grid_acid_seed: 1,
             ch_page: 0,
+            mixer_mode: MixerMode::Volume,
             env_edit: EnvKind::Vol,
             env_point_sel: None,
             selected_field: None,
@@ -2058,15 +2387,21 @@ impl App {
             fx_drag: None,
             acid_knob_drag: None,
             master_fx_knob_drag: None,
+            routing_knob_drag: None,
+            master_fx_selected: 0,
+            midi_learn: None,
             fx_assist_auto_preview: true,
             fx_assist_preview_active: false,
             fx_assist_preview_loop: false,
             fx_assist_preview_deadline: None,
             wav_export: None,
+            midi_export: MidiExportState::default(),
             arr_scroll: 0,
             arranger_clip: None,
             arr_slot_menu: None,
             arr_slot_menu_hover: None,
+            arr_pan_popup: None,
+            arr_pan_drag: false,
             tutorial_step: 0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -2086,6 +2421,8 @@ impl App {
             midi_rescan_requested: false,
             preview_active: false,
             sample_preview_active: false,
+            preview_cursor: None,
+            preview_scrub_active: false,
             pattern_preview_active: false,
             preview_note: None,
             midi_preview_owned: false,
@@ -2215,8 +2552,21 @@ impl App {
             Action::SelectionTranspose(_) => {
                 "Transpose selected notes down: -1 scale step/note (Shift+click = -1 octave)"
             }
-            Action::GroupSelect(_) => "Select channel group (Enter fold, R rename, Del ungroup)",
+            Action::GroupSelect(_) => {
+                "Select channel group (Shift+click mutes all; Enter fold, R rename, Del ungroup)"
+            }
+            Action::GroupMute(_) => "Mute or unmute all channels in this group",
             Action::GroupToggle(_) => "Collapse or expand this channel group",
+            Action::MixerMode(MixerMode::Volume) => "Mixer strips: channel volume (0-200%)",
+            Action::MixerMode(MixerMode::Pan) => {
+                "Mixer strips: channel pan/balance (0-255, 128 = center)"
+            }
+            Action::MixerMode(MixerMode::Width) => {
+                "Mixer strips: stereo width (0 = mono, 100 = normal, 200 = wide)"
+            }
+            Action::MixerVolumeReset(_) => {
+                "Reset channel volume / pan / width to default (click value)"
+            }
             Action::Stop => "Stop playback (F8); Shift+F8 = Panic / All Notes Off",
             Action::PauseResume => "Pause or resume playback (P)",
             Action::ToggleRecord => "Arm live note recording while playing (Ctrl+R)",
@@ -2247,8 +2597,86 @@ impl App {
             Action::ChordTypeMenu => "Select chord type (Ctrl+Shift+H cycles)",
             Action::OpenPatternTools => "Pattern transform tools (Ctrl+P)",
             Action::OpenSoundLab => "Sound Lab generator / SID editor (Ctrl+Shift+D)",
+            Action::OpenSelectedLayerEditor => {
+                "Open selected layer editor (audio: Sample editor; generated/SID: Sound Lab)"
+            }
+            Action::PreviewScrub => {
+                "Preview waveform: click/drag to move playhead; Space plays/pauses"
+            }
+            Action::OpenMidiExport => "Export MIDI: song, current pattern or selected block",
+            Action::MidiExportScope(0) => "MIDI: whole song order list",
+            Action::MidiExportScope(1) => "MIDI: current pattern from row 0",
+            Action::MidiExportScope(2) => "MIDI: selected pattern block (rows/channels)",
+            Action::MidiExportToggleChannel => "MIDI: export only the pattern cursor channel",
+            Action::MidiExportConfirm => "Choose MIDI filename and write the .mid file (Enter)",
+            Action::MidiExportCancel => "Cancel MIDI export (Esc)",
+            Action::OpenMixAnalysis => {
+                "Analyze mix, spectrum, masking, clipping, stems & arrangement"
+            }
+            Action::MixAnalysisTab(idx) => match idx {
+                0 => "Mix report: levels, loudness, stereo, clipping & feedback",
+                1 => "Spectrum: 10 bands, third-octave bands, peaks",
+                2 => "Masking: per-channel stems & pairwise overlap/conflict",
+                3 => "Clipping: clip events, limiter hits, bypass overload",
+                4 => "Stems: master vs stem sum vs pre-master render",
+                _ => "Arrangement: per-order energy, activity & structure",
+            },
+            Action::MixAnalysisRefresh => "Recompute the current analysis report (R)",
+            Action::MixAnalysisClose => "Close the mix analysis report (Esc)",
+            Action::OpenRouting => {
+                "Channel sends, filter, ducking, send buses, automation & macros"
+            }
+            Action::RoutingClose => "Close routing (Esc)",
+            Action::RoutingTab(_) => "Switch routing tab (1-4 / Tab)",
+            Action::RoutingSelectChannel(_) => "Select this channel for routing edits",
+            Action::RoutingSelectField(_) => {
+                "Select routing knob (Up/Down); drag knob, wheel, or Left/Right adjusts"
+            }
+            Action::RoutingStepChannel(_, _, _) => "Adjust channel routing value",
+            Action::RoutingSelectBus(_) => "Select send bus (Delay A / Reverb B)",
+            Action::RoutingSelectBusField(_) => "Select bus parameter (Up/Down)",
+            Action::RoutingStepBus(_, _, _) => "Adjust send bus parameter",
+            Action::RoutingSelectLane(_) => "Select automation lane",
+            Action::RoutingSelectLaneField(_) => "Select lane field (Up/Down)",
+            Action::RoutingStepLane(_, _) => "Adjust lane channel/param/point/row/value",
+            Action::RoutingNewLane => "Add a new automation lane (N)",
+            Action::RoutingDeleteLane => "Delete selected automation lane (X)",
+            Action::RoutingAddPoint => "Add automation point at edit row (Ins)",
+            Action::RoutingDeletePoint => "Delete selected automation point (Del)",
+            Action::RoutingSelectMacro(_) => "Select macro control",
+            Action::RoutingStepMacro(_, _, _) => "Adjust macro value, target kind or target index",
+            Action::MasterFxSelectKnob(_) => "Select Master FX knob for MIDI learn",
+            Action::MasterFxLearnMidi => "Arm MIDI learn for the selected knob (move a CC)",
+            Action::MasterFxClearMidi => "Clear MIDI mappings for the selected knob",
             Action::OpenAudioMonitor => "Audio monitor, limiter & DSP load",
             Action::OpenAudioDevices => "Choose the audio output device (D)",
+            Action::OpenAudioRecord => {
+                "Record mic / line-in / wave into a new sample or instrument"
+            }
+            Action::RecorderDeviceSelect(_) => "Use this audio input device",
+            Action::RecorderRescan => "Look for audio input devices again (R)",
+            Action::RecorderSetTarget(true) => "Recording target: create a new instrument",
+            Action::RecorderSetTarget(false) => "Recording target: add to the current instrument",
+            Action::RecorderToggle => "Start or stop recording (Enter/Space)",
+            Action::AudioRecordClose => "Close the record dialog (Esc discards the take)",
+            Action::OpenSampleRender => {
+                "Resample current pattern, one channel or the whole song to a sample"
+            }
+            Action::SampleRenderScope(0) => "Render the current pattern through the mixer",
+            Action::SampleRenderScope(1) => "Render only one channel of the current pattern",
+            Action::SampleRenderScope(2) => "Render the whole song (2:00 cap)",
+            Action::SampleRenderChannel(_) => "Previous / next channel to render",
+            Action::SampleRenderSetTarget(true) => "Rendered sample goes to a new instrument",
+            Action::SampleRenderSetTarget(false) => {
+                "Rendered sample is added to the current instrument"
+            }
+            Action::SampleRenderToggleNormalize => "Normalize rendered sample to 0.95 peak",
+            Action::SampleRenderConfirm => "Render and add the sample (Enter)",
+            Action::SampleRenderCancel => "Cancel rendering (Esc)",
+            Action::SampleTrim => "Auto-trim leading and trailing silence",
+            Action::SampleSliceTransient => {
+                "Slice by transient into a new instrument (one sample per hit)"
+            }
             Action::OpenMasterFx => "Open Master FX Rack (Drive/Crush, Delay, Reverb)",
             Action::MasterFxToggle => "Enable or bypass the Master FX bus",
             Action::MasterFxStageToggle(_) => "Toggle this FX stage on or off",
@@ -2284,7 +2712,7 @@ impl App {
             Action::InstrumentAddNew => "Add instrument, import WAV/FLAC/MP3, or drum kit",
             Action::RemoveInstrument => "Remove/clear selected instrument (undoable)",
             Action::InstrumentSelect(_) => {
-                "Click=preview  2x=edit  Drag=reorder/regroup  Ctrl+Enter from grid"
+                "Click=preview  Shift=range  Ctrl=cherry-pick  Del=remove  Drag=reorder  2x=rename"
             }
             Action::Tab(Screen::Pattern) => "Pattern editor (F2)",
             Action::Tab(Screen::Instrument) => "Instrument & layers editor (F3)",
@@ -2298,6 +2726,16 @@ impl App {
             Action::ArrangerPasteInsertSlot => "Insert copied slot below cursor (Ctrl+Shift+V)",
             Action::ArrangerPlaySlot(_) => "Play from this slot",
             Action::ArrangerSlotMenuAction(_) => "Run slot action",
+            Action::ArrangerRouteChannel(_) => {
+                "Open Routing for this channel: sends, filter, ducking (CHANNELS tab)"
+            }
+            Action::ArrangerPanChannel(_) => "Open the quick PAN popup for this channel",
+            Action::ArrangerPanPreset(_, 0) => "Pan hard left (0)",
+            Action::ArrangerPanPreset(_, 128) => "Center pan (128)",
+            Action::ArrangerPanPreset(_, 255) => "Pan hard right (255)",
+            Action::ArrangerPanPreset(_, _) => "Set channel pan",
+            Action::ArrangerPanStep(_, d) if *d < 0 => "Pan left",
+            Action::ArrangerPanStep(_, _) => "Pan right",
             Action::Tab(Screen::Jam) => "Live Jam clip & stem launcher (Ctrl+J)",
             Action::JamViewToggle => "Switch between CLIPS launcher and STEMS matrix (Tab)",
             Action::JamQuantizeCycle => {
@@ -2400,6 +2838,8 @@ impl App {
         self.chord_type_menu_hover = None;
         self.theme_menu_open = false;
         self.theme_menu_hover = None;
+        self.arr_pan_popup = None;
+        self.arr_pan_drag = false;
         // Always remember the active tab, even when a dialog supplies the
         // initial help topic. That keeps F1 aware of the currently open tab.
         let mut state = ContextHelpState::new(target);
@@ -2478,6 +2918,12 @@ impl App {
             if a > max || b > max {
                 self.instrument_sel = None;
             }
+        }
+        if !self.instrument_multi.is_empty() {
+            let max = eng.module.instruments.len().min(MAX_INSTRUMENTS);
+            self.instrument_multi.retain(|&i| i < max);
+            self.instrument_multi.sort_unstable();
+            self.instrument_multi.dedup();
         }
         if self.cursor_channel >= ch {
             self.cursor_channel = ch - 1;
@@ -2805,6 +3251,13 @@ pub enum SampleOp {
     LoopSel,
     LoopOff,
     ClearSel,
+    StereoMono,
+    SwapChannels,
+    MsEncode,
+    MsDecode,
+    Narrow,
+    Widen,
+    Trim,
 }
 
 /// Wrap text into lines of at most `width` characters for dialogs.

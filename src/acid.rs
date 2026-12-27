@@ -13,7 +13,7 @@
 //! layers and render sample-accurate PCM for previews and XM/MOD fallback.
 
 use crate::error::{format_err, Result};
-use crate::model::{AcidPatch, Instrument, LoopType, Sample, MAX_SAMPLE_FRAMES};
+use crate::model::{AcidPatch, Instrument, LoopType, Sample};
 
 /// Waveform names displayed in Sound Lab.
 pub const ACID_WAVEFORMS: [&str; 2] = ["SAW", "SQUARE"];
@@ -396,7 +396,7 @@ pub fn preview_sample(patch: &AcidPatch, name: &str) -> Sample {
     const PREVIEW_RATE: u32 = 8363;
     const PREVIEW_FRAMES: usize = 4200; // ~0.50 s at 8363 Hz
     let mut voice = AcidVoice::new(patch.clamped(), 37 /* C-3 */, PREVIEW_RATE, true);
-    let mut data = Vec::with_capacity(PREVIEW_FRAMES.min(MAX_SAMPLE_FRAMES));
+    let mut data = Vec::with_capacity(PREVIEW_FRAMES);
     for i in 0..PREVIEW_FRAMES {
         if i == PREVIEW_FRAMES - 600 {
             voice.note_off();
@@ -421,7 +421,7 @@ pub fn preview_sample(patch: &AcidPatch, name: &str) -> Sample {
 /// Validate that a patch decodes and stays finite across extreme settings.
 pub fn check_finite(patch: &AcidPatch) -> Result<()> {
     let smp = preview_sample(patch, "check");
-    if smp.data.iter().any(|v| !v.is_finite()) {
+    if smp.data.raw().iter().any(|v| !v.is_finite()) {
         return format_err("Loom3 produced non-finite output");
     }
     Ok(())

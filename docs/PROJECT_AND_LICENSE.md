@@ -60,9 +60,9 @@ in `Cargo.toml`:
 | Crate | Version | License (SPDX) | Role |
 |---|---:|---|---|
 | [`claxon`](https://crates.io/crates/claxon) | 0.4.3 | Apache-2.0 | Pure-Rust FLAC decoding for audio sample import |
-| [`cpal`](https://crates.io/crates/cpal) | 0.15.3 | Apache-2.0 | Cross-platform audio output (ALSA on Linux, CoreAudio on macOS, Windows audio APIs) |
+| [`cpal`](https://crates.io/crates/cpal) | 0.18.2 | Apache-2.0 | Cross-platform audio output (ALSA on Linux, CoreAudio on macOS, Windows audio APIs) |
 | [`font8x8`](https://crates.io/crates/font8x8) | 0.3.1 | MIT | 8×8 bitmap glyphs for the VGA-style UI |
-| [`libc`](https://crates.io/crates/libc) | 0.2.191 | MIT OR Apache-2.0 | Small libc call (restores default SIGPIPE in CLI) |
+| [`libc`](https://crates.io/crates/libc) | 0.2.192 | MIT OR Apache-2.0 | Small libc call (restores default SIGPIPE in CLI) |
 | [`midir`](https://crates.io/crates/midir) | 0.11.2 | MIT | Cross-platform MIDI input (ALSA sequencer, CoreMIDI, WinMM) |
 | [`minifb`](https://crates.io/crates/minifb) | 0.29.1 | MIT OR Apache-2.0 | Framebuffer window, input and X11 icon handling |
 | [`raw-window-handle`](https://crates.io/crates/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | Native window handle for external drag-and-drop |
@@ -133,7 +133,7 @@ Before sending a change:
 ```bash
 cargo fmt
 cargo test
-cargo clippy --lib --bins      # existing warnings are being cleaned up gradually
+cargo clippy --all-targets --locked -- -D warnings
 .venv-docs/bin/mkdocs build --strict   # if you changed documentation
 ```
 

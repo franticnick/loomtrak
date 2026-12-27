@@ -116,7 +116,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|help|welcome|ai|aisettings)"
+                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|record|render|midi|analysis|route|routing|help|welcome|ai|aisettings)"
                             .into(),
                     );
                 }
@@ -340,6 +340,34 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             "songlist" | "songs" => app.open_song_list(),
             "audio" | "audiomonitor" | "monitor" => app.open_audio_monitor(),
             "audiodevices" | "devices" => app.open_audio_devices(),
+            "record" | "audiorecord" | "recording" => {
+                app.screen = Screen::Sample;
+                app.open_audio_record();
+            }
+            "render" | "bounce" | "resample" => {
+                app.screen = Screen::Sample;
+                app.open_sample_render();
+            }
+            "midi" | "midiexport" | "midi-export" => {
+                app.screen = Screen::Orders;
+                app.open_midi_export();
+            }
+            "route" | "routing" | "buses" | "automation" | "macros" => {
+                app.open_routing();
+                let tab = match dlg.as_str() {
+                    "buses" => 1,
+                    "automation" => 2,
+                    "macros" => 3,
+                    _ => 0,
+                };
+                if tab != 0 {
+                    app.routing_tab(tab);
+                }
+            }
+            "analysis" | "analyze" | "mixanalysis" | "mix-analysis" => {
+                app.screen = Screen::Orders;
+                app.open_mix_analysis();
+            }
             "masterfx" | "master-fx" | "mfx" => app.execute_action(app::Action::OpenMasterFx),
             "notes" | "importnotes" => app.open_import_notes(),
             "tools" | "patterntools" => {
@@ -575,6 +603,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.handle_mouse_right(mx, my, right_down);
         app.update_playback_follow();
         app.poll_wav_export();
+        let rec_changed = app.poll_recorder();
         let export_finished = was_exporting && app.wav_export.is_none();
         let io_changed = app.poll_background_io();
         let upd_changed = app.poll_update_events();
@@ -599,6 +628,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             || prev_right_down
             || scroll.is_some()
             || export_finished
+            || rec_changed
             || midi_rescan_handled;
         prev_left_down = down;
         prev_right_down = right_down;

@@ -26,20 +26,16 @@ and ProTracker MOD modules, written in Rust.
 
 ## Highlights
 
-- XM and ProTracker MOD playback with dual XM-linear / ProTracker-Amiga engines
-- Resizable FullHD VGA UI with persistent sidebar and interactive scrollbars
-- Pattern editor with blocks, transpose, interpolation, playback follow and PLAY SEL selection preview
-- FX Assist effect picker/editor, instrument and sample editors
-- Non-destructive Song Arranger / Pattern Matrix, collapsible channel groups, sidebar instrument groups and native `.loomtrak` projects
-- Live Jam clip launcher, pause/resume, Song Info, guided tutorial
-- Visualizer: channel scopes, 40-band spectrum and stereo vectorscope
-- GRID step sequencer: tracker-style 16-step columns with instrument picker and five procedural drum kits (ShAIWhisperer credit)
-- Eight built-in colour themes (Classic VGA default, Green/Amber Phosphor, Cobalt, Royal Blue, Graphite Orange, Steel Teal, Lagoon)
-- S3M and IT import (converted to the XM engine on load), with in-app conversion notes in Song Info
-- Song title dialog: Open, New, Save, Save As XM, Save Project and Export WAV/MOD/Pat WAV plus folder song picker, `<` / `>` buttons, auto-play and marquee title
-- Select-to-preview audio, F4 sample preview button and sidebar INSTRUMENTS +/- Add Instrument chooser
-- Double-click an order while playing to jump (Song), loop its pattern (Pattern) or launch it (Jam)
-- XM/MOD/WAV export (WAV export with background progress and cancel)
+- XM, ProTracker MOD, S3M, IT and C64 SID/PSID support with dual XM-linear / ProTracker-Amiga engines
+- Resizable FullHD VGA UI, F3 layered instruments, Sound Lab, stereo/long sample editing, GRID, Live Jam and Song Arranger
+- Pattern editor with blocks, selection-loop preview, scale-aware transpose, FX Assist, chord mode and global undo/redo
+- Arranger channel headers with send/filter/duck flags, **ROUTE** and **PAN** quick controls
+- Routing & Automation: per-channel Delay/Reverb sends, low-pass filter, sidechain ducking, shared send buses, song-row automation, 8 macros and MIDI learn (`MIXR`)
+- Per-song mixer/limiter state (`MIXS`), Master FX Rack, and Mix Analysis (LUFS, true peak, spectrum, masking, clipping, stems, arrangement feedback)
+- In-app audio recording, render-to-sample, auto-trim and transient slicing; stereo PCM preserved losslessly in `.loomtrak` (`STRS`)
+- MIDI export (SMF type 1), 9 colour themes, interactive tutorial and contextual F1 help
+- AI Assist and the **65-tool MCP server** (live GUI bridge and headless): `write_track`, `create_starter`, `analyze_composition`/`critique_song`, `generate_drums`, `get_grid`, mix analysis, routing/automation and MIDI export
+- Native `.loomtrak` projects, background WAV export with progress/cancel, and complete third-party license notices (169 locked packages, all permissive)
 
 See `README.md`, `docs/USER_GUIDE.md`, and `docs/REFERENCE.md` for usage,
 build instructions, third-party notices and Terms of Use. Linux packages

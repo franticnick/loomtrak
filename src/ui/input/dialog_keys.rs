@@ -122,48 +122,77 @@ impl App {
             Dialog::LanePicker(_) => self.handle_lane_picker_key(key),
             Dialog::SongList(_) => self.handle_song_list_key(key),
             Dialog::AudioDevices(_) => self.handle_audio_devices_key(key),
+            Dialog::AudioRecord(_) => self.handle_audio_record_key(key),
+            Dialog::SampleRender(_) => self.handle_sample_render_key(key),
+            Dialog::MidiExport(_) => self.handle_midi_export_key(key, shift, ctrl),
+            Dialog::MixAnalysis(_) => self.handle_mix_analysis_key(key, shift, ctrl),
             Dialog::ScaleEditor(_) => self.handle_scale_editor_key(key, shift, ctrl),
             Dialog::Welcome => {
                 if matches!(key, Key::Escape | Key::Enter) {
                     self.dialog = None;
                 }
             }
-            Dialog::AiAssist => match key {
-                Key::Escape => {
-                    self.ai_state.drag = None;
-                    self.dialog = None;
-                }
-                Key::Tab => self.ai_cycle_field(),
-                Key::Enter => {
-                    if self.ai_state.tab == AiTab::Chat {
-                        self.ai_send_prompt();
-                    } else {
-                        self.ai_save_config();
+            Dialog::AiAssist => {
+                if self.ai_state.pending_write.is_some() {
+                    match key {
+                        Key::Enter | Key::Y => self.ai_resolve_write(true),
+                        Key::Escape | Key::N | Key::Backspace => self.ai_resolve_write(false),
+                        _ => {}
                     }
-                }
-                Key::Backspace => self.ai_text_backspace(),
-                Key::Delete => self.ai_text_delete(),
-                Key::Left => self.ai_move_cursor(-1),
-                Key::Right => self.ai_move_cursor(1),
-                Key::Home => self.ai_cursor_home(),
-                Key::End => self.ai_cursor_end(),
-                Key::Up => self.ai_history_prev(),
-                Key::Down => self.ai_history_next(),
-                _ => {
-                    if !ctrl && !self.text_callback_active {
-                        if let Some(c) = key_to_char(key, shift) {
-                            if !c.is_control() {
-                                self.ai_text_push(c);
+                } else {
+                    match key {
+                        Key::Escape => {
+                            self.ai_state.drag = None;
+                            self.dialog = None;
+                        }
+                        Key::Tab => self.ai_cycle_field(),
+                        Key::Enter => {
+                            if self.ai_state.tab == AiTab::Chat {
+                                self.ai_send_prompt();
+                            } else {
+                                self.ai_save_config();
+                            }
+                        }
+                        Key::Backspace => self.ai_text_backspace(),
+                        Key::Delete => self.ai_text_delete(),
+                        Key::Left => self.ai_move_cursor(-1),
+                        Key::Right => self.ai_move_cursor(1),
+                        Key::Home => self.ai_cursor_home(),
+                        Key::End => self.ai_cursor_end(),
+                        Key::Up => self.ai_history_prev(),
+                        Key::Down => self.ai_history_next(),
+                        _ => {
+                            if !ctrl && !self.text_callback_active {
+                                if let Some(c) = key_to_char(key, shift) {
+                                    if !c.is_control() {
+                                        self.ai_text_push(c);
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            },
+            }
+            Dialog::Routing(_) => self.handle_routing_key(key, shift, ctrl),
             Dialog::MasterFx => match key {
                 Key::Escape => {
                     self.master_fx_knob_drag = None;
-                    self.dialog = None;
+                    if self.midi_learn.take().is_some() {
+                        self.set_status("MIDI learn cancelled");
+                    } else {
+                        self.dialog = None;
+                    }
                 }
+                Key::Left => {
+                    let cur = self.master_fx_selected.min(11);
+                    self.execute_action(Action::MasterFxSelectKnob((cur + 11) % 12));
+                }
+                Key::Right => {
+                    let cur = self.master_fx_selected.min(11);
+                    self.execute_action(Action::MasterFxSelectKnob((cur + 1) % 12));
+                }
+                Key::L => self.execute_action(Action::MasterFxLearnMidi),
+                Key::U => self.execute_action(Action::MasterFxClearMidi),
                 Key::Space => {
                     let playing = self.lock().playing;
                     if playing {
@@ -697,6 +726,7 @@ impl App {
                 | FileMode::ExportWav
                 | FileMode::ExportPatternWav
                 | FileMode::ExportMod
+                | FileMode::ExportMidi
         );
         let focus_name = filename_mode && state.filename_focus;
         let focus_location = state.location_focus;

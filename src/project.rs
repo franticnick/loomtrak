@@ -7,10 +7,14 @@
 //! (trailing `GRID` chunk), legacy instrument-level ChipTune/SID patches
 //! (trailing `SIDI` chunk), per-cell exact SID import automation (trailing
 //! `SIDA`, `SIDM` and `SIDR` chunks for frequency/pulse, modulator and
-//! ADSR/control automation), and Sound Lab generator recipes for generated
-//! samples including layer-format SID voices (trailing `SNDG` chunk). Baked XM
-//! multisamples stay in the embedded XM image for export and fallback playback.
-//! Files remain self-contained.
+//! ADSR/control automation), Sound Lab generator recipes for generated
+//! samples including layer-format SID voices (trailing `SNDG` chunk), the
+//! Master FX bus (`MFX1`), routing/send buses/automation/macros/MIDI learn
+//! (`MIXR`), per-song mixer/limiter state (`MIXS`), and lossless PCM for stereo
+//! samples and samples longer than the XM export limit (trailing `STRS` chunk;
+//! the embedded XM carries a mono/truncated fallback).
+//! Baked XM multisamples stay in the embedded XM image for export and fallback
+//! playback. Files remain self-contained.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,7 +24,6 @@ use crate::model::*;
 use crate::xm;
 
 const MAGIC: &[u8; 16] = b"LOOMTRAK-PROJECT";
-const VERSION_V1: u32 = 1;
 const VERSION: u32 = 2;
 
 static TMP_FILE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -298,10 +301,66 @@ pub fn encode_project(module: &Module) -> Result<Vec<u8>> {
         }
         push_chunk(&mut out, b"SNDG", &chunk)?;
     }
+    // Exact PCM (f32 LE) so `.loomtrak` keeps stereo samples lossless even
+    // though the embedded XM stores a mono downmix, and keeps samples longer
+    // than the legacy XM/MOD export truncation limit intact.
+    let exact_samples: Vec<(u32, u32, &Sample)> = module
+        .instruments
+        .iter()
+        .enumerate()
+        .flat_map(|(ii, ins)| {
+            ins.samples.iter().enumerate().filter_map(move |(si, smp)| {
+                (smp.data.is_stereo() || smp.data.frames() > crate::model::EXPORT_MAX_SAMPLE_FRAMES)
+                    .then_some((ii as u32, si as u32, smp))
+            })
+        })
+        .collect();
+    if !exact_samples.is_empty() {
+        let mut chunk = Vec::new();
+        push_u32(&mut chunk, exact_samples.len() as u32);
+        for &(ii, si, smp) in &exact_samples {
+            let pcm = &smp.data;
+            let channels = pcm.channels() as u32;
+            let frames = pcm.frames();
+            push_u32(&mut chunk, ii);
+            push_u32(&mut chunk, si);
+            push_u32(&mut chunk, channels);
+            push_u32(&mut chunk, frames as u32);
+            for &v in pcm.raw() {
+                chunk.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        push_chunk(&mut out, b"STRS", &chunk)?;
+        // The embedded XM truncates long samples and clamps their loops, so
+        // keep the original loop metadata alongside the exact PCM. A separate
+        // forward-compatible chunk keeps old readers opening new projects.
+        let mut loops = Vec::new();
+        push_u32(&mut loops, exact_samples.len() as u32);
+        for &(ii, si, smp) in &exact_samples {
+            push_u32(&mut loops, ii);
+            push_u32(&mut loops, si);
+            push_u32(&mut loops, smp.loop_start);
+            push_u32(&mut loops, smp.loop_length);
+            loops.push(match smp.loop_type {
+                LoopType::None => 0,
+                LoopType::Forward => 1,
+                LoopType::PingPong => 2,
+            });
+        }
+        push_chunk(&mut out, b"STRL", &loops)?;
+    }
     if module.master_fx != MasterFx::default() {
         let mut chunk = Vec::new();
         crate::master_fx::encode_master_fx(&module.master_fx, &mut chunk);
         push_chunk(&mut out, b"MFX1", &chunk)?;
+    }
+    if !crate::routing::routing_is_default(module) {
+        let chunk = crate::routing::encode_routing(module);
+        push_chunk(&mut out, b"MIXR", &chunk)?;
+    }
+    if !crate::mix_state::mixer_is_default(module) {
+        let chunk = crate::mix_state::encode_mixer(module);
+        push_chunk(&mut out, b"MIXS", &chunk)?;
     }
     if !module.custom_scales.is_empty() {
         let mut chunk = Vec::new();
@@ -371,12 +430,11 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     }
     let mut pos = MAGIC.len();
     let version = read_u32(data, &mut pos)?;
-    if version != VERSION && version != VERSION_V1 {
+    if version != VERSION {
         return format_err(format!(
-            "unsupported LoomTrak project version {version} (expected {VERSION_V1} or {VERSION})"
+            "unsupported LoomTrak project version {version} (expected {VERSION})"
         ));
     }
-    let framed = version >= 2;
     let xm_len = read_u32(data, &mut pos)? as usize;
     if pos >= data.len() {
         return format_err("truncated LoomTrak project metadata");
@@ -436,24 +494,26 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
     let mut saw_sndg = false;
     let mut saw_cscl = false;
     let mut saw_scal = false;
+    let mut saw_strs = false;
+    let mut saw_strl = false;
+    let mut saw_mixr = false;
+    let mut saw_mixs = false;
+    let mut grid_scale_explicit: Vec<bool> = Vec::new();
     while pos < data.len() {
         if pos.checked_add(4).is_none_or(|e| e > data.len()) {
             return format_err("unexpected trailing bytes in LoomTrak project");
         }
         let tag = &data[pos..pos + 4];
         pos += 4;
-        let (chunk_data, mut cpos, chunk_end) = if framed {
-            let chunk_len = read_u32(data, &mut pos)? as usize;
-            let end = pos
-                .checked_add(chunk_len)
-                .filter(|&e| e <= data.len())
-                .ok_or_else(|| {
-                    crate::error::Ft2Error::Format("truncated LoomTrak project chunk".into())
-                })?;
-            (&data[..end], pos, end)
-        } else {
-            (data, pos, data.len())
-        };
+        let chunk_len = read_u32(data, &mut pos)? as usize;
+        let chunk_end = pos
+            .checked_add(chunk_len)
+            .filter(|&e| e <= data.len())
+            .ok_or_else(|| {
+                crate::error::Ft2Error::Format("truncated LoomTrak project chunk".into())
+            })?;
+        let chunk_data = &data[..chunk_end];
+        let mut cpos = pos;
         if tag == b"GRPS" && !saw_grps {
             let groups = read_group_records(chunk_data, &mut cpos, MAX_CHANNEL_GROUPS, "channel")?;
             module.channel_groups = groups
@@ -515,10 +575,11 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 }
                 columns.push(ins);
             }
-            let remaining = chunk_data.len() - cpos;
             let mut notes = vec![DEFAULT_GRID_NOTE; column_count];
             let mut scale_root = 0u8;
             let mut scale = 0u8;
+            let mut explicit_scale = false;
+            let remaining = chunk_data.len() - cpos;
             if remaining == column_count || remaining == column_count + 2 {
                 for note in &mut notes {
                     let n = chunk_data[cpos];
@@ -535,6 +596,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     if scale_root >= 12 || scale as usize >= JAM_SCALES.len() + MAX_CUSTOM_SCALES {
                         return format_err("invalid LoomTrak project GRID scale");
                     }
+                    explicit_scale = true;
                 }
             }
             module.grids.push(GridDevice {
@@ -545,6 +607,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 scale_root,
                 scale,
             });
+            grid_scale_explicit.push(explicit_scale);
             saw_grid = true;
         } else if tag == b"GRDS" && !saw_grds && !saw_grid {
             let count = read_u32(chunk_data, &mut cpos)? as usize;
@@ -612,7 +675,8 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     scale: 0,
                 });
             }
-            if chunk_data.len() - cpos == count * 2 {
+            let has_scale_tail = chunk_data.len() - cpos == count * 2;
+            if has_scale_tail {
                 for grid in &mut grids {
                     let root = chunk_data[cpos];
                     let scale = chunk_data[cpos + 1];
@@ -624,6 +688,7 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                     grid.scale = scale;
                 }
             }
+            grid_scale_explicit = vec![has_scale_tail; grids.len()];
             module.grids = grids;
             saw_grds = true;
         } else if tag == b"SIDI" && !saw_sidi {
@@ -698,10 +763,9 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             saw_sidm = true;
         } else if tag == b"SIDR" && !saw_sidr {
             let count = read_u32(chunk_data, &mut cpos)? as usize;
-            let stride = if framed { 12usize } else { 11usize };
             if count > 8_000_000
                 || cpos
-                    .checked_add(count.saturating_mul(stride))
+                    .checked_add(count.saturating_mul(12))
                     .is_none_or(|e| e > chunk_data.len())
             {
                 return format_err("invalid LoomTrak project SID register automation count");
@@ -710,13 +774,8 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             for _ in 0..count {
                 let pi = read_u32(chunk_data, &mut cpos)? as usize;
                 let ci = read_u32(chunk_data, &mut cpos)? as usize;
-                let mask = if framed {
-                    let m = chunk_data[cpos];
-                    cpos += 1;
-                    m
-                } else {
-                    0x07
-                };
+                let mask = chunk_data[cpos];
+                cpos += 1;
                 let ad = chunk_data[cpos];
                 let sr = chunk_data[cpos + 1];
                 let ctrl = chunk_data[cpos + 2];
@@ -754,8 +813,99 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
                 smp.generator = Some(Box::new(params));
             }
             saw_sndg = true;
+        } else if tag == b"STRS" && !saw_strs {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
+            if count > MAX_INSTRUMENTS * MAX_SAMPLES_PER_INSTRUMENT {
+                return format_err("LoomTrak project exact sample count exceeds limit");
+            }
+            for _ in 0..count {
+                let ii = read_u32(chunk_data, &mut cpos)? as usize;
+                let si = read_u32(chunk_data, &mut cpos)? as usize;
+                let channels = read_u32(chunk_data, &mut cpos)? as usize;
+                if !matches!(channels, 1 | 2) {
+                    return format_err("invalid LoomTrak project exact sample channel count");
+                }
+                let frames = read_u32(chunk_data, &mut cpos)? as usize;
+                let floats = frames.checked_mul(channels).ok_or_else(|| {
+                    crate::error::Ft2Error::Format("project sample overflow".into())
+                })?;
+                let bytes = floats.checked_mul(4).ok_or_else(|| {
+                    crate::error::Ft2Error::Format("project sample overflow".into())
+                })?;
+                if cpos.checked_add(bytes).is_none_or(|e| e > chunk_data.len()) {
+                    return format_err("truncated LoomTrak project exact sample data");
+                }
+                let mut pcm = Vec::with_capacity(floats);
+                for _ in 0..floats {
+                    let v = f32::from_le_bytes([
+                        chunk_data[cpos],
+                        chunk_data[cpos + 1],
+                        chunk_data[cpos + 2],
+                        chunk_data[cpos + 3],
+                    ]);
+                    cpos += 4;
+                    pcm.push(v);
+                }
+                let Some(smp) = module
+                    .instruments
+                    .get_mut(ii)
+                    .and_then(|ins| ins.samples.get_mut(si))
+                else {
+                    return format_err("invalid LoomTrak project exact sample index");
+                };
+                smp.data = if channels == 2 {
+                    Pcm::from_interleaved_stereo(pcm)
+                } else {
+                    Pcm::from_vec(pcm)
+                };
+            }
+            saw_strs = true;
+        } else if tag == b"STRL" && !saw_strl {
+            let count = read_u32(chunk_data, &mut cpos)? as usize;
+            if count > MAX_INSTRUMENTS * MAX_SAMPLES_PER_INSTRUMENT {
+                return format_err("LoomTrak project sample loop count exceeds limit");
+            }
+            let mut entries = Vec::with_capacity(count);
+            for _ in 0..count {
+                let ii = read_u32(chunk_data, &mut cpos)? as usize;
+                let si = read_u32(chunk_data, &mut cpos)? as usize;
+                let start = read_u32(chunk_data, &mut cpos)?;
+                let len = read_u32(chunk_data, &mut cpos)?;
+                if cpos >= chunk_data.len() {
+                    return format_err("truncated LoomTrak project sample loop data");
+                }
+                let kind = match chunk_data[cpos] {
+                    0 => LoopType::None,
+                    1 => LoopType::Forward,
+                    2 => LoopType::PingPong,
+                    _ => return format_err("invalid LoomTrak project sample loop type"),
+                };
+                cpos += 1;
+                entries.push((ii, si, start, len, kind));
+            }
+            for (ii, si, start, len, kind) in entries {
+                let Some(smp) = module
+                    .instruments
+                    .get_mut(ii)
+                    .and_then(|ins| ins.samples.get_mut(si))
+                else {
+                    return format_err("invalid LoomTrak project sample loop index");
+                };
+                smp.loop_start = start;
+                smp.loop_length = len;
+                smp.loop_type = kind;
+            }
+            saw_strl = true;
         } else if tag == b"MFX1" {
             module.master_fx = crate::master_fx::decode_master_fx(chunk_data, &mut cpos)?;
+        } else if tag == b"MIXR" && !saw_mixr {
+            crate::routing::decode_routing(&chunk_data[cpos..chunk_end], &mut module)?;
+            cpos = chunk_end;
+            saw_mixr = true;
+        } else if tag == b"MIXS" && !saw_mixs {
+            crate::mix_state::decode_mixer(&chunk_data[cpos..chunk_end], &mut module)?;
+            cpos = chunk_end;
+            saw_mixs = true;
         } else if tag == b"CSCL" && !saw_cscl {
             let count = read_u32(chunk_data, &mut cpos)? as usize;
             if count > MAX_CUSTOM_SCALES {
@@ -799,21 +949,21 @@ pub fn parse_project(data: &[u8]) -> Result<Module> {
             module.scale = scale;
             module.scale_lock = flags & 1 != 0;
             saw_scal = true;
-        } else if framed {
+        } else {
             // Skip unknown forward-compatible chunks cleanly.
             cpos = chunk_end;
-        } else {
-            return format_err("unexpected trailing data in LoomTrak project");
         }
-        if framed && cpos != chunk_end {
+        if cpos != chunk_end {
             return format_err("LoomTrak project chunk length mismatch");
         }
-        pos = if framed { chunk_end } else { cpos };
+        pos = chunk_end;
     }
     if saw_scal {
-        for grid in &mut module.grids {
-            grid.scale_root = module.scale_root;
-            grid.scale = module.scale;
+        for (idx, grid) in module.grids.iter_mut().enumerate() {
+            if !grid_scale_explicit.get(idx).copied().unwrap_or(false) {
+                grid.scale_root = module.scale_root;
+                grid.scale = module.scale;
+            }
         }
     } else if let Some(grid) = module
         .grids
@@ -886,37 +1036,43 @@ pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         return fs::write(path, bytes);
     };
     let n = TMP_FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = path.with_file_name(format!(".{name}.{}.{n}.part", std::process::id()));
-    let write_temp = || -> std::io::Result<()> {
-        let mut file = fs::File::create(&temp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let temp = path.with_file_name(format!(".{name}.{}.{n}.{nanos}.part", std::process::id()));
+    // `create_new` (O_EXCL) refuses symlinks and pre-existing files, so a
+    // predictable temp name cannot redirect the write into another file.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
+    if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
         drop(file);
-        fs::rename(&temp, path)
-    };
-    match write_temp() {
+        let _ = fs::remove_file(&temp);
+        return Err(e);
+    }
+    drop(file);
+    match fs::rename(&temp, path) {
         Ok(()) => Ok(()),
         Err(first) => {
-            let backup = if path.exists() {
-                let bak = temp.with_extension("bak");
-                if fs::rename(path, &bak).is_err() {
-                    let _ = fs::remove_file(&temp);
-                    return Err(first);
-                }
-                Some(bak)
-            } else {
-                None
-            };
+            // Some platforms refuse to rename over an existing file: move the
+            // old file aside and retry, restoring it when the retry fails too.
+            if !path.exists() {
+                let _ = fs::remove_file(&temp);
+                return Err(first);
+            }
+            let bak = temp.with_extension("bak");
+            if fs::rename(path, &bak).is_err() {
+                let _ = fs::remove_file(&temp);
+                return Err(first);
+            }
             if let Err(e) = fs::rename(&temp, path) {
-                if let Some(bak) = backup {
-                    let _ = fs::rename(&bak, path);
-                }
+                let _ = fs::rename(&bak, path);
                 let _ = fs::remove_file(&temp);
                 return Err(e);
             }
-            if let Some(bak) = backup {
-                let _ = fs::remove_file(&bak);
-            }
+            let _ = fs::remove_file(&bak);
             Ok(())
         }
     }
@@ -1186,33 +1342,6 @@ mod tests {
     }
 
     #[test]
-    fn project_legacy_grid_chunk_without_root_notes_defaults_to_c4() {
-        let mut m = Module::new(12);
-        m.grids = vec![GridDevice {
-            name: "KIT".into(),
-            base_channel: 4,
-            columns: vec![1, 2, 3],
-            notes: vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE],
-            scale_root: 0,
-            scale: 0,
-        }];
-        let mut bytes = encode_project(&m).unwrap();
-        // Convert the length-prefixed v2 GRID chunk to a legacy unframed v1
-        // chunk without trailing root notes to verify backward compatibility.
-        bytes[16..20].copy_from_slice(&VERSION_V1.to_le_bytes());
-        let tag_pos = bytes.windows(4).position(|w| w == b"GRID").unwrap();
-        let len_end = tag_pos + 8;
-        let payload = bytes[len_end..].to_vec();
-        bytes.truncate(tag_pos + 4);
-        bytes.extend_from_slice(&payload);
-        let loaded = parse_project(&bytes).unwrap();
-        assert_eq!(
-            loaded.grids[0].notes,
-            vec![DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE, DEFAULT_GRID_NOTE]
-        );
-    }
-
-    #[test]
     fn project_v2_roundtrips_grid_notes_scale_and_sid_chunks_together() {
         let mut m = Module::new(8);
         m.grids = vec![GridDevice {
@@ -1353,5 +1482,146 @@ mod tests {
         let mut bytes = encode_project(&m).unwrap();
         bytes[16] = 99; // corrupt version
         assert!(parse_project(&bytes).is_err());
+    }
+
+    #[test]
+    fn project_preserves_stereo_pcm_losslessly_with_mono_xm_fallback() {
+        let mut m = Module::new(4);
+        let stereo = vec![0.8f32, -0.3, 0.1, 0.6, -0.5, 0.25];
+        m.instruments[0] = Instrument {
+            name: "Stereo".into(),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: "st".into(),
+                data: Pcm::from_interleaved_stereo(stereo.clone()),
+                volume: 64,
+                bits: 16,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"STRS"));
+        let loaded = parse_project(&bytes).unwrap();
+        let smp = &loaded.instruments[0].samples[0];
+        assert!(smp.is_stereo());
+        assert_eq!(smp.frames(), 3);
+        assert_eq!(smp.data.stereo_slice().unwrap(), stereo.as_slice());
+
+        // The embedded XM image stores a mono downmix fallback.
+        let xm_bytes = xm::write_xm(&m).unwrap();
+        let from_xm = xm::parse_xm(&xm_bytes).unwrap();
+        let fallback = &from_xm.instruments[0].samples[0];
+        assert!(fallback.data.is_mono());
+        assert_eq!(fallback.frames(), 3);
+        let downmix = [0.25f32, 0.35, -0.125];
+        for (got, want) in fallback.data.mono_slice().unwrap().iter().zip(downmix) {
+            assert!((got - want).abs() < 1e-3, "{got} vs {want}");
+        }
+    }
+
+    #[test]
+    fn project_preserves_samples_longer_than_xm_export_limit() {
+        let frames = crate::model::EXPORT_MAX_SAMPLE_FRAMES + 37;
+        let mut m = Module::new(4);
+        m.instruments[0] = Instrument {
+            name: "Long".into(),
+            sample_map: [0; 96],
+            samples: vec![Sample {
+                name: "long".into(),
+                data: vec![0.2f32; frames].into(),
+                volume: 64,
+                bits: 16,
+                ..Sample::default()
+            }],
+            ..Instrument::default()
+        };
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"STRS"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.instruments[0].samples[0].frames(), frames);
+        assert!(loaded.instruments[0].samples[0].data.is_mono());
+        assert_eq!(loaded.instruments[0].samples[0].data.raw()[0], 0.2);
+        // XM export itself still truncates to the legacy limit.
+        let xm_bytes = xm::write_xm(&m).unwrap();
+        let from_xm = xm::parse_xm(&xm_bytes).unwrap();
+        assert_eq!(
+            from_xm.instruments[0].samples[0].frames(),
+            crate::model::EXPORT_MAX_SAMPLE_FRAMES
+        );
+    }
+
+    #[test]
+    fn project_roundtrip_preserves_long_sample_loop_points() {
+        let mut m = Module::new(2);
+        let frames = crate::model::EXPORT_MAX_SAMPLE_FRAMES + 128;
+        let loop_start = (crate::model::EXPORT_MAX_SAMPLE_FRAMES + 20) as u32;
+        m.instruments[0].samples.push(Sample {
+            name: "Long Loop".into(),
+            data: Pcm::from_vec(vec![0.25; frames]),
+            loop_start,
+            loop_length: 64,
+            loop_type: LoopType::Forward,
+            bits: 16,
+            ..Sample::default()
+        });
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"STRS"));
+        assert!(bytes.windows(4).any(|w| w == b"STRL"));
+        let loaded = parse_project(&bytes).unwrap();
+        let s = &loaded.instruments[0].samples[0];
+        assert_eq!(s.frames(), frames);
+        assert_eq!(
+            (s.loop_start, s.loop_length, s.loop_type),
+            (loop_start, 64, LoopType::Forward)
+        );
+    }
+
+    #[test]
+    fn project_roundtrip_keeps_per_grid_scales_with_song_scale() {
+        let mut m = Module::new(16);
+        m.grids = vec![
+            GridDevice {
+                name: "FREE".into(),
+                base_channel: 0,
+                columns: vec![1, 2],
+                notes: vec![DEFAULT_GRID_NOTE, 40],
+                scale_root: 0,
+                scale: 0,
+            },
+            GridDevice {
+                name: "KEYED".into(),
+                base_channel: 4,
+                columns: vec![3, 4],
+                notes: vec![DEFAULT_GRID_NOTE, 55],
+                scale_root: 9,
+                scale: 2,
+            },
+        ];
+        // Song-level scale differs from both grids; SCAL must not overwrite
+        // the per-grid scales stored in GRDS.
+        m.scale_root = 2;
+        m.scale = 1;
+        m.scale_lock = true;
+        let bytes = encode_project(&m).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"GRDS"));
+        assert!(bytes.windows(4).any(|w| w == b"SCAL"));
+        let loaded = parse_project(&bytes).unwrap();
+        assert_eq!(loaded.grids, m.grids);
+        assert_eq!(
+            (loaded.scale_root, loaded.scale, loaded.scale_lock),
+            (2, 1, true)
+        );
+    }
+
+    #[test]
+    fn project_v1_is_rejected() {
+        let mut bytes = encode_project(&Module::new(2)).unwrap();
+        bytes[16..20].copy_from_slice(&1u32.to_le_bytes());
+        let err = parse_project(&bytes).unwrap_err().to_string();
+        assert!(
+            err.contains("unsupported LoomTrak project version 1"),
+            "{err}"
+        );
     }
 }

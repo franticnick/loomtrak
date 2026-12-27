@@ -118,14 +118,6 @@ impl ImportNotes {
 
 pub(crate) use crate::model::rate_to_relnote;
 
-/// Average left/right planes of a non-interleaved stereo sample into mono.
-pub(crate) fn mixdown(left: Vec<f32>, right: &[f32]) -> Vec<f32> {
-    left.iter()
-        .zip(right.iter())
-        .map(|(l, r)| (l + r) * 0.5)
-        .collect()
-}
-
 // ---------------------------------------------------------------------------
 // Effect conversion (shared by S3M and IT)
 // ---------------------------------------------------------------------------
@@ -820,11 +812,6 @@ fn parse_s3m_instrument(
             total = plane;
         }
         let bytes = rd_slice(data, ptr, total, "sample data")?;
-        if length > MAX_SAMPLE_FRAMES {
-            notes.add("samples longer than 131070 frames were truncated");
-        }
-        let keep_frames = length.min(MAX_SAMPLE_FRAMES);
-        let keep_plane = keep_frames * bps;
         let decode_sample = |c: &[u8]| -> f32 {
             if sixteen {
                 let mut v = u16::from_le_bytes([c[0], c[1]]);
@@ -837,22 +824,22 @@ fn parse_s3m_instrument(
                 v as i8 as f32 / 128.0
             }
         };
-        let mut pcm = Vec::with_capacity(keep_frames);
-        let left_bytes = &bytes[..keep_plane];
+        let mut pcm = Vec::with_capacity(length);
+        let left_bytes = &bytes[..plane];
         for chunk in left_bytes.chunks_exact(bps) {
             pcm.push(decode_sample(chunk));
         }
         if stereo {
             notes.add("stereo samples were mixed down to mono");
-            let right_bytes = &bytes[plane..plane + keep_plane];
+            let right_bytes = &bytes[plane..plane * 2];
             for (dst, chunk) in pcm.iter_mut().zip(right_bytes.chunks_exact(bps)) {
                 *dst = (*dst + decode_sample(chunk)) * 0.5;
             }
         }
         sample.data = pcm.into();
-        if flags & 1 != 0 && loop_end > loop_begin && loop_begin < keep_frames {
+        if flags & 1 != 0 && loop_end > loop_begin && loop_begin < length {
             sample.loop_start = loop_begin as u32;
-            sample.loop_length = (loop_end.min(keep_frames) - loop_begin) as u32;
+            sample.loop_length = (loop_end.min(length) - loop_begin) as u32;
             sample.loop_type = LoopType::Forward;
         }
     }
@@ -1321,11 +1308,11 @@ pub(crate) mod tests {
         let i1 = &m.instruments[0];
         assert_eq!(i1.name, "Saw 8");
         let s = &i1.samples[0];
-        assert_eq!(s.data.len(), 64);
+        assert_eq!(s.data.frames(), 64);
         assert_eq!(s.bits, 8);
         // Unsigned 0 -> -1.0, unsigned 128 -> 0.0.
-        assert!((s.data[0] + 1.0).abs() < 1e-6);
-        assert!(s.data[32].abs() < 1e-6);
+        assert!((s.data.raw()[0] + 1.0).abs() < 1e-6);
+        assert!(s.data.raw()[32].abs() < 1e-6);
         assert_eq!(s.loop_type, LoopType::Forward);
         assert_eq!((s.loop_start, s.loop_length), (16, 32));
         assert_eq!(s.volume, 50);
@@ -1333,9 +1320,9 @@ pub(crate) mod tests {
 
         let s2 = &m.instruments[1].samples[0];
         assert_eq!(s2.bits, 16);
-        assert_eq!(s2.data.len(), 100);
-        assert!((s2.data[0] - 0.5).abs() < 1e-4);
-        assert!((s2.data[10] + 0.5).abs() < 1e-4);
+        assert_eq!(s2.data.frames(), 100);
+        assert!((s2.data.raw()[0] - 0.5).abs() < 1e-4);
+        assert!((s2.data.raw()[10] + 0.5).abs() < 1e-4);
         assert_eq!(s2.loop_type, LoopType::None);
         assert_eq!((s2.rel_note, s2.finetune), (12, 0));
 
@@ -1449,11 +1436,11 @@ pub(crate) mod tests {
         b.pcm("st", 2, vec![0x40, 0x40, 0x00, 0xC0], 2, (0, 0), 64, 8363);
         b.patterns.push(pack_s3m_pattern(&[]));
         let m = parse_s3m(&b.build()).unwrap();
-        let d = &m.instruments[0].samples[0].data;
+        let d = m.instruments[0].samples[0].data.raw();
         assert!((d[0] - 127.0 / 128.0).abs() < 1e-6 && (d[1] + 1.0).abs() < 1e-6);
-        let d = &m.instruments[1].samples[0].data;
+        let d = m.instruments[1].samples[0].data.raw();
         assert!((d[0] - 0.5).abs() < 1e-6 && (d[1] + 0.5).abs() < 1e-6);
-        let d = &m.instruments[2].samples[0].data;
+        let d = m.instruments[2].samples[0].data.raw();
         assert!((d[0] - 0.25).abs() < 1e-6 && d[1].abs() < 1e-6);
     }
 
@@ -1518,6 +1505,6 @@ pub(crate) mod tests {
         assert_eq!(back.channels, m.channels);
         assert_eq!(back.orders, m.orders);
         assert_eq!(back.patterns[0].cells, m.patterns[0].cells);
-        assert_eq!(back.instruments[0].samples[0].data.len(), 64);
+        assert_eq!(back.instruments[0].samples[0].data.frames(), 64);
     }
 }

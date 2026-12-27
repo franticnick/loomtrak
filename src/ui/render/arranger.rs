@@ -19,9 +19,8 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         0x00002A,
     );
     f.hline(0, ARR_COLHEAD_Y - 1, MAIN_W, PANEL_LINE);
-    f.text(6, ARR_HEADER_Y + 2, "ARRANGER", YELLOW);
     f.text_lim(
-        76,
+        6,
         ARR_HEADER_Y + 2,
         &format!("SLOT {:02X}/{:02X}", slot, orders.max(1)),
         LBLUE,
@@ -56,7 +55,7 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         spot(spots, bx, by, bw, bh, action);
     }
 
-    // Channel column header.
+    // Two-line channel column header: CHxx + routing flags, ROUTE/PAN buttons.
     f.fill(
         0,
         ARR_COLHEAD_Y,
@@ -65,7 +64,7 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         0x000018,
     );
     f.hline(0, ARR_ROWS_Y - 1, MAIN_W, PANEL_LINE_DIM);
-    f.text(4, ARR_COLHEAD_Y + 1, "SLOT", LBLUE);
+    f.text(4, ARR_COLHEAD_Y + 6, "SLOT", LBLUE);
     for col in 0..ARR_VIEW_CHANNELS {
         let ch = app.scroll_channel + col;
         if ch >= channels {
@@ -81,6 +80,67 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
             } else {
                 LBLUE
             },
+        );
+        let send_a = module.channel_send_a.get(ch).copied().unwrap_or(0) > 0;
+        let send_b = module.channel_send_b.get(ch).copied().unwrap_or(0) > 0;
+        let filter_on = module.channel_filter.get(ch).copied().unwrap_or(100) < 100;
+        let duck_on = module.channel_duck.get(ch).is_some_and(|d| d.is_active());
+        let pan = eng
+            .channel_pan
+            .get(ch)
+            .copied()
+            .unwrap_or(DEFAULT_CHANNEL_PAN);
+        let mut ix = x + 38;
+        if send_a {
+            ix = f.text(ix, ARR_COLHEAD_Y + 1, "A", LCYAN);
+        }
+        if send_b {
+            ix = f.text(ix, ARR_COLHEAD_Y + 1, "B", LCYAN);
+        }
+        if filter_on {
+            ix = f.text(ix, ARR_COLHEAD_Y + 1, "F", YELLOW);
+        }
+        if duck_on {
+            ix = f.text(ix, ARR_COLHEAD_Y + 1, "D", LRED);
+        }
+        let _ = ix;
+        let route_active = send_a || send_b || filter_on || duck_on;
+        f.button(
+            x + 2,
+            ARR_COLHEAD_Y + 9,
+            44,
+            11,
+            "ROUTE",
+            LGRAY,
+            0x000066,
+            route_active,
+        );
+        spot(
+            spots,
+            x + 2,
+            ARR_COLHEAD_Y + 9,
+            44,
+            11,
+            Action::ArrangerRouteChannel(ch),
+        );
+        let pan_active = pan != DEFAULT_CHANNEL_PAN;
+        f.button(
+            x + 48,
+            ARR_COLHEAD_Y + 9,
+            28,
+            11,
+            "PAN",
+            LGRAY,
+            0x000066,
+            pan_active,
+        );
+        spot(
+            spots,
+            x + 48,
+            ARR_COLHEAD_Y + 9,
+            28,
+            11,
+            Action::ArrangerPanChannel(ch),
         );
     }
 
@@ -189,6 +249,86 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
     draw_pattern_channel_bar(f, app, module);
     if let Some((menu_slot, px, py)) = app.arr_slot_menu {
         draw_arranger_slot_menu(f, app, menu_slot, px, py, spots);
+    }
+    if let Some(popup) = app.arr_pan_popup {
+        draw_arranger_pan_popup(f, module, eng, popup, spots);
+    }
+}
+
+fn draw_arranger_pan_popup(
+    f: &mut Frame,
+    module: &Module,
+    eng: &Engine,
+    popup: ArrPanPopup,
+    spots: &mut Vec<Hotspot>,
+) {
+    let ch = popup.channel;
+    let channels = module.channels.clamp(1, MAX_CHANNELS);
+    if ch >= channels {
+        return;
+    }
+    let pan = eng
+        .channel_pan
+        .get(ch)
+        .copied()
+        .unwrap_or(DEFAULT_CHANNEL_PAN);
+    let (px, py, pw, ph) = arr_pan_popup_rect(popup.anchor_x);
+    f.fill(px + 2, py + 2, pw, ph, 0x000004);
+    f.fill(px, py, pw, ph, 0x00081A);
+    f.rect(px, py, pw, ph, YELLOW);
+    f.fill(px + 1, py + 1, pw - 2, 13, PANEL_HEAD);
+    f.text(px + 6, py + 3, &format!("PAN CH{:02}", ch + 1), YELLOW);
+    let pan_txt = if pan == DEFAULT_CHANNEL_PAN {
+        format!("{} C", pan)
+    } else if pan < DEFAULT_CHANNEL_PAN {
+        format!("{} L{}", pan, DEFAULT_CHANNEL_PAN - pan)
+    } else {
+        format!("{} R{}", pan, pan - DEFAULT_CHANNEL_PAN)
+    };
+    let txt_x = px + pw - 6 - pan_txt.chars().count() as i32 * 8;
+    f.text(
+        txt_x,
+        py + 3,
+        &pan_txt,
+        if pan == DEFAULT_CHANNEL_PAN {
+            LGRAY
+        } else {
+            LCYAN
+        },
+    );
+
+    let (sx, sy, sw, sh) = arr_pan_slider_rect(popup.anchor_x);
+    f.fill(sx, sy, sw, sh, BLACK);
+    let center = sx + sw / 2;
+    let pos = sx + ((pan as f32 / MAX_CHANNEL_PAN as f32) * (sw - 1) as f32).round() as i32;
+    if pos > center {
+        f.fill(center + 1, sy, pos - center, sh, LCYAN);
+    } else if pos < center {
+        f.fill(pos, sy, center - pos, sh, LCYAN);
+    }
+    f.rect(sx, sy, sw, sh, PANEL_LINE_DIM);
+    f.vline(center, sy - 1, sh + 2, 0x7799BB);
+    f.fill(pos.saturating_sub(1), sy - 1, 3, sh + 2, YELLOW);
+
+    let specs: [(&str, Action, bool); 5] = [
+        ("L", Action::ArrangerPanPreset(ch, 0), pan == 0),
+        (
+            "C",
+            Action::ArrangerPanPreset(ch, DEFAULT_CHANNEL_PAN),
+            pan == DEFAULT_CHANNEL_PAN,
+        ),
+        (
+            "R",
+            Action::ArrangerPanPreset(ch, MAX_CHANNEL_PAN),
+            pan == MAX_CHANNEL_PAN,
+        ),
+        ("-", Action::ArrangerPanStep(ch, -ARR_PAN_STEP), false),
+        ("+", Action::ArrangerPanStep(ch, ARR_PAN_STEP), false),
+    ];
+    for (idx, (label, action, active)) in specs.into_iter().enumerate() {
+        let (bx, by, bw, bh) = arr_pan_button_rect(popup.anchor_x, idx);
+        f.button(bx, by, bw, bh, label, LGRAY, 0x000066, active);
+        spot(spots, bx, by, bw, bh, action);
     }
 }
 

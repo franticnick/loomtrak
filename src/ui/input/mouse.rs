@@ -24,8 +24,9 @@ impl App {
                     if self.pattern_sel.is_some() {
                         self.play_selection_preview();
                     } else {
+                        self.pattern_sel_loop = false;
                         self.set_status(
-                            "Drag-select a pattern block, then right-click to play selection",
+                            "Drag-select a pattern block, then right-click or PLAY SEL to loop it",
                         );
                     }
                 }
@@ -48,7 +49,10 @@ impl App {
                 }
             }
             Screen::Arranger => {
-                if self.arr_slot_menu.is_some() {
+                if self.arr_pan_popup.is_some() {
+                    self.arr_pan_popup = None;
+                    self.arr_pan_drag = false;
+                } else if self.arr_slot_menu.is_some() {
                     self.arr_slot_menu = None;
                     self.arr_slot_menu_hover = None;
                 } else if (0..ARR_GUTTER).contains(&x)
@@ -202,6 +206,59 @@ impl App {
             return;
         }
 
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.screen == Screen::Arranger
+            && self.arr_pan_popup.is_some()
+        {
+            let popup = self.arr_pan_popup.unwrap();
+            let (px, py, pw, ph) = arr_pan_popup_rect(popup.anchor_x);
+            let inside = rect_contains(px, py, pw, ph, x, y);
+            let (sx, sy, sw, sh) = arr_pan_slider_rect(popup.anchor_x);
+            let in_slider = rect_contains(sx, sy, sw, sh, x, y);
+            if self.arr_pan_drag {
+                if down {
+                    let pan = arr_pan_slider_value(popup.anchor_x, x);
+                    self.set_arranger_pan(popup.channel, pan);
+                } else {
+                    self.arr_pan_drag = false;
+                }
+                self.mouse_prev_down = down;
+                return;
+            }
+            if clicked {
+                if in_slider {
+                    self.arr_pan_drag = true;
+                    let pan = arr_pan_slider_value(popup.anchor_x, x);
+                    self.set_arranger_pan(popup.channel, pan);
+                } else if inside {
+                    if let Some(
+                        action @ (Action::ArrangerPanPreset(..)
+                        | Action::ArrangerPanStep(..)
+                        | Action::ArrangerPanChannel(..)),
+                    ) = self.hotspot_at(x, y)
+                    {
+                        self.execute_action(action);
+                    }
+                } else {
+                    match self.hotspot_at(x, y) {
+                        Some(
+                            action @ (Action::ArrangerPanChannel(_)
+                            | Action::ArrangerRouteChannel(_)),
+                        ) => self.execute_action(action),
+                        _ => {
+                            self.arr_pan_popup = None;
+                            self.arr_pan_drag = false;
+                        }
+                    }
+                }
+                self.mouse_prev_down = down;
+                return;
+            }
+            self.mouse_prev_down = down;
+            return;
+        }
+
         if self.dialog.is_none() && self.context_help.is_none() && self.screen == Screen::Arranger {
             if let Some((_, px, py)) = self.arr_slot_menu {
                 let hit = arr_slot_menu_hit(px, py, x, y);
@@ -333,6 +390,11 @@ impl App {
                 self.mouse_prev_down = down;
                 return;
             }
+            if matches!(self.dialog, Some(Dialog::Routing(_))) {
+                self.handle_routing_mouse(x, y, down, clicked, released);
+                self.mouse_prev_down = down;
+                return;
+            }
             if matches!(self.dialog, Some(Dialog::AiAssist)) {
                 self.handle_ai_assist_mouse(x, y, down, clicked, released);
                 self.mouse_prev_down = down;
@@ -374,13 +436,28 @@ impl App {
             }
         }
 
+        // The Instrument SAMPLE PREVIEW waveform scrubs the preview playhead
+        // directly (LMB click/drag) instead of toggling playback.
+        if self.dialog.is_none()
+            && self.context_help.is_none()
+            && self.screen == Screen::Instrument
+            && self.handle_preview_scrub_mouse(x, y, down, clicked, released)
+        {
+            self.mouse_prev_down = down;
+            return;
+        }
+
         if clicked {
             // Hotspots: top bar, deck, tabs, editor buttons.
             if let Some(action) = self.hotspot_at(x, y) {
                 let action = match action {
                     Action::ChannelMute(ch) if shift => Action::ChannelSolo(ch),
+                    Action::GroupSelect(gi) if shift => Action::GroupMute(gi),
                     Action::JamClip(order) if shift => Action::JamLaunch(order),
                     Action::InstrumentSelect(idx) if shift => Action::InstrumentExtend(idx),
+                    Action::InstrumentSelect(idx) if self.mouse_ctrl => {
+                        Action::InstrumentTogglePick(idx)
+                    }
                     Action::SelectionTranspose(d) if shift => Action::SelectionTranspose(d * 12),
                     other => other,
                 };
@@ -597,8 +674,13 @@ impl App {
             let page = self.ch_page.min(pages - 1);
             let ch = page * SIDEBAR_MIX_CHANNELS + slot;
             if ch < channels {
-                self.mixer_drag = Some(MixerTarget::Channel(ch));
-                self.apply_mixer_drag(MixerTarget::Channel(ch), x);
+                let target = match self.mixer_mode {
+                    MixerMode::Volume => MixerTarget::Channel(ch),
+                    MixerMode::Pan => MixerTarget::ChannelPan(ch),
+                    MixerMode::Width => MixerTarget::ChannelWidth(ch),
+                };
+                self.mixer_drag = Some(target);
+                self.apply_mixer_drag(target, x);
                 return true;
             }
         }
@@ -624,6 +706,24 @@ impl App {
                     MAX_CHANNEL_VOLUME,
                 );
                 self.set_channel_mix_volume(ch, v);
+            }
+            MixerTarget::ChannelPan(ch) => {
+                let v = gain_from_bar_x(
+                    x,
+                    SIDEBAR_MIX_VOL_BAR_X,
+                    SIDEBAR_MIX_VOL_BAR_W,
+                    MAX_CHANNEL_PAN,
+                );
+                self.set_channel_mix_pan(ch, v);
+            }
+            MixerTarget::ChannelWidth(ch) => {
+                let v = gain_from_bar_x(
+                    x,
+                    SIDEBAR_MIX_VOL_BAR_X,
+                    SIDEBAR_MIX_VOL_BAR_W,
+                    MAX_CHANNEL_WIDTH,
+                );
+                self.set_channel_mix_width(ch, v);
             }
         }
     }
@@ -758,6 +858,7 @@ impl App {
     ) {
         if clicked {
             if let Some(idx) = crate::ui::render::master_fx_knob_at(x, y) {
+                self.master_fx_selected = idx;
                 let (before, cur_val) = {
                     let eng = self.lock();
                     (
@@ -812,6 +913,80 @@ impl App {
         }
     }
 
+    pub(super) fn handle_routing_mouse(
+        &mut self,
+        x: i32,
+        y: i32,
+        down: bool,
+        clicked: bool,
+        released: bool,
+    ) {
+        if clicked {
+            let knob = match self.dialog.as_ref() {
+                Some(Dialog::Routing(st)) if st.tab == 0 => routing_knob_at(x, y),
+                _ => None,
+            };
+            if let Some(field) = knob {
+                let channels = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+                let Some(Dialog::Routing(st)) = self.dialog.as_ref() else {
+                    return;
+                };
+                let ch = st.channel.min(channels - 1);
+                let (before, start_val) = {
+                    let eng = self.lock();
+                    (
+                        eng.module.clone(),
+                        crate::ui::render::routing_knob_value(&eng.module, channels, ch, field),
+                    )
+                };
+                self.execute_action(Action::RoutingSelectField(field));
+                self.routing_knob_drag = Some((ch, field, y, start_val, before));
+                return;
+            }
+            if let Some(action) = self.hotspot_at(x, y) {
+                self.execute_action(action);
+            }
+            return;
+        }
+        if down {
+            if let Some((ch, field, start_y, start_val, before)) = self.routing_knob_drag.take() {
+                let channels = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+                let ch = ch.min(channels - 1);
+                let (min, max) = crate::ui::render::routing_knob_range(channels, field);
+                let span = (max - min).max(1) as f32;
+                let delta = ((start_y - y) as f32 * (span / 110.0)).round() as i32;
+                let next = (start_val + delta).clamp(min, max);
+                {
+                    let mut eng = self.lock();
+                    if crate::ui::render::set_routing_knob_value(
+                        &mut eng.module,
+                        channels,
+                        ch,
+                        field,
+                        next,
+                    ) {
+                        eng.module.modified = true;
+                    }
+                }
+                self.routing_knob_drag = Some((ch, field, start_y, start_val, before));
+            }
+        }
+        if released {
+            if let Some((ch, field, _sy, start_val, before)) = self.routing_knob_drag.take() {
+                let channels = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+                let ch = ch.min(channels - 1);
+                let now = {
+                    let eng = self.lock();
+                    crate::ui::render::routing_knob_value(&eng.module, channels, ch, field)
+                };
+                if now != start_val {
+                    self.record_module_undo_labeled(before, "routing");
+                }
+            }
+            self.routing_knob_drag = None;
+        }
+    }
+
     pub(super) fn handle_ai_assist_mouse(
         &mut self,
         x: i32,
@@ -820,6 +995,18 @@ impl App {
         clicked: bool,
         released: bool,
     ) {
+        if self.ai_state.pending_write.is_some() {
+            // A file-write confirmation is modal inside the dialog: only its
+            // ALLOW / DENY buttons respond until the user answers.
+            if clicked {
+                if let Some(action) = self.hotspot_at(x, y) {
+                    if matches!(action, Action::AiWriteAllow | Action::AiWriteDeny) {
+                        self.execute_action(action);
+                    }
+                }
+            }
+            return;
+        }
         if clicked {
             let (wx, wy, ww, _) = self.ai_state.modal_rect();
             // Drag from the modal title bar (leave the top-right `?` help button clickable).
@@ -898,6 +1085,29 @@ impl App {
                     crate::ui::layout::SOUND_LAB_SCROLL_Y,
                     crate::ui::layout::SOUND_LAB_SCROLL_W,
                     crate::ui::layout::SOUND_LAB_SCROLL_H,
+                    total,
+                    visible,
+                    offset,
+                ))
+            }
+            ScrollTarget::RoutingChannels => {
+                let Some(Dialog::Routing(st)) = self.dialog.as_ref() else {
+                    return None;
+                };
+                if st.tab != 0 {
+                    return None;
+                }
+                let total = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+                let visible = ROUTING_VISIBLE_CHANNELS;
+                if total <= visible {
+                    return None;
+                }
+                let offset = st.ch_scroll.min(total.saturating_sub(visible));
+                Some((
+                    ROUTING_CH_SCROLL_X,
+                    ROUTING_CH_SCROLL_Y,
+                    ROUTING_CH_SCROLL_W,
+                    ROUTING_CH_SCROLL_H,
                     total,
                     visible,
                     offset,
@@ -1025,7 +1235,8 @@ impl App {
                     }
                     ScrollTarget::FileList
                     | ScrollTarget::LanePicker
-                    | ScrollTarget::SoundLabPresets => None,
+                    | ScrollTarget::SoundLabPresets
+                    | ScrollTarget::RoutingChannels => None,
                 }
             }
         }
@@ -1040,6 +1251,7 @@ impl App {
             ScrollTarget::FileList,
             ScrollTarget::LanePicker,
             ScrollTarget::SoundLabPresets,
+            ScrollTarget::RoutingChannels,
             ScrollTarget::PatternRows,
             ScrollTarget::OrdersMain,
             ScrollTarget::ArrangerRows,
@@ -1118,6 +1330,12 @@ impl App {
                         let total = crate::ui::sound_lab::browser_len(st.model_tab);
                         st.scroll = offset.min(total.saturating_sub(visible));
                     }
+                }
+            }
+            ScrollTarget::RoutingChannels => {
+                let total = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+                if let Some(Dialog::Routing(st)) = self.dialog.as_mut() {
+                    st.ch_scroll = offset.min(total.saturating_sub(ROUTING_VISIBLE_CHANNELS));
                 }
             }
         }
@@ -1328,6 +1546,7 @@ impl App {
             && (self.theme_menu_open
                 || self.chord_type_menu_open
                 || self.arr_slot_menu.is_some()
+                || self.arr_pan_popup.is_some()
                 || self.grid_note_picker.is_some()
                 || self.grid_palette_popup.is_some())
         {
@@ -1473,7 +1692,59 @@ impl App {
             return;
         }
         let dir = if sy > 0.0 { -1 } else { 1 };
+        if let Some(Dialog::MixAnalysis(_)) = self.dialog.as_ref() {
+            let total = match self.dialog.as_ref() {
+                Some(Dialog::MixAnalysis(st)) => st.lines.len(),
+                _ => 0,
+            };
+            let visible = crate::ui::app::analysis_visible_lines();
+            let max_scroll = total.saturating_sub(visible);
+            let step = 3usize;
+            if let Some(Dialog::MixAnalysis(st)) = self.dialog.as_mut() {
+                let delta = if sy > 0.0 {
+                    -(step as i32)
+                } else {
+                    step as i32
+                };
+                st.scroll = (st.scroll as i32 + delta).clamp(0, max_scroll as i32) as usize;
+            }
+            return;
+        }
         if matches!(self.dialog, Some(Dialog::WavExport | Dialog::AddInstrument)) {
+            return;
+        }
+        if matches!(self.dialog, Some(Dialog::Routing(_))) {
+            let knob = match self.dialog.as_ref() {
+                Some(Dialog::Routing(st)) if st.tab == 0 => routing_knob_at(x, y),
+                _ => None,
+            };
+            if let Some(field) = knob {
+                let Some(Dialog::Routing(st)) = self.dialog.as_ref() else {
+                    return;
+                };
+                let ch = st.channel;
+                let dir = if sy > 0.0 { 1 } else { -1 };
+                self.routing_select_field(field);
+                self.routing_step_channel(ch, field, dir);
+                return;
+            }
+            let over_list = (ROUTING_LIST_X..ROUTING_LIST_X + ROUTING_LIST_W).contains(&x)
+                && (ROUTING_LIST_Y..ROUTING_LIST_Y + ROUTING_LIST_H).contains(&y);
+            if over_list {
+                let on_channels_tab = matches!(
+                    self.dialog.as_ref(),
+                    Some(Dialog::Routing(st)) if st.tab == 0
+                );
+                if on_channels_tab {
+                    let channels = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+                    let max_scroll = channels.saturating_sub(ROUTING_VISIBLE_CHANNELS);
+                    let delta = if sy > 0.0 { -1 } else { 1 };
+                    if let Some(Dialog::Routing(st)) = self.dialog.as_mut() {
+                        st.ch_scroll =
+                            (st.ch_scroll as i32 + delta).clamp(0, max_scroll as i32) as usize;
+                    }
+                }
+            }
             return;
         }
         if matches!(self.dialog, Some(Dialog::LanePicker(_))) {
@@ -1493,6 +1764,7 @@ impl App {
         }
         if matches!(self.dialog, Some(Dialog::MasterFx)) {
             if let Some(idx) = crate::ui::render::master_fx_knob_at(x, y) {
+                self.master_fx_selected = idx;
                 let k = crate::ui::render::MASTER_FX_KNOBS[idx];
                 let step_dir = if sy > 0.0 { 1 } else { -1 };
                 let before = {
@@ -1590,8 +1862,9 @@ impl App {
             return;
         }
         // Wheel over the expanded deck order list steps the selected order on
-        // every screen.
-        if (DECK_ORDER_X..DECK_ORDER_X + DECK_ORDER_W).contains(&x)
+        // every screen (only when no modal dialog is blocking the background).
+        if self.dialog.is_none()
+            && (DECK_ORDER_X..DECK_ORDER_X + DECK_ORDER_W).contains(&x)
             && (DECK_Y..DECK_Y + DECK_H).contains(&y)
         {
             let len = self.lock().module.orders.len();
@@ -1606,7 +1879,10 @@ impl App {
             return;
         }
         // Persistent sidebar: orders list steps selection; mixer pages channels.
-        if x >= SIDEBAR_X && (SIDEBAR_Y..SIDEBAR_Y + SIDEBAR_H).contains(&y) {
+        if self.dialog.is_none()
+            && x >= SIDEBAR_X
+            && (SIDEBAR_Y..SIDEBAR_Y + SIDEBAR_H).contains(&y)
+        {
             if (SIDEBAR_INSTRUMENTS_Y..SIDEBAR_INSTRUMENTS_Y + SIDEBAR_INSTRUMENTS_H).contains(&y) {
                 let visible = self.lock().module.visible_instruments();
                 if !visible.is_empty() {

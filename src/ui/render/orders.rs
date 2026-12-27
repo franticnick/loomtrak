@@ -33,7 +33,7 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     }
     let used_pats = pat_counts.iter().filter(|&&c| c > 0).count();
 
-    // Left pane: Pattern usage & quick jump (order arranging lives in MATRIX).
+    // Left pane: Pattern usage & quick jump (order arranging lives in ARRANGER).
     f.fill(4, 145, 244, 378, PANEL_BG);
     f.rect(4, 145, 244, 378, PANEL_LINE);
     f.text(
@@ -201,28 +201,52 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     spot(spots, 368, 262, 112, 14, Action::ToggleLinear);
     f.text(494, 265, "click to switch", DGRAY);
 
-    // Song & export actions (order slot arranging lives in MATRIX).
+    // Song & export actions (order slot arranging lives in ARRANGER).
     let ay = 286;
-    f.button(258, ay, 58, 16, "Matrix", LCYAN, 0x001830, false);
-    spot(spots, 258, ay, 58, 16, Action::Tab(Screen::Arranger));
-    f.button(320, ay, 66, 16, "New Pat", LGRAY, 0x000066, false);
-    spot(spots, 320, ay, 66, 16, Action::NewPattern);
-    f.button(390, ay, 44, 16, "Info", LGRAY, 0x000066, false);
-    spot(spots, 390, ay, 44, 16, Action::SongInfo);
-    f.button(438, ay, 66, 16, "Exp MOD", LGRAY, 0x000066, false);
-    spot(spots, 438, ay, 66, 16, Action::ExportMod);
-    f.button(508, ay, 66, 16, "Exp WAV", LGRAY, 0x000066, false);
-    spot(spots, 508, ay, 66, 16, Action::ExportWav);
-    f.button(578, ay, 66, 16, "Pat WAV", LGRAY, 0x000066, false);
-    spot(spots, 578, ay, 66, 16, Action::ExportPatternWav);
-
+    for (label, bx, bw, fg, bg, action) in [
+        (
+            "Arranger",
+            258,
+            68,
+            LCYAN,
+            0x001830,
+            Action::Tab(Screen::Arranger),
+        ),
+        ("New Pat", 330, 64, LGRAY, 0x000066, Action::NewPattern),
+        ("Info", 398, 40, LGRAY, 0x000066, Action::SongInfo),
+        ("MIDI", 442, 44, LGRAY, 0x000066, Action::OpenMidiExport),
+        ("ANALYZE", 490, 68, LCYAN, 0x001830, Action::OpenMixAnalysis),
+        ("ROUTE", 562, 60, LBLUE, 0x001830, Action::OpenRouting),
+    ] {
+        f.button(bx, ay, bw, 16, label, fg, bg, false);
+        spot(spots, bx, ay, bw, 16, action);
+    }
+    let ey = ay + 20;
+    for (label, bx, bw, action) in [
+        ("Exp MOD", 258, 64, Action::ExportMod),
+        ("Exp WAV", 326, 64, Action::ExportWav),
+        ("Pat WAV", 394, 64, Action::ExportPatternWav),
+    ] {
+        f.button(bx, ey, bw, 16, label, LGRAY, 0x000066, false);
+        spot(spots, bx, ey, bw, 16, action);
+    }
     let cur_order = app.selected_order.min(total_orders.saturating_sub(1));
     let cur_pat = module.orders.get(cur_order).copied().unwrap_or(0) as usize;
     let cur_rows = module.pattern_at(cur_pat).map(|p| p.rows).unwrap_or(0);
+    f.text_lim(
+        466,
+        ey + 4,
+        &format!(
+            "Order {:02X} -> P{:02X}, {} rows",
+            cur_order, cur_pat, cur_rows
+        ),
+        0x557799,
+        27,
+    );
     draw_stepper(
         f,
         spots,
-        310,
+        326,
         "Order pattern",
         format!("{:02X}", cur_pat),
         Action::OrderPatternDec,
@@ -231,17 +255,17 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     draw_stepper(
         f,
         spots,
-        328,
+        344,
         "Pattern rows",
         format!("{}", cur_rows),
         Action::RowsDec,
         Action::RowsInc,
     );
-    f.text(494, 313, "selected order", DGRAY);
-    f.text(494, 331, "step = 4 rows", DGRAY);
+    f.text(494, 329, "selected order", DGRAY);
+    f.text(494, 347, "step = 4 rows", DGRAY);
 
     // Transport buttons.
-    let ty = 350;
+    let ty = 362;
     f.button(
         258,
         ty,
@@ -266,17 +290,6 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     spot(spots, 366, ty, 124, 16, Action::PlayPattern);
     f.button(494, ty, 124, 16, "From Cursor F7", LGRAY, 0x000066, false);
     spot(spots, 494, ty, 124, 16, Action::PlayFromCursor);
-
-    f.text_lim(
-        258,
-        372,
-        &format!(
-            "Selected order {:02X} -> pattern {:02X}, {} rows",
-            cur_order, cur_pat, cur_rows
-        ),
-        0x557799,
-        44,
-    );
 
     f.hline(258, 388, MAIN_W - 4 - 258 - 8, PANEL_LINE_DIM);
     f.text(258, 396, "SONG SCALE", YELLOW);
@@ -382,7 +395,7 @@ pub(super) fn draw_orders(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Ve
     f.text_lim(
         258,
         hint_y + 28,
-        "Slot arranging lives in MATRIX (Ctrl+Shift+M).",
+        "Slot arranging lives in ARRANGER (Ctrl+Shift+M).",
         0x557799,
         48,
     );

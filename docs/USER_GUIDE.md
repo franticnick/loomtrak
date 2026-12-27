@@ -31,7 +31,7 @@ There are four ways to learn:
 2. **Edit a note:** press **`F2`** (Pattern), **`Ctrl+Space`** to turn on **EDIT** (amber border), move with arrows, and press piano keys (`Z S X D…` / `Q 2 W 3…`). Press **`Ctrl+Enter`** to jump straight to the instrument under the cursor.
 3. **Add an effect without hex:** press **`Enter`** on a row to open **FX Assist**, pick an effect by name or preset, and press **`Enter`** to apply (or **`Shift+Enter`** to step to the next row).
 4. **Build a beat:** press **`F4`** (or **`Ctrl+Shift+B`**) for the **GRID** step sequencer. Pick a drum kit or group, click steps, and press **`Space`** / **`F5`** (the top-bar play button switches label to **`GRID`**) to loop just that page.
-5. **Save safely:** press **`Ctrl+Shift+S`** for a lossless native `.loomtrak` project (keeps arranger lanes, groups, GRID layouts, Sound Lab / SID recipes and embedded audio). Export **`F10`** XM, **`F11`** WAV, or **`Ctrl+M`** MOD when sharing with other trackers (XM save shows a warning if native-only data will be flattened/omitted).
+  5. **Save safely:** press **`Ctrl+Shift+S`** for a lossless native `.loomtrak` project (keeps arranger lanes, groups, GRID layouts, Sound Lab / SID recipes, embedded audio and true stereo samples). Export **`F10`** XM, **`F11`** WAV, or **`Ctrl+M`** MOD when sharing with other trackers (XM/MOD saves downmix stereo samples to mono and warn about native-only data that will be flattened/omitted).
 
 ---
 
@@ -81,7 +81,7 @@ pause/resume, and **`F8`** to stop.
     engine mode, elapsed time and oscilloscope.
   - *Order list (expanded)*: compact song-order lane matrix across the full
     deck width. Each row shows the order number and per-channel lane cells just
-    like **MATRIX** (`Pxx` primary, `*Pxx` override, `OFF`), with the visible
+    like the **ARRANGER** (`Pxx` primary, `*Pxx` override, `OFF`), with the visible
     channels following the horizontal scrollbar (or horizontal wheel) when the
     module has more than six channels. Click the order gutter to select/jump;
     wheel steps orders; footer buttons `+`/`-` add/remove orders, `N` creates a
@@ -91,7 +91,7 @@ pause/resume, and **`F8`** to stop.
     (wraps across patterns; equal to the order's primary pattern resets to
     primary; `OFF` enters at the first/last pattern). Edits are undoable.
 - **Tabs:** `F2 PATTERN`, `F3 INST` (instrument + mixed LAYERS + sample child
-  editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 SONG` (Song settings & pattern usage), `MATRIX` (Song Arranger), `JAM` (Live Jam),
+  editor; double-click a layer to edit it), `F4 GRID` (`F4` or `Ctrl+Shift+B`), `F12 SONG` (Song settings & pattern usage), `ARRANGER` (Song Arranger), `JAM` (Live Jam),
   and `VIS` (Visualizer, `Ctrl+K`). The full cheat-sheet **MANUAL** lives inside
   **`? F1`** (`MANUAL` footer button); the guided tour is on **`Ctrl+T`**.
 - **Main editor (left, 686 px logical):** the active screen.
@@ -109,26 +109,32 @@ pause/resume, and **`F8`** to stop.
     selects it and previews its C-4 mapped sample (or first non-empty sample);
     clicking another switches preview, while double-clicking an instrument row
     opens the rename prompt directly from the list (on any screen; undoable).
-    Shift-click a row range to prepare an instrument group silently (`Ctrl+G`
-    on F3; see **Instrument groups** below). The panel header has tiny **+** and **-**
-    buttons: **+** opens the **Add Instrument** chooser (new blank slot,
-    import audio as a new instrument, Starter Kit, or one of the five built-in
-    drum kits as instruments + sidebar group), while **-** clears the selected
-    instrument after confirmation (samples, sample map and envelopes; pattern
-    notes keep their instrument numbers and the removal is undoable). With a
-    group header selected, **-** asks you to select an instrument first. Order
-    navigation lives in the deck **ORDER** list, `MATRIX`, and `F12 SONG`
+    **Shift-click** selects a contiguous range (which also prepares an
+    instrument group silently for `Ctrl+G` on F3; see **Instrument groups**
+    below); **Ctrl-click** toggles rows for cherry-picked multi-selection; `Esc`
+    clears. The panel header has tiny **+** and **-** buttons: **+** opens the
+    **Add Instrument** chooser (new blank slot, import audio as a new
+    instrument, Starter Kit, or one of the five built-in drum kits as
+    instruments + sidebar group), while **-** clears all selected non-empty
+    instruments after one confirmation (samples, sample map and envelopes;
+    pattern notes keep their instrument numbers and the removal is one undo
+    step). With a group header selected, **-** asks you to select an instrument
+    first. Order
+    navigation lives in the deck **ORDER** list, `ARRANGER`, and `F12 SONG`
     screen.
   - **AUDIO strip** — compact always-visible monitor between Instruments and
     Mixer: smoothed DSP load bar/percent, held pre-limiter peak (`-inf`/whole
     dB, slowly released and refreshed 8×/sec so digits stay calm), `L`
     limiter-hit count and `C` hard-clip count. Click anywhere on it to open
     **Audio Monitor & Limiter**.
-  - **MIXER** — 10 channels per page: channel, note, instrument, numeric
-    volume + draggable fader (0–200%; click the number to reset 100%), VU,
-    **M** (always mutes) and **S** (always solos). The bottom **MSTR** strip
-    controls master output (0–200%) with **−**/**+** or dragging; click its
-    percentage to reset 100%. Wheel pages banks.
+  - **MIXER** — 10 channels per page: channel, note, instrument, numeric value
+    + draggable bar, VU, **M** (always mutes) and **S** (always solos). Header
+    mode buttons switch the strips: **VOL** (volume 0–200%, default 100%),
+    **PAN** (balance 0–255, 128 = centre, bipolar bar) or **WID** (stereo width
+    0–200%, default 100% = unchanged, 0% = mono, 200% = wide). Click the numeric
+    value to reset the active parameter for that channel. The bottom **MSTR**
+    strip controls master output (0–200%) with **−**/**+** or dragging; click
+    its percentage to reset 100%. Wheel pages banks.
   - **INSPECTOR** — engine/playback state, screen context, current cell,
     selection/clipboard, loop/envelope/lane details, quick tips and always-visible
     **UNDO**/**REDO** buttons showing history counts.
@@ -182,7 +188,7 @@ screen or dialog you are looking at instead of dumping a generic key list.
   project/WAV/MOD/import, FX Assist, Pattern Tools, Sound Lab, WAV export
   progress, Lane Source picker, GRID instrument picker, Add Instrument chooser,
   Song / Songs in Folder, Song Info, Import Notes, Audio Monitor & Limiter,
-  Confirm, Prompt and Message dialogs.
+  Record Audio, Render to Sample, Confirm, Prompt and Message dialogs.
 
 ---
 
@@ -242,7 +248,7 @@ press `Ctrl+F` to re-enable it.
   `Shift+click` (`[x]` marks appear; `Space`/`Shift+click` again unticks), then
   use **`DELETE N`**, `Delete` or `Backspace` to remove them. With nothing
   ticked, `DELETE`/`Delete` removes the highlighted pattern. Patterns still
-  referenced by an order or a MATRIX lane are refused (reassign them first);
+  referenced by an order or an Arranger lane are refused (reassign them first);
   at least one pattern must remain, and deletion is undoable with `Ctrl+Z`.
 
 ### Entering notes
@@ -360,9 +366,12 @@ modes without remembering every shortcut:
   when `LOCK` is off. **Shift+click** on `▼`/`▲` transposes by a whole
   **octave** (±12 semitones), still kept in the scale while `LOCK` is on.
 - **`PLAY SEL`** or **right-click inside the pattern grid** loop-previews only
-  the selected rows and channels (block selections filter other channels from
-  the audio; row-number line selections include all channels; `F8`/STOP ends
-  it). **`SEL`** shows the current selection size (or `SEL --`).
+  the selected rows and channels and **automatically ticks `Loop?`** so the
+  frame turns yellow and `F5`/`Space` keep looping the same block (block
+  selections filter other channels from the audio; row-number line selections
+  include all channels; `F8`/STOP ends playback but leaves `Loop?` armed until
+  you untick it or clear the selection). **`SEL`** shows the current selection
+  size (or `SEL --`).
 
 ### Pattern Tools (`Ctrl+P`)
 
@@ -380,6 +389,8 @@ single undo step.
 | **FADE IN** | Writes a linear set-volume fade from 0 up to the bottom cell's volume (or 64). |
 | **ECHO** | Repeats selected non-empty cells after the selection with `Offset` rows (default: selection height), `Copies` (default 3) and `Decay` (default 50%) applied to set-volume each repeat. |
 | **LOG INTERP** | Logarithmic volume interpolation between matching set-volume endpoints (same rules as `Ctrl+E`, effects interpolate linearly). |
+| **HUMANIZE** | Seeded deterministic feel: jitter velocity ±`Velocity jitter`, add `EDx` note-delay jitter (`Timing delay` ticks) and spread pan ±`Pan jitter` with `8xx` when the effect column is free. |
+| **GROOVE** | Rule-based groove: delay odd rows (`Swing delay` ticks, `EDx`), boost rows every `Accent every` at `Accent offset` by `Accent boost`, and lower `Ghost every` rows (with `Ghost offset`/`Ghost velocity`). |
 
 Tools need a block selection; applying without one shows an inline message in
 the dialog and keeps it open.
@@ -497,7 +508,7 @@ Start/Stop real-time messages (firmware 1.2+) are handled too.
 | `Ctrl+-` / `Ctrl+=` | Decrease / increase edit step (0–64) |
 | `Ctrl+R` or top-bar `REC` | Arm / disarm live recording while playing (red border) |
 | `Ctrl+Space` or toolbar `EDIT` | Toggle EDIT (amber border, stopped step entry) / JAZZ (audition) |
-| `Ctrl+P` or `TOOLS` button | Open Pattern Tools (fill, reverse, fade, echo, log interp) |
+| `Ctrl+P` or `TOOLS` button | Open Pattern Tools (fill, reverse, fade, echo, log interp, humanize, groove) |
 | `Ctrl+W` or `WRAP` button | Toggle pattern wrap into next order/pattern |
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode / cycle chord type |
 | `Ctrl+Shift+C` / `Ctrl+Shift+X` / `Ctrl+Shift+V` | Copy / cut / paste the whole current track |
@@ -555,7 +566,8 @@ mixer buses.
   banner (`v NAME`) spans the group above their channel headers. Collapsed
   groups show a single header lane (`> NAME`) and hide their channels. Clicking
   the banner or header selects the group; clicking the arrow toggles
-  collapse/expand.
+  collapse/expand. **Shift+click** the title toggles mute for every member
+  channel (mutes all members, or unmutes them all when every member is muted).
 - **Visuals & activity:** groups cycle accent colours (cyan, green, magenta,
   amber). Expanded member headers get a matching tint and left stripe, member
   lanes are tinted with the group accent, and accent rails bracket the group's
@@ -618,7 +630,7 @@ mixer buses.
   current pattern into a new slot and points the active order at it).
 - **`Ctrl+Enter`** jumps directly to the instrument number under the cursor
   (works in both Pattern and GRID).
-- **Global undo/redo** — **`Ctrl+Z`** / **`Ctrl+Y`** (or **`Ctrl+Shift+Z`** to redo) and the **UNDO**/**REDO** buttons in the sidebar Inspector (also on the Pattern toolbar) undo/redo every edit: pattern cells, blocks, tools, live recording, envelopes, sample map, numeric fields, sample operations (normalize/reverse/crop/fade/loop), sample add/delete/duplicate/import/move, instrument new/duplicate, Sound Lab Create/Apply/Add, Starter Kit, orders, arranger lanes/To Pat, song settings, renames and engine toggle. One mouse drag, sample-map paint drag or numeric-field typing session is a single undo step, and the status shows what changed (e.g. `Undo: reverse sample`, `Redo: map all notes`).
+- **Global undo/redo** — **`Ctrl+Z`** / **`Ctrl+Y`** (or **`Ctrl+Shift+Z`** to redo) and the **UNDO**/**REDO** buttons in the sidebar Inspector (also on the Pattern toolbar) undo/redo every edit: pattern cells, blocks, tools, live recording, envelopes, sample map, numeric fields, sample operations (normalize/reverse/crop/fade/trim/slice/loop/stereo), sample add/delete/duplicate/import/move, audio recording and render-to-sample,  instrument new/duplicate, Sound Lab Create/Apply/Add, Starter Kit, orders, arranger lanes/To Pat, song settings, renames and engine toggle. One mouse drag, sample-map paint drag or numeric-field typing session is a single undo step, and the status shows what changed (e.g. `Undo: reverse sample`, `Redo: map all notes`).
 
 ---
 
@@ -679,12 +691,15 @@ snapshot.
   playback. In the Sample child editor the keys preview the selected sample directly.
 - **Live sample preview (bottom panel):** `F3`'s **SAMPLE PREVIEW** shows the
   selected sample with a shaded loop region, subtle grid, two-tone waveform,
-  frame/time/loop readout and a **moving playhead** while it sounds. Click
-  **PLAY [Space]** (or the waveform itself) or press `Space` to start/stop
-  auditioning the selected sample at C-4; the button switches to **STOP** while
-  playing and shows live frame/percentage. Looped samples wrap/bounce the
-  playhead inside the loop range. Piano-key/MIDI previews also move the
-  playhead when they sound the displayed sample.
+  frame/loop readout and a **yellow playhead**. **LMB click or drag on the
+  waveform moves the playhead** (clamped to the sample; while a preview is
+  playing it seeks live and keeps playing, otherwise it only moves the paused
+  needle). **Space** or **PLAY/PAUSE [Space]** toggles play/pause from the
+  playhead at C-4; pausing leaves the needle in place and Space resumes from
+  there. The button shows **PAUSE [Space]** while sounding and live
+  frame/percentage. Looped samples wrap/bounce the playhead inside the loop
+  range. Piano-key/MIDI previews also move the playhead when they sound the
+  displayed sample.
 - **MIDI keyboard:** all available MIDI input ports are scanned and opened at
   startup. If you connect a keyboard later, click **`RESCAN`** in the top bar or
   press **`Ctrl+Shift+R`** to close and reopen all ports (Launchkey DAW mode is
@@ -717,9 +732,15 @@ snapshot.
   preview it; **double-click** a layer to open its editor:
   - Synth/Drum/FX/SID layers reopen the Sound Lab parameter/preview dialog
     (with the layer's engine locked; Space/MIDI auditions the layer).
+  - The preview strip's **EDIT [Enter]** button (or `Enter` / double-click)
+    opens the selected layer's editor too: audio layers go to the Sample child
+    editor, generated/SID layers to Sound Lab.
   - Audio layers open the **Sample child editor** with waveform selection,
     loop lane, normalize/reverse/crop/silence/fades/amp, loop/bits fields and
-    live preview; **BACK [F3]** (or the F3 tab/key) returns to `LAYERS`.
+    live preview; stereo samples draw stacked cyan L / green R waveform lanes,
+    show stereo RMS/correlation stats and add **Mono**, **Swap**, **To M/S**,
+    **To L/R**, **Narrow** and **Widen** mid/side tools. **BACK [F3]** (or the
+    F3 tab/key) returns to `LAYERS`.
   **New** opens the **New Layer** dialog to choose **Synth, Drum, FX or SID**,
   then shows the matching parameter/preview editor; accepting adds the layer
   to the current instrument (converting a legacy SID patch into a SID layer if
@@ -749,7 +770,8 @@ snapshot.
   Instrument groups fully inside slots 01–28 are dropped and a group spanning
   past slot 28 is trimmed to the kept slots. All sounds are generated in code — no
   external audio assets. From a terminal, `loomtrak samplepack DIR` exports the
-  same kit as mono WAV files plus a loadable `starter.xm`.
+  same kit as WAV files matching each sample's channel layout (mono or stereo;
+  the current kit is mono) plus a loadable `starter.xm`.
 - **Sound Lab (`Ctrl+Shift+D`, New layer, or double-click a generated/SID/Loom3 layer):**
 
 ![Sound Lab with Loom3 rotary-knob faceplate and 6 presets](../assets/screenshots/soundlab.png)
@@ -841,7 +863,7 @@ snapshot.
   When adding a later sample layer to an instrument, the status reminds you to
   map notes via **SAMPLE MAP** or **MAP ALL**. Create, Apply, Save As New, Add
   Layer/Add Sample and edits are undoable with the global undo/redo history.
-- The bottom **SAMPLE PREVIEW** panel is a live audition view: **PLAY [Space]** or clicking the waveform starts/stops the selected sample, the loop region is shaded, and a moving playhead shows the position with a frame/percent readout. The **SAMPLE STATS** strip in the Sample child editor lists frames/duration, peak/RMS/DC, zero crossings, loop and selection details; **BACK [F3]** returns to the `LAYERS` list.
+- The bottom **SAMPLE PREVIEW** panel is a live audition view: **LMB click/drag on the waveform moves the playhead** (seeking live while playing, or moving the paused needle), and **Space**/**PLAY/PAUSE [Space]** toggles play/pause from the playhead. The loop region is shaded and the readout shows the frame/percent. The **SAMPLE STATS** strip in the Sample child editor lists frames/duration, peak/RMS/DC, zero crossings, loop and selection details; **BACK [F3]** returns to the `LAYERS` list.
 
 ### Instrument groups (INSTRUMENTS sidebar)
 
@@ -869,8 +891,10 @@ you can see them on first launch.
   - **Drag and drop audio:** drag one or more `.wav`/`.wave`, `.mp3` or `.flac`
     files (or a folder of supported audio files) from Finder/File Explorer onto
     the LoomTrak window. MP3 uses pure-Rust `sori-mp3-dec`, FLAC uses pure-Rust
-    `claxon` and WAV uses the local RIFF parser; stereo is downmixed to mono and
-    audio is capped at the tracker sample limit. Files fill empty slots (the
+    `claxon` and WAV uses the local RIFF parser; stereo files import as true
+    interleaved stereo samples (L/R untouched) and imported audio has no frame
+    cap (XM/MOD exports truncate at 131,070 frames and downmix stereo; `.loomtrak`
+    keeps the full audio). Files fill empty slots (the
     currently selected slot first if it is still empty, then free slots in
     order); each becomes a one-sample instrument mapped to all notes and named
     from its filename. Dropping multiple files opens a prompt: choose
@@ -878,7 +902,8 @@ you can see them on first launch.
     instrument group named after the source folder); `Esc` cancels. A multi-file
     drop is a single undo step, and unsupported or corrupt files are listed in a
     dialog. Sample data is copied into the
-    module and embedded in `.loomtrak` projects (and XM saves), so the original
+    module and embedded in `.loomtrak` projects (stereo stays stereo; XM saves
+    downmix), so the original
     audio files are not referenced and may be moved or deleted afterwards.
   - **Starter Kit** loads the 28-instrument procedural bank (confirm before
     replacing non-empty slots; `S`; overlapping sidebar groups are dropped or
@@ -887,11 +912,19 @@ you can see them on first launch.
     render their ten kit instruments into free consecutive slots and add a
     sidebar instrument group only — no channels or GRID instruments are created; map
     them later from GRID setup. A duplicate kit name gets a ` 2` suffix.
-  **-** clears the selected instrument (confirm; undoable; pattern notes stay).
-  `Del` does the same when the INSTRUMENTS list has focus (click the list on
-  any screen), or on the Instrument screen when no envelope point is selected.
-  Clicking elsewhere clears list focus so Delete keeps its normal editor action.
-  Empty slots report that there is nothing to remove.
+  **-** clears the selected instrument(s) (confirm; undoable; pattern notes
+  stay). `Del` does the same when the INSTRUMENTS list has focus (click the
+  list on any screen, including Grid), or on the Instrument screen when no
+  envelope point is selected. Clicking elsewhere clears list focus so Delete
+  keeps its normal editor action. Empty slots report that there is nothing to
+  remove.
+- **Multi-select & delete:** **Shift+LMB** selects a contiguous range from the
+  current anchor; **Ctrl+LMB** toggles individual rows to cherry-pick any set
+  (a contiguous Ctrl-picked set still works with `Ctrl+G`). Selected rows are
+  highlighted blue with the focused row yellow. Press **Del** (with list focus
+  or on F3) or click **-** to remove every selected non-empty instrument after
+  one confirmation; the whole removal is one undo step and pattern notes keep
+  their instrument numbers. `Esc` clears the multi-selection.
 - **Drag and drop:** drag an instrument row up or down to reorder slots. Drop
   on an upper/lower row half to insert before/after it; drop on a group header
   to append it to that group; drop inside another group to move it between
@@ -900,10 +933,11 @@ you can see them on first launch.
   song sounds unchanged. The move is one undo step; `Esc` cancels during drag.
 - **Create:** Shift-click an instrument row to extend a contiguous range from
   the selected anchor (for example select 02, Shift-click 04 → 02–04), then
-  press **`Ctrl+G`** on the Instrument screen (`F3`). With no range it groups
-  the selected instrument. A sidebar range also takes `Ctrl+G` priority on
-  other screens. Creating a group overlapping an existing one asks you to
-  ungroup first.
+  press **`Ctrl+G`** on the Instrument screen (`F3`). Ctrl-click can also
+  cherry-pick rows; a contiguous set groups, while a non-contiguous set reports
+  that a contiguous selection is required. With no range it groups the selected
+  instrument. A sidebar range also takes `Ctrl+G` priority on other screens.
+  Creating a group overlapping an existing one asks you to ungroup first.
 - **Header rows:** expanded groups show `v NAME` plus their hex slot range;
   collapsed groups show only `> NAME`. Click a header to select it, or click the
   arrow area to toggle collapse/expand. **Double-click the header name to rename
@@ -927,16 +961,43 @@ you can see them on first launch.
 
 - Drag in the waveform body to select a range; the selection lane shows
   `start..end (frames)`.
-- Press **`PLAY [Space]`** in the Sample header or **`Space`** to start/stop
+- Press **`PLAY [Space]`** in the Sample header or **`Space`** to start/pause
   previewing the selected sample at C-4; the waveform body shows a moving
-  playhead while it sounds. Piano keys audition the selected sample at different
-  pitches. Applying an edit while previewing restarts the preview from the
-  beginning of the edited sample so you hear the result immediately.
+  playhead while it sounds and keeps the paused playhead after Space. Space
+  resumes from that position. Piano keys audition the selected sample at
+  different pitches. Applying an edit while previewing restarts the preview
+  from the beginning of the edited sample so you hear the result immediately.
 - Drag in the top **loop lane** to set loop start/length directly (forward
   loop); handles show the loop.
 - Operations: `Norm`, `Reverse`, `Crop` (to selection), `Silence`, `FadeIn`,
   `FadeOut`, `Amp+`, `Amp-`, `LoopSel` (loop from selection), `LoopOff`,
-  `ClrSel`. `Loop:` cycles Off → Forward → Ping-pong; `Bits:` toggles 8/16.
+  `ClrSel`, `Trim` (remove leading/trailing silence), `Slice` (split by
+  transient). `Loop:` cycles Off → Forward → Ping-pong; `Bits:` toggles 8/16.
+- **Record (header):** opens the **RECORD AUDIO** dialog. Row 0 of the input
+  list follows the system default; other rows list host mics/line inputs
+  (click or `Up`/`Down` to switch, `R` rescans; switching reopens the input).
+  Live **L**/**R** meters, time and frame count update while recording is
+  armed. `T` or the destination buttons choose **NEW INSTRUMENT** or
+  **CURRENT INSTRUMENT**; `Enter`/`Space` or the big button starts and stops.
+  Stopping adds the take (stereo when the input has 2+ channels, first two
+  channels kept, input rate folded into relative note/finetune), selects the
+  new sample and closes; `Esc`/`CLOSE` discards a take in progress. Opening
+  Record stops transport/previews so the mic does not pick up playback.
+- **Render (header):** opens **RENDER TO SAMPLE**, an offline bounce at stereo
+  44.1 kHz into a normal sample. Choose **PATTERN** (current pattern through
+  the live mixer incl. mutes/solos), **CHANNEL** (`<`/`>` or `Up`/`Down` picks
+  one channel; it is isolated regardless of mute/solo while its fader, pan and
+  width are kept) or **SONG** (order list once with arranger lanes, capped at
+  2:00). Pick **NEW INSTRUMENT** / **CURRENT INSTRUMENT**, toggle
+  **NORMALIZE** (scales peak to 0.95 after the end fade; off keeps the mix
+  level), then `Enter`/RENDER to add and select the sample or `Esc`/CANCEL.
+- **Trim & Slice:** `Trim` strips leading/trailing silence (threshold relative
+  to sample peak) and keeps or disables the loop appropriately. `Slice` finds
+  attacks (or uses the waveform selection when present), drops a silent lead-in
+  before the first hit, and creates a new instrument with up to 16 slices
+  mapped from C-4 upward; each slice keeps L/R pairing and gets its relative
+  note lowered with the mapped note so it plays at the source speed. One undo
+  removes the whole slice instrument.
 - The bottom **Sample Stats** panel shows frames, duration, peak, RMS, DC
   offset, zero crossings, loop/selection info and sample parameters.
 - `Ctrl+I` imports a WAV into the current instrument from anywhere.
@@ -1243,7 +1304,7 @@ non-destructive draft audio preview.
 
 ---
 
-## 7. Orders, song settings and the Song Arranger (`F12` / `MATRIX`)
+## 7. Orders, song settings and the Song Arranger (`F12` / `ARRANGER`)
 
 ### Orders & song settings (`F12`)
 
@@ -1258,12 +1319,120 @@ non-destructive draft audio preview.
   creates a new empty pattern and inserts an order for it, and `P-`/`P+` assign
   the previous/next pattern to the selected order.
 - Song Settings: `Name` + **Rename Module**, `Channels`, `Speed`, `BPM`,
-  `Restart order`, `Engine` toggle, order actions (`+Ord`, `-Ord`, `Up`,
-  `Down`, `New`, `Exp MOD`, `Exp WAV`), `Order pattern` and `Pattern rows`
-  steppers, and transport buttons. For a single pattern instead of the whole
-  song, use the top-bar **`PAT WAV`** button (or `Ctrl+Shift+W`).
+  `Restart order`, `Engine` toggle, action rows (`Arranger`, `New Pat`, `Info`,
+  `MIDI`, `ANALYZE`, `ROUTE`; then `Exp MOD`, `Exp WAV`, `Pat WAV` plus
+  selected-order info), `Order pattern` and `Pattern rows` steppers, and
+  transport buttons. **`MIDI`** opens the Export MIDI scope dialog (below);
+  **`ANALYZE`** (or `Ctrl+Shift+A`) opens the read-only Mix Analysis report;
+  **`ROUTE`** opens the Routing & Automation modal (below). For a single
+  pattern instead of the whole song as WAV, use the top-bar **`PAT WAV`**
+  button (or `Ctrl+Shift+W`).
 
-### Song Arranger / Pattern Matrix (`MATRIX` tab or `Ctrl+Shift+M`)
+#### Export MIDI (Song, Pattern or Selection)
+
+![Export MIDI scope dialog](../assets/screenshots/midi-export.png)
+
+Click **`MIDI`** on Orders (or run with `--dialog midi`) to open **EXPORT MIDI**:
+
+- Choose **`SONG`** (full order list, arranger lane overrides flattened like
+  XM/MOD export), **`PATTERN`** (the current Pattern-window target from row 0)
+  or **`SELECTION`** (the current Pattern block selection, compacted to start
+  at row 0; only selected channels become tracks). Use `S`/`P`/`L` or
+  `Left`/`Right` to switch.
+- **`CURRENT CHANNEL ONLY`** (`C`) restricts Song/Pattern scopes to the
+  Pattern cursor channel; Selection scope uses its block channels instead.
+- Press `Enter` to choose a `.mid` destination in the file browser (defaults:
+  `<song>.mid`, `<song>_Pxx.mid`, `<song>_SEL.mid`). The status bar reports
+  scope, tracks, notes and duration; `Esc` cancels.
+
+The output is deterministic **SMF type 1, 96 PPQ**: one track per active
+channel (up to 16) plus a conductor track with tempo, 4/4 time signature and an
+order marker per slot; rows map to `speed * 4` MIDI ticks; `EDx` delays,
+volume-column CC7, `8xx` pan→CC10 and a starting Program Change
+(`instrument - 1`) are included. Tempo changes, jumps/breaks and other tracker
+FX are not baked.
+
+#### Mix Analysis report (`ANALYZE` / `Ctrl+Shift+A`)
+
+![Mix Analysis report](../assets/screenshots/mix-analysis.png)
+
+The **MIX ANALYSIS** dialog measures the song offline through the real engine
+using the current mixer and limiter snapshot; it is read-only and never edits
+the song or undo history. Pick a tab with `Left`/`Right`, `Tab`, `1`–`6` or a
+click:
+
+- **MIX** — loudness (LUFS integrated/momentary/short-term max), true peak,
+  RMS/crest, stereo correlation/width, DC, limiter/clipping summary, 10-band
+  spectrum and `FEEDBACK` warnings with concrete suggestions.
+- **SPECTRUM** — 10 mix bands, 30 third-octave bands, top peaks, centroid,
+  rolloff and flatness.
+- **MASKING** — isolated pre-master channel stems and pairwise spectral
+  overlap/conflict/level-gap pairs (useful to decide what to pan or thin out).
+- **CLIPPING** — heard output clip events and limiter hits plus a limiter-bypass
+  pass showing raw overload frames and clip events.
+- **STEMS** — master vs direct pre-master vs sum of channel stems, with a
+  linearity check, Master FX/limiter delta and per-stem energy shares.
+- **ARRANGE** — per-order rows/timing/energy/LUFS/notes/active channels,
+  channel coverage, unused patterns and structural feedback.
+
+`R` recomputes the current tab after edits; `Up`/`Down`, `PgUp`/`PgDn`,
+`Home`/`End` or the mouse wheel scroll; `Esc` closes. Analysis windows use a
+short render window (1.5–15 s depending on tab) and mark truncated reports.
+
+#### Routing, send buses, ducking, automation & macros (`ROUTE`)
+
+![Routing modal: per-channel sends, filter and sidechain ducking](../assets/screenshots/routing.png)
+
+Click **`ROUTE`** on Orders (or run with `--dialog route`, `buses`, `automation`
+or `macros`) to open the **ROUTING & AUTOMATION** modal. All four tabs edit the
+live engine immediately, are undoable, and persist in `.loomtrak` projects
+(`MIXR` chunk):
+
+- **CHANNELS (1):** per-channel **SEND A** (Delay bus) and **SEND B** (Reverb
+  bus) 0–100%, a per-channel low-pass **FILTER** cutoff (`OPEN` = bypass), and
+  **DUCK** sidechain settings. `DUCK SOURCE` picks another channel; when that
+  source channel receives a note-on, this channel drops to `1 − DEPTH%` and
+  recovers exponentially over `RELEASE` ms. The six fields are rotary knobs
+  (same style as GRID): drag a knob vertically or use the mouse wheel over it.
+  `Up`/`Down` select a knob, `Left`/`Right` adjust (`Shift` = larger step),
+  `PgUp`/`PgDn` change channel; channel rows are clickable too. The left overview shows
+  12 channels at a time with compact `CH / SND-A / SND-B / FLT / DUCK` columns;
+  beyond 12 channels a vertical scrollbar appears (click/drag the thumb or
+  wheel over the list; `PgUp`/`PgDn` keep the selection in view).
+- **BUSES (2):** two shared wet-only send buses. Channels tap post-fader into
+  the **Delay** bus (BUS A: enable, SYNC/FREE, division `1/16`..`1/2` or free
+  ms, feedback, tone, return level) and **Reverb** bus (BUS B: enable, size,
+  damp, pre-delay, return level). Returns join the master before Master FX and
+  the limiter. `B` switches bus; `Up`/`Down` + `Left`/`Right` adjust.
+- **AUTOMATION (3):** song-timeline envelopes for **Volume** (gain multiplier),
+  **Pan** (overrides channel pan), **Filter** (sweeps the channel low-pass)
+  and **PWM** (overrides SID pulse width on SID channels). Each lane targets
+  one channel and holds sorted `(row, value 0–100%)` points over **absolute
+  song rows** (order primary pattern rows summed; the editor shows the row
+  under the Pattern cursor as `ADD ROW`, and while playing it follows the
+  playhead). Between points values interpolate linearly; before the first /
+  after the last point they hold. `N` adds a lane, `Ins`/`A` adds a point at
+  the edit row, `Del`/`Backspace` removes the selected point, `X` deletes the
+  lane; `Up`/`Down` pick `CHANNEL`/`PARAMETER`/`POINT`/`ROW`/`VALUE`,
+  `Left`/`Right` adjust (`Shift` = coarse), `PgUp`/`PgDn` switch lanes.
+- **MACROS (4):** eight macros, each with a value 0–100% and a target kind
+  (`NONE`, `MASTER FX`, `SEND A`, `SEND B`, `CH FILTER`, `BUS RETURN`,
+  `DUCK DEPTH`) plus target index. Turning the value writes the target
+  absolutely (percent mapped onto that target's range) and changing the kind
+  or target applies the stored value immediately. `Up`/`Down` select a macro,
+  `Left`/`Right` change the value (`Shift` = faster), `T`/`Shift+T` cycle the
+  target kind, `[`/`]` change the target index, `L` arms MIDI learn for the
+  selected macro and `U` clears its mappings.
+
+**MIDI learn:** in the **Master FX Rack**, `Left`/`Right` (or click / scroll)
+select one of the 12 knobs, `L` arms **MIDI learn** (`SEL … MIDI: unbound`),
+and the next incoming CC binds it (`MIDI: CH1 CC74`). `U` clears the selected
+knob's mapping. Learning only binds — the learning CC itself does not move the
+knob — and learned CCs drive the knob or macro afterwards even with the dialog
+closed (learned Launchkey CCs take priority over the default Launchkey knob
+actions). Mappings are saved in the same `MIXR` chunk.
+
+### Song Arranger (`ARRANGER` tab or `Ctrl+Shift+M`)
 
 The Arranger is a grid of **song slots** (rows, one per order) × **channels**
 (8 columns at a time with the horizontal channel bar). Each cell is a channel
@@ -1291,10 +1460,15 @@ drum data.
 | `Ctrl+Up`/`Ctrl+Down` | Move selected slot |
 | `U` or **To Pat** | Materialize resolved slot into a new unique pattern, clear its overrides |
 | Mouse wheel | Scroll slots; horizontal wheel/trackpad pages channels |
-| Buttons | `+Slot`, `-Slot`, `Up`, `Down`, `Pick`, `To Pat`, `Save Proj` |
+| Buttons | `+Slot`, `-Slot`, `Up`, `Down`, `Pick`, `To Pat`, `Save Proj`; per-channel header `ROUTE` / `PAN` |
 
 Notes:
 
+- Each channel header shows `CHxx` with `A`/`B`/`F`/`D` flags when Send A,
+  Send B, the low-pass filter or ducking is active. **`ROUTE`** opens Routing &
+  Automation on that channel’s `CHANNELS` tab; **`PAN`** opens a quick pan
+  popup (slider, `L`/`C`/`R` presets, `-`/`+` steps; `Left`/`Right` also step
+  and `Esc` closes).
 - Pattern screen channel headers show `Pxx`/`OFF` badges for overridden lanes
   in the selected slot. The Pattern editor always edits the slot's primary
   pattern.
@@ -1311,7 +1485,7 @@ Notes:
 ## 8. Live Jam (`Ctrl+J` / `JAM`)
 
 - **Color-coded clip grid (`CLIPS`):** 40 clips per page in a 4×10 grid; each
-  tile uses its pattern's colour, shows a `*` badge for `MATRIX` lane
+  tile uses its pattern's colour, shows a `*` badge for `ARRANGER` lane
   overrides, an active-channel dot strip, a live progress bar while playing,
   and a `NEXT IN Xr` quantize countdown when queued.
 - **Launch Quantize (`Shift+Q`):** cycle `PAT`, `16r` (1 bar), `32r` (2 bars),
@@ -1335,11 +1509,11 @@ Notes:
 
 ---
 
-## 8c. AI Assist, MCP Server, Welcome & Updates
+## 8a. AI Assist, MCP Server, Welcome & Updates
 
 See [AI Assist, MCP Server, Welcome & Updates](AI_AND_MCP.md) for the built-in
 **AI** panel (`Ctrl+Shift+I`), the `loomtrak mcp [--live | --file PATH | --new]`
-server (42 tools), the startup **Welcome** dialog (templates & recovery), and
+server (65 tools, including `create_starter` song templates, `write_track`, symbolic `analyze_composition` critique, drum-kit `get_grid`/`generate_drums`, role-tagged `list_presets`, deterministic mix/spectrum/masking/clipping/stem/arrangement analysis, groove/batch/arrangement transforms, routing/send-bus/automation/macro tools and MIDI export), the startup **Welcome** dialog (templates & recovery), and
 the SHA-256-verified **`latest.json`** update checker.
 
 ---
@@ -1406,10 +1580,23 @@ LoomTrak includes nine built-in palette presets:
 
 - The sidebar **MIXER** pages through 10-channel banks with the wheel.
   **M always mutes** and **S always solos** (even if Shift is held).
+- **Strip modes (`VOL` / `PAN` / `WID`):** header buttons choose which parameter
+  the row number and bar edit. **VOL** is channel volume 0–200% (default 100%);
+  **PAN** is channel pan/balance 0–255 (default 128 = centre, centered bar);
+  **WID** is stereo width 0–200% (default 100%; 0% folds a stereo sample to
+  mono mid, 200% widens the side signal). Click the numeric value to reset the
+  active parameter to its default.
+- **Stereo mixing:** stereo samples keep their L/R content. The channel's
+  effective pan (sample panning + pattern pan effects/envelopes + mixer pan)
+  acts as a balance control on stereo samples (centre passes both channels
+  through, extremes fade the opposite side), while mono samples keep the
+  existing equal-power pan law. Width is applied to stereo samples only as a
+  mid/side scale before pan; mono samples ignore width. Mixer pan/width are
+  captured in the mixer snapshot for pattern/song WAV exports.
 - **Master volume and per-channel faders:** each sidebar mixer row shows the
-  channel gain as a number (000–200) and a horizontal fader. Click/drag the
-  fader to set 0–200%; click the numeric value to reset that channel to 100%.
-  The **MSTR** strip at the bottom of the mixer panel controls master output:
+  active strip value as a number (VOL/WID 000–200, PAN 000–255) and a horizontal
+  bar. Click/drag the bar to set the value; click the numeric value to reset
+  it. The **MSTR** strip at the bottom of the mixer panel controls master output:
   drag the bar, use the **−**/**+** buttons (5% steps), or click the percentage
   to reset 100%. Default 100% is unity gain (already louder than earlier
   builds, which had a fixed lower master gain); raise it toward 200% to boost
@@ -1419,9 +1606,17 @@ LoomTrak includes nine built-in palette presets:
   material below the ceiling stays linear and over-ceiling peaks are turned
   down smoothly instead of distorting. The fader levels multiply on top of
   XM sample/pattern volume and global volume, so they never rewrite pattern
-  data. Mixer state (master, channel faders, mute/solo) is preserved when you
-  load another module in the same session and is captured by GUI WAV export.
-  It is live session state, not stored in XM/MOD (or `.loomtrak`).
+  data. **Mixer and limiter state is saved per song in `.loomtrak` projects**
+  (`MIXS` chunk: master volume, every channel's volume/pan/width, mute/solo,
+  limiter ON/OFF and ceiling). Opening or switching songs loads that song's
+  stored settings; new songs and files without stored mixer data (XM/MOD/S3M/
+  IT/SID and older `.loomtrak` files) start from neutral defaults instead of
+  inheriting the previous song's mixer. Mixer changes mark the song modified so
+  autosave and the close prompt capture them, and GUI WAV/CLI renders use the
+  loaded song's mixer and limiter. Saving as XM warns that `mixer/limiter` (plus
+  Master FX, routing/automation and scale data) cannot be stored; use
+  `.loomtrak` to keep them. Mixer moves are live controls and are not separate
+  `Ctrl+Z` undo steps (undoing a note/routing edit keeps the current live mix).
 - **Audio monitor & limiter settings:** the sidebar **AUDIO** strip shows
   smoothed DSP load (engine render time vs. audio buffer, with a bar), the
   stereo peak before the limiter in dBFS, `L` (frames caught by the limiter)
@@ -1438,6 +1633,8 @@ LoomTrak includes nine built-in palette presets:
     (lower ceilings give more headroom before limiting);
   - **MSTR -5%** click or `M` to lower master manually (no hidden auto-gain)
     and **RESET COUNTERS** click or `R`;
+  - the limiter ON/OFF state and ceiling are stored per song in `.loomtrak`
+    (`MIXS`) and loaded when you switch songs (defaults for files without it);
   - `Esc`/`Enter`/CLOSE returns to the screen. `F1` or the dialog `?` opens
     contextual help.
 - **Master FX Rack (`FX` button on the sidebar `MSTR` bar):**
@@ -1458,8 +1655,11 @@ LoomTrak includes nine built-in palette presets:
   - **6 presets:** `OFF`, `TAPE WARM`, `DUB ECHO`, `DARK HALL`, `CRUNCH BUS`,
     and `ACID SPACE`.
   - Drag any knob vertically or scroll the mouse wheel (`Space` plays/pauses
-    while tweaking; `Esc` closes). Saved losslessly in `.loomtrak` (`MFX1`
-    chunk) with full undo/redo.
+    while tweaking; `Esc` closes). `Left`/`Right` or click/scroll selects a
+    knob for **MIDI learn**: press `L` then move any MIDI controller to bind
+    it, `U` to clear the selected knob's mapping; all 12 knobs can be mapped
+    and learned CCs keep working with the rack closed. Saved losslessly in
+    `.loomtrak` (`MFX1` chunk; MIDI mappings in `MIXR`) with full undo/redo.
 - **Dual engine:** click the top-bar `XM-LIN` / `PT-AMI` badge, or use
   *Orders → Engine*.
   - **XM-LIN** (FastTracker II linear periods): even 64-unit-per-semitone
@@ -1568,6 +1768,16 @@ LoomTrak includes nine built-in palette presets:
 - **`Ctrl+M` Export MOD:** 4-channel 31-sample 8-bit MOD with conversion
   warnings. Arranger lanes are flattened first. MOD limits apply (64 rows,
   octave folding, loss of envelopes/panning/unsupported effects).
+- **`MIDI` Export MIDI:** Orders `MIDI` opens the Song/Pattern/Selection
+  scope dialog and writes an SMF type 1 `.mid` file (see the Orders section).
+  It never changes the song or undo history.
+- **Mix Analysis:** Orders `ANALYZE` (or `Ctrl+Shift+A`) opens the six-tab
+  read-only loudness/spectrum/masking/clipping/stems/arrangement report with
+  feedback (see the Orders section).
+- **Routing & Automation:** Orders `ROUTE` opens per-channel sends/filter/
+  sidechain ducking, shared Delay/Reverb send buses, song-row automation
+  envelopes and 8 macros (see the Orders section); Master FX knobs support
+  MIDI learn. Stored in `.loomtrak` `MIXR` chunks.
 - **`F11` Export WAV:** 44.1 kHz 16-bit stereo render. Render uses the mixer
   state at the moment export starts (master volume, per-channel faders and
   mute/solo), so the file matches what you hear. Runs on a background thread
@@ -1583,8 +1793,18 @@ LoomTrak includes nine built-in palette presets:
   file and can optionally group them in the sidebar. WAV supports RIFF/WAVE
   8/16/24/32-bit PCM and float32; MP3 supports MPEG Layer III (ID3 tags
   skipped, LAME gapless trimming); FLAC is decoded with optional leading ID3v2
-  skipped. Mono and stereo are supported; stereo is downmixed to mono and
-  decoded audio is capped at the tracker sample limit (131070 frames).
+  skipped. Mono and stereo are supported; stereo files stay interleaved stereo
+  samples (kept losslessly in `.loomtrak`; XM/MOD exports downmix to mono).
+  There is no internal frame cap: WAV/MP3/FLAC imports decode the full file;
+  only XM/MOD exports truncate samples to the legacy 131,070-frame limit.
+- **Recording & resampling:** **Record** captures a live audio input into a new instrument or current instrument; **Render** bounces the current pattern, one channel or the full song to a stereo sample; **Trim** and **Slice** process samples in place / into a new instrument. All are undoable and embed normally (`STRS` keeps stereo and long PCM in `.loomtrak`; XM/MOD exports downmix/truncate).
+- **Stereo sample editing:** the Sample child editor draws stereo samples as
+  stacked L (cyan) / R (green) waveform lanes, reports per-channel RMS/DC and
+  L/R correlation, and adds whole-sample tools: **Mono** (downmix L+R), **Swap**
+  (exchange L/R), **To M/S** (encode L=Mid, R=Side so side/mid can be edited
+  independently), **To L/R** (decode back), **Narrow** (side ×0.75) and
+  **Widen** (side ×1.25). All are one undoable step; selection edits (crop,
+  silence, fades) keep stereo frame pairing.
 - **New (`Ctrl+N`):** asks before discarding unsaved changes.
 - **Closing the window:** if the song has unsaved changes, a prompt offers
   **SAVE & CLOSE** (`S`/`Enter`; saves in place when the song has a native
@@ -1611,7 +1831,7 @@ loomtrak version                                      Show version
 ```
 
 GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders|arranger|grid|jam|help|tutorial|vis`,
-`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|masterfx|notes|help`,
+`--dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|record|render|midi|analysis|masterfx|notes|help`,
 `--theme NAME`, `--mute-audio`, `--scale 1|2`.
 
 ---
@@ -1629,7 +1849,7 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 
 ### B. Repeat a part and change one channel (Arranger)
 
-1. Press `Ctrl+Shift+M` to open Matrix. Existing orders show `Pxx` in every
+1. Press `Ctrl+Shift+M` to open the Arranger. Existing orders show `Pxx` in every
    channel (Primary).
 2. Click a cell for another channel in a later slot, choose a source pattern
    (e.g., `P02`) in the Lane Source picker.
@@ -1693,7 +1913,8 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 | `Ctrl+J` | Live Jam |
 | `Ctrl+K` | Visualizer (channel scopes, spectrum, vectorscope) |
 | `Ctrl+Shift+T` | Cycle colour theme preset (top-bar THEME button opens a dropdown to pick one) |
-| `Ctrl+Shift+M` | Song Arranger / Matrix |
+| `Ctrl+Shift+M` | Song Arranger |
+| `Ctrl+Shift+A` | Mix Analysis report (mix/spectrum/masking/clipping/stems/arrangement) |
 | `F4` / `Ctrl+Shift+B` | GRID step sequencer |
 | `Ctrl+Shift+S` | Save native `.loomtrak` project |
 | `Ctrl+M` | Export ProTracker MOD |
@@ -1716,12 +1937,12 @@ GUI options: `--screenshot FILE.ppm`, `--screen pattern|instrument|sample|orders
 
 | Format | Open | Save / Export | What is preserved |
 |---|:---:|:---:|---|
-| **`.loomtrak` v2** | Yes (v1 & v2) | Yes (`Ctrl+Shift+S`) | Lossless native project: XM data + Arranger lanes, channel/instrument groups, GRID layouts, Sound Lab / SID recipes, embedded audio (length-prefixed chunks, `SIDR` bitmask, atomic writes) |
-| **`.xm`** | Yes | Yes (`F10`) | Standard FastTracker II 1.04. Saving flattens arranger lanes and drops native recipes/groups (LoomTrak warns before saving) |
-| **`.mod`** | Yes | Yes (`Ctrl+M`) | 4-channel ProTracker 31-sample export (flattens lanes, 8-bit samples, 64 rows/pattern; conversion notes reported) |
-| **`.s3m` / `.it`** | Yes | Converted → XM/project | Scream Tracker 3 / Impulse Tracker (incl. IT2.14/2.15 compression), converted to XM engine on load with import notes |
+| **`.loomtrak` v2** | Yes | Yes (`Ctrl+Shift+S`) | Lossless native project: XM data + Arranger lanes, channel/instrument groups, GRID layouts, Sound Lab / SID recipes, embedded audio, lossless stereo/long PCM (`STRS` chunk), length-prefixed chunks and atomic writes |
+| **`.xm`** | Yes | Yes (`F10`) | Standard FastTracker II 1.04. Saving flattens arranger lanes, drops native recipes/groups and downmixes stereo samples (LoomTrak warns before saving); stereo-flag XM samples import as stereo |
+| **`.mod`** | Yes | Yes (`Ctrl+M`) | 4-channel ProTracker 31-sample export (flattens lanes, 8-bit samples, downmixes stereo, 64 rows/pattern; conversion notes reported) |
+| **`.s3m` / `.it`** | Yes | Converted → XM/project | Scream Tracker 3 / Impulse Tracker (incl. IT2.14/2.15 compression), converted to XM engine on load with import notes; IT stereo samples stay stereo |
 | **`.sid` (PSID/RSID)** | Yes | Converted → XM/project | C64 SID voices captured via built-in 6502 player into XM patterns + live SID patches |
-| **`.wav` / `.mp3` / `.flac`** | Import (`Ctrl+I` / drop) | WAV (`F11` / `PAT WAV`) | Mono instrument samples embedded in `.loomtrak`; GUI WAV captures mixer/limiter; CLI `render` streams straight to disk |
+| **`.wav` / `.mp3` / `.flac`** | Import (`Ctrl+I` / drop) | WAV (`F11` / `PAT WAV`) | Mono or true interleaved-stereo instrument samples embedded losslessly in `.loomtrak`; GUI WAV captures mixer/limiter; CLI `render` streams straight to disk |
 
 ### Troubleshooting & display tips
 

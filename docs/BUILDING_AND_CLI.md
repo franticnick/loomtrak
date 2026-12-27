@@ -16,7 +16,7 @@ option, headless screenshots, testing and building this documentation site.
 
 - **Rust 1.85 or newer** (edition 2021, MSRV 1.85). Install via
   [rustup](https://rustup.rs/).
-- **Linux build tools and ALSA headers** (for audio output), plus `pkg-config`:
+- **Linux build tools and ALSA headers** (for audio output and input), plus `pkg-config`:
 
     === "Debian / Ubuntu"
         ```bash
@@ -92,7 +92,7 @@ loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
 |---|---|
 | `--screenshot FILE.ppm` | Render the initial screen (or open dialog) to a binary PPM and exit; needs no display |
 | `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `grid`, `jam`, `help`, `tutorial`, `vis` |
-| `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio` (alias `monitor`), `audiodevices`, `masterfx`, `notes`, `help`, `welcome`, `ai`, `aisettings` |
+| `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio` (alias `monitor`), `audiodevices`, `record`, `render`, `midi`, `analysis`, `masterfx`, `route` (aliases `buses`, `automation`, `macros`), `notes`, `help`, `welcome`, `ai`, `aisettings` |
 | `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`, `high-contrast`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
 | `--mute-audio` | Do not open an audio device (testing/headless) |
 | `--no-midi` | Do not connect MIDI input ports |
@@ -148,9 +148,10 @@ Render a module/project to a **16-bit stereo WAV** using the offline engine.
 - Streams 16-bit PCM directly to disk via `WavStreamWriter` (computing peak and
   RMS on the fly instead of buffering the whole song in RAM).
 - Prints rendered duration, frame count, peak and RMS.
-- CLI rendering uses the module data directly with default mixer settings
-  (unity master/channel gain, no mute/solo). GUI `F11` export captures your
-  live master/channel/mute/solo mix instead.
+- CLI rendering uses the module data and the mixer/limiter state stored on the
+  song (`.loomtrak` `MIXS`; default unity/unmuted/limiter-on for XM/MOD/older
+  projects). GUI `F11` export captures your live master/channel/mute/solo and
+  limiter mix instead.
 
 ```bash
 ./target/release/loomtrak render assets/demo.xm -o demo.wav --rate 48000 --duration 60
@@ -189,9 +190,11 @@ Write the built-in **Neon Circuit** demo as an XM file (default `demo.xm`).
 ### `loomtrak samplepack`
 
 Write the 28-instrument **Starter Kit** to a directory (default
-`starter-kit/`): 28 mono 16-bit 8363 Hz WAV files (`01_kick_tight.wav`,
+`starter-kit/`): 28 16-bit 8363 Hz WAV files (`01_kick_tight.wav`,
 `02_kick_deep.wav`, …) plus `starter.xm` with the kit loaded into instruments
-01–28 and an empty pattern.
+01–28 and an empty pattern. WAV channel layout follows each sample's PCM:
+mono samples are written as mono WAVs and interleaved stereo samples as stereo
+WAVs (the current Starter Kit sounds are all mono).
 
 ```bash
 ./target/release/loomtrak samplepack my-pack
@@ -213,6 +216,14 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
   fallbacks. This keeps keyboard preview responsive while giving the audio
   callback enough slack to avoid underrun clicks under CPU load. If no audio
   device is available it runs in silent clock mode.
+- **Audio input (Record):** the Sample editor **Record** dialog opens a second
+  CPAL stream on the chosen input device (ALSA on Linux, CoreAudio on macOS,
+  WASAPI on Windows), taking the first two channels as stereo when the device
+  exposes 2+ channels and otherwise mono. The stream runs only while the record
+  dialog is open; no input device or a permission failure is reported inside
+  the dialog instead of failing silently. Headless `--screenshot`/test sessions
+  do not open hardware (the dialog reports that capture needs a live audio
+  session). Render-to-sample is fully offline and needs no input device.
 - **MIDI input:** all MIDI input ports are opened at startup unless
   `--no-midi` is passed; Launchkey ports are configured automatically.
   Top-bar **`RESCAN`** / `Ctrl+Shift+R` closes and reopens MIDI ports for
@@ -225,7 +236,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 - **File formats:** XM 1.04 load/save, ProTracker MOD load and 4-channel export,
   S3M/IT conversion, C64 PSID (SID) import via the built-in 6502 player,
   native `.loomtrak` v2 projects (length-prefixed chunks, `SIDR` presence
-  bitmask, atomic writes; v1 files remain readable), WAV/MP3/FLAC audio import
+  bitmask, atomic writes), WAV/MP3/FLAC audio import
   and streaming WAV render. Details and limits are in the [Reference](REFERENCE.md).
 
 ---
@@ -233,7 +244,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test --locked      # 410 tests: 242 library unit + 168 UI integration
+cargo test --locked      # 511 tests: 321 library unit + 190 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -252,11 +263,11 @@ tutorial, contextual help topics/maps/dialog `?`/navigation, clickable map/legen
 scopes/spectrum, folder prev/next navigation and song list picker, S3M/IT/SID
 import notes dialog and SID import browser, colour theme presets/cycle/top-bar dropdown/palette remap,
 channel and instrument groups (create/collapse/rename/remove/undo, project persistence),
-GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist Apply Next/FX transforms, non-destructive FX preview AUTO/TEST/Space, double-click clear, column-edit state reset, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, and default procedural drum kits,
+GRID non-destructive multi-instrument setup/target-channel attach/step/page/column extend-detach/instrument-picker editing, active-grid preview, sound palette popup/hover preview/multi-instrument painting/drag-stroke undo, note/scale picker with scale snapping/OFF/scale persistence and scale dropdowns, FX badges/FX Assist Apply Next/FX transforms, non-destructive FX preview AUTO/TEST/Space, double-click clear, column-edit state reset, velocity levels/note entry/root-note latch, generator dialog, rhythm transforms, beat Shift-drag selection/copy-cut-paste/click-to-paste/page clipping, sidebar instrument +/- add/remove, instrument list Shift-range/Ctrl-cherry-pick multi-select and Del multi-delete, and default procedural drum kits,
 golden-pixel and deterministic-audio regression smoke checks, interactive
 scrollbars, mixer volume/master scaling and fader drag/reset, Launchkey
 mapping/LED feedback, background WAV export progress/cancel, aspect-fit mouse
-mapping, single-pattern WAV export, sample-map paint/MAP ALL, instrument/sample
+mapping, single-pattern WAV export, channel routing/send buses/ducking/automation/macros/MIDI learn (`MIXR` project round-trip), per-song mixer/limiter persistence (`MIXS` project round-trip and reset on module switch), sample-map paint/MAP ALL, sample auto-trim and transient slicing, offline render-to-sample bounces (pattern/channel/song, mixer/pan/width isolation, normalize), preview playhead LMB scrub and Space play/pause, input capture conversion/metering helpers and record/render dialog flows, instrument/sample
 workflow actions, MIDI rescan request/state reset, transparent lookahead
 limiter ceiling/waveform preservation, audio monitor DSP load/peak/counters and limiter settings, alternating channel-lane backgrounds and beat/bar row bands, all eight demo lanes populated, soft full-width pattern play-row tint,
 centered continuous follow rotation/neighbouring-pattern context/row progress, every screen/dialog render, and embedded application icon decoding.
@@ -316,7 +327,10 @@ $BIN --screenshot "$OUT/welcome.ppm" --dialog welcome
 $BIN --screenshot "$OUT/ai-assist.ppm" --dialog ai
 $BIN --screenshot "$OUT/ai-settings.ppm" --dialog aisettings
 $BIN --screenshot "$OUT/audio-monitor.ppm" --dialog monitor
+$BIN --screenshot "$OUT/midi-export.ppm" --dialog midi
+$BIN --screenshot "$OUT/mix-analysis.ppm" --dialog analysis
 $BIN --screenshot "$OUT/master-fx.ppm" --dialog masterfx
+$BIN --screenshot "$OUT/routing.ppm" --dialog route demos/firebreather.loomtrak
 $BIN --screenshot "$OUT/dialog-open.ppm" --dialog open
 $BIN --screenshot "$OUT/dialog-save.ppm" --dialog save
 # With two or more modules in the folder and one loaded:
@@ -334,7 +348,7 @@ contact sheet of all nine presets in `--theme` order.
 
 Live and custom states (`playing.png`, `wav-export.png`, `groups.png`,
 `grid-editor.png`, `loom3-acid.png`, `add-instrument.png`, `pattern-grid-badges.png`,
-`import-notes.png`, and populated `dialog-open.png` / `dialog-save.png` /
+`import-notes.png`, `routing.png`, and populated `dialog-open.png` / `dialog-save.png` /
 `song-list.png` fixtures) are captured with the app in the matching state (for
 example by driving `App`/`Engine` in a small temporary helper, or from a live
 window). Re-render affected images whenever UI layout, hints or dialogs change,

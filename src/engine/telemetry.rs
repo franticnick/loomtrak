@@ -121,6 +121,8 @@ pub(super) struct AudioSnapshot {
     pub(super) swing: u8,
     pub(super) master_volume: u8,
     pub(super) channel_volume: [u8; MAX_CHANNELS],
+    pub(super) channel_pan: [u8; MAX_CHANNELS],
+    pub(super) channel_width: [u8; MAX_CHANNELS],
     pub(super) mute: [bool; MAX_CHANNELS],
     pub(super) solo: [bool; MAX_CHANNELS],
     pub(super) frames_left: f64,
@@ -175,6 +177,8 @@ impl AudioSnapshot {
             swing: eng.swing,
             master_volume: eng.master_volume,
             channel_volume: eng.channel_volume,
+            channel_pan: eng.channel_pan,
+            channel_width: eng.channel_width,
             mute: eng.mute,
             solo: eng.solo,
             frames_left: eng.frames_left,
@@ -231,6 +235,8 @@ impl AudioSnapshot {
         self.swing = eng.swing;
         self.master_volume = eng.master_volume;
         self.channel_volume = eng.channel_volume;
+        self.channel_pan = eng.channel_pan;
+        self.channel_width = eng.channel_width;
         self.mute = eng.mute;
         self.solo = eng.solo;
         self.frames_left = eng.frames_left;

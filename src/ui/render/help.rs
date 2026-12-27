@@ -60,7 +60,7 @@ pub(crate) fn draw_help_columns(
         ("Ctrl+C/X/V block copy/cut/paste", LGRAY),
         ("Ctrl+Shift+C/X/V track copy/cut/paste", LGRAY),
         ("Ctrl+Shift+F scope all/note+ins/note", LGRAY),
-        ("Ctrl+P     Pattern Tools (fill/fade)", LGRAY),
+        ("Ctrl+P     Pattern Tools + groove", LGRAY),
         ("Ctrl+W     Pattern wrap next on/off", LGRAY),
         ("Ctrl+H     Chord mode  +Shift = type", LGRAY),
         ("Ctrl+A     Select whole pattern", LGRAY),
@@ -99,8 +99,8 @@ pub(crate) fn draw_help_columns(
         ("Default opens 1920x1080 (960x540 x2).", LGRAY),
         ("Instruments sidebar: click/wheel.", LGRAY),
         ("Mixer: drag vol bars, M/S, wheel page.", LGRAY),
-        ("MSTR = master; FX = Master FX Rack.", LGRAY),
-        ("", BLACK),
+        ("MSTR=master; FX=Master FX (L=learn).", LGRAY),
+        ("ROUTE: sends/duck/automation/macros", LGRAY),
         ("PATTERN BLOCK TIPS", YELLOW),
         ("Ctrl+Shift+U clones current pattern.", LGRAY),
         ("Ctrl+Enter jumps to note's instrument.", LGRAY),
@@ -126,7 +126,7 @@ pub(crate) fn draw_help_columns(
         ("FILES & CLI", YELLOW),
         ("Enter confirm; Backspace parent; Tab.", LGRAY),
         ("CLI: render/info/export-mod/demo.", LGRAY),
-        ("Ctrl+Shift+M Matrix  +S Save .loomtrak", LGRAY),
+        ("Ctrl+Shift+M Arranger +S Save .loomtrak", LGRAY),
     ];
     let mut y = more_y;
     for (s, c) in left_more {

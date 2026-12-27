@@ -37,7 +37,57 @@ impl App {
         self.ensure_arranger_visible();
     }
 
+    /// Toggle the anchored PAN popup for `ch` on the Arranger channel header.
+    pub fn toggle_arranger_pan_popup(&mut self, ch: usize) {
+        let channels = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+        let ch = ch.min(channels - 1);
+        if self.arr_pan_popup.is_some_and(|p| p.channel == ch) {
+            self.arr_pan_popup = None;
+            self.arr_pan_drag = false;
+            self.set_status("Pan popup closed");
+            return;
+        }
+        self.arr_slot_menu = None;
+        self.arr_slot_menu_hover = None;
+        let slot = self.selected_order;
+        self.select_arranger_cell(slot, ch);
+        let col = ch.saturating_sub(self.scroll_channel) as i32;
+        let anchor_x = ARR_GUTTER + col * ARR_CELL_W + 48;
+        self.arr_pan_popup = Some(ArrPanPopup {
+            channel: ch,
+            anchor_x,
+        });
+        self.arr_pan_drag = false;
+        self.set_status(format!(
+            "Pan CH{:02}: drag slider / L C R / - + (Esc closes)",
+            ch + 1
+        ));
+    }
+
+    /// Set one channel's pan while the Arranger PAN popup is open.
+    pub fn set_arranger_pan(&mut self, ch: usize, pan: u8) {
+        let channels = self.lock().module.channels.clamp(1, MAX_CHANNELS);
+        if ch >= channels {
+            return;
+        }
+        self.set_channel_mix_pan(ch, pan);
+    }
+
+    /// Step one channel's pan by a signed delta from the PAN popup.
+    pub fn step_arranger_pan(&mut self, ch: usize, delta: i32) {
+        let cur = self
+            .lock()
+            .channel_pan
+            .get(ch)
+            .copied()
+            .unwrap_or(DEFAULT_CHANNEL_PAN) as i32;
+        let next = (cur + delta).clamp(0, MAX_CHANNEL_PAN as i32) as u8;
+        self.set_arranger_pan(ch, next);
+    }
+
     pub fn open_lane_picker(&mut self) {
+        self.arr_pan_popup = None;
+        self.arr_pan_drag = false;
         let (slot, ch, cur) = {
             let eng = self.lock();
             let slot = self

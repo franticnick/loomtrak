@@ -9,7 +9,7 @@ use std::f32::consts::TAU;
 
 use crate::acid;
 use crate::error::{format_err, Result};
-use crate::model::{AcidPatch, LoopType, Sample, SidPatch, MAX_SAMPLE_FRAMES};
+use crate::model::{AcidPatch, LoopType, Sample, SidPatch};
 use crate::sid;
 
 const SR: f32 = 8363.0;
@@ -876,7 +876,7 @@ fn synth_looped(p: &SoundParams) -> Vec<f32> {
 
 fn synth_oneshot(p: &SoundParams) -> Vec<f32> {
     let ms = p.synth_length_ms.clamp(40, 2000) as f32;
-    let frames = ((ms * SR / 1000.0) as usize).clamp(32, MAX_SAMPLE_FRAMES);
+    let frames = ((ms * SR / 1000.0) as usize).max(32);
     let mut data = Vec::with_capacity(frames);
     let mut phase = 0.0f32;
     let pitch_start = p.pitch_start as f32;
@@ -912,7 +912,7 @@ fn synth_oneshot(p: &SoundParams) -> Vec<f32> {
 
 fn drum_oneshot(p: &SoundParams) -> Vec<f32> {
     let ms = p.drum_length_ms.clamp(30, 1500) as f32;
-    let frames = ((ms * SR / 1000.0) as usize).clamp(32, MAX_SAMPLE_FRAMES);
+    let frames = ((ms * SR / 1000.0) as usize).max(32);
     let mut data = Vec::with_capacity(frames);
     let mut phase = 0.0f32;
     let mut r = (p.seed as u32).wrapping_mul(0x9E37_79B1) ^ 0xA341_316C | 1;
@@ -945,7 +945,7 @@ fn drum_oneshot(p: &SoundParams) -> Vec<f32> {
 
 fn fx_oneshot(p: &SoundParams) -> Vec<f32> {
     let ms = p.fx_duration_ms.clamp(100, 2000) as f32;
-    let frames = ((ms * SR / 1000.0) as usize).clamp(32, MAX_SAMPLE_FRAMES);
+    let frames = ((ms * SR / 1000.0) as usize).max(32);
     let mut data = Vec::with_capacity(frames);
     let start = p.fx_start_hz.max(1) as f32;
     let end = p.fx_end_hz.max(1) as f32;
@@ -985,8 +985,8 @@ pub fn generate_sound(params: &SoundParams, name: &str) -> Sample {
         SoundModel::Synth => synth_oneshot(params),
         SoundModel::Drum => drum_oneshot(params),
         SoundModel::Fx => fx_oneshot(params),
-        SoundModel::Sid => sid::preview_sample(&params.sid, name).data.to_vec(),
-        SoundModel::Acid => acid::preview_sample(&params.acid, name).data.to_vec(),
+        SoundModel::Sid => sid::preview_sample(&params.sid, name).data.to_mono_vec(),
+        SoundModel::Acid => acid::preview_sample(&params.acid, name).data.to_mono_vec(),
     };
     let len = data.len() as u32;
     Sample {
@@ -1225,7 +1225,7 @@ mod tests {
             assert!(!s.data.is_empty());
             assert_eq!(s.name, info.name.chars().take(22).collect::<String>());
             let mut peak = 0.0f32;
-            for &v in &s.data {
+            for &v in s.data.raw() {
                 assert!(v.is_finite(), "{} non-finite", info.name);
                 assert!(v.abs() <= 1.0 + 1e-5, "{} clipping", info.name);
                 peak = peak.max(v.abs());
@@ -1253,7 +1253,10 @@ mod tests {
         for w in 0..=4u8 {
             p.waveform = w;
             let s = generate_sound(&p, "W");
-            assert!(s.data.iter().any(|v| v.abs() > 0.05), "wave {w} silent");
+            assert!(
+                s.data.raw().iter().any(|v| v.abs() > 0.05),
+                "wave {w} silent"
+            );
         }
         // Drum/FX noise is seed-deterministic and varies with seed.
         let mut d1 = SoundParams::defaults(SoundModel::Drum);
@@ -1287,7 +1290,7 @@ mod tests {
         p.set_param(SoundParam::AcidAccent, 85);
         p.set_param(SoundParam::AcidDrive, 50);
         let smp = generate_sound(&p, "Loom3 Test");
-        assert!(smp.data.iter().any(|v| v.abs() > 0.05));
+        assert!(smp.data.raw().iter().any(|v| v.abs() > 0.05));
         let mut out = Vec::new();
         encode_sound_params(&p, &mut out);
         assert_eq!(out[0], 2);
@@ -1321,7 +1324,7 @@ mod tests {
         assert_eq!(format_param(SoundParam::SidRingMod, 1), "ON");
         assert_eq!(format_param(SoundParam::SidModPitch, 7), "+7 st");
         let sample = generate_sound(&p, "Ring Test");
-        assert!(sample.data.iter().any(|v| v.abs() > 0.01));
+        assert!(sample.data.raw().iter().any(|v| v.abs() > 0.01));
         let mut out = Vec::new();
         encode_sound_params(&p, &mut out);
         let mut pos = 0;

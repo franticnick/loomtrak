@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::master_fx::{master_fx_presets, DELAY_DIV_LABELS};
-use crate::model::MasterFx;
+use crate::model::{MasterFx, MidiTarget, MASTER_FX_KNOB_NAMES};
 
 pub const MFX_W: i32 = 740;
 pub const MFX_H: i32 = 380;
@@ -405,16 +405,18 @@ pub(super) fn draw_master_fx_modal(
     }
 
     // Draw all 12 rotary knobs using Sound Lab's crisp pixel-art renderer.
+    let selected = app.master_fx_selected.min(11);
     for (idx, k) in MASTER_FX_KNOBS.iter().enumerate() {
         let stage_on = match idx / 4 {
             0 => fx.drive_on,
             1 => fx.delay_on,
             _ => fx.reverb_on,
         };
-        let active = app
+        let dragging = app
             .master_fx_knob_drag
             .as_ref()
             .is_some_and(|(di, _, _, _)| *di == idx);
+        let active = dragging || idx == selected;
         let (frac, readout) = knob_readout(fx, idx);
         let col = if fx.enabled && stage_on {
             k.color
@@ -424,7 +426,39 @@ pub(super) fn draw_master_fx_modal(
         draw_rotary_knob(
             f, k.cx, k.cy, MFX_KNOB_R, frac, k.label, &readout, col, active,
         );
+        // Highlight the selected knob for MIDI learn / keyboard selection.
+        if idx == selected {
+            let ring = MFX_KNOB_R + 7;
+            let cx = k.cx;
+            let cy = k.cy;
+            for (dx, dy) in [(-ring, -ring), (ring, -ring), (-ring, ring), (ring, ring)] {
+                f.fill(cx + dx - 1, cy + dy - 1, 3, 3, YELLOW);
+            }
+        }
     }
+
+    // Selected knob + MIDI learn status line (between modules and footer).
+    let target = MidiTarget::MasterFx(selected as u8);
+    let name = MASTER_FX_KNOB_NAMES[selected];
+    let sel_line = if app.midi_learn == Some(target) {
+        format!("{name}: move a MIDI controller to learn (Esc cancels)")
+    } else if let Some(m) = eng.module.midi_map.iter().find(|m| m.target == target) {
+        format!(
+            "SEL {name}  MIDI: CH{} CC{}  [U] clear  [L] relearn",
+            m.channel + 1,
+            m.controller
+        )
+    } else {
+        format!("SEL {name}  MIDI: unbound  [L] learn  [<- ->] select")
+    };
+    let sel_col = if app.midi_learn == Some(target) {
+        YELLOW
+    } else if eng.module.midi_map.iter().any(|m| m.target == target) {
+        LGREEN
+    } else {
+        0x6688AA
+    };
+    f.text_center(MFX_X + MFX_W / 2, MOD_Y + MOD_H + 4, &sel_line, sel_col);
 
     // Footer hints.
     let fy = MFX_Y + MFX_H - 36;
@@ -438,7 +472,7 @@ pub(super) fn draw_master_fx_modal(
     f.text_center(
         MFX_X + MFX_W / 2,
         fy + 16,
-        "Saved in .loomtrak (MFX1)   Ctrl+Shift+E opens anywhere   Matches WAV export",
+        "Left/Right select  L learn MIDI  U clear  Saved in .loomtrak (MFX1)  Ctrl+Shift+E",
         DGRAY,
     );
 }

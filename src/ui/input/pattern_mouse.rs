@@ -110,15 +110,15 @@ impl App {
                                                 .take(ch_count)
                                                 .enumerate()
                                                 .all(|(i, &s)| i == ch || !s);
-                                        eng.solo.fill(false);
+                                        eng.clear_solo();
                                         if already_sole {
                                             Some(format!(
                                                 "Selected CH{:02} - all channels playing",
                                                 ch + 1
                                             ))
                                         } else {
-                                            eng.solo[ch] = true;
-                                            eng.mute[ch] = false;
+                                            eng.set_channel_solo(ch, true);
+                                            eng.set_channel_mute(ch, false);
                                             Some(format!(
                                                 "Solo CH{:02} (click again for all channels)",
                                                 ch + 1

@@ -10,6 +10,8 @@ pub enum ToolKind {
     FadeIn,
     Echo,
     LogInterpolate,
+    Humanize,
+    Groove,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +20,16 @@ pub enum ParamKind {
     EchoOffset,
     EchoCopies,
     EchoDecay,
+    HumAmount,
+    HumTiming,
+    HumPan,
+    HumSeed,
+    GrooveSwing,
+    GrooveAccentEvery,
+    GrooveAccent,
+    GrooveGhostEvery,
+    GrooveGhostOffset,
+    GrooveGhostVel,
 }
 
 impl ParamKind {
@@ -30,7 +42,17 @@ impl ParamKind {
             0 => ParamKind::FillEndRow,
             1 => ParamKind::EchoOffset,
             2 => ParamKind::EchoCopies,
-            _ => ParamKind::EchoDecay,
+            3 => ParamKind::EchoDecay,
+            4 => ParamKind::HumAmount,
+            5 => ParamKind::HumTiming,
+            6 => ParamKind::HumPan,
+            7 => ParamKind::HumSeed,
+            8 => ParamKind::GrooveSwing,
+            9 => ParamKind::GrooveAccentEvery,
+            10 => ParamKind::GrooveAccent,
+            11 => ParamKind::GrooveGhostEvery,
+            12 => ParamKind::GrooveGhostOffset,
+            _ => ParamKind::GrooveGhostVel,
         }
     }
 }
@@ -83,6 +105,82 @@ const ECHO_CONTROLS: [ControlDef; 3] = [
     },
 ];
 
+const HUMANIZE_CONTROLS: [ControlDef; 4] = [
+    ControlDef {
+        param: ParamKind::HumAmount,
+        label: "Velocity jitter",
+        min: 1,
+        max: 32,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::HumTiming,
+        label: "Timing delay",
+        min: 0,
+        max: 15,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::HumPan,
+        label: "Pan jitter",
+        min: 0,
+        max: 64,
+        step: 4,
+    },
+    ControlDef {
+        param: ParamKind::HumSeed,
+        label: "Seed",
+        min: 0,
+        max: 999,
+        step: 1,
+    },
+];
+
+const GROOVE_CONTROLS: [ControlDef; 6] = [
+    ControlDef {
+        param: ParamKind::GrooveSwing,
+        label: "Swing delay",
+        min: 0,
+        max: 15,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::GrooveAccentEvery,
+        label: "Accent every",
+        min: 0,
+        max: 16,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::GrooveAccent,
+        label: "Accent boost",
+        min: 0,
+        max: 32,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::GrooveGhostEvery,
+        label: "Ghost every",
+        min: 0,
+        max: 16,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::GrooveGhostOffset,
+        label: "Ghost offset",
+        min: 0,
+        max: 16,
+        step: 1,
+    },
+    ControlDef {
+        param: ParamKind::GrooveGhostVel,
+        label: "Ghost velocity",
+        min: 0,
+        max: 64,
+        step: 1,
+    },
+];
+
 pub static TOOLS: &[ToolDef] = &[
     ToolDef {
         kind: ToolKind::FillDown,
@@ -122,6 +220,18 @@ pub static TOOLS: &[ToolDef] = &[
         desc: "Interpolate matching volume endpoints on a logarithmic curve (effects stay linear).",
         controls: &[],
     },
+    ToolDef {
+        kind: ToolKind::Humanize,
+        name: "HUMANIZE",
+        desc: "Seeded human feel: jitter velocity, delay notes with EDx timing and optionally spread pan with 8xx.",
+        controls: &HUMANIZE_CONTROLS,
+    },
+    ToolDef {
+        kind: ToolKind::Groove,
+        name: "GROOVE",
+        desc: "Rule-based groove: delay odd rows (swing), accent every N rows and lower ghost rows.",
+        controls: &GROOVE_CONTROLS,
+    },
 ];
 
 pub fn tool_count() -> usize {
@@ -140,6 +250,16 @@ pub struct PatternToolsState {
     pub echo_offset: usize,
     pub echo_copies: usize,
     pub echo_decay: usize,
+    pub hum_amount: usize,
+    pub hum_timing: usize,
+    pub hum_pan: usize,
+    pub hum_seed: usize,
+    pub groove_swing: usize,
+    pub groove_accent_every: usize,
+    pub groove_accent: usize,
+    pub groove_ghost_every: usize,
+    pub groove_ghost_offset: usize,
+    pub groove_ghost_vel: usize,
     /// Inline validation/status message shown in the dialog.
     pub message: String,
 }
@@ -153,6 +273,16 @@ impl PatternToolsState {
             echo_offset: selection_height.clamp(1, MAX_ROWS - 1),
             echo_copies: 3,
             echo_decay: 50,
+            hum_amount: 8,
+            hum_timing: 0,
+            hum_pan: 0,
+            hum_seed: 42,
+            groove_swing: 0,
+            groove_accent_every: 4,
+            groove_accent: 8,
+            groove_ghost_every: 0,
+            groove_ghost_offset: 0,
+            groove_ghost_vel: 32,
             message: String::new(),
         }
     }
@@ -186,6 +316,16 @@ impl PatternToolsState {
             ParamKind::EchoOffset => self.echo_offset,
             ParamKind::EchoCopies => self.echo_copies,
             ParamKind::EchoDecay => self.echo_decay,
+            ParamKind::HumAmount => self.hum_amount,
+            ParamKind::HumTiming => self.hum_timing,
+            ParamKind::HumPan => self.hum_pan,
+            ParamKind::HumSeed => self.hum_seed,
+            ParamKind::GrooveSwing => self.groove_swing,
+            ParamKind::GrooveAccentEvery => self.groove_accent_every,
+            ParamKind::GrooveAccent => self.groove_accent,
+            ParamKind::GrooveGhostEvery => self.groove_ghost_every,
+            ParamKind::GrooveGhostOffset => self.groove_ghost_offset,
+            ParamKind::GrooveGhostVel => self.groove_ghost_vel,
         }
     }
 
@@ -195,6 +335,16 @@ impl PatternToolsState {
             ParamKind::EchoOffset => self.echo_offset = value.clamp(1, MAX_ROWS - 1),
             ParamKind::EchoCopies => self.echo_copies = value.clamp(1, 16),
             ParamKind::EchoDecay => self.echo_decay = value.clamp(5, 100),
+            ParamKind::HumAmount => self.hum_amount = value.clamp(1, 32),
+            ParamKind::HumTiming => self.hum_timing = value.min(15),
+            ParamKind::HumPan => self.hum_pan = value.min(64),
+            ParamKind::HumSeed => self.hum_seed = value.min(999),
+            ParamKind::GrooveSwing => self.groove_swing = value.min(15),
+            ParamKind::GrooveAccentEvery => self.groove_accent_every = value.min(16),
+            ParamKind::GrooveAccent => self.groove_accent = value.min(32),
+            ParamKind::GrooveGhostEvery => self.groove_ghost_every = value.min(16),
+            ParamKind::GrooveGhostOffset => self.groove_ghost_offset = value.min(16),
+            ParamKind::GrooveGhostVel => self.groove_ghost_vel = value.min(64),
         }
     }
 
@@ -214,6 +364,16 @@ impl PatternToolsState {
             ParamKind::EchoOffset => (1, (MAX_ROWS - 1) as i32),
             ParamKind::EchoCopies => (1, 16),
             ParamKind::EchoDecay => (5, 100),
+            ParamKind::HumAmount => (1, 32),
+            ParamKind::HumTiming => (0, 15),
+            ParamKind::HumPan => (0, 64),
+            ParamKind::HumSeed => (0, 999),
+            ParamKind::GrooveSwing => (0, 15),
+            ParamKind::GrooveAccentEvery => (0, 16),
+            ParamKind::GrooveAccent => (0, 32),
+            ParamKind::GrooveGhostEvery => (0, 16),
+            ParamKind::GrooveGhostOffset => (0, 16),
+            ParamKind::GrooveGhostVel => (0, 64),
         };
         self.set_param(param, next.clamp(min, max) as usize);
     }
@@ -229,6 +389,20 @@ impl PatternToolsState {
             ParamKind::FillEndRow | ParamKind::EchoOffset => format!("{:02X}", value),
             ParamKind::EchoCopies => format!("{}", value),
             ParamKind::EchoDecay => format!("{}%", value),
+            ParamKind::HumAmount => format!("+-{}", value),
+            ParamKind::HumTiming | ParamKind::GrooveSwing => format!("{} ticks", value),
+            ParamKind::HumPan => format!("+-{}", value),
+            ParamKind::HumSeed => format!("{}", value),
+            ParamKind::GrooveAccentEvery | ParamKind::GrooveGhostEvery => {
+                if value == 0 {
+                    "OFF".into()
+                } else {
+                    format!("{} rows", value)
+                }
+            }
+            ParamKind::GrooveGhostOffset => format!("{} rows", value),
+            ParamKind::GrooveAccent => format!("+{}", value),
+            ParamKind::GrooveGhostVel => format!("{}", value),
         }
     }
 }

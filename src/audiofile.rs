@@ -8,7 +8,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::error::{format_err, Result};
-use crate::model::{Sample, MAX_SAMPLE_FRAMES};
+use crate::model::Sample;
 use crate::wav;
 
 #[derive(Clone, Debug)]
@@ -16,7 +16,8 @@ pub struct AudioData {
     pub sample_rate: u32,
     pub channels: u16,
     pub bits_per_sample: u16,
-    /// Mono, normalized to [-1.0, 1.0].
+    /// Mono frames, or interleaved `[L, R, ...]` stereo frames for
+    /// `channels == 2`, normalized to [-1.0, 1.0].
     pub samples: Vec<f32>,
 }
 
@@ -53,11 +54,15 @@ pub fn load_audio_file(path: &Path) -> Result<AudioData> {
     }
 }
 
-/// Convert decoded audio into a tracker sample, truncated to the maximum
-/// sample length. The sample keeps its original pitch: its sample rate is
-/// folded into the relative note and finetune.
+/// Convert decoded audio into a tracker sample. Stereo audio stays interleaved
+/// stereo. The sample keeps its original pitch: its sample rate is folded into
+/// the relative note and finetune.
 pub fn audio_to_sample(audio: &AudioData, name: &str) -> Sample {
-    wav::sample_from_f32_rate(&audio.samples, name, Some(audio.sample_rate))
+    if audio.channels == 2 {
+        wav::sample_from_interleaved_stereo_rate(&audio.samples, name, Some(audio.sample_rate))
+    } else {
+        wav::sample_from_f32_rate(&audio.samples, name, Some(audio.sample_rate))
+    }
 }
 
 /// Length in bytes of an ID3v2 tag at the start of `data` (0 when absent).
@@ -86,7 +91,6 @@ fn load_mp3_file(path: &Path) -> Result<AudioData> {
     let mut sample_rate = 0u32;
     let mut channels = 0u16;
     let mut buf = vec![0u8; 64 * 1024];
-    let mut full = false;
     let mut finished = false;
     loop {
         let n = file.read(&mut buf)?;
@@ -124,29 +128,19 @@ fn load_mp3_file(path: &Path) -> Result<AudioData> {
                         return format_err("MP3 channel count changed mid-stream");
                     }
                     for frame in audio.pcm.chunks_exact(ch) {
-                        if out.len() >= MAX_SAMPLE_FRAMES {
-                            full = true;
-                            break;
+                        for &s in frame {
+                            out.push(if s.is_finite() {
+                                s.clamp(-1.0, 1.0)
+                            } else {
+                                0.0
+                            });
                         }
-                        let s = if ch == 2 {
-                            (frame[0] + frame[1]) * 0.5
-                        } else {
-                            frame[0]
-                        };
-                        out.push(if s.is_finite() {
-                            s.clamp(-1.0, 1.0)
-                        } else {
-                            0.0
-                        });
-                    }
-                    if full {
-                        break;
                     }
                 }
                 Event::Tag(_) | Event::End { .. } => {}
             }
         }
-        if full || n == 0 {
+        if n == 0 {
             break;
         }
     }
@@ -211,22 +205,10 @@ fn load_flac_file(path: &Path) -> Result<AudioData> {
     }
     let bits = info.bits_per_sample as u16;
     let scale = 1.0f32 / (1u64 << (bits - 1)) as f32;
-    let ch = channels as usize;
     let mut out = Vec::new();
-    let mut sum = 0.0f32;
-    let mut in_frame = 0usize;
     for sample in reader.samples() {
-        let v = flac_result(sample)? as f32 * scale;
-        sum += v;
-        in_frame += 1;
-        if in_frame == ch {
-            out.push((sum / ch as f32).clamp(-1.0, 1.0));
-            sum = 0.0;
-            in_frame = 0;
-            if out.len() >= MAX_SAMPLE_FRAMES {
-                break;
-            }
-        }
+        let v = (flac_result(sample)? as f32 * scale).clamp(-1.0, 1.0);
+        out.push(v);
     }
     if out.is_empty() {
         return format_err("FLAC contains no audio frames");
@@ -292,13 +274,18 @@ mod tests {
         assert_eq!(flac.sample_rate, 44100);
         assert_eq!(flac.channels, 2);
         assert_eq!(flac.bits_per_sample, 16);
-        assert_eq!(flac.samples.len(), 2205);
+        // Stereo FLAC stays interleaved stereo (2205 frames * 2 channels).
+        assert_eq!(flac.samples.len(), 2205 * 2);
         let flac_peak = flac.samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
         assert!(flac_peak > 0.05, "flac peak too low: {flac_peak}");
         assert!(flac
             .samples
             .iter()
             .all(|s| s.is_finite() && (-1.0..=1.0).contains(s)));
+        let smp = audio_to_sample(&flac, "stereo");
+        assert!(smp.is_stereo());
+        assert_eq!(smp.frames(), 2205);
+        assert_eq!(smp.channels(), 2);
     }
 
     #[test]
@@ -317,7 +304,7 @@ mod tests {
         let decoded = load_audio_file(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(decoded.channels, 2);
-        assert_eq!(decoded.samples.len(), 2205);
+        assert_eq!(decoded.samples.len(), 2205 * 2);
     }
 
     #[test]

@@ -1,0 +1,3 @@
+Repository: https://github.com/OpenByteDev/dlopen2
+Commit: c1ca06007390d89e9adf2a4400176eba51ba9c28
+Source files: LICENSE

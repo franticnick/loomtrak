@@ -97,13 +97,13 @@ impl App {
                                     let in_group = (start_c..end).contains(&i);
                                     s == in_group
                                 });
-                            eng.solo.fill(false);
+                            eng.clear_solo();
                             if already_sole {
                                 Some(format!("Group '{}' - all channels playing", name))
                             } else {
                                 for ch in start_c..end {
-                                    eng.solo[ch] = true;
-                                    eng.mute[ch] = false;
+                                    eng.set_channel_solo(ch, true);
+                                    eng.set_channel_mute(ch, false);
                                 }
                                 Some(format!(
                                     "Solo group '{}' CH{:02}-CH{:02} (click again for all channels)",
@@ -136,6 +136,39 @@ impl App {
                 if collapsed { "collapsed" } else { "expanded" }
             )
         }));
+    }
+
+    /// Shift+click on a channel-group title (banner or collapsed header):
+    /// mute every member channel, or unmute them all if every member is
+    /// already muted. Mirrors Shift+click on a channel header.
+    pub fn toggle_channel_group_mute(&mut self, idx: usize) {
+        let info = {
+            let mut eng = self.lock();
+            let Some(group) = eng.module.channel_groups.get(idx) else {
+                return;
+            };
+            let (name, start, count) = (group.name.clone(), group.start, group.count);
+            let ch_count = eng.module.channels.min(MAX_CHANNELS);
+            let start_c = start.min(ch_count);
+            let end = start.saturating_add(count).min(ch_count);
+            if start_c >= end {
+                return;
+            }
+            let all_muted = (start_c..end).all(|ch| eng.mute[ch]);
+            let mute = !all_muted;
+            for ch in start_c..end {
+                eng.set_channel_mute(ch, mute);
+            }
+            (name, start, count, mute)
+        };
+        let (name, start, count, muted) = info;
+        self.set_status(format!(
+            "Group '{}' {} (CH{:02}-CH{:02})",
+            name,
+            if muted { "muted" } else { "unmuted" },
+            start + 1,
+            start + count
+        ));
     }
 
     pub fn toggle_channel_group(&mut self, idx: usize) {

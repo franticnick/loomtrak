@@ -1,0 +1,3 @@
+Repository: https://github.com/jni-rs/jni-rs
+Commit: f396f5a9d21583e62df38d78bb66b705167bdde3
+Source files: LICENSE-APACHE, LICENSE-MIT

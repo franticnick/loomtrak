@@ -8,107 +8,101 @@ LoomTrak itself is MIT-licensed (see [`LICENSE`](LICENSE)). This file reproduces
 
 ## Contents
 
-1. [Apache License 2.0](#1-apache-license-20) — alsa 0.9.1, pin-project-lite 0.2.19, raw-window-handle 0.6.2, simdutf8 0.1.5
-2. [Apache License 2.0](#2-apache-license-20) — autocfg 1.5.2, bitflags 1.3.2, bitflags 2.13.2, bumpalo 3.20.4, … (+46)
-3. [Apache License 2.0](#3-apache-license-20) — clang-sys 1.9.1, claxon 0.4.3
+1. [Apache License 2.0](#1-apache-license-20) — alsa 0.11.0, pin-project-lite 0.2.19, raw-window-handle 0.6.2, simdutf8 0.1.5
+2. [Apache License 2.0](#2-apache-license-20) — autocfg 1.5.2, bitflags 1.3.2, bitflags 2.13.2, bumpalo 3.20.4, … (+40)
+3. [Apache License 2.0](#3-apache-license-20) — claxon 0.4.3
 4. [Apache License 2.0](#4-apache-license-20) — console_error_panic_hook 0.1.7
-5. [Apache License 2.0](#5-apache-license-20) — cpal 0.15.3, java-locator 0.1.10, ndk 0.8.0, ndk-context 0.1.1, … (+1)
-6. [Apache License 2.0](#6-apache-license-20) — downcast-rs 1.2.1, minimal-lexical 0.2.1, process_path 0.1.4
+5. [Apache License 2.0](#5-apache-license-20) — cpal 0.18.2, java-locator 0.1.10, ndk 0.9.0, ndk-context 0.1.1, … (+1)
+6. [Apache License 2.0](#6-apache-license-20) — downcast-rs 1.2.1, process_path 0.1.4
 7. [Apache License 2.0](#7-apache-license-20) — futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, … (+5)
 8. [Apache License 2.0](#8-apache-license-20) — getrandom 0.4.4
-9. [Apache License 2.0](#9-apache-license-20) — itoa 1.0.19, libc 0.2.191, mach2 0.4.3, num_enum 0.7.6, … (+17)
+9. [Apache License 2.0](#9-apache-license-20) — itoa 1.0.19, libc 0.2.192, mach2 0.6.0, num_enum 0.7.6, … (+16)
 10. [Apache License 2.0](#10-apache-license-20) — jni-sys 0.3.1, jni-sys 0.4.1, jni-sys-macros 0.4.1
 11. [Apache License 2.0](#11-apache-license-20) — linux-raw-sys 0.12.1, rustix 1.1.6
 12. [Apache License 2.0](#12-apache-license-20) — proc-macro-crate 3.5.0, sori-mp3-core 0.1.1, sori-mp3-dec 0.1.2
 13. [Apache License 2.0](#13-apache-license-20) — toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
 14. [Apache License 2.0](#14-apache-license-20) — web-time 1.1.0
 15. [Apache License 2.0](#15-apache-license-20) — winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
-16. [Apache License 2.0](#16-apache-license-20) — windows 0.54.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.54.0, … (+31)
+16. [Apache License 2.0](#16-apache-license-20) — windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, … (+19)
 17. [Apache License 2.0 notice](#17-apache-license-20-notice) — android_system_properties 0.1.7
 18. [Apache License 2.0 notice](#18-apache-license-20-notice) — dasp_sample 0.11.0
 19. [Apache License 2.0 notice](#19-apache-license-20-notice) — linux-raw-sys 0.12.1
 20. [Apache License 2.0 notice](#20-apache-license-20-notice) — rustix 1.1.6
-21. [Apache License 2.0 notice](#21-apache-license-20-notice) — shlex 1.3.0, shlex 2.0.1
-22. [BSD 2-Clause License](#22-bsd-2-clause-license) — mach2 0.4.3
-23. [BSD 3-Clause License](#23-bsd-3-clause-license) — bindgen 0.72.1
-24. [BSD 3-Clause License](#24-bsd-3-clause-license) — minimal-lexical 0.2.1
-25. [BSD 3-Clause License](#25-bsd-3-clause-license) — num_enum 0.7.6, num_enum_derive 0.7.6
-26. [ISC License](#26-isc-license) — libloading 0.8.9
-27. [MIT License](#27-mit-license) — aho-corasick 1.1.5, memchr 2.8.4, walkdir 2.5.1
-28. [MIT License](#28-mit-license) — alsa 0.9.1
-29. [MIT License](#29-mit-license) — alsa-sys 0.3.1
-30. [MIT License](#30-mit-license) — android-build 0.1.4
-31. [MIT License](#31-mit-license) — android_system_properties 0.1.7
-32. [MIT License](#32-mit-license) — autocfg 1.5.2
-33. [MIT License](#33-mit-license) — bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, … (+5)
-34. [MIT License](#34-mit-license) — bumpalo 3.20.4
-35. [MIT License](#35-mit-license) — bytes 1.12.2
-36. [MIT License](#36-mit-license) — cc 1.15.0, cfg-if 1.0.5, find-msvc-tools 0.1.18, jobserver 0.1.36, … (+9)
-37. [MIT License](#37-mit-license) — cexpr 0.6.0
-38. [MIT License](#38-mit-license) — combine 4.6.10
-39. [MIT License](#39-mit-license) — console_error_panic_hook 0.1.7
-40. [MIT License](#40-mit-license) — core-foundation 0.10.1, core-foundation-sys 0.8.7
-41. [MIT License](#41-mit-license) — coreaudio-rs 0.11.3, coreaudio-sys 0.2.18, either 1.19.0, itertools 0.13.0
-42. [MIT License](#42-mit-license) — coremidi 0.9.2
-43. [MIT License](#43-mit-license) — coremidi-sys 3.2.1
-44. [MIT License](#44-mit-license) — dasp_sample 0.11.0
-45. [MIT License](#45-mit-license) — dlib 0.5.3
-46. [MIT License](#46-mit-license) — downcast-rs 1.2.1
-47. [MIT License](#47-mit-license) — equivalent 1.0.3
-48. [MIT License](#48-mit-license) — errno 0.3.15
-49. [MIT License](#49-mit-license) — fastrand 2.5.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, … (+26)
-50. [MIT License](#50-mit-license) — font8x8 0.3.1
-51. [MIT License](#51-mit-license) — futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, … (+5)
-52. [MIT License](#52-mit-license) — getrandom 0.4.4
-53. [MIT License](#53-mit-license) — hashbrown 0.17.2
-54. [MIT License](#54-mit-license) — indexmap 2.15.0
-55. [MIT License](#55-mit-license) — jni 0.21.1
-56. [MIT License](#56-mit-license) — jni-sys 0.3.1, jni-sys 0.4.1, jni-sys-macros 0.4.1
-57. [MIT License](#57-mit-license) — libc 0.2.191
-58. [MIT License](#58-mit-license) — libredox 0.1.25
-59. [MIT License](#59-mit-license) — lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12, process_path 0.1.4, … (+1)
-60. [MIT License](#60-mit-license) — mach2 0.4.3
-61. [MIT License](#61-mit-license) — midir 0.11.2
-62. [MIT License](#62-mit-license) — minifb 0.29.1
-63. [MIT License](#63-mit-license) — minifb 0.29.1
-64. [MIT License](#64-mit-license) — ndk 0.8.0, ndk-context 0.1.1, ndk-sys 0.5.0+25.2.9519653, simdutf8 0.1.5
-65. [MIT License](#65-mit-license) — nom 7.1.3
-66. [MIT License](#66-mit-license) — orbclient 0.4.6
-67. [MIT License](#67-mit-license) — plain 0.2.3
-68. [MIT License](#68-mit-license) — quick-xml 0.41.0
-69. [MIT License](#69-mit-license) — raw-window-handle 0.6.2
-70. [MIT License](#70-mit-license) — redox_syscall 0.5.18, redox_syscall 0.9.5
-71. [MIT License](#71-mit-license) — same-file 1.0.6, winapi-util 0.1.11
-72. [MIT License](#72-mit-license) — scopeguard 1.2.0
-73. [MIT License](#73-mit-license) — sdl2 0.38.1, sdl2-sys 0.38.1
-74. [MIT License](#74-mit-license) — shlex 1.3.0, shlex 2.0.1
-75. [MIT License](#75-mit-license) — sidera 1.1.1
-76. [MIT License](#76-mit-license) — slab 0.4.12
-77. [MIT License](#77-mit-license) — smallvec 1.16.6
-78. [MIT License](#78-mit-license) — sori-mp3-core 0.1.1, sori-mp3-dec 0.1.2
-79. [MIT License](#79-mit-license) — tempfile 3.27.0
-80. [MIT License](#80-mit-license) — tokio 1.54.2
-81. [MIT License](#81-mit-license) — toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
-82. [MIT License](#82-mit-license) — version-compare 0.1.1
-83. [MIT License](#83-mit-license) — wayland-backend 0.3.17, wayland-client 0.31.15, wayland-cursor 0.31.14, wayland-protocols 0.32.13, … (+2)
-84. [MIT License](#84-mit-license) — web-time 1.1.0
-85. [MIT License](#85-mit-license) — winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
-86. [MIT License](#86-mit-license) — windows 0.54.0, windows 0.62.2, windows-collections 0.3.2, windows-core 0.54.0, … (+31)
-87. [MIT License](#87-mit-license) — winnow 1.0.5
-88. [MIT License](#88-mit-license) — xcursor 0.3.12
-89. [Rust copyright and license notices](#89-rust-copyright-and-license-notices) — cesu8 1.1.0
-90. [The Unlicense](#90-the-unlicense) — aho-corasick 1.1.5, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, … (+1)
-91. [Unicode License v3](#91-unicode-license-v3) — unicode-ident 1.0.27
-92. [Unlicense or MIT dual-license notice](#92-unlicense-or-mit-dual-license-notice) — aho-corasick 1.1.5, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, … (+1)
-93. [zlib License](#93-zlib-license) — raw-window-handle 0.6.2
-94. [zlib License](#94-zlib-license) — sdl2-sys 0.38.1
+21. [Apache License 2.0 notice](#21-apache-license-20-notice) — shlex 2.0.1
+22. [BSD 2-Clause License](#22-bsd-2-clause-license) — mach2 0.6.0
+23. [BSD 3-Clause License](#23-bsd-3-clause-license) — num_enum 0.7.6, num_enum_derive 0.7.6
+24. [ISC License](#24-isc-license) — libloading 0.8.9
+25. [MIT License](#25-mit-license) — alsa 0.11.0
+26. [MIT License](#26-mit-license) — alsa-sys 0.4.0
+27. [MIT License](#27-mit-license) — android-build 0.1.4
+28. [MIT License](#28-mit-license) — android_system_properties 0.1.7
+29. [MIT License](#29-mit-license) — autocfg 1.5.2
+30. [MIT License](#30-mit-license) — bitflags 1.3.2, bitflags 2.13.2, glob 0.3.4, log 0.4.35, … (+2)
+31. [MIT License](#31-mit-license) — bumpalo 3.20.4
+32. [MIT License](#32-mit-license) — cc 1.16.0, cfg-if 1.0.5, find-msvc-tools 0.1.18, js-sys 0.3.107, … (+8)
+33. [MIT License](#33-mit-license) — console_error_panic_hook 0.1.7
+34. [MIT License](#34-mit-license) — core-foundation 0.10.1, core-foundation-sys 0.8.7
+35. [MIT License](#35-mit-license) — coreaudio-rs 0.14.2
+36. [MIT License](#36-mit-license) — coremidi 0.9.2
+37. [MIT License](#37-mit-license) — coremidi-sys 3.2.1
+38. [MIT License](#38-mit-license) — dasp_sample 0.11.0
+39. [MIT License](#39-mit-license) — dlib 0.5.3
+40. [MIT License](#40-mit-license) — dlopen2 0.9.0
+41. [MIT License](#41-mit-license) — downcast-rs 1.2.1
+42. [MIT License](#42-mit-license) — equivalent 1.0.3
+43. [MIT License](#43-mit-license) — errno 0.3.15
+44. [MIT License](#44-mit-license) — fastrand 2.5.0, itoa 1.0.19, lazy_static 1.5.1, linux-raw-sys 0.12.1, … (+24)
+45. [MIT License](#45-mit-license) — font8x8 0.3.1
+46. [MIT License](#46-mit-license) — futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, … (+5)
+47. [MIT License](#47-mit-license) — getrandom 0.4.4
+48. [MIT License](#48-mit-license) — hashbrown 0.17.2
+49. [MIT License](#49-mit-license) — indexmap 2.15.0
+50. [MIT License](#50-mit-license) — jni 0.22.5, jni-macros 0.22.5
+51. [MIT License](#51-mit-license) — jni-sys 0.3.1, jni-sys 0.4.1, jni-sys-macros 0.4.1
+52. [MIT License](#52-mit-license) — libc 0.2.192
+53. [MIT License](#53-mit-license) — libredox 0.1.25
+54. [MIT License](#54-mit-license) — lock_api 0.4.14, parking_lot 0.12.5, parking_lot_core 0.9.12, process_path 0.1.4, … (+1)
+55. [MIT License](#55-mit-license) — mach2 0.6.0
+56. [MIT License](#56-mit-license) — memchr 2.8.4
+57. [MIT License](#57-mit-license) — midir 0.11.2
+58. [MIT License](#58-mit-license) — minifb 0.29.1
+59. [MIT License](#59-mit-license) — minifb 0.29.1
+60. [MIT License](#60-mit-license) — ndk 0.9.0, ndk-context 0.1.1, ndk-sys 0.6.0+11769913, simdutf8 0.1.5
+61. [MIT License](#61-mit-license) — orbclient 0.4.6
+62. [MIT License](#62-mit-license) — plain 0.2.3
+63. [MIT License](#63-mit-license) — quick-xml 0.41.0
+64. [MIT License](#64-mit-license) — raw-window-handle 0.6.2
+65. [MIT License](#65-mit-license) — redox_syscall 0.5.18, redox_syscall 0.9.5
+66. [MIT License](#66-mit-license) — scopeguard 1.2.0
+67. [MIT License](#67-mit-license) — sdl2 0.38.1, sdl2-sys 0.38.1
+68. [MIT License](#68-mit-license) — shlex 2.0.1
+69. [MIT License](#69-mit-license) — sidera 1.1.1
+70. [MIT License](#70-mit-license) — slab 0.4.12
+71. [MIT License](#71-mit-license) — smallvec 1.16.6
+72. [MIT License](#72-mit-license) — sori-mp3-core 0.1.1, sori-mp3-dec 0.1.2
+73. [MIT License](#73-mit-license) — tempfile 3.27.0
+74. [MIT License](#74-mit-license) — tokio 1.54.2
+75. [MIT License](#75-mit-license) — toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
+76. [MIT License](#76-mit-license) — version-compare 0.1.1
+77. [MIT License](#77-mit-license) — wayland-backend 0.3.17, wayland-client 0.31.15, wayland-cursor 0.31.14, wayland-protocols 0.32.13, … (+2)
+78. [MIT License](#78-mit-license) — web-time 1.1.0
+79. [MIT License](#79-mit-license) — winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
+80. [MIT License](#80-mit-license) — windows 0.62.2, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, … (+19)
+81. [MIT License](#81-mit-license) — winnow 1.0.5
+82. [MIT License](#82-mit-license) — xcursor 0.3.12
+83. [objc2 license notice](#83-objc2-license-notice) — block2 0.6.2, dispatch2 0.3.1, objc2 0.6.5, objc2-audio-toolbox 0.3.2, … (+6)
+84. [The Unlicense](#84-the-unlicense) — memchr 2.8.4
+85. [Unicode License v3](#85-unicode-license-v3) — unicode-ident 1.0.27
+86. [Unlicense or MIT dual-license notice](#86-unlicense-or-mit-dual-license-notice) — memchr 2.8.4
+87. [zlib License](#87-zlib-license) — raw-window-handle 0.6.2
+88. [zlib License](#88-zlib-license) — sdl2-sys 0.38.1
 
 ---
 
 ## 1. Apache License 2.0
 
 Package file(s): `LICENSE-APACHE`, `LICENSE-APACHE.md`, `LICENSE-Apache`
-Used by 4 package(s): `alsa` 0.9.1, `pin-project-lite` 0.2.19, `raw-window-handle` 0.6.2, `simdutf8` 0.1.5
+Used by 4 package(s): `alsa` 0.11.0, `pin-project-lite` 0.2.19, `raw-window-handle` 0.6.2, `simdutf8` 0.1.5
 
 ```text
 
@@ -293,18 +287,17 @@ Used by 4 package(s): `alsa` 0.9.1, `pin-project-lite` 0.2.19, `raw-window-handl
 ## 2. Apache License 2.0
 
 Package file(s): `LICENSE-APACHE`
-Used by 50 package(s): `autocfg` 1.5.2, `bitflags` 1.3.2, `bitflags` 2.13.2, `bumpalo` 3.20.4, `cc` 1.15.0
-`cexpr` 0.6.0, `cfg-if` 1.0.5, `core-foundation` 0.10.1, `core-foundation-sys` 0.8.7
-`coreaudio-rs` 0.11.3, `either` 1.19.0, `equivalent` 1.0.3, `errno` 0.3.15, `fastrand` 2.5.0
-`find-msvc-tools` 0.1.18, `glob` 0.3.4, `hashbrown` 0.17.2, `indexmap` 2.15.0
-`itertools` 0.13.0, `jni` 0.21.1, `jobserver` 0.1.36, `js-sys` 0.3.107, `lazy_static` 1.5.1
-`linux-raw-sys` 0.12.1, `lock_api` 0.4.14, `log` 0.4.35, `minifb` 0.29.1, `num-derive` 0.4.2
-`num-traits` 0.2.19, `once_cell` 1.21.4, `parking_lot` 0.12.5, `parking_lot_core` 0.9.12
-`pkg-config` 0.3.34, `plain` 0.2.3, `regex` 1.13.2, `regex-automata` 0.4.19
-`regex-syntax` 0.8.12, `rustc_version` 0.4.1, `rustix` 1.1.6, `scoped-tls` 1.0.1
-`scopeguard` 1.2.0, `simd_cesu8` 1.2.1, `smallvec` 1.16.6, `tempfile` 3.27.0
-`wasm-bindgen` 0.2.130, `wasm-bindgen-futures` 0.4.80, `wasm-bindgen-macro` 0.2.130
-`wasm-bindgen-macro-support` 0.2.130, `wasm-bindgen-shared` 0.2.130, `web-sys` 0.3.107
+Used by 44 package(s): `autocfg` 1.5.2, `bitflags` 1.3.2, `bitflags` 2.13.2, `bumpalo` 3.20.4, `cc` 1.16.0
+`cfg-if` 1.0.5, `core-foundation` 0.10.1, `core-foundation-sys` 0.8.7, `coreaudio-rs` 0.14.2
+`equivalent` 1.0.3, `errno` 0.3.15, `fastrand` 2.5.0, `find-msvc-tools` 0.1.18, `glob` 0.3.4
+`hashbrown` 0.17.2, `indexmap` 2.15.0, `jni` 0.22.5, `jni-macros` 0.22.5, `js-sys` 0.3.107
+`lazy_static` 1.5.1, `linux-raw-sys` 0.12.1, `lock_api` 0.4.14, `log` 0.4.35, `minifb` 0.29.1
+`num-derive` 0.4.2, `num-traits` 0.2.19, `once_cell` 1.21.4, `parking_lot` 0.12.5
+`parking_lot_core` 0.9.12, `pkg-config` 0.3.34, `plain` 0.2.3, `rustc_version` 0.4.1
+`rustix` 1.1.6, `scoped-tls` 1.0.1, `scopeguard` 1.2.0, `simd_cesu8` 1.2.1, `smallvec` 1.16.6
+`tempfile` 3.27.0, `wasm-bindgen` 0.2.130, `wasm-bindgen-futures` 0.4.80
+`wasm-bindgen-macro` 0.2.130, `wasm-bindgen-macro-support` 0.2.130
+`wasm-bindgen-shared` 0.2.130, `web-sys` 0.3.107
 
 ```text
                               Apache License
@@ -512,8 +505,8 @@ limitations under the License.
 
 ## 3. Apache License 2.0
 
-Package file(s): `LICENSE.txt`, `license`
-Used by 2 package(s): `clang-sys` 1.9.1, `claxon` 0.4.3
+Package file(s): `license`
+Used by 1 package(s): `claxon` 0.4.3
 
 ```text
 
@@ -932,8 +925,7 @@ limitations under the License.
 ## 5. Apache License 2.0
 
 Package file(s): `LICENSE`, `LICENSE-APACHE`
-Used by 5 package(s): `cpal` 0.15.3, `java-locator` 0.1.10, `ndk` 0.8.0, `ndk-context` 0.1.1
-`ndk-sys` 0.5.0+25.2.9519653
+Used by 5 package(s): `cpal` 0.18.2, `java-locator` 0.1.10, `ndk` 0.9.0, `ndk-context` 0.1.1, `ndk-sys` 0.6.0+11769913
 
 ```text
                                  Apache License
@@ -1142,7 +1134,7 @@ Used by 5 package(s): `cpal` 0.15.3, `java-locator` 0.1.10, `ndk` 0.8.0, `ndk-co
 ## 6. Apache License 2.0
 
 Package file(s): `LICENSE-APACHE`
-Used by 3 package(s): `downcast-rs` 1.2.1, `minimal-lexical` 0.2.1, `process_path` 0.1.4
+Used by 2 package(s): `downcast-rs` 1.2.1, `process_path` 0.1.4
 
 ```text
                               Apache License
@@ -1772,11 +1764,11 @@ limitations under the License.
 ## 9. Apache License 2.0
 
 Package file(s): `LICENSE-APACHE`
-Used by 21 package(s): `itoa` 1.0.19, `libc` 0.2.191, `mach2` 0.4.3, `num_enum` 0.7.6, `num_enum_derive` 0.7.6
-`proc-macro2` 1.0.107, `quote` 1.0.47, `rustc-hash` 2.1.5, `rustversion` 1.0.23, `semver` 1.0.28
-`serde` 1.0.230, `serde_core` 1.0.230, `serde_derive` 1.0.230, `serde_json` 1.0.157
-`syn` 2.0.119, `syn` 3.0.10, `thiserror` 1.0.69, `thiserror` 2.0.21, `thiserror-impl` 1.0.69
-`thiserror-impl` 2.0.21, `unicode-ident` 1.0.27
+Used by 20 package(s): `itoa` 1.0.19, `libc` 0.2.192, `mach2` 0.6.0, `num_enum` 0.7.6, `num_enum_derive` 0.7.6
+`proc-macro2` 1.0.107, `quote` 1.0.47, `rustversion` 1.0.23, `semver` 1.0.28, `serde` 1.0.230
+`serde_core` 1.0.230, `serde_derive` 1.0.230, `serde_json` 1.0.157, `syn` 2.0.119, `syn` 3.0.10
+`thiserror` 1.0.69, `thiserror` 2.0.21, `thiserror-impl` 1.0.69, `thiserror-impl` 2.0.21
+`unicode-ident` 1.0.27
 
 ```text
                               Apache License
@@ -3235,18 +3227,13 @@ Used by 3 package(s): `winapi` 0.3.9, `winapi-i686-pc-windows-gnu` 0.4.0, `winap
 ## 16. Apache License 2.0
 
 Package file(s): `license-apache-2.0`
-Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections` 0.3.2, `windows-core` 0.54.0
-`windows-core` 0.62.2, `windows-future` 0.3.2, `windows-implement` 0.60.2
-`windows-interface` 0.59.3, `windows-link` 0.100.0, `windows-link` 0.2.1
-`windows-numerics` 0.3.1, `windows-result` 0.1.2, `windows-result` 0.4.1
-`windows-strings` 0.5.1, `windows-sys` 0.45.0, `windows-sys` 0.52.0, `windows-sys` 0.61.2
-`windows-targets` 0.42.2, `windows-targets` 0.52.6, `windows-threading` 0.2.1
-`windows_aarch64_gnullvm` 0.42.2, `windows_aarch64_gnullvm` 0.52.6
-`windows_aarch64_msvc` 0.42.2, `windows_aarch64_msvc` 0.52.6, `windows_i686_gnu` 0.42.2
-`windows_i686_gnu` 0.52.6, `windows_i686_gnullvm` 0.52.6, `windows_i686_msvc` 0.42.2
-`windows_i686_msvc` 0.52.6, `windows_x86_64_gnu` 0.42.2, `windows_x86_64_gnu` 0.52.6
-`windows_x86_64_gnullvm` 0.42.2, `windows_x86_64_gnullvm` 0.52.6, `windows_x86_64_msvc` 0.42.2
-`windows_x86_64_msvc` 0.52.6
+Used by 23 package(s): `windows` 0.62.2, `windows-collections` 0.3.2, `windows-core` 0.62.2, `windows-future` 0.3.2
+`windows-implement` 0.60.2, `windows-interface` 0.59.3, `windows-link` 0.100.0
+`windows-link` 0.2.1, `windows-numerics` 0.3.1, `windows-result` 0.4.1, `windows-strings` 0.5.1
+`windows-sys` 0.52.0, `windows-sys` 0.61.2, `windows-targets` 0.52.6, `windows-threading` 0.2.1
+`windows_aarch64_gnullvm` 0.52.6, `windows_aarch64_msvc` 0.52.6, `windows_i686_gnu` 0.52.6
+`windows_i686_gnullvm` 0.52.6, `windows_i686_msvc` 0.52.6, `windows_x86_64_gnu` 0.52.6
+`windows_x86_64_gnullvm` 0.52.6, `windows_x86_64_msvc` 0.52.6
 
 ```text
                                  Apache License
@@ -3571,7 +3558,7 @@ at your option.
 ## 21. Apache License 2.0 notice
 
 Package file(s): `LICENSE-APACHE`
-Used by 2 package(s): `shlex` 1.3.0, `shlex` 2.0.1
+Used by 1 package(s): `shlex` 2.0.1
 
 ```text
 Copyright 2015 Nicholas Allegra (comex).
@@ -3592,7 +3579,7 @@ limitations under the License.
 ## 22. BSD 2-Clause License
 
 Package file(s): `LICENSE-BSD`
-Used by 1 package(s): `mach2` 0.4.3
+Used by 1 package(s): `mach2` 0.6.0
 
 ```text
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
@@ -3621,88 +3608,6 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ## 23. BSD 3-Clause License
-
-Package file(s): `LICENSE`
-Used by 1 package(s): `bindgen` 0.72.1
-
-```text
-BSD 3-Clause License
-
-Copyright (c) 2013, Jyun-Yan You
-All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are met:
-
-* Redistributions of source code must retain the above copyright notice, this
-  list of conditions and the following disclaimer.
-
-* Redistributions in binary form must reproduce the above copyright notice,
-  this list of conditions and the following disclaimer in the documentation
-  and/or other materials provided with the distribution.
-
-* Neither the name of the copyright holder nor the names of its
-  contributors may be used to endorse or promote products derived from
-  this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-## 24. BSD 3-Clause License
-
-Package file(s): `LICENSE.md`
-Used by 1 package(s): `minimal-lexical` 0.2.1
-
-```text
-Minimal-lexical is dual licensed under the Apache 2.0 license as well as the MIT
-license. See the LICENCE-MIT and the LICENCE-APACHE files for the licenses.
-
----
-
-`src/bellerophon.rs` is loosely based off the Golang implementation,
-found [here](https://github.com/golang/go/blob/b10849fbb97a2244c086991b4623ae9f32c212d0/src/strconv/extfloat.go).
-That code (used if the `compact` feature is enabled) is subject to a
-[3-clause BSD license](https://github.com/golang/go/blob/b10849fbb97a2244c086991b4623ae9f32c212d0/LICENSE):
-
-Copyright (c) 2009 The Go Authors. All rights reserved.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-   * Neither the name of Google Inc. nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-## 25. BSD 3-Clause License
 
 Package file(s): `LICENSE-BSD`
 Used by 2 package(s): `num_enum` 0.7.6, `num_enum_derive` 0.7.6
@@ -3737,7 +3642,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-## 26. ISC License
+## 24. ISC License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `libloading` 0.8.9
@@ -3757,39 +3662,10 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
-## 27. MIT License
+## 25. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 3 package(s): `aho-corasick` 1.1.5, `memchr` 2.8.4, `walkdir` 2.5.1
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Andrew Gallant
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-## 28. MIT License
-
-Package file(s): `LICENSE-MIT`
-Used by 1 package(s): `alsa` 0.9.1
+Used by 1 package(s): `alsa` 0.11.0
 
 ```text
 MIT License
@@ -3815,10 +3691,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 29. MIT License
+## 26. MIT License
 
 Package file(s): `LICENSE`
-Used by 1 package(s): `alsa-sys` 0.3.1
+Used by 1 package(s): `alsa-sys` 0.4.0
 
 ```text
 MIT License
@@ -3844,7 +3720,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 30. MIT License
+## 27. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `android-build` 0.1.4
@@ -3861,7 +3737,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 31. MIT License
+## 28. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `android_system_properties` 0.1.7
@@ -3889,7 +3765,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 32. MIT License
+## 29. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `autocfg` 1.5.2
@@ -3922,11 +3798,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 33. MIT License
+## 30. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 9 package(s): `bitflags` 1.3.2, `bitflags` 2.13.2, `glob` 0.3.4, `log` 0.4.35, `num-derive` 0.4.2
-`num-traits` 0.2.19, `regex` 1.13.2, `regex-automata` 0.4.19, `regex-syntax` 0.8.12
+Used by 6 package(s): `bitflags` 1.3.2, `bitflags` 2.13.2, `glob` 0.3.4, `log` 0.4.35, `num-derive` 0.4.2
+`num-traits` 0.2.19
 
 ```text
 Copyright (c) 2014 The Rust Project Developers
@@ -3956,7 +3832,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 34. MIT License
+## 31. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `bumpalo` 3.20.4
@@ -3989,44 +3865,11 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 35. MIT License
-
-Package file(s): `LICENSE`
-Used by 1 package(s): `bytes` 1.12.2
-
-```text
-Copyright (c) 2018 Carl Lerche
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-## 36. MIT License
+## 32. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 13 package(s): `cc` 1.15.0, `cfg-if` 1.0.5, `find-msvc-tools` 0.1.18, `jobserver` 0.1.36, `js-sys` 0.3.107
-`pkg-config` 0.3.34, `scoped-tls` 1.0.1, `wasm-bindgen` 0.2.130, `wasm-bindgen-futures` 0.4.80
+Used by 12 package(s): `cc` 1.16.0, `cfg-if` 1.0.5, `find-msvc-tools` 0.1.18, `js-sys` 0.3.107, `pkg-config` 0.3.34
+`scoped-tls` 1.0.1, `wasm-bindgen` 0.2.130, `wasm-bindgen-futures` 0.4.80
 `wasm-bindgen-macro` 0.2.130, `wasm-bindgen-macro-support` 0.2.130
 `wasm-bindgen-shared` 0.2.130, `web-sys` 0.3.107
 
@@ -4058,70 +3901,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 37. MIT License
-
-Package file(s): `LICENSE-MIT`
-Used by 1 package(s): `cexpr` 0.6.0
-
-```text
-(C) Copyright 2016 Jethro G. Beekman
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-## 38. MIT License
-
-Package file(s): `LICENSE`
-Used by 1 package(s): `combine` 4.6.10
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Markus Westerlind
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-
-```
-
-## 39. MIT License
+## 33. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `console_error_panic_hook` 0.1.7
@@ -4154,7 +3934,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 40. MIT License
+## 34. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 2 package(s): `core-foundation` 0.10.1, `core-foundation-sys` 0.8.7
@@ -4187,10 +3967,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 41. MIT License
+## 35. MIT License
 
-Package file(s): `LICENSE`, `LICENSE-MIT`
-Used by 4 package(s): `coreaudio-rs` 0.11.3, `coreaudio-sys` 0.2.18, `either` 1.19.0, `itertools` 0.13.0
+Package file(s): `LICENSE-MIT`
+Used by 1 package(s): `coreaudio-rs` 0.14.2
 
 ```text
 Copyright (c) 2015
@@ -4220,7 +4000,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 42. MIT License
+## 36. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `coremidi` 0.9.2
@@ -4249,7 +4029,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 43. MIT License
+## 37. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `coremidi-sys` 3.2.1
@@ -4278,7 +4058,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 44. MIT License
+## 38. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `dasp_sample` 0.11.0
@@ -4307,7 +4087,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 45. MIT License
+## 39. MIT License
 
 Package file(s): `LICENSE.txt`
 Used by 1 package(s): `dlib` 0.5.3
@@ -4334,7 +4114,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 46. MIT License
+## 40. MIT License
+
+Package file(s): `LICENSE`
+Used by 1 package(s): `dlopen2` 0.9.0
+
+```text
+MIT License
+
+Copyright (c) 2017 Szymon Wieloch
+Copyright (C) 2019 Ahmed Masud <ahmed.masud@saf.ai>
+Copyright (C) 2022 OpenByte <development.openbyte@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## 41. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `downcast-rs` 1.2.1
@@ -4367,7 +4178,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 47. MIT License
+## 42. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `equivalent` 1.0.3
@@ -4400,7 +4211,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 48. MIT License
+## 43. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `errno` 0.3.15
@@ -4433,16 +4244,16 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 49. MIT License
+## 44. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 30 package(s): `fastrand` 2.5.0, `itoa` 1.0.19, `lazy_static` 1.5.1, `linux-raw-sys` 0.12.1
-`minimal-lexical` 0.2.1, `num_enum` 0.7.6, `num_enum_derive` 0.7.6, `once_cell` 1.21.4
-`pin-project-lite` 0.2.19, `proc-macro-crate` 3.5.0, `proc-macro2` 1.0.107, `quote` 1.0.47
-`rustc-hash` 2.1.5, `rustix` 1.1.6, `rustversion` 1.0.23, `semver` 1.0.28, `serde` 1.0.230
-`serde_core` 1.0.230, `serde_derive` 1.0.230, `serde_json` 1.0.157, `simd_cesu8` 1.2.1
-`syn` 2.0.119, `syn` 3.0.10, `thiserror` 1.0.69, `thiserror` 2.0.21, `thiserror-impl` 1.0.69
-`thiserror-impl` 2.0.21, `unicode-ident` 1.0.27, `x11-dl` 2.21.0, `zmij` 1.0.23
+Used by 28 package(s): `fastrand` 2.5.0, `itoa` 1.0.19, `lazy_static` 1.5.1, `linux-raw-sys` 0.12.1, `num_enum` 0.7.6
+`num_enum_derive` 0.7.6, `once_cell` 1.21.4, `pin-project-lite` 0.2.19, `proc-macro-crate` 3.5.0
+`proc-macro2` 1.0.107, `quote` 1.0.47, `rustix` 1.1.6, `rustversion` 1.0.23, `semver` 1.0.28
+`serde` 1.0.230, `serde_core` 1.0.230, `serde_derive` 1.0.230, `serde_json` 1.0.157
+`simd_cesu8` 1.2.1, `syn` 2.0.119, `syn` 3.0.10, `thiserror` 1.0.69, `thiserror` 2.0.21
+`thiserror-impl` 1.0.69, `thiserror-impl` 2.0.21, `unicode-ident` 1.0.27, `x11-dl` 2.21.0
+`zmij` 1.0.23
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -4470,7 +4281,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 50. MIT License
+## 45. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `font8x8` 0.3.1
@@ -4499,7 +4310,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 51. MIT License
+## 46. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 9 package(s): `futures` 0.3.34, `futures-channel` 0.3.34, `futures-core` 0.3.34, `futures-executor` 0.3.34
@@ -4535,7 +4346,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 52. MIT License
+## 47. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `getrandom` 0.4.4
@@ -4569,7 +4380,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 53. MIT License
+## 48. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `hashbrown` 0.17.2
@@ -4602,7 +4413,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 54. MIT License
+## 49. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `indexmap` 2.15.0
@@ -4635,10 +4446,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 55. MIT License
+## 50. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 1 package(s): `jni` 0.21.1
+Used by 2 package(s): `jni` 0.22.5, `jni-macros` 0.22.5
 
 ```text
 The MIT License (MIT)
@@ -4664,7 +4475,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 56. MIT License
+## 51. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `jni-sys` 0.3.1, `jni-sys` 0.4.1, `jni-sys-macros` 0.4.1
@@ -4691,10 +4502,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 57. MIT License
+## 52. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 1 package(s): `libc` 0.2.191
+Used by 1 package(s): `libc` 0.2.192
 
 ```text
 Copyright (c) The Rust Project Developers
@@ -4724,7 +4535,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 58. MIT License
+## 53. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `libredox` 0.1.25
@@ -4753,7 +4564,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 59. MIT License
+## 54. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 5 package(s): `lock_api` 0.4.14, `parking_lot` 0.12.5, `parking_lot_core` 0.9.12, `process_path` 0.1.4
@@ -4787,10 +4598,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 60. MIT License
+## 55. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 1 package(s): `mach2` 0.4.3
+Used by 1 package(s): `mach2` 0.6.0
 
 ```text
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
@@ -4820,7 +4631,36 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 61. MIT License
+## 56. MIT License
+
+Package file(s): `LICENSE-MIT`
+Used by 1 package(s): `memchr` 2.8.4
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Andrew Gallant
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+## 57. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `midir` 0.11.2
@@ -4849,7 +4689,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 62. MIT License
+## 58. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `minifb` 0.29.1
@@ -4878,7 +4718,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 63. MIT License
+## 59. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `minifb` 0.29.1
@@ -4911,10 +4751,10 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 64. MIT License
+## 60. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 4 package(s): `ndk` 0.8.0, `ndk-context` 0.1.1, `ndk-sys` 0.5.0+25.2.9519653, `simdutf8` 0.1.5
+Used by 4 package(s): `ndk` 0.9.0, `ndk-context` 0.1.1, `ndk-sys` 0.6.0+11769913, `simdutf8` 0.1.5
 
 ```text
 MIT License
@@ -4938,35 +4778,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 65. MIT License
-
-Package file(s): `LICENSE`
-Used by 1 package(s): `nom` 7.1.3
-
-```text
-Copyright (c) 2014-2019 Geoffroy Couprie
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
-## 66. MIT License
+## 61. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `orbclient` 0.4.6
@@ -4995,7 +4807,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 67. MIT License
+## 62. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `plain` 0.2.3
@@ -5028,7 +4840,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 68. MIT License
+## 63. MIT License
 
 Package file(s): `LICENSE-MIT.md`
 Used by 1 package(s): `quick-xml` 0.41.0
@@ -5059,7 +4871,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 69. MIT License
+## 64. MIT License
 
 Package file(s): `LICENSE-MIT.md`
 Used by 1 package(s): `raw-window-handle` 0.6.2
@@ -5088,7 +4900,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 70. MIT License
+## 65. MIT License
 
 Package file(s): `LICENSE`
 Used by 2 package(s): `redox_syscall` 0.5.18, `redox_syscall` 0.9.5
@@ -5118,36 +4930,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 71. MIT License
-
-Package file(s): `LICENSE-MIT`
-Used by 2 package(s): `same-file` 1.0.6, `winapi-util` 0.1.11
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2017 Andrew Gallant
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
-THE SOFTWARE.
-```
-
-## 72. MIT License
+## 66. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `scopeguard` 1.2.0
@@ -5180,7 +4963,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 73. MIT License
+## 67. MIT License
 
 Package file(s): `LICENSE`
 Used by 2 package(s): `sdl2` 0.38.1, `sdl2-sys` 0.38.1
@@ -5208,10 +4991,10 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 74. MIT License
+## 68. MIT License
 
 Package file(s): `LICENSE-MIT`
-Used by 2 package(s): `shlex` 1.3.0, `shlex` 2.0.1
+Used by 1 package(s): `shlex` 2.0.1
 
 ```text
 The MIT License (MIT)
@@ -5237,7 +5020,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 75. MIT License
+## 69. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `sidera` 1.1.1
@@ -5266,7 +5049,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 76. MIT License
+## 70. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `slab` 0.4.12
@@ -5299,7 +5082,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 77. MIT License
+## 71. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `smallvec` 1.16.6
@@ -5332,7 +5115,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 78. MIT License
+## 72. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 2 package(s): `sori-mp3-core` 0.1.1, `sori-mp3-dec` 0.1.2
@@ -5361,7 +5144,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 79. MIT License
+## 73. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `tempfile` 3.27.0
@@ -5394,7 +5177,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-## 80. MIT License
+## 74. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `tokio` 1.54.2
@@ -5423,7 +5206,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 81. MIT License
+## 75. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `toml_datetime` 1.1.3+spec-1.1.0, `toml_edit` 0.25.22+spec-1.1.0, `toml_parser` 1.1.7+spec-1.1.0
@@ -5450,7 +5233,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 82. MIT License
+## 76. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `version-compare` 0.1.1
@@ -5478,7 +5261,7 @@ SOFTWARE.
 
 ```
 
-## 83. MIT License
+## 77. MIT License
 
 Package file(s): `LICENSE.txt`
 Used by 6 package(s): `wayland-backend` 0.3.17, `wayland-client` 0.31.15, `wayland-cursor` 0.31.14
@@ -5506,7 +5289,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-## 84. MIT License
+## 78. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `web-time` 1.1.0
@@ -5535,7 +5318,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 85. MIT License
+## 79. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 3 package(s): `winapi` 0.3.9, `winapi-i686-pc-windows-gnu` 0.4.0, `winapi-x86_64-pc-windows-gnu` 0.4.0
@@ -5562,21 +5345,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 86. MIT License
+## 80. MIT License
 
 Package file(s): `license-mit`
-Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections` 0.3.2, `windows-core` 0.54.0
-`windows-core` 0.62.2, `windows-future` 0.3.2, `windows-implement` 0.60.2
-`windows-interface` 0.59.3, `windows-link` 0.100.0, `windows-link` 0.2.1
-`windows-numerics` 0.3.1, `windows-result` 0.1.2, `windows-result` 0.4.1
-`windows-strings` 0.5.1, `windows-sys` 0.45.0, `windows-sys` 0.52.0, `windows-sys` 0.61.2
-`windows-targets` 0.42.2, `windows-targets` 0.52.6, `windows-threading` 0.2.1
-`windows_aarch64_gnullvm` 0.42.2, `windows_aarch64_gnullvm` 0.52.6
-`windows_aarch64_msvc` 0.42.2, `windows_aarch64_msvc` 0.52.6, `windows_i686_gnu` 0.42.2
-`windows_i686_gnu` 0.52.6, `windows_i686_gnullvm` 0.52.6, `windows_i686_msvc` 0.42.2
-`windows_i686_msvc` 0.52.6, `windows_x86_64_gnu` 0.42.2, `windows_x86_64_gnu` 0.52.6
-`windows_x86_64_gnullvm` 0.42.2, `windows_x86_64_gnullvm` 0.52.6, `windows_x86_64_msvc` 0.42.2
-`windows_x86_64_msvc` 0.52.6
+Used by 23 package(s): `windows` 0.62.2, `windows-collections` 0.3.2, `windows-core` 0.62.2, `windows-future` 0.3.2
+`windows-implement` 0.60.2, `windows-interface` 0.59.3, `windows-link` 0.100.0
+`windows-link` 0.2.1, `windows-numerics` 0.3.1, `windows-result` 0.4.1, `windows-strings` 0.5.1
+`windows-sys` 0.52.0, `windows-sys` 0.61.2, `windows-targets` 0.52.6, `windows-threading` 0.2.1
+`windows_aarch64_gnullvm` 0.52.6, `windows_aarch64_msvc` 0.52.6, `windows_i686_gnu` 0.52.6
+`windows_i686_gnullvm` 0.52.6, `windows_i686_msvc` 0.52.6, `windows_x86_64_gnu` 0.52.6
+`windows_x86_64_gnullvm` 0.52.6, `windows_x86_64_msvc` 0.52.6
 
 ```text
     MIT License
@@ -5602,7 +5380,7 @@ Used by 35 package(s): `windows` 0.54.0, `windows` 0.62.2, `windows-collections`
     SOFTWARE
 ```
 
-## 87. MIT License
+## 81. MIT License
 
 Package file(s): `LICENSE-MIT`
 Used by 1 package(s): `winnow` 1.0.5
@@ -5628,7 +5406,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-## 88. MIT License
+## 82. MIT License
 
 Package file(s): `LICENSE`
 Used by 1 package(s): `xcursor` 0.3.12
@@ -5657,440 +5435,54 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 89. Rust copyright and license notices
+## 83. objc2 license notice
 
-Package file(s): `COPYRIGHT-RUST.txt`
-Used by 1 package(s): `cesu8` 1.1.0
+Package file(s): `LICENSE.md`
+Used by 10 package(s): `block2` 0.6.2, `dispatch2` 0.3.1, `objc2` 0.6.5, `objc2-audio-toolbox` 0.3.2
+`objc2-avf-audio` 0.3.2, `objc2-core-audio` 0.3.2, `objc2-core-audio-types` 0.3.2
+`objc2-core-foundation` 0.3.2, `objc2-encode` 4.1.0, `objc2-foundation` 0.3.2
 
 ```text
-Short version for non-lawyers:
+# License
 
-The Rust Project is dual-licensed under Apache 2.0 and MIT
-terms.
+The licensing of these crates is a bit complicated:
+- The crates `objc2`, `block2`, `objc2-foundation` and `objc2-encode` are
+  [currently][#23] licensed under [the MIT license][MIT].
+- All other crates are trio-licensed under the [Zlib], [Apache-2.0] or [MIT]
+  license, at your option.
 
+Furthermore, the crates are (usually automatically) derived from Apple SDKs,
+and that may have implications for licensing, see below for details.
 
-Longer version:
+[#23]: https://github.com/madsmtm/objc2/issues/23
+[MIT]: https://opensource.org/license/MIT
+[Zlib]: https://zlib.net/zlib_license.html
+[Apache-2.0]: https://www.apache.org/licenses/LICENSE-2.0
 
-The Rust Project is copyright 2014, The Rust Project
-Developers (given in the file AUTHORS.txt).
 
-Licensed under the Apache License, Version 2.0
-<LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT
-license <LICENSE-MIT or http://opensource.org/licenses/MIT>,
-at your option. All files in the project carrying such
-notice may not be copied, modified, or distributed except
-according to those terms.
+## Apple SDKs
 
+These crates are derived from Apple SDKs shipped with Xcode. You can obtain a
+copy of the Xcode license at:
 
-The Rust Project includes packages written by third parties.
-The following third party packages are included, and carry
-their own copyright notices and license terms:
+https://www.apple.com/legal/sla/docs/xcode.pdf
 
-* Two header files that are part of the Valgrind
-  package. These files are found at src/rt/vg/valgrind.h and
-  src/rt/vg/memcheck.h, within this distribution. These files
-  are redistributed under the following terms, as noted in
-  them:
+Or by typing `xcodebuild -license` in your terminal.
 
-  for src/rt/vg/valgrind.h:
+From reading the license, it is unclear whether distributing derived works
+such as these crates are allowed?
 
-    This file is part of Valgrind, a dynamic binary
-    instrumentation framework.
-
-    Copyright (C) 2000-2010 Julian Seward.  All rights
-    reserved.
-
-    Redistribution and use in source and binary forms, with
-    or without modification, are permitted provided that the
-    following conditions are met:
-
-    1. Redistributions of source code must retain the above
-       copyright notice, this list of conditions and the
-       following disclaimer.
-
-    2. The origin of this software must not be
-       misrepresented; you must not claim that you wrote the
-       original software.  If you use this software in a
-       product, an acknowledgment in the product
-       documentation would be appreciated but is not
-       required.
-
-    3. Altered source versions must be plainly marked as
-       such, and must not be misrepresented as being the
-       original software.
-
-    4. The name of the author may not be used to endorse or
-       promote products derived from this software without
-       specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND
-    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY
-    AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN
-    NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
-    PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
-    USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-    USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-    OF SUCH DAMAGE.
-
-  for src/rt/vg/memcheck.h:
-
-    This file is part of MemCheck, a heavyweight Valgrind
-    tool for detecting memory errors.
-
-    Copyright (C) 2000-2010 Julian Seward.  All rights
-    reserved.
-
-    Redistribution and use in source and binary forms, with
-    or without modification, are permitted provided that the
-    following conditions are met:
-
-    1. Redistributions of source code must retain the above
-       copyright notice, this list of conditions and the
-       following disclaimer.
-
-    2. The origin of this software must not be
-       misrepresented; you must not claim that you wrote the
-       original software.  If you use this software in a
-       product, an acknowledgment in the product
-       documentation would be appreciated but is not
-       required.
-
-    3. Altered source versions must be plainly marked as
-       such, and must not be misrepresented as being the
-       original software.
-
-    4. The name of the author may not be used to endorse or
-       promote products derived from this software without
-       specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND
-    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY
-    AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN
-    NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
-    PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
-    USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-    USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-    OF SUCH DAMAGE.
-
-* The auxiliary file src/etc/pkg/modpath.iss contains a
-  library routine compiled, by Inno Setup, into the Windows
-  installer binary. This file is licensed under the LGPL,
-  version 3, but, in our legal interpretation, this does not
-  affect the aggregate "collected work" license of the Rust
-  distribution (MIT/ASL2) nor any other components of it. We
-  believe that the terms governing distribution of the
-  binary Windows installer built from modpath.iss are
-  therefore LGPL, but not the terms governing distribution
-  of any of the files installed by such an installer (such
-  as the Rust compiler or runtime libraries themselves).
-
-* The src/rt/miniz.c file, carrying an implementation of
-  RFC1950/RFC1951 DEFLATE, by Rich Geldreich
-  <richgel99@gmail.com>. All uses of this file are
-  permitted by the embedded "unlicense" notice
-  (effectively: public domain with warranty disclaimer).
-
-* LLVM. Code for this package is found in src/llvm.
-
-    Copyright (c) 2003-2013 University of Illinois at
-    Urbana-Champaign.  All rights reserved.
-
-    Developed by:
-
-        LLVM Team
-
-        University of Illinois at Urbana-Champaign
-
-        http://llvm.org
-
-    Permission is hereby granted, free of charge, to any
-    person obtaining a copy of this software and associated
-    documentation files (the "Software"), to deal with the
-    Software without restriction, including without
-    limitation the rights to use, copy, modify, merge,
-    publish, distribute, sublicense, and/or sell copies of
-    the Software, and to permit persons to whom the Software
-    is furnished to do so, subject to the following
-    conditions:
-
-        * Redistributions of source code must retain the
-          above copyright notice, this list of conditions
-          and the following disclaimers.
-
-        * Redistributions in binary form must reproduce the
-          above copyright notice, this list of conditions
-          and the following disclaimers in the documentation
-          and/or other materials provided with the
-          distribution.
-
-        * Neither the names of the LLVM Team, University of
-          Illinois at Urbana-Champaign, nor the names of its
-          contributors may be used to endorse or promote
-          products derived from this Software without
-          specific prior written permission.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-    PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT
-    SHALL THE CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE
-    FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
-    ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
-    OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-    OTHER DEALINGS WITH THE SOFTWARE.
-
-* Additional libraries included in LLVM carry separate
-  BSD-compatible licenses. See src/llvm/LICENSE.txt for
-  details.
-
-* compiler-rt, in src/compiler-rt is dual licensed under
-  LLVM's license and MIT:
-
-    Copyright (c) 2009-2014 by the contributors listed in
-    CREDITS.TXT
-
-    All rights reserved.
-
-    Developed by:
-
-        LLVM Team
-
-        University of Illinois at Urbana-Champaign
-
-        http://llvm.org
-
-    Permission is hereby granted, free of charge, to any
-    person obtaining a copy of this software and associated
-    documentation files (the "Software"), to deal with the
-    Software without restriction, including without
-    limitation the rights to use, copy, modify, merge,
-    publish, distribute, sublicense, and/or sell copies of
-    the Software, and to permit persons to whom the Software
-    is furnished to do so, subject to the following
-    conditions:
-
-        * Redistributions of source code must retain the
-          above copyright notice, this list of conditions
-          and the following disclaimers.
-
-        * Redistributions in binary form must reproduce the
-          above copyright notice, this list of conditions
-          and the following disclaimers in the documentation
-          and/or other materials provided with the
-          distribution.
-
-        * Neither the names of the LLVM Team, University of
-          Illinois at Urbana-Champaign, nor the names of its
-          contributors may be used to endorse or promote
-          products derived from this Software without
-          specific prior written permission.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-    PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT
-    SHALL THE CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE
-    FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
-    ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
-    OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-    OTHER DEALINGS WITH THE SOFTWARE.
-
-    ========================================================
-
-    Copyright (c) 2009-2014 by the contributors listed in
-    CREDITS.TXT
-
-    Permission is hereby granted, free of charge, to any
-    person obtaining a copy of this software and associated
-    documentation files (the "Software"), to deal in the
-    Software without restriction, including without
-    limitation the rights to use, copy, modify, merge,
-    publish, distribute, sublicense, and/or sell copies of
-    the Software, and to permit persons to whom the Software
-    is furnished to do so, subject to the following
-    conditions:
-
-    The above copyright notice and this permission notice
-    shall be included in all copies or substantial portions
-    of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-    ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-    PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-    SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-    OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-    IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-    DEALINGS IN THE SOFTWARE.
-
-* Portions of the FFI code for interacting with the native ABI
-  is derived from the Clay programming language, which carries
-  the following license.
-
-    Copyright (C) 2008-2010 Tachyon Technologies.
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with
-    or without modification, are permitted provided that the
-    following conditions are met:
-
-    1. Redistributions of source code must retain the above
-       copyright notice, this list of conditions and the
-       following disclaimer.
-
-    2. Redistributions in binary form must reproduce the
-       above copyright notice, this list of conditions and
-       the following disclaimer in the documentation and/or
-       other materials provided with the distribution.
-
-    THIS SOFTWARE IS PROVIDED ``AS IS'' AND ANY EXPRESS OR
-    IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
-    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-    DEVELOPERS AND CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
-    PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
-    USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-    USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-    OF SUCH DAMAGE.
-
-* Hoedown, the markdown parser, under src/rt/hoedown, is
-  licensed as follows.
-
-    Copyright (c) 2008, Natacha Porté
-    Copyright (c) 2011, Vicent Martí
-    Copyright (c) 2013, Devin Torres and the Hoedown authors
-
-    Permission to use, copy, modify, and distribute this
-    software for any purpose with or without fee is hereby
-    granted, provided that the above copyright notice and
-    this permission notice appear in all copies.
-
-    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR
-    DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE
-    INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-    FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
-    SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR
-    ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA
-    OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
-    OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-    CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-* libbacktrace, under src/libbacktrace:
-
-    Copyright (C) 2012-2014 Free Software Foundation, Inc.
-    Written by Ian Lance Taylor, Google.
-
-    Redistribution and use in source and binary forms, with
-    or without modification, are permitted provided that the
-    following conditions are met:
-
-        (1) Redistributions of source code must retain the
-        above copyright notice, this list of conditions and
-        the following disclaimer.
-
-        (2) Redistributions in binary form must reproduce
-        the above copyright notice, this list of conditions
-        and the following disclaimer in the documentation
-        and/or other materials provided with the
-        distribution.
-
-        (3) The name of the author may not be used to
-        endorse or promote products derived from this
-        software without specific prior written permission.
-
-    THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND
-    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY
-    AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN
-    NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT,
-    INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
-    CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
-    PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
-    USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-    USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-    OF SUCH DAMAGE.  */
-
-* jemalloc, under src/jemalloc:
-
-    Copyright (C) 2002-2014 Jason Evans
-    <jasone@canonware.com>. All rights reserved.
-    Copyright (C) 2007-2012 Mozilla Foundation.
-    All rights reserved.
-    Copyright (C) 2009-2014 Facebook, Inc.
-    All rights reserved.
-
-    Redistribution and use in source and binary forms, with or without
-    modification, are permitted provided that the following conditions are met:
-    1. Redistributions of source code must retain the above copyright notice(s),
-       this list of conditions and the following disclaimer.
-    2. Redistributions in binary form must reproduce the above copyright notice(s),
-       this list of conditions and the following disclaimer in the documentation
-       and/or other materials provided with the distribution.
-
-    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER(S)
-    ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES,
-    INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
-    MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-    DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT HOLDER(S)
-    BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
-    EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-    LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
-    HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
-    IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
-    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-    USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-    OF SUCH DAMAGE.
-
-* Additional copyright may be retained by contributors other
-  than Mozilla, the Rust Project Developers, or the parties
-  enumerated in this file. Such copyright can be determined
-  on a case-by-case basis by examining the author of each
-  portion of a file in the revision-control commit records
-  of the project, or by consulting representative comments
-  claiming copyright ownership for a file.
-
-  For example, the text:
-
-      "Copyright (c) 2011 Google Inc."
-
-  appears in some files, and these files thereby denote
-  that their author and copyright-holder is Google Inc.
-
-  In all such cases, the absence of explicit licensing text
-  indicates that the contributor chose to license their work
-  for distribution under identical terms to those Mozilla
-  has chosen for the collective work, enumerated at the top
-  of this file. The only difference is the retention of
-  copyright itself, held by the contributor.
+But in any case, to practically use these crates, you will have to link, and
+that only works when you have the correct Xcode SDK available to provide the
+required `.tbd` files, which is why we choose to still use the normal SPDX
+identifiers in the crates (Xcode is required to use the crates, and when using
+Xcode you have already agreed to the Xcode license).
 ```
 
-## 90. The Unlicense
+## 84. The Unlicense
 
 Package file(s): `UNLICENSE`
-Used by 5 package(s): `aho-corasick` 1.1.5, `memchr` 2.8.4, `same-file` 1.0.6, `walkdir` 2.5.1, `winapi-util` 0.1.11
+Used by 1 package(s): `memchr` 2.8.4
 
 ```text
 This is free and unencumbered software released into the public domain.
@@ -6119,7 +5511,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-## 91. Unicode License v3
+## 85. Unicode License v3
 
 Package file(s): `LICENSE-UNICODE`
 Used by 1 package(s): `unicode-ident` 1.0.27
@@ -6166,10 +5558,10 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-## 92. Unlicense or MIT dual-license notice
+## 86. Unlicense or MIT dual-license notice
 
 Package file(s): `COPYING`
-Used by 5 package(s): `aho-corasick` 1.1.5, `memchr` 2.8.4, `same-file` 1.0.6, `walkdir` 2.5.1, `winapi-util` 0.1.11
+Used by 1 package(s): `memchr` 2.8.4
 
 ```text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -6177,7 +5569,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ```
 
-## 93. zlib License
+## 87. zlib License
 
 Package file(s): `LICENSE-ZLIB.md`
 Used by 1 package(s): `raw-window-handle` 0.6.2
@@ -6196,7 +5588,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-## 94. zlib License
+## 88. zlib License
 
 Package file(s): `SDL-LICENSE.txt`
 Used by 1 package(s): `sdl2-sys` 0.38.1
@@ -6230,16 +5622,7 @@ These packages declare their license in `Cargo.toml`, but neither their publishe
 
 | Crate | Version | License expression | Declared authors | Repository |
 |---|---:|---|---|---|
-| `block2` | 0.6.2 | MIT | Mads Marquart <mads@marquart.dk> | https://github.com/madsmtm/objc2 |
-| `cesu8` | 1.1.0 | Apache-2.0/MIT | Eric Kidd <git@randomhacks.net> | https://github.com/emk/cesu8-rs |
-| `dlopen2` | 0.9.0 | MIT | Szymon Wieloch <szymon.wieloch@gmail.com>; Ahmed Masud <ahmed.masud@saf.ai>; OpenByte <development.openbyte@gmail.com> | https://github.com/OpenByteDev/dlopen2 |
-| `jni` | 0.22.5 | MIT OR Apache-2.0 | jni team | https://github.com/jni-rs/jni-rs |
-| `jni-macros` | 0.22.5 | MIT OR Apache-2.0 | — | https://github.com/jni-rs/jni-rs |
 | `jni-min-helper` | 0.4.7 | MIT OR Apache-2.0 | wuwbobo2021 <wuwbobo@outlook.com>; Thomas Epperson <thomas.epperson@gmail.com> | https://github.com/uglyoldbob/jni-min-helper |
-| `objc2` | 0.6.5 | MIT | Mads Marquart <mads@marquart.dk> | https://github.com/madsmtm/objc2 |
-| `objc2-encode` | 4.1.0 | MIT | Mads Marquart <mads@marquart.dk> | https://github.com/madsmtm/objc2 |
-| `oboe` | 0.6.1 | Apache-2.0 | K. <kayo@illumium.org> | https://github.com/katyo/oboe-rs |
-| `oboe-sys` | 0.6.1 | Apache-2.0 | K. <kayo@illumium.org> | https://github.com/katyo/oboe-rs |
 | `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | — | https://github.com/r-efi/r-efi |
 
-Each entry above also links to its upstream repository for the authoritative license file. If you redistribute LoomTrak binaries, consider including the upstream license files from those repositories in your notices bundle.
+Each entry above lists its upstream repository for the authoritative license file. If you redistribute LoomTrak binaries, consider including the upstream license files from those repositories in your notices bundle.

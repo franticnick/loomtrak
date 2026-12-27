@@ -50,15 +50,94 @@ impl App {
         );
     }
 
-    /// Extend the sidebar instrument range selection (Shift+click). Keeps the
-    /// original anchor so repeated Shift-clicks adjust one endpoint.
-    pub fn extend_instrument_selection(&mut self, idx: usize) {
-        let idx = idx.min(MAX_INSTRUMENTS - 1);
-        let anchor = self.instrument_sel.map(|(a, _)| a).unwrap_or(
-            (self.selected_instrument.saturating_sub(1) as usize).min(MAX_INSTRUMENTS - 1),
-        );
+    /// Resolve the sidebar instrument selection (Shift range + Ctrl picks, or
+    /// the focused instrument) to sorted 0-based slot indices.
+    pub fn instrument_selection_within(&self, total: usize) -> Vec<usize> {
+        let total = total.min(MAX_INSTRUMENTS);
+        if total == 0 {
+            return Vec::new();
+        }
+        let mut out: Vec<usize> = Vec::new();
+        if let Some((a, b)) = self.instrument_sel {
+            let lo = a.min(b).min(total - 1);
+            let hi = a.max(b).min(total - 1);
+            out.extend(lo..=hi);
+        }
+        for &i in &self.instrument_multi {
+            if i < total && !out.contains(&i) {
+                out.push(i);
+            }
+        }
+        if out.is_empty() {
+            out.push((self.selected_instrument.saturating_sub(1) as usize).min(total - 1));
+        }
+        out.sort_unstable();
+        out
+    }
+
+    pub fn selected_instrument_indices(&self) -> Vec<usize> {
+        let total = self.lock().module.instruments.len().min(MAX_INSTRUMENTS);
+        self.instrument_selection_within(total)
+    }
+
+    /// Store a normalized selection set. Contiguous multi-selections become
+    /// `instrument_sel` (so Ctrl+G can group them); discontiguous ones live in
+    /// `instrument_multi`. `focus` is the newly clicked row (or a removed one,
+    /// in which case the nearest remaining member becomes focused).
+    fn set_instrument_selection_set(&mut self, set: &[usize], focus: usize, total: usize) {
+        let mut sorted: Vec<usize> = set.iter().copied().filter(|&i| i < total).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
         self.selected_instrument_group = None;
         self.selected_group = None;
+        self.instrument_sel = None;
+        self.instrument_multi.clear();
+        if sorted.is_empty() {
+            return;
+        }
+        if sorted.len() == 1 {
+            self.apply_instrument_selection((sorted[0] + 1) as u8);
+            return;
+        }
+        let lo = sorted[0];
+        let hi = *sorted.last().unwrap();
+        if hi - lo + 1 == sorted.len() {
+            self.instrument_sel = Some((lo, hi));
+        } else {
+            self.instrument_multi = sorted.clone();
+        }
+        let focus = if sorted.contains(&focus) {
+            focus
+        } else {
+            sorted
+                .iter()
+                .copied()
+                .min_by_key(|&i| (i as isize - focus as isize).unsigned_abs())
+                .unwrap_or(lo)
+        };
+        self.apply_instrument_selection((focus + 1) as u8);
+    }
+
+    /// Extend the sidebar instrument range selection (Shift+click). Keeps the
+    /// original anchor so repeated Shift-clicks adjust one endpoint; replaces
+    /// any Ctrl-picked rows.
+    pub fn extend_instrument_selection(&mut self, idx: usize) {
+        let total = self
+            .lock()
+            .module
+            .instruments
+            .len()
+            .min(MAX_INSTRUMENTS)
+            .max(1);
+        let idx = idx.min(total - 1);
+        let anchor = self
+            .instrument_sel
+            .map(|(a, _)| a)
+            .unwrap_or(self.selected_instrument.saturating_sub(1) as usize)
+            .min(total - 1);
+        self.selected_instrument_group = None;
+        self.selected_group = None;
+        self.instrument_multi.clear();
         self.instrument_sel = Some((anchor, idx));
         self.apply_instrument_selection((idx + 1) as u8);
         let (lo, hi) = if anchor <= idx {
@@ -67,26 +146,68 @@ impl App {
             (idx, anchor)
         };
         self.set_status(format!(
-            "Instruments {:02X}-{:02X} selected - Ctrl+G groups (F3)",
+            "Instruments {:02X}-{:02X} selected - Ctrl+G groups, Del removes (F3)",
             lo + 1,
             hi + 1
         ));
     }
 
-    /// Create an instrument group covering the sidebar range selection (or the
-    /// selected instrument when there is no range).
+    /// Ctrl+click an instrument row: toggle it in the multi-selection so any
+    /// set of instruments can be cherry-picked (e.g. for Del/removal).
+    pub fn toggle_instrument_pick(&mut self, idx: usize) {
+        let total = self.lock().module.instruments.len().min(MAX_INSTRUMENTS);
+        if total == 0 {
+            return;
+        }
+        let idx = idx.min(total - 1);
+        let mut set = self.instrument_selection_within(total);
+        if set.contains(&idx) {
+            if set.len() == 1 {
+                self.set_instrument_selection_set(&set, idx, total);
+                self.set_status(format!(
+                    "Instrument {:02X} selected - Ctrl-click other rows to multi-select",
+                    idx + 1
+                ));
+                return;
+            }
+            set.retain(|&i| i != idx);
+        } else {
+            set.push(idx);
+        }
+        set.sort_unstable();
+        self.set_instrument_selection_set(&set, idx, total);
+        if set.len() >= 2 {
+            self.set_status(format!(
+                "{} instruments selected - Ctrl-click toggles, Del removes",
+                set.len()
+            ));
+        } else {
+            self.set_status(format!(
+                "Instrument {:02X} selected - Ctrl-click adds more",
+                set[0] + 1
+            ));
+        }
+    }
+
+    /// Create an instrument group covering the contiguous sidebar selection
+    /// (or the selected instrument when nothing is multi-selected).
     pub fn create_instrument_group(&mut self) {
+        let total = self
+            .lock()
+            .module
+            .instruments
+            .len()
+            .min(MAX_INSTRUMENTS)
+            .max(1);
+        let selection = self.instrument_selection_within(total);
+        let i0 = selection[0];
+        let i1 = *selection.last().unwrap();
+        if selection.len() > 1 && i1 - i0 + 1 != selection.len() {
+            self.set_status("Instrument group needs a contiguous selection - Shift-click a range");
+            return;
+        }
         let result = {
             let mut eng = self.lock();
-            let total = eng.module.instruments.len().min(MAX_INSTRUMENTS).max(1);
-            let (i0, i1) = if let Some((a, b)) = self.instrument_sel {
-                let lo = a.min(b).min(total - 1);
-                let hi = a.max(b).min(total - 1);
-                (lo, hi)
-            } else {
-                let i = (self.selected_instrument.saturating_sub(1) as usize).min(total - 1);
-                (i, i)
-            };
             if let Some(other) = eng.module.instrument_groups.iter().find(|g| {
                 let end = g.start.saturating_add(g.count);
                 i0 < end && i1 + 1 > g.start
@@ -137,6 +258,7 @@ impl App {
             Ok((before, idx, name, start, count)) => {
                 self.record_module_undo_labeled(before, "group instruments");
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 self.selected_instrument_group = Some(idx);
                 self.ensure_instrument_scroll();
                 self.set_status(format!(
@@ -184,6 +306,7 @@ impl App {
         };
         self.selected_instrument_group = Some(idx);
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.selected_group = None;
         self.ensure_instrument_scroll();
         let keys = if self.screen == Screen::Instrument {
@@ -213,6 +336,7 @@ impl App {
         };
         let (name, start, count, collapsed) = info;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.ensure_instrument_scroll();
         self.set_status(format!(
             "Group '{}' {} (I{:02X}-I{:02X})",
@@ -265,6 +389,7 @@ impl App {
         self.record_module_undo_labeled(before, "ungroup instruments");
         self.selected_instrument_group = None;
         self.instrument_sel = None;
+        self.instrument_multi.clear();
         self.ensure_instrument_scroll();
         self.set_status(format!(
             "Ungrouped '{}' (I{:02X}-I{:02X} kept)",
@@ -543,6 +668,7 @@ impl App {
                 }
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 self.last_instrument_click = None;
                 self.last_instrument_group_click = None;
                 self.grid_palette_popup = None;

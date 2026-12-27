@@ -84,6 +84,7 @@ impl App {
                 self.selected_group = None;
                 self.selected_instrument_group = None;
                 self.instrument_sel = None;
+                self.instrument_multi.clear();
                 let (ch, ins) = {
                     let eng = self.lock();
                     eng.module
