@@ -1775,7 +1775,9 @@ impl App {
     /// selections just report that there is nothing to remove.
     pub fn request_remove_instrument(&mut self) {
         if self.selected_instrument_group.is_some() {
-            self.set_status("Select an instrument in the list to remove");
+            // The sidebar '-' button removes the selected instrument group
+            // (ungroup only; member instruments are kept).
+            self.remove_selected_instrument_group();
             return;
         }
         let total = self.lock().module.instruments.len().min(MAX_INSTRUMENTS);

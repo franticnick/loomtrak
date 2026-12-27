@@ -177,6 +177,7 @@ impl App {
             Action::GridNoteOctStep(delta) => self.grid_note_oct_step(delta),
             Action::GridFxOpen => self.open_grid_fx_assist(),
             Action::GridColumnRoot => self.grid_toggle_root_latch(),
+            Action::GridPaintVelocityStep(delta) => self.grid_velocity_stepper(delta),
             Action::GridPagePrev => self.grid_page_step(-1),
             Action::GridPageNext => self.grid_page_step(1),
             Action::GridGenApply => self.grid_generate_apply(),
@@ -765,7 +766,14 @@ impl App {
             Action::OrderMoveDown => self.move_order(1),
             Action::OrderPatternDec => self.change_order_pattern(-1),
             Action::OrderPatternInc => self.change_order_pattern(1),
-            Action::NewPattern => self.add_new_pattern(),
+            Action::NewPattern => {
+                let created = self.add_new_pattern();
+                // New Pat / deck N opens the new pattern in the Pattern editor,
+                // except GRID keeps its own NEW PAT working inside GRID.
+                if created && self.screen != Screen::Grid && self.screen != Screen::Pattern {
+                    self.execute_action(Action::Tab(Screen::Pattern));
+                }
+            }
             Action::ChanDec => self.adjust_song_param("channels", -1),
             Action::ChanInc => self.adjust_song_param("channels", 1),
             Action::SpeedDec => self.adjust_song_param("speed", -1),

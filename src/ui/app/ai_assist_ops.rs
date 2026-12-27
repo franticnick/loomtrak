@@ -8,10 +8,21 @@ use super::*;
 use crate::agent_api::AgentSession;
 use crate::ai_assist::{self, AiConfig, AiProgress, AiTurnResult, DiscoveredModel};
 use crate::json::Json;
+use crate::ui::fb::{LCYAN, LGREEN, LRED, YELLOW};
+use minifb::Key;
+
+/// Hold delay before a text-editing key starts auto-repeating in AI Assist.
+pub const KEY_REPEAT_DELAY_MS: u64 = 400;
+/// Interval between repeated text-editing key events while held.
+pub const KEY_REPEAT_INTERVAL_MS: u64 = 45;
 
 pub const AI_LOG_VISIBLE: usize = 16;
 pub const AI_MODAL_W: i32 = 684;
 pub const AI_MODAL_H: i32 = 436;
+pub const AI_CHAT_LOG_H: i32 = 262;
+/// Visible character window for the Chat prompt input bar and Settings fields.
+pub const AI_PROMPT_MAX_VIS: usize = 55;
+pub const AI_FIELD_MAX_VIS: usize = 65;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AiTab {
@@ -74,7 +85,14 @@ pub struct AiAssistState {
     /// Sent prompt history for Up/Down recall in the prompt bar.
     pub history: Vec<String>,
     pub history_idx: Option<usize>,
+    /// Chat log top line when detached from the bottom (mouse-wheel scroll).
     pub scroll: usize,
+    /// True while the chat log follows newly arriving lines at the bottom.
+    pub log_follow: bool,
+    /// True while dragging the chat log's vertical scrollbar thumb.
+    pub log_scroll_drag: bool,
+    /// First visible character column of the focused text field.
+    pub text_scroll: usize,
     pub config: AiConfig,
     pub configured: bool,
     pub discovered: Vec<DiscoveredModel>,
@@ -104,6 +122,141 @@ impl AiAssistState {
         ));
         (x.clamp(0, max_x), y.clamp(0, max_y), AI_MODAL_W, AI_MODAL_H)
     }
+
+    /// Chat log drawing/clipping rectangle `(x, y, w, h)`.
+    pub fn chat_log_rect(&self) -> (i32, i32, i32, i32) {
+        let (x, y, _, _) = self.modal_rect();
+        (x + 10, y + 46, AI_MODAL_W - 20, AI_CHAT_LOG_H)
+    }
+
+    /// Chat log vertical scrollbar rectangle `(x, y, w, h)`.
+    pub fn chat_scrollbar_rect(&self) -> (i32, i32, i32, i32) {
+        let (lx, ly, lw, lh) = self.chat_log_rect();
+        (lx + lw - 9, ly + 2, 7, lh - 4)
+    }
+
+    /// Chat prompt input bar rectangle `(x, y, w, h)`.
+    pub fn prompt_input_rect(&self) -> (i32, i32, i32, i32) {
+        let (x, y, _, _) = self.modal_rect();
+        let bx = x + 10;
+        let bw = AI_MODAL_W - 20;
+        let iy = y + 46 + AI_CHAT_LOG_H + 4 + 22 + 22;
+        (bx, iy, bw - 196, 22)
+    }
+
+    /// Settings text field rectangle `(x, y, w, h)` for one field.
+    pub fn settings_field_rect(&self, field: AiField) -> Option<(i32, i32, i32, i32)> {
+        let (x, y, _, _) = self.modal_rect();
+        let bx = x + 10;
+        let bw = AI_MODAL_W - 20;
+        let y0 = y + 46;
+        let fy = match field {
+            AiField::BaseUrl => y0 + 36,
+            AiField::Model => y0 + 62,
+            AiField::ApiKey => y0 + 88,
+            AiField::Prompt => return None,
+        };
+        Some((bx + 94, fy, bw - 106, 18))
+    }
+
+    /// Displayed character count for a text field (API key shows up to 32
+    /// mask stars while focused).
+    pub fn text_shown_len(&self, field: AiField) -> usize {
+        match field {
+            AiField::Prompt => self.prompt.chars().count(),
+            AiField::BaseUrl => self.config.base_url.chars().count(),
+            AiField::Model => self.config.model.chars().count(),
+            AiField::ApiKey => self.config.api_key.chars().count().min(32),
+        }
+    }
+
+    /// Visible character window for a text field plus the caret column inside
+    /// it (0 when the field is not focused).
+    pub fn text_window(&self, field: AiField) -> (String, usize) {
+        let max_vis = match field {
+            AiField::Prompt => AI_PROMPT_MAX_VIS,
+            _ => AI_FIELD_MAX_VIS,
+        };
+        let focused = self.focus == field;
+        let chars: Vec<char> = match field {
+            AiField::Prompt => self.prompt.chars().collect(),
+            AiField::BaseUrl => self.config.base_url.chars().collect(),
+            AiField::Model => self.config.model.chars().collect(),
+            AiField::ApiKey => {
+                let len = self.config.api_key.chars().count();
+                if focused {
+                    vec!['*'; len.min(32)]
+                } else {
+                    self.config.api_key.chars().collect()
+                }
+            }
+        };
+        let start = if focused {
+            self.text_scroll.min(chars.len())
+        } else {
+            0
+        };
+        let end = (start + max_vis).min(chars.len());
+        let vis: String = chars[start..end].iter().collect();
+        let caret_col = if focused {
+            self.cursor.min(chars.len()).saturating_sub(start)
+        } else {
+            0
+        };
+        (vis, caret_col)
+    }
+}
+
+/// Flatten the AI chat log (including live busy progress) into wrapped display
+/// lines with colours, shared by rendering and scroll calculations.
+pub fn ai_chat_lines(st: &AiAssistState) -> Vec<(u32, String)> {
+    let mut lines: Vec<(u32, String)> = Vec::new();
+    for entry in &st.log {
+        let (prefix, col) = match entry.role {
+            "YOU" => ("YOU> ", YELLOW),
+            "TOOL" => ("  ", LCYAN),
+            "ERR" => ("ERR> ", LRED),
+            _ => ("AI > ", LGREEN),
+        };
+        let wrapped = super::wrap_text(&entry.text, 74);
+        for (i, line) in wrapped.into_iter().enumerate() {
+            if i == 0 {
+                lines.push((col, format!("{prefix}{line}")));
+            } else {
+                lines.push((col, format!("     {line}")));
+            }
+        }
+    }
+    if st.busy {
+        let elapsed = st
+            .started_at
+            .map(|t| t.elapsed().as_secs_f64())
+            .unwrap_or(0.0);
+        let spin = ['|', '/', '-', '\\'][((elapsed * 8.0) as usize) % 4];
+        if let Some(p) = &st.progress {
+            if !p.stream_text.is_empty() {
+                let wrapped = super::wrap_text(&p.stream_text, 74);
+                for (i, line) in wrapped.into_iter().enumerate() {
+                    if i == 0 {
+                        lines.push((LGREEN, format!("AI > {line}")));
+                    } else {
+                        lines.push((LGREEN, format!("     {line}")));
+                    }
+                }
+            } else {
+                lines.push((
+                    YELLOW,
+                    format!(
+                        "AI > [{spin}] R{}/{} {} ({:.1}s)",
+                        p.round, p.max_rounds, p.phase, elapsed
+                    ),
+                ));
+            }
+        } else {
+            lines.push((YELLOW, format!("AI > [{spin}] Working... ({elapsed:.1}s)")));
+        }
+    }
+    lines
 }
 
 const AI_INTRO_CONFIGURED: &str = "Ask me to compose, edit patterns, switch scales, add LOOM3 acid, or analyze your mix. Every edit is 1-click undoable (Ctrl+Z).";
@@ -120,6 +273,9 @@ impl Default for AiAssistState {
             history: Vec::new(),
             history_idx: None,
             scroll: 0,
+            log_follow: true,
+            log_scroll_drag: false,
+            text_scroll: 0,
             config: AiConfig::load_default(),
             configured,
             discovered: Vec::new(),
@@ -456,6 +612,53 @@ impl App {
         self.ai_cursor_end();
     }
 
+    /// Focus a text field and place the caret under horizontal click column
+    /// `col` (0-based cell inside the visible text window).
+    pub fn ai_click_text_field(&mut self, field: AiField, col: usize) {
+        if self.ai_state.focus != field {
+            self.ai_state.focus = field;
+            self.ai_state.cursor = self.ai_active_len();
+            self.ai_state.text_scroll = 0;
+            self.ai_sync_text_scroll();
+        }
+        let max_vis = match field {
+            AiField::Prompt => AI_PROMPT_MAX_VIS,
+            _ => AI_FIELD_MAX_VIS,
+        };
+        let len = self.ai_active_len();
+        let shown_len = self.ai_state.text_shown_len(field);
+        let start = self.ai_state.text_scroll.min(shown_len);
+        let col = col.min(max_vis.saturating_sub(1));
+        let mut pos = (start + col).min(shown_len);
+        if matches!(field, AiField::ApiKey) && shown_len < len && pos >= shown_len {
+            pos = len;
+        }
+        self.ai_state.cursor = pos.min(len);
+        self.ai_sync_text_scroll();
+    }
+
+    /// Keep the focused text field's visible character window anchored while
+    /// following the caret (pins to the right edge when the caret is at end).
+    fn ai_sync_text_scroll(&mut self) {
+        let max_vis = match self.ai_state.focus {
+            AiField::Prompt => AI_PROMPT_MAX_VIS,
+            _ => AI_FIELD_MAX_VIS,
+        };
+        let shown = self.ai_state.text_shown_len(self.ai_state.focus);
+        let cur = self.ai_state.cursor.min(shown);
+        let mut s = self.ai_state.text_scroll.min(shown);
+        if shown <= max_vis {
+            s = 0;
+        } else if cur >= shown {
+            s = cur + 1 - max_vis;
+        } else if cur < s {
+            s = cur;
+        } else if cur >= s + max_vis {
+            s = cur + 1 - max_vis;
+        }
+        self.ai_state.text_scroll = s.min(shown);
+    }
+
     pub fn ai_cycle_field(&mut self) {
         self.ai_state.focus = match self.ai_state.tab {
             AiTab::Chat => AiField::Prompt,
@@ -490,14 +693,17 @@ impl App {
         let len = self.ai_active_len() as isize;
         let next = (self.ai_state.cursor as isize + delta).clamp(0, len);
         self.ai_state.cursor = next as usize;
+        self.ai_sync_text_scroll();
     }
 
     pub(crate) fn ai_cursor_home(&mut self) {
         self.ai_state.cursor = 0;
+        self.ai_sync_text_scroll();
     }
 
     pub(crate) fn ai_cursor_end(&mut self) {
         self.ai_state.cursor = self.ai_active_len();
+        self.ai_sync_text_scroll();
     }
 
     pub(crate) fn ai_history_prev(&mut self) {
@@ -541,6 +747,7 @@ impl App {
         let byte_idx = s.char_indices().nth(pos).map(|(i, _)| i).unwrap_or(s.len());
         s.insert(byte_idx, ch);
         self.ai_state.cursor = pos + 1;
+        self.ai_sync_text_scroll();
         self.ai_state.history_idx = None;
     }
 
@@ -555,6 +762,7 @@ impl App {
         if let Some((byte_idx, _)) = s.char_indices().nth(pos - 1) {
             s.remove(byte_idx);
             self.ai_state.cursor = pos - 1;
+            self.ai_sync_text_scroll();
             self.ai_state.history_idx = None;
         }
     }
@@ -570,6 +778,7 @@ impl App {
         if let Some((byte_idx, _)) = s.char_indices().nth(pos) {
             s.remove(byte_idx);
             self.ai_state.cursor = pos;
+            self.ai_sync_text_scroll();
             self.ai_state.history_idx = None;
         }
     }
@@ -600,6 +809,7 @@ impl App {
     pub fn ai_clear_chat(&mut self) {
         self.ai_state.log.clear();
         self.ai_state.scroll = 0;
+        self.ai_state.log_follow = true;
         self.ai_state.last_stats = None;
         self.ai_state.log.push(AiChatEntry {
             role: "AI",
@@ -674,6 +884,9 @@ impl App {
         self.ai_state.history_idx = None;
         self.ai_state.prompt.clear();
         self.ai_state.cursor = 0;
+        self.ai_state.text_scroll = 0;
+        self.ai_state.scroll = 0;
+        self.ai_state.log_follow = true;
         self.ai_state.busy = true;
         self.ai_state.started_at = Some(Instant::now());
         self.ai_state.progress = Some(AiProgress {
@@ -862,6 +1075,48 @@ impl App {
             self.ai_state.scanning = false;
         }
         true
+    }
+}
+
+impl App {
+    /// Poll held-key auto-repeat for text editing keys in the AI Assist
+    /// dialog. Returns extra key presses to feed to `handle_keys` this frame
+    /// (the initial press still comes from the window).
+    pub fn poll_key_repeat(&mut self, held: &[Key], now: Instant) -> Vec<Key> {
+        let active =
+            matches!(self.dialog, Some(Dialog::AiAssist)) && self.ai_state.pending_write.is_none();
+        if !active {
+            self.key_repeat_key = None;
+            self.key_repeat_next = None;
+            return Vec::new();
+        }
+        const REPEAT_KEYS: [Key; 4] = [Key::Backspace, Key::Delete, Key::Left, Key::Right];
+        let held_key = REPEAT_KEYS.iter().copied().find(|k| held.contains(k));
+        match (self.key_repeat_key, held_key) {
+            (Some(cur), Some(hk)) if cur == hk => {
+                if let Some(next) = self.key_repeat_next {
+                    if now >= next {
+                        let mut next_at = next + Duration::from_millis(KEY_REPEAT_INTERVAL_MS);
+                        if next_at <= now {
+                            next_at = now + Duration::from_millis(KEY_REPEAT_INTERVAL_MS);
+                        }
+                        self.key_repeat_next = Some(next_at);
+                        return vec![hk];
+                    }
+                }
+                Vec::new()
+            }
+            (_, Some(hk)) => {
+                self.key_repeat_key = Some(hk);
+                self.key_repeat_next = Some(now + Duration::from_millis(KEY_REPEAT_DELAY_MS));
+                Vec::new()
+            }
+            _ => {
+                self.key_repeat_key = None;
+                self.key_repeat_next = None;
+                Vec::new()
+            }
+        }
     }
 }
 

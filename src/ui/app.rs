@@ -31,8 +31,9 @@ mod actions;
 mod ai_assist_ops;
 mod analysis_ops;
 pub use ai_assist_ops::{
-    AiAssistState, AiChatEntry, AiField, AiPendingWrite, AiTab, AiWorkerEvent, AI_LOG_VISIBLE,
-    AI_MODAL_H, AI_MODAL_W, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
+    ai_chat_lines, AiAssistState, AiChatEntry, AiField, AiPendingWrite, AiTab, AiWorkerEvent,
+    AI_CHAT_LOG_H, AI_FIELD_MAX_VIS, AI_LOG_VISIBLE, AI_MODAL_H, AI_MODAL_W, AI_PROMPT_MAX_VIS,
+    AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
 };
 pub(crate) use analysis_ops::{analysis_visible_lines, MIX_ANALYSIS_TABS};
 mod arranger;
@@ -349,6 +350,8 @@ pub enum Action {
     GridTargetAuto,
     /// Toggle one step cell (column, step row) on the current GRID page.
     GridStep(usize, usize),
+    /// Raise/lower the velocity level written by new GRID paint hits.
+    GridPaintVelocityStep(i32),
     /// Extend the active GRID by one channel/column without clearing data.
     GridColumnAdd,
     /// Detach the last GRID column; channel data is kept.
@@ -2015,6 +2018,8 @@ pub struct App {
     /// Explicit GRID pencil pitch selected from the note picker; `None` uses the
     /// selected column's root note.
     pub grid_paint_note: Option<u8>,
+    /// Velocity level (1..=8) written into newly painted GRID steps.
+    pub grid_paint_velocity: u8,
     /// Right-click GRID sound palette popup (floating over the grid).
     pub grid_palette_popup: Option<GridPalettePopup>,
     /// Floating GRID note & scale picker popup.
@@ -2238,6 +2243,10 @@ pub struct App {
     /// Set by `run_gui` when `minifb::InputCallback::add_char` supplies
     /// layout-aware Unicode text characters for dialogs.
     pub text_callback_active: bool,
+    /// Currently held repeatable text-editing key in the AI Assist dialog
+    /// (Backspace/Delete/Left/Right) and when it should fire next.
+    pub(in crate::ui) key_repeat_key: Option<minifb::Key>,
+    pub(in crate::ui) key_repeat_next: Option<Instant>,
     /// Short contextual hint for the hotspot currently under the mouse cursor,
     /// displayed in the status bar when no fresh status message is showing.
     pub hover_hint: Option<String>,
@@ -2359,6 +2368,7 @@ impl App {
             grid_note_latch: false,
             grid_paint: None,
             grid_paint_note: None,
+            grid_paint_velocity: 8,
             grid_palette_popup: None,
             grid_note_picker: None,
             grid_last_click: None,
@@ -2475,6 +2485,8 @@ impl App {
             integer_scale: false,
             reduced_motion: false,
             text_callback_active: false,
+            key_repeat_key: None,
+            key_repeat_next: None,
             hover_hint: None,
             last_order_click: None,
             last_arr_slot_click: None,
@@ -2689,11 +2701,19 @@ impl App {
             Action::AudioRecordOffsetReset => "Reset the MIDI record offset (0)",
             Action::AudioSetBuffer(_) => "Set audio buffer size (AUTO/512/1024/2048/4096)",
             Action::GridColumnAdd => "Append a channel column to GRID (Ins)",
-            Action::GridColumnRemove => "Remove last GRID column (Del); Ctrl+Del removes selected",
+            Action::GridColumnRemove => {
+                "Remove last GRID column (- LAST); Ctrl+Del removes selected"
+            }
             Action::GridColumnPick(_) => "Change instrument for selected GRID column (I)",
             Action::GridNotePickerOpen => "Pick paint note & scale/key",
             Action::GridFxOpen => "Open FX Assist for selected GRID step",
             Action::GridColumnRoot => "Latch root-note editing for selected column",
+            Action::GridPaintVelocityStep(_) => {
+                "Adjust selected GRID step velocity (empty step: paint velocity for new steps)"
+            }
+            Action::GridStep(_, _) => {
+                "Click/drag paints; double-click clears; Del clears step/selection"
+            }
             Action::GridSetupOpen => "Add another GRID instrument from group or kit",
             Action::GridOpenAt(_) => "Click to open this channel in GRID editor (F4)",
             Action::GridCreateLoom3Acid => "Create a Loom3 Classic bassline + 16-step acid GRID",

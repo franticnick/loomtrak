@@ -49,7 +49,7 @@ impl App {
             let before = eng.module.patterns.get(pat_idx).cloned();
             let before_data =
                 crate::grid::read_step_data(&eng.module, grid_idx, pat_idx, col, page, row);
-            let changed = crate::grid::paint_step_with_note(
+            let changed = crate::grid::paint_step_with_note_vel(
                 &mut eng.module,
                 grid_idx,
                 pat_idx,
@@ -58,6 +58,7 @@ impl App {
                 row,
                 paint,
                 paint_note,
+                self.grid_paint_velocity,
             );
             (before, before_data, changed)
         };
@@ -162,6 +163,73 @@ impl App {
         }
     }
 
+    /// Clear the selected GRID beat block (all lit steps inside it), or the
+    /// cursor step when no block is selected. Used by Delete/Backspace in the
+    /// GRID editor; one undo step.
+    pub fn grid_clear_selection_or_cursor(&mut self) {
+        let target = {
+            let eng = self.lock();
+            Self::grid_area_target(
+                &eng.module,
+                self.grid_index,
+                self.selected_order,
+                self.pattern_edit,
+                self.grid_page,
+                self.grid_col,
+                self.grid_row,
+                self.grid_sel,
+                true,
+            )
+        };
+        let Some(t) = target else {
+            self.set_status("Create a GRID instrument first");
+            return;
+        };
+        let single = t.col0 == t.col1 && t.step0 == t.step1;
+        let (before, changed) = {
+            let mut eng = self.lock();
+            let before = eng.module.patterns.get(t.pat_idx).cloned();
+            let mut changed = 0usize;
+            for col in t.col0..=t.col1 {
+                for step in t.step0..=t.step1 {
+                    if crate::grid::clear_step(
+                        &mut eng.module,
+                        t.grid,
+                        t.pat_idx,
+                        col,
+                        t.page,
+                        step,
+                    ) {
+                        changed += 1;
+                    }
+                }
+            }
+            (before, changed)
+        };
+        if changed > 0 {
+            if let Some(before) = before {
+                self.push_undo_labeled(t.pat_idx, &before, "GRID clear");
+            }
+            if single {
+                self.set_status(format!(
+                    "GRID column {} row {:02X} cleared",
+                    t.col0 + 1,
+                    crate::grid::step_row(t.page, t.step0)
+                ));
+            } else {
+                self.set_status(format!(
+                    "Cleared {} GRID step{} in selection",
+                    changed,
+                    if changed == 1 { "" } else { "s" }
+                ));
+            }
+        } else if single {
+            self.set_status("GRID step is already empty");
+        } else {
+            self.set_status("No lit GRID steps in the selection to clear");
+        }
+    }
+
     /// Continue an active paint stroke over a newly entered GRID cell. Forced
     /// paint: never clears a cell, only adds or recolors it with the paint
     /// instrument. Returns true while the stroke is active (event consumed).
@@ -209,7 +277,7 @@ impl App {
             let mut eng = self.lock();
             let before_data =
                 crate::grid::read_step_data(&eng.module, grid_idx, pat_idx, col, page, row);
-            let changed = crate::grid::paint_step_with_note(
+            let changed = crate::grid::paint_step_with_note_vel(
                 &mut eng.module,
                 grid_idx,
                 pat_idx,
@@ -218,6 +286,7 @@ impl App {
                 row,
                 paint,
                 paint_note,
+                self.grid_paint_velocity,
             );
             (before_data, changed)
         };

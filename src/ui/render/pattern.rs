@@ -1424,18 +1424,43 @@ pub(super) fn draw_pattern_menu(
             .enumerate()
             .filter_map(|(oi, &p)| (p as usize == idx).then_some(oi))
             .collect();
-        let usage = if used.is_empty() {
+        let mut lane_uses: Vec<(usize, usize)> = Vec::new();
+        for slot in 0..module.orders.len() {
+            for ch in 0..module.channels {
+                if let LaneRef::Pattern(p) = module.lane_ref(slot, ch) {
+                    if p as usize == idx && lane_uses.len() < 3 {
+                        lane_uses.push((slot, ch));
+                    }
+                }
+            }
+        }
+        let usage = if used.is_empty() && lane_uses.is_empty() {
             "unused".to_string()
         } else {
-            let mut s = String::from("ORD ");
-            for (i, &oi) in used.iter().take(3).enumerate() {
-                if i > 0 {
-                    s.push(',');
+            let mut s = String::new();
+            if !used.is_empty() {
+                s.push_str("ORD ");
+                for (i, &oi) in used.iter().take(3).enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    s.push_str(&format!("{:02X}", oi));
                 }
-                s.push_str(&format!("{:02X}", oi));
+                if used.len() > 3 {
+                    s.push('+');
+                }
             }
-            if used.len() > 3 {
-                s.push('+');
+            if !lane_uses.is_empty() {
+                if !s.is_empty() {
+                    s.push(' ');
+                }
+                s.push_str("LANE ");
+                for (i, &(slot, ch)) in lane_uses.iter().enumerate() {
+                    if i > 0 {
+                        s.push(',');
+                    }
+                    s.push_str(&format!("{:02X}:{}", slot, ch + 1));
+                }
             }
             s
         };

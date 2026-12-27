@@ -805,6 +805,41 @@ fn draw_grid_editor(
     let paint_label = format!("PAINT {:02X} {}", paint_ins, take_chars(&paint_name, 10));
     let paint_w = paint_label.chars().count() as i32 * 8;
     let paint_x = (cx - 8 - paint_w).max(x0 + 190);
+    // Paint-velocity stepper for newly painted steps: [- V8 +].
+    let vel_w = 44;
+    let vel_x = (paint_x - 12 - 6 - vel_w).max(x0 + 120);
+    f.button(vel_x, info_y - 2, 12, 12, "-", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        vel_x,
+        info_y - 2,
+        12,
+        12,
+        Action::GridPaintVelocityStep(-1),
+    );
+    let sel_cell_early = grid_dom::read_step_data(
+        module,
+        grid_idx,
+        pat_idx,
+        sel_col,
+        page,
+        app.grid_row.min(grid_dom::GRID_STEPS - 1),
+    );
+    let vel_shown = if sel_cell_early.on {
+        sel_cell_early.level
+    } else {
+        app.grid_paint_velocity
+    };
+    f.text(vel_x + 14, info_y, &format!("V{}", vel_shown), YELLOW);
+    f.button(vel_x + 32, info_y - 2, 12, 12, "+", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        vel_x + 32,
+        info_y - 2,
+        12,
+        12,
+        Action::GridPaintVelocityStep(1),
+    );
     f.fill(
         paint_x - 12,
         info_y + 1,
@@ -826,7 +861,7 @@ fn draw_grid_editor(
         let name = instrument_display_name(ins);
         let root = note_to_string(grid.root_note(sel_col));
         let sel_txt = format!("CH{:02}-{:02X}  {}  ROOT {}", ch + 1, ins_num, name, root);
-        let limit = ((paint_x - 14 - x0) / 8).max(12) as usize;
+        let limit = ((vel_x - 14 - x0) / 8).max(8) as usize;
         f.text_lim(x0, info_y, &sel_txt, WHITE, limit);
     }
     let cell_note = if sel_cell.on {
@@ -864,7 +899,12 @@ fn draw_grid_editor(
     } else {
         None
     };
-    let step_txt = format!("STEP {}  {}", cell_note, fx_txt);
+    let cell_vel = if sel_cell.on {
+        format!("{}/8", sel_cell.level)
+    } else {
+        "--".to_string()
+    };
+    let step_txt = format!("STEP {}  VEL {}  {}", cell_note, cell_vel, fx_txt);
     let acid_btns_w = if sel_acid_flags.is_some() { 70 } else { 0 };
     let step_limit = ((x0 + GRID_PANEL_W - 16 - acid_btns_w - (cx + 8)) / 8).max(8) as usize;
     f.text_lim(
@@ -1154,22 +1194,38 @@ fn draw_grid_editor(
     }
 
     let hint_y = GRID_PANEL_Y + GRID_PANEL_H + 1;
-    f.text(
-        x0,
-        hint_y,
-        "Click/Drag=paint  DblClick=clear  RClick=palette  Piano=note",
-        DGRAY,
-    );
+    if app.grid_sel.is_some() && app.grid_clip.is_some() {
+        f.text(
+            x0,
+            hint_y,
+            "CLIPBOARD PASTE MODE - click places the copied block - Esc exits",
+            YELLOW,
+        );
+    } else if app.grid_note_latch {
+        f.text(
+            x0,
+            hint_y,
+            "ROOT LATCH - press a piano key to set this column's root - Esc cancels",
+            YELLOW,
+        );
+    } else {
+        f.text(
+            x0,
+            hint_y,
+            "Click/Drag=paint  DblClick=clear  Del=clear  RClick=palette  Piano=note",
+            DGRAY,
+        );
+    }
     f.text(
         x0,
         hint_y + 10,
-        "Shift+Drag=select Ctrl+C/X/V +/-=vel Ctrl+E=gen Ctrl+D=dup",
+        "Shift+Drag=select Ctrl+C/X/V -/= or V step/Ctrl+Wheel=vel Ctrl+E=gen",
         DGRAY,
     );
     f.text(
         x0,
         hint_y + 20,
-        "Arrows=move Tab=grid Pg I=pick Ins/Del [ ]=oct Shift+Enter=FX",
+        "Arrows=move Tab=grid PgUp/Dn I=pick Ins=+col [ ]=oct Shift+Enter=FX",
         DGRAY,
     );
     draw_grid_note_picker_popup(f, app, module, spots);
@@ -1742,19 +1798,19 @@ fn draw_grid_acid(
     f.text(
         x0,
         hint_y,
-        "Drag knobs=live filter  Drag NOTE/wheel=pitch  RClick GATE=OFF",
-        DGRAY,
+        "ACID VIEW (horizontal 16-step) - click STEP to return to the column GRID",
+        acid_accent,
     );
     f.text(
         x0,
         hint_y + 10,
-        "Drag CUT/RES bars=Zxx/Yxx lock (RClick=clear)  Shift+A/S=ACC/SLD",
+        "Drag knobs=filter  Drag NOTE=pitch  Drag CUT/RES=Zxx/Yxx  RClick GATE=OFF",
         DGRAY,
     );
     f.text(
         x0,
         hint_y + 20,
-        "Space=preview page (top->bottom)  Arrows=move  Enter=HIT/TIE",
+        "Space=preview page  Arrows=move  Enter=HIT/TIE  Shift+A/S=ACC/SLD",
         DGRAY,
     );
     draw_grid_note_picker_popup(f, app, module, spots);

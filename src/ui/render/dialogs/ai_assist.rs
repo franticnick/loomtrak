@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::ui::app::{
-    AiField, AiTab, AI_LOG_VISIBLE, AI_MODAL_H, AI_MODAL_W, AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
+    ai_chat_lines, AiField, AiTab, AI_CHAT_LOG_H, AI_LOG_VISIBLE, AI_MODAL_H, AI_MODAL_W,
+    AI_PROVIDER_PRESETS, AI_STARTER_PROMPTS,
 };
 
 const AI_W: i32 = AI_MODAL_W;
@@ -149,61 +150,24 @@ fn draw_ai_chat_tab(
 ) {
     let bx = x + 10;
     let bw = AI_W - 20;
-    let log_h = 262;
+    let log_h = AI_CHAT_LOG_H;
     f.fill(bx, y0, bw, log_h, 0x000814);
     f.rect(bx, y0, bw, log_h, PANEL_LINE);
 
     // Flatten wrapped chat lines so scrolling & wrapping are crisp.
-    let mut lines: Vec<(u32, String)> = Vec::new();
-    for entry in &st.log {
-        let (prefix, col) = match entry.role {
-            "YOU" => ("YOU> ", YELLOW),
-            "TOOL" => ("  ", LCYAN),
-            "ERR" => ("ERR> ", LRED),
-            _ => ("AI > ", LGREEN),
-        };
-        let wrapped = wrap_text(&entry.text, 74);
-        for (i, line) in wrapped.into_iter().enumerate() {
-            if i == 0 {
-                lines.push((col, format!("{prefix}{line}")));
-            } else {
-                lines.push((col, format!("     {line}")));
-            }
-        }
-    }
-    if st.busy {
-        let elapsed = st
-            .started_at
-            .map(|t| t.elapsed().as_secs_f64())
-            .unwrap_or(0.0);
-        let spin = ['|', '/', '-', '\\'][((elapsed * 8.0) as usize) % 4];
-        if let Some(p) = &st.progress {
-            if !p.stream_text.is_empty() {
-                let wrapped = wrap_text(&p.stream_text, 74);
-                for (i, line) in wrapped.into_iter().enumerate() {
-                    if i == 0 {
-                        lines.push((LGREEN, format!("AI > {line}")));
-                    } else {
-                        lines.push((LGREEN, format!("     {line}")));
-                    }
-                }
-            } else {
-                lines.push((
-                    YELLOW,
-                    format!(
-                        "AI > [{spin}] R{}/{} {} ({:.1}s)",
-                        p.round, p.max_rounds, p.phase, elapsed
-                    ),
-                ));
-            }
-        } else {
-            lines.push((YELLOW, format!("AI > [{spin}] Working... ({elapsed:.1}s)")));
-        }
-    }
-    let start = lines.len().saturating_sub(AI_LOG_VISIBLE);
-    for (i, (col, text)) in lines.iter().skip(start).take(AI_LOG_VISIBLE).enumerate() {
+    let lines = ai_chat_lines(st);
+    let total = lines.len();
+    let visible = AI_LOG_VISIBLE;
+    let max_scroll = total.saturating_sub(visible);
+    let start = if st.log_follow {
+        max_scroll
+    } else {
+        st.scroll.min(max_scroll)
+    };
+    for (i, (col, text)) in lines.iter().skip(start).take(visible).enumerate() {
         f.text_lim(bx + 8, y0 + 8 + i as i32 * 15, text, *col, 80);
     }
+    f.scrollbar_v(bx + bw - 9, y0 + 2, 7, log_h - 4, total, visible, start);
 
     // Live progress / tok/s / setup status strip.
     let sy = y0 + log_h + 4;
@@ -332,7 +296,7 @@ fn draw_ai_chat_tab(
         }
     } else {
         let max_vis = 55usize;
-        let (vis, caret_col) = cursor_window(&st.prompt, st.cursor, max_vis);
+        let (vis, caret_col) = st.text_window(AiField::Prompt);
         f.text_lim(bx + 6, iy + 7, &vis, WHITE, max_vis);
         if focused {
             let cx = bx + 6 + caret_col as i32 * 8;
@@ -404,7 +368,7 @@ fn draw_ai_settings_tab(
             if active { YELLOW } else { PANEL_LINE_DIM },
         );
         if active {
-            let (vis, caret_col) = cursor_window(&val, st.cursor, 65);
+            let (vis, caret_col) = st.text_window(field);
             f.text_lim(bx + 100, fy + 5, &vis, WHITE, 66);
             let cx = bx + 100 + caret_col as i32 * 8;
             f.fill(cx, fy + 3, 2, 12, YELLOW);
@@ -515,21 +479,4 @@ fn draw_ai_settings_tab(
             );
         }
     }
-}
-
-fn cursor_window(s: &str, cursor: usize, max_chars: usize) -> (String, usize) {
-    let chars: Vec<char> = s.chars().collect();
-    let len = chars.len();
-    let cur = cursor.min(len);
-    if len <= max_chars {
-        return (s.to_string(), cur);
-    }
-    let start = if cur >= max_chars {
-        cur + 1 - max_chars
-    } else {
-        0
-    };
-    let end = (start + max_chars).min(len);
-    let vis: String = chars[start..end].iter().collect();
-    (vis, cur.saturating_sub(start))
 }

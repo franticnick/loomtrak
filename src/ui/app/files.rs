@@ -1010,6 +1010,7 @@ impl App {
         self.grid_note_picker = None;
         self.grid_paint = None;
         self.grid_paint_note = None;
+        self.grid_paint_velocity = 8;
         self.grid_paint_drag = false;
         self.grid_paint_last = None;
         self.grid_paint_before = None;

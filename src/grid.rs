@@ -747,6 +747,33 @@ pub fn paint_step_with_note(
     instrument: u8,
     note: Option<u8>,
 ) -> bool {
+    paint_step_with_note_vel(
+        module,
+        grid_idx,
+        pat_idx,
+        column,
+        page,
+        step,
+        instrument,
+        note,
+        GRID_VEL_LEVELS,
+    )
+}
+
+/// Like [`paint_step_with_note`], but newly lit cells get velocity level
+/// `velocity_level` (1..=8); existing lit cells keep their velocity.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_step_with_note_vel(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    instrument: u8,
+    note: Option<u8>,
+    velocity_level: u8,
+) -> bool {
     let default_ins = module
         .grids
         .get(grid_idx)
@@ -812,10 +839,8 @@ pub fn paint_step_with_note(
         let keep_vol =
             if (0x10..=0x50).contains(&cell.volume) || (is_acid && (cell.volume & 0xF0) == 0xF0) {
                 cell.volume
-            } else if is_acid {
-                ACID_VOL_NORMAL
             } else {
-                0
+                paint_velocity_volume(is_acid, velocity_level)
             };
         *cell = Cell {
             note: explicit_note.unwrap_or(root),
@@ -867,6 +892,33 @@ pub fn click_paint_step_with_note(
     instrument: u8,
     note: Option<u8>,
 ) -> bool {
+    click_paint_step_with_note_vel(
+        module,
+        grid_idx,
+        pat_idx,
+        column,
+        page,
+        step,
+        instrument,
+        note,
+        GRID_VEL_LEVELS,
+    )
+}
+
+/// Like [`click_paint_step_with_note`], applying `velocity_level` to newly lit
+/// steps (existing lit cells keep their velocity).
+#[allow(clippy::too_many_arguments)]
+pub fn click_paint_step_with_note_vel(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    instrument: u8,
+    note: Option<u8>,
+    velocity_level: u8,
+) -> bool {
     let data = read_step_data(module, grid_idx, pat_idx, column, page, step);
     let default_ins = module
         .grids
@@ -884,7 +936,7 @@ pub fn click_paint_step_with_note(
     if clears {
         write_step(module, grid_idx, pat_idx, column, page, step, false)
     } else {
-        paint_step_with_note(
+        paint_step_with_note_vel(
             module,
             grid_idx,
             pat_idx,
@@ -893,6 +945,7 @@ pub fn click_paint_step_with_note(
             step,
             instrument,
             explicit_note,
+            velocity_level,
         )
     }
 }
@@ -943,6 +996,29 @@ impl Default for GridStepData {
 /// XM volume-column set-volume byte for a GRID velocity level (1..=8).
 pub fn velocity_byte(level: u8) -> u8 {
     0x10 + level.clamp(1, GRID_VEL_LEVELS) * 8
+}
+
+/// Volume byte for a new GRID step painted at `level` (1..=8). Full level 8
+/// stays implicit (no volume column) for normal instruments; Loom3 columns use
+/// the default unaccented volume and keep lower levels below the accent byte.
+fn paint_velocity_volume(is_acid: bool, level: u8) -> u8 {
+    let level = level.clamp(1, GRID_VEL_LEVELS);
+    if is_acid {
+        if level >= GRID_VEL_LEVELS {
+            ACID_VOL_NORMAL
+        } else {
+            let v = velocity_byte(level);
+            if v >= 0x48 {
+                0x47
+            } else {
+                v
+            }
+        }
+    } else if level >= GRID_VEL_LEVELS {
+        0
+    } else {
+        velocity_byte(level)
+    }
 }
 
 /// Nearest GRID velocity level (1..=8) for a pattern cell. Missing or
@@ -1276,9 +1352,41 @@ pub fn set_step_note_with_instrument(
     note: u8,
     instrument: u8,
 ) -> bool {
+    set_step_note_with_instrument_vel(
+        module,
+        grid_idx,
+        pat_idx,
+        column,
+        page,
+        step,
+        note,
+        instrument,
+        GRID_VEL_LEVELS,
+    )
+}
+
+/// Like [`set_step_note_with_instrument`], but a newly lit cell gets velocity
+/// level `velocity_level` (1..=8); existing lit cells keep their velocity.
+#[allow(clippy::too_many_arguments)]
+pub fn set_step_note_with_instrument_vel(
+    module: &mut Module,
+    grid_idx: usize,
+    pat_idx: usize,
+    column: usize,
+    page: usize,
+    step: usize,
+    note: u8,
+    instrument: u8,
+    velocity_level: u8,
+) -> bool {
     if !(1..=96).contains(&note) {
         return false;
     }
+    let col_is_acid = module
+        .grids
+        .get(grid_idx)
+        .and_then(|g| g.columns.get(column).copied())
+        .is_some_and(|ins| is_acid_instrument(module, ins));
     let Some((cell, ins, _root)) = step_cell_mut(module, grid_idx, pat_idx, column, page, step)
     else {
         return false;
@@ -1294,8 +1402,17 @@ pub fn set_step_note_with_instrument(
     };
     let keep_vol = if had_note && (0x10..=0x50).contains(&cell.volume) {
         cell.volume
-    } else {
+    } else if had_note {
         0
+    } else if velocity_level >= GRID_VEL_LEVELS {
+        0
+    } else {
+        let v = velocity_byte(velocity_level);
+        if col_is_acid && v >= 0x48 {
+            0x47
+        } else {
+            v
+        }
     };
     *cell = Cell {
         note,

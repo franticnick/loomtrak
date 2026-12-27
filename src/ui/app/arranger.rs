@@ -642,35 +642,48 @@ impl App {
         self.set_status(format!("Order {:02X} assigned pattern {:02X}", idx, next));
     }
 
-    pub fn add_new_pattern(&mut self) {
-        let __engine_arc = Arc::clone(&self.engine);
-        let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
-        if eng.module.patterns.len() >= MAX_PATTERNS {
-            drop(eng);
-            self.set_status("Pattern limit reached (256)");
-            return;
-        }
-        let channels = eng.module.channels;
-        let idx = eng.module.patterns.len();
-        let before = eng.module.clone();
-        eng.module
-            .patterns
-            .push(Pattern::new(DEFAULT_ROWS, channels));
-        if eng.module.orders.len() < MAX_ORDERS {
-            let insert_at = (self.selected_order + 1).min(eng.module.orders.len());
-            if eng.module.orders.len() == 1 && eng.module.orders[0] == 0 && idx == 1 {
-                // Append; keeping order 0 is expected.
+    /// Create a fresh empty pattern and insert an order for it after the
+    /// selected order (when the order list is full, the pattern is created
+    /// detached and opened via `pattern_edit`). Returns false at the pattern
+    /// limit. The new pattern becomes the current editing target.
+    pub fn add_new_pattern(&mut self) -> bool {
+        let (idx, insert_at, before) = {
+            let mut eng = self.lock();
+            if eng.module.patterns.len() >= MAX_PATTERNS {
+                drop(eng);
+                self.set_status("Pattern limit reached (256)");
+                return false;
             }
-            eng.module.arranger_insert_slot(insert_at, None);
-            eng.module.orders.insert(insert_at, idx as u16);
-            eng.module.sanitize_arranger();
-            self.selected_order = insert_at;
+            let channels = eng.module.channels;
+            let idx = eng.module.patterns.len();
+            let before = eng.module.clone();
+            eng.module
+                .patterns
+                .push(Pattern::new(DEFAULT_ROWS, channels));
+            let mut insert_at = None;
+            if eng.module.orders.len() < MAX_ORDERS {
+                let at = (self.selected_order + 1).min(eng.module.orders.len());
+                eng.module.arranger_insert_slot(at, None);
+                eng.module.orders.insert(at, idx as u16);
+                eng.module.sanitize_arranger();
+                insert_at = Some(at);
+            }
+            eng.module.modified = true;
+            (idx, insert_at, before)
+        };
+        if let Some(at) = insert_at {
+            self.selected_order = at;
         }
-        eng.module.modified = true;
-        drop(eng);
+        let has_order = insert_at.is_some();
         self.record_module_undo_labeled(before, "new pattern");
-        self.set_status(format!("Created pattern {:02X}", idx));
+        self.pattern_edit = if has_order { None } else { Some(idx) };
         self.clamp_all();
+        self.set_status(format!(
+            "Created pattern {:02X}{}",
+            idx,
+            if has_order { "" } else { " (not in an order)" }
+        ));
+        true
     }
 
     pub fn adjust_song_param(&mut self, what: &str, delta: i32) {

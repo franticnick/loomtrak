@@ -610,7 +610,7 @@ impl App {
             Key::O => self.grid_invert_selection(),
             Key::I => self.grid_open_picker(self.grid_col),
             Key::Insert => self.grid_append_column(),
-            Key::Delete | Key::Backspace => self.grid_remove_last_column(),
+            Key::Delete | Key::Backspace => self.grid_clear_selection_or_cursor(),
             Key::PageUp => self.grid_page_step(-1),
             Key::PageDown => self.grid_page_step(1),
             Key::Tab => self.grid_cycle_grid(if shift { -1 } else { 1 }),

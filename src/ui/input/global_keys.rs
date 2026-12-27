@@ -236,17 +236,21 @@ impl App {
                 }
             }
         }
-        // Delete removes the selected instrument(s) while the INSTRUMENTS list
-        // has focus (equivalent to its '-' button). A click elsewhere clears
-        // list focus, so Grid/Pattern/Sample Delete keys keep their own action.
+        // Delete removes the selected instrument(s) or instrument group while
+        // the INSTRUMENTS list has focus (equivalent to its '-' button). A
+        // click elsewhere clears list focus, so Grid/Pattern/Sample Delete
+        // keys keep their own action.
         if key == Key::Delete
             && !shift
             && !ctrl
             && self.instrument_list_focus
-            && self.selected_instrument_group.is_none()
             && self.selected_field.is_none()
         {
-            self.request_remove_instrument();
+            if self.selected_instrument_group.is_some() {
+                self.execute_action(Action::InstrumentGroupRemoveSelected);
+            } else {
+                self.request_remove_instrument();
+            }
             return;
         }
         // Function keys first.

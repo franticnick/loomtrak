@@ -147,7 +147,7 @@ Press **F1** inside the app for the visual contextual help overlay on the curren
 | `Ctrl+Shift+G` | Collapse/expand the selected/current channel or instrument group (also click a group header arrow, or `Enter` when a channel group header is selected; `Enter`/`Space` on an Instrument group header) |
 | `Shift+click` instrument row | Extend the sidebar instrument selection range from the current anchor (for instrument grouping or multi-delete) |
 | `Ctrl+click` instrument row | Toggle that row in a cherry-picked multi-selection; highlighted rows delete together with `Del` |
-| `Del` / `-` on selected instruments | With the INSTRUMENTS list focused (any screen, including Grid), on F3 with no env point selected, or via the sidebar `-` button: remove all selected non-empty instruments after one confirmation (one undo step; pattern notes keep instrument numbers) |
+| `Del` / `-` on selected instruments | With the INSTRUMENTS list focused (any screen, including Grid), on F3 with no env point selected, or via the sidebar `-` button: remove all selected non-empty instruments after one confirmation (one undo step; pattern notes keep instrument numbers). With an instrument-group header selected, `Del` (list focus) and `-` ungroup it instead (immediate, undoable; instruments keep their slots) |
 | `Ctrl+T` | Open the Guided Tutorial (LoomTrak Academy); remembers the last lesson |
 | `Ctrl+Shift+M` or the `ARRANGER` tab | Open the Song Arranger / channel-lane matrix |
 | `Ctrl+Shift+A` | Open **Mix Analysis** (mix/spectrum/masking/clipping/stems/arrangement report) |
@@ -404,7 +404,7 @@ applies to subsequently triggered notes and pattern effects.
 | `Ctrl+H` / `Ctrl+Shift+H` | Toggle chord mode / cycle chord type |
 | `Insert` | Insert a blank row at the cursor in the current channel (EDIT mode; shifts down) |
 | `Shift+Delete` | Delete the cursor row in the current channel (EDIT mode; shifts up) |
-| `PAT xx v` header button | Open the pattern picker drop-down listing all patterns with row/event counts and order usage (`Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` + `Enter`, wheel, click, `Esc` closes). Referenced patterns select an order using them; unreferenced patterns edit directly (`F6` / `PAT WAV` target the chosen pattern; leaving Pattern restores the selected order's pattern). `Space` or `Shift+click` ticks `[x]` marks; `Delete`/`Backspace` or the footer `DELETE N` button removes marked patterns (or the highlighted pattern when none are marked), refusing any pattern used by an order or Arranger lane; `+ NEW` appends a fresh pattern + order. New and delete are undoable with `Ctrl+Z` |
+| `PAT xx v` header button | Open the pattern picker drop-down listing all patterns with row/event counts and order usage (`Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` + `Enter`, wheel, click, `Esc` closes). Referenced patterns select an order using them; unreferenced patterns edit directly (`F6` / `PAT WAV` target the chosen pattern; leaving Pattern restores the selected order's pattern). `Space` or `Shift+click` ticks `[x]` marks; `Delete`/`Backspace` or the footer `DELETE N` button removes marked patterns (or the highlighted pattern when none are marked), removing order slots whose primary pattern was deleted and resetting Arranger lane overrides that borrowed a deleted pattern to Primary (one order for the first remaining pattern is kept if all slots go); `+ NEW` appends a fresh pattern + order. New and delete are undoable with `Ctrl+Z` |
 | Arrow keys | Move row and cell cursor; Left/Right walks every digit |
 | Click a pattern cell (stopped or paused) | Audition that channel's note through the pattern engine with the cell's volume column, effect/parameter, envelopes, auto-vibrato and mixer levels; only that channel is audible, the row is held (no retrigger/advance) and the preview auto-stops after about 1.3s. Missing instrument numbers inherit the channel's last instrument above the row (or the selected sidebar instrument); tone portamento glides from the previous note. Clicking an empty/effect-only cell stops it; switching tabs or starting playback stops it. During active playback a click only selects (never interrupts) |
 | Mouse drag in grid | Select a rectangular block (press, drag across rows/channels, release; drag above/below edges to auto-scroll; `Shift+click` extends) |
@@ -737,9 +737,11 @@ headless screenshots/tests.
   cancels while dragging). Double-click an instrument row to
   rename that instrument directly from the list (undoable), or double-click a
   group header to rename the group — both work on any screen (no `F3` switch
-  needed). With a header selected on the Instrument screen (`F3`), `Enter`/`Space`
-  toggles, `R` also renames and `Del` ungroups (other screens keep their own
-  Space/Delete/R key behavior). Groups
+  needed). With a header selected and the INSTRUMENTS list focused, `Del` and
+  the sidebar `-` button ungroup it on any screen (immediate and undoable;
+  instruments keep their slots); on the Instrument screen (`F3`), `Enter`/`Space`
+  toggles, `R` renames and `Backspace` also ungroups (other screens keep their own
+  Space/R key behavior). Groups
   use a trailing `IGRP` chunk in `.loomtrak` projects and are
   ignored by XM/MOD export. The panel header also has **+** and **-** buttons:
   **+** opens the **Add Instrument** chooser — **new blank** (first empty
@@ -925,6 +927,7 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
 | `-` / `=` | Velocity level 1..8 of cursor step (or all lit steps in the selection) |
 | **ROOT** button | Latch the selected column's default/root note; next piano key sets it (`Esc` cancels) |
+| **`V8` stepper** (`-` / `+` next to PAINT) | Context velocity stepper: on a lit cursor step/selection it changes that note's velocity (label shows its level); on an empty step it sets paint velocity 1–8 for new steps (default 8); `Ctrl+Wheel` over a cell nudges the step/selection |
 | `Ctrl+E` | Open the generator dialog (EUCLIDEAN / RANDOM FILL) for selection or current column × page |
 | `Ctrl+Up` / `Ctrl+Down` | Rotate target block up/earlier or down/later (cyclic) |
 | `F` | Flip target block vertically (reverse time) |
@@ -937,7 +940,8 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 | `Esc` | Clear the GRID selection before leaving the screen; closes setup when open |
 | Column header (`CHxx-II`) / `PICK` / `I` | Open the default-instrument picker for that column |
 | `+ COL` / `Insert` | Extend the GRID by one column/channel on the right (existing channel attached, or one trailing channel added); uses the active palette paint color when set, and clears stale selection/clipboard/drag state |
-| `- LAST` / `Delete` / `Backspace` | Detach the last (rightmost) column; the channel and its data stay (removing the final column removes the GRID instrument) |
+| `- LAST` | Detach the last (rightmost) column; the channel and its data stay (removing the final column removes the GRID instrument) |
+| `Delete` / `Backspace` | Clear the selected GRID beat block, or the cursor step when nothing is selected (notes, velocity and FX; undoable) |
 | `Ctrl+Delete` | Remove (detach) the currently selected GRID column |
 | `Ctrl+Shift+Left/Right` | Reorder the selected GRID column left or right |
 | `< PAGE` / `PAGE >` / `PgUp`/`PgDn` / wheel | Previous / next 16-row bar page |
@@ -1133,8 +1137,8 @@ patterns), right-click to decrease it; lanes equal to the slot's primary
 pattern canonicalize back to `Primary` and `OFF` enters the cycle at pattern 0
 (forward) or the last pattern (backward). Lane edits are undoable. Click the
 order gutter or use the wheel for quick selection/jumps; footer buttons `+`,
-`-`, `N`, `P-`, `P+` add/remove orders, create a new pattern/order, and assign
-the previous/next pattern,
+`-`, `N`, `P-`, `P+` add/remove orders, create a new pattern/order (opens it
+in the Pattern editor outside GRID), and assign the previous/next pattern,
 so the persistent sidebar is free for the **INSTRUMENTS** list, **MIXER** and
 **INSPECTOR**. The sidebar mixer combines per-channel 0–200% volume readouts
 and draggable bars (header `VOL`/`PAN`/`WID` buttons switch the strip between
@@ -1779,7 +1783,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 511 tests: 321 library unit + 190 UI integration
+cargo test                 # 523 tests: 325 library unit + 198 UI integration
 cargo build --release
 ```
 

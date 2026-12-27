@@ -1008,6 +1008,35 @@ impl App {
             return;
         }
         if clicked {
+            // Chat log scrollbar: click/drag jumps the log to that position.
+            if self.ai_state.tab == AiTab::Chat {
+                let (sx, sy, sw, sh) = self.ai_state.chat_scrollbar_rect();
+                if x >= sx && x < sx + sw && y >= sy && y < sy + sh {
+                    self.ai_state.log_scroll_drag = true;
+                    self.ai_scroll_chat_to_y(y);
+                    return;
+                }
+            }
+            // Clicking inside a text field jumps the caret to that character
+            // column (prompt bar on CHAT, settings fields on SETTINGS).
+            if self.ai_state.tab == AiTab::Chat {
+                let (ix, iy, iw, ih) = self.ai_state.prompt_input_rect();
+                if x >= ix && x < ix + iw && y >= iy && y < iy + ih {
+                    let col = ((x - (ix + 6)).max(0) / 8) as usize;
+                    self.ai_click_text_field(AiField::Prompt, col);
+                    return;
+                }
+            } else {
+                for field in [AiField::BaseUrl, AiField::Model, AiField::ApiKey] {
+                    if let Some((fx, fy, fw, fh)) = self.ai_state.settings_field_rect(field) {
+                        if x >= fx && x < fx + fw && y >= fy && y < fy + fh {
+                            let col = ((x - (fx + 6)).max(0) / 8) as usize;
+                            self.ai_click_text_field(field, col);
+                            return;
+                        }
+                    }
+                }
+            }
             let (wx, wy, ww, _) = self.ai_state.modal_rect();
             // Drag from the modal title bar (leave the top-right `?` help button clickable).
             if x >= wx && x < wx + ww - 22 && y >= wy && y < wy + 18 {
@@ -1020,6 +1049,10 @@ impl App {
             return;
         }
         if down {
+            if self.ai_state.log_scroll_drag {
+                self.ai_scroll_chat_to_y(y);
+                return;
+            }
             if let Some((dx, dy)) = self.ai_state.drag {
                 let max_x = (crate::ui::SCREEN_W as i32 - crate::ui::app::AI_MODAL_W).max(0);
                 let max_y = (crate::ui::SCREEN_H as i32 - crate::ui::app::AI_MODAL_H).max(0);
@@ -1028,7 +1061,25 @@ impl App {
         }
         if released {
             self.ai_state.drag = None;
+            self.ai_state.log_scroll_drag = false;
         }
+    }
+
+    /// Move the AI chat log scrollbar to the track position under mouse `y`.
+    pub(super) fn ai_scroll_chat_to_y(&mut self, y: i32) {
+        let total = ai_chat_lines(&self.ai_state).len();
+        let max_scroll = total.saturating_sub(AI_LOG_VISIBLE);
+        if max_scroll == 0 {
+            self.ai_state.scroll = 0;
+            self.ai_state.log_follow = true;
+            return;
+        }
+        let (_sx, sy, _sw, sh) = self.ai_state.chat_scrollbar_rect();
+        let track = (sh - 2).max(1) as f32;
+        let frac = ((y - (sy + 1)) as f32 / track).clamp(0.0, 1.0);
+        let off = (frac * max_scroll as f32).round() as usize;
+        self.ai_state.scroll = off.min(max_scroll);
+        self.ai_state.log_follow = self.ai_state.scroll >= max_scroll;
     }
 
     pub(super) fn scrollbar_geometry(
@@ -1641,6 +1692,15 @@ impl App {
                     }
                 }
             }
+            if !acid_active && self.mouse_ctrl && sy != 0.0 {
+                if let Some((col, row)) = self.grid_cell_at(x, y) {
+                    self.grid_col = col;
+                    self.grid_row = row;
+                    let dir = if sy > 0.0 { 1 } else { -1 };
+                    self.grid_adjust_velocity(dir);
+                    return;
+                }
+            }
             if sx != 0.0 {
                 let dir = if sx > 0.0 { 1 } else { -1 };
                 self.grid_scroll_columns(dir);
@@ -1692,6 +1752,26 @@ impl App {
             return;
         }
         let dir = if sy > 0.0 { -1 } else { 1 };
+        if matches!(self.dialog, Some(Dialog::AiAssist)) {
+            if self.ai_state.pending_write.is_none() && self.ai_state.tab == AiTab::Chat {
+                let total = ai_chat_lines(&self.ai_state).len();
+                let max_scroll = total.saturating_sub(AI_LOG_VISIBLE);
+                let cur = if self.ai_state.log_follow {
+                    max_scroll
+                } else {
+                    self.ai_state.scroll.min(max_scroll)
+                };
+                let step = 3usize;
+                let next = if sy > 0.0 {
+                    cur.saturating_sub(step)
+                } else {
+                    (cur + step).min(max_scroll)
+                };
+                self.ai_state.scroll = next;
+                self.ai_state.log_follow = next >= max_scroll;
+            }
+            return;
+        }
         if let Some(Dialog::MixAnalysis(_)) = self.dialog.as_ref() {
             let total = match self.dialog.as_ref() {
                 Some(Dialog::MixAnalysis(st)) => st.lines.len(),

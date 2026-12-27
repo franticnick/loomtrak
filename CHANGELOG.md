@@ -4,6 +4,45 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.1.2 (2026-12-27)
+
+Pattern-management, AI Assist editbox, GRID editing and instrument-list fixes.
+
+- **Pattern picker deletion (`src/model.rs`, `src/ui/app/editing.rs`, `src/ui/render/pattern.rs`):**
+  deleting patterns from the PAT dropdown now works even when they are referenced:
+  order slots whose primary pattern is deleted are removed with it (keeping one
+  order when all slots go), Arranger lane overrides borrowing a deleted pattern
+  reset to `Primary`, orders/lanes/selection are reindexed, and the picker
+  shows `LANE` usage for lane-only patterns. At least one pattern must remain;
+  deletion is undoable as one step.
+- **New patterns open in the Pattern editor (`src/ui/app/arranger.rs`, `editing.rs`, `actions.rs`):**
+  `New Pat` / deck `N` create the pattern, select its new order and switch to
+  the Pattern screen outside GRID (GRID `NEW PAT` still switches GRID to it);
+  an unreferenced detached pattern no longer stays active after creating a new
+  one, and order-limit pattern creation opens detached via `pattern_edit`.
+- **AI Assist editboxes (`src/ui/app/ai_assist_ops.rs`, `src/ui/render/dialogs/ai_assist.rs`,
+  `src/ui/input/`):** the chat log has mouse-wheel scrolling (with bottom
+  auto-follow, detaching when scrolled up) and a clickable/draggable vertical
+  scrollbar; clicking in the prompt or Settings text fields places the caret at
+  that character with anchored horizontal scrolling; holding
+  `Backspace`/`Delete`/`Left`/`Right` auto-repeats (400 ms delay, 45 ms rate)
+  in all AI dialog fields; file-write confirmation suppresses repeats.
+- **GRID usability and velocity editing (`src/grid.rs`, `src/ui/render/grid.rs`,
+  `src/ui/app/grid_ops/*`, `src/ui/input/*`):** `Delete`/`Backspace` clears the
+  cursor GRID step or selected block (columns stay on `- LAST` / `Ctrl+Delete`);
+  the info strip shows `STEP C-4 VEL 6/8`; the `- V8 +` stepper is
+  context-aware (changes a lit cursor step/selected block's velocity, or sets
+  paint velocity 1–8 for new steps on an empty step); `Ctrl+Wheel` nudges step
+  velocity; new notes from click/drag/Enter/piano use paint velocity; footer
+  banners flag clipboard paste mode, ROOT latch and ACID view.
+- **Instrument list (`src/ui/input/global_keys.rs`, `src/ui/app/samples.rs`):**
+  deleting a selected instrument-group header with `Del` (with list focus) or
+  the sidebar `-` button now ungroups it on any screen (undoable; member
+  instruments keep their slots) instead of being refused or falling through to
+  the active screen's Delete.
+- **Tests and docs:** 523 tests (325 library unit + 198 UI integration),
+  updated USER_GUIDE/REFERENCE/AI_AND_MCP documentation.
+
 ## v1.1.1 (2026-12-27)
 
 Major routing, analysis, audio and AI/MCP composition release, plus a full

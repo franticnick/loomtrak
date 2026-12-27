@@ -1547,13 +1547,18 @@ pub struct GridDevice {
     pub scale: u8,
 }
 
-/// Result of deleting one or more unreferenced patterns.
+/// Result of deleting one or more patterns and cleaning up song references.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternDelete {
     /// Old pattern indices removed, sorted.
     pub deleted: Vec<usize>,
     /// Old pattern index -> new index (`None` = deleted).
     pub pattern_map: Vec<Option<usize>>,
+    /// Old order slot -> new order slot (`None` = slot removed because its
+    /// primary pattern was deleted).
+    pub order_map: Vec<Option<usize>>,
+    /// Old order slots removed because their primary pattern was deleted.
+    pub removed_orders: Vec<usize>,
 }
 
 /// Result of moving one instrument slot (sidebar drag-and-drop).
@@ -2628,9 +2633,11 @@ impl Module {
         self.patterns.get_mut(idx)
     }
 
-    /// Delete one or more unreferenced patterns, reindexing orders and
-    /// arranger lane references. Patterns used by any order or Arranger lane
-    /// override are refused, and at least one pattern must remain.
+    /// Delete one or more patterns, reindexing orders and arranger lane
+    /// references. Order slots whose primary pattern is deleted are removed
+    /// (if every slot is removed the song keeps a single order for the first
+    /// remaining pattern), and arranger lane overrides that borrowed a deleted
+    /// pattern fall back to Primary. At least one pattern must remain.
     pub fn delete_patterns(&mut self, indices: &[usize]) -> Result<PatternDelete, String> {
         let mut indices: Vec<usize> = indices
             .iter()
@@ -2644,30 +2651,6 @@ impl Module {
         }
         if indices.len() >= self.patterns.len() {
             return Err("At least one pattern must remain".to_string());
-        }
-        for &idx in &indices {
-            if let Some(slot) = self.orders.iter().position(|&p| p as usize == idx) {
-                return Err(format!(
-                    "Cannot delete P{:02X}: used by order {:02X} (reassign it first)",
-                    idx, slot
-                ));
-            }
-            if let Some(arr) = self.arranger.as_ref() {
-                let slot_count = self.orders.len().min(arr.slots.len());
-                for slot in 0..slot_count {
-                    let ch_count = self.channels.min(arr.slots[slot].len());
-                    for ch in 0..ch_count {
-                        if matches!(arr.slots[slot][ch], LaneRef::Pattern(p) if p as usize == idx) {
-                            return Err(format!(
-                                "Cannot delete P{:02X}: used by an ARRANGER lane (slot {:02X} ch {:02X})",
-                                idx,
-                                slot,
-                                ch + 1
-                            ));
-                        }
-                    }
-                }
-            }
         }
         let old_len = self.patterns.len();
         let old_patterns = std::mem::take(&mut self.patterns);
@@ -2683,31 +2666,63 @@ impl Module {
             }
         }
         self.patterns = keep;
-        for order in &mut self.orders {
-            let old = *order as usize;
-            *order = match pattern_map.get(old).copied().flatten() {
-                Some(new) => new as u16,
-                None => 0,
+
+        // Rebuild orders and arranger slots together so surviving slots stay
+        // aligned with their lane overrides.
+        let old_orders = std::mem::take(&mut self.orders);
+        let old_slots = self.arranger.take().map(|arr| arr.slots);
+        let channels = self.channels;
+        let mut new_orders: Vec<u16> = Vec::with_capacity(old_orders.len());
+        let mut new_slots: Vec<Vec<LaneRef>> = Vec::new();
+        let mut order_map: Vec<Option<usize>> = vec![None; old_orders.len()];
+        let mut removed_orders: Vec<usize> = Vec::new();
+        for (old_slot, &old_pat) in old_orders.iter().enumerate() {
+            let Some(new_pat) = pattern_map.get(old_pat as usize).copied().flatten() else {
+                removed_orders.push(old_slot);
+                continue;
             };
-        }
-        if let Some(arr) = self.arranger.as_mut() {
-            for lanes in &mut arr.slots {
-                for lane in lanes.iter_mut() {
-                    if let LaneRef::Pattern(p) = *lane {
-                        let old = p as usize;
-                        *lane = match pattern_map.get(old).copied().flatten() {
-                            Some(new) => LaneRef::Pattern(new as u16),
-                            None => LaneRef::Primary,
+            order_map[old_slot] = Some(new_orders.len());
+            new_orders.push(new_pat as u16);
+            if let Some(slots) = old_slots.as_ref() {
+                let mut lane = vec![LaneRef::Primary; channels];
+                if let Some(old_lane) = slots.get(old_slot) {
+                    for (ch, target) in lane.iter_mut().enumerate().take(old_lane.len()) {
+                        *target = match old_lane[ch] {
+                            LaneRef::Pattern(p) => pattern_map
+                                .get(p as usize)
+                                .copied()
+                                .flatten()
+                                .map(|new_p| LaneRef::Pattern(new_p as u16))
+                                .unwrap_or(LaneRef::Primary),
+                            other => other,
                         };
                     }
                 }
+                new_slots.push(lane);
             }
+        }
+        if new_orders.is_empty() {
+            // Every order slot referenced a deleted pattern. Keep the song
+            // playable with one order for the first remaining pattern.
+            new_orders.push(0);
+            if old_slots.is_some() {
+                new_slots = vec![vec![LaneRef::Primary; channels]];
+            }
+        }
+        self.orders = new_orders;
+        if old_slots.is_some() {
+            self.arranger = Some(Arranger { slots: new_slots });
+        }
+        if self.restart_pos as usize >= self.orders.len() {
+            self.restart_pos = 0;
         }
         self.sanitize_arranger();
         self.modified = true;
         Ok(PatternDelete {
             deleted: indices,
             pattern_map,
+            order_map,
+            removed_orders,
         })
     }
 
@@ -3998,5 +4013,86 @@ mod tests {
         assert_eq!(transpose_note_in_scale_mask(1, -1, 0, minor), None);
         assert_eq!(transpose_note_in_scale_mask(96, 1, 0, minor), None);
         assert_eq!(transpose_note_in_scale_mask(0, 1, 0, minor), None);
+    }
+    #[test]
+    fn delete_patterns_removes_referencing_orders_and_remaps_lanes() {
+        let mut m = Module::new(2);
+        m.patterns.clear();
+        for _ in 0..4 {
+            m.patterns.push(Pattern::new(16, m.channels));
+        }
+        m.patterns[3].set(
+            0,
+            0,
+            2,
+            Cell {
+                note: 49,
+                ..Cell::default()
+            },
+        );
+        m.orders = vec![0, 1, 2, 0];
+        m.arranger = Some(Arranger {
+            slots: vec![vec![LaneRef::Primary; m.channels]; 4],
+        });
+        m.arranger.as_mut().unwrap().slots[2][0] = LaneRef::Pattern(3);
+        m.restart_pos = 3;
+        let res = m.delete_patterns(&[0]).unwrap();
+        assert_eq!(res.deleted, vec![0]);
+        assert_eq!(res.pattern_map, vec![None, Some(0), Some(1), Some(2)]);
+        assert_eq!(res.removed_orders, vec![0, 3]);
+        assert_eq!(res.order_map, vec![None, Some(0), Some(1), None]);
+        assert_eq!(m.patterns.len(), 3);
+        assert_eq!(m.orders, vec![0, 1]);
+        assert_eq!(m.patterns[2].get(0, 0, 2).note, 49);
+        // Old slot 2 is now slot 1; its lane borrowed old P03 -> new P02.
+        assert_eq!(m.lane_ref(1, 0), LaneRef::Pattern(2));
+        assert_eq!(m.restart_pos, 0);
+    }
+
+    #[test]
+    fn delete_patterns_resets_lane_only_references() {
+        let mut m = Module::new(2);
+        m.patterns.clear();
+        for _ in 0..3 {
+            m.patterns.push(Pattern::new(16, m.channels));
+        }
+        m.orders = vec![0, 1];
+        m.arranger = Some(Arranger {
+            slots: vec![vec![LaneRef::Primary; m.channels]; 2],
+        });
+        m.arranger.as_mut().unwrap().slots[0][0] = LaneRef::Pattern(2);
+        let res = m.delete_patterns(&[2]).unwrap();
+        assert_eq!(res.removed_orders, Vec::<usize>::new());
+        assert_eq!(res.order_map, vec![Some(0), Some(1)]);
+        assert_eq!(m.patterns.len(), 2);
+        assert_eq!(m.orders, vec![0, 1]);
+        assert_eq!(m.lane_ref(0, 0), LaneRef::Primary);
+    }
+
+    #[test]
+    fn delete_patterns_keeps_one_order_when_all_slots_are_removed() {
+        let mut m = Module::new(2);
+        m.patterns.clear();
+        for _ in 0..2 {
+            m.patterns.push(Pattern::new(16, m.channels));
+        }
+        m.orders = vec![0, 0, 0];
+        let res = m.delete_patterns(&[0]).unwrap();
+        assert_eq!(res.removed_orders, vec![0, 1, 2]);
+        assert_eq!(res.order_map, vec![None, None, None]);
+        assert_eq!(m.patterns.len(), 1);
+        assert_eq!(m.orders, vec![0]);
+    }
+
+    #[test]
+    fn delete_patterns_refuses_when_no_pattern_would_remain() {
+        let mut m = Module::new(2);
+        m.patterns.clear();
+        m.patterns.push(Pattern::new(16, m.channels));
+        m.orders = vec![0];
+        let err = m.delete_patterns(&[0]).unwrap_err();
+        assert!(err.contains("At least one pattern must remain"));
+        assert_eq!(m.patterns.len(), 1);
+        assert_eq!(m.orders, vec![0]);
     }
 }

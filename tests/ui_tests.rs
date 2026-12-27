@@ -557,6 +557,65 @@ fn deck_order_panel_quick_controls_work_on_pattern_screen() {
 }
 
 #[test]
+fn new_pattern_opens_in_pattern_editor() {
+    let mut app = make_app(build_demo_song());
+    app.selected_order = 0;
+
+    // From Orders, New Pat switches to Pattern and shows the new pattern.
+    app.screen = Screen::Orders;
+    let new_idx = app.lock().module.patterns.len();
+    app.execute_action(Action::NewPattern);
+    assert_eq!(app.screen, Screen::Pattern);
+    assert_eq!(app.selected_order, 1);
+    assert_eq!(app.pattern_edit, None);
+    assert_eq!(app.lock().module.orders[1] as usize, new_idx);
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), new_idx);
+    }
+
+    // From another editor screen too (e.g. Instrument with deck N).
+    app.screen = Screen::Instrument;
+    let new_idx = app.lock().module.patterns.len();
+    app.execute_action(Action::NewPattern);
+    assert_eq!(app.screen, Screen::Pattern);
+    assert_eq!(app.pattern_edit, None);
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), new_idx);
+    }
+
+    // Creating one while a detached (unreferenced) pattern is open replaces
+    // the detached target with the newly created pattern/order.
+    app.pattern_edit = Some(0);
+    let new_idx = app.lock().module.patterns.len();
+    app.execute_action(Action::NewPattern);
+    assert_eq!(app.pattern_edit, None);
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), new_idx);
+    }
+
+    // When the order list is full the pattern is detached but still opened.
+    let mut m = Module::new(2);
+    m.patterns.clear();
+    m.patterns.push(Pattern::new(16, m.channels));
+    m.orders = vec![0; MAX_ORDERS];
+    let mut app = make_app(m);
+    app.screen = Screen::Orders;
+    app.selected_order = 0;
+    app.execute_action(Action::NewPattern);
+    assert_eq!(app.screen, Screen::Pattern);
+    assert_eq!(app.lock().module.patterns.len(), 2);
+    assert_eq!(app.lock().module.orders.len(), MAX_ORDERS);
+    assert_eq!(app.pattern_edit, Some(1));
+    {
+        let eng = app.lock();
+        assert_eq!(app.current_pattern_index(&eng.module), 1);
+    }
+}
+
+#[test]
 fn orders_and_song_settings_actions() {
     let mut app = make_app(build_demo_song());
     app.screen = Screen::Orders;
@@ -3144,7 +3203,7 @@ fn pattern_header_menu_selects_referenced_and_unreferenced_patterns() {
 }
 
 #[test]
-fn pattern_menu_marks_new_and_deletes_unreferenced_patterns() {
+fn pattern_menu_marks_new_and_deletes_patterns_with_cleanup() {
     let mut m = Module::new(4);
     m.patterns.clear();
     for _ in 0..5 {
@@ -3178,33 +3237,101 @@ fn pattern_menu_marks_new_and_deletes_unreferenced_patterns() {
     app.handle_keys(&[Key::Space], false, false);
     assert_eq!(app.pattern_menu_marks, vec![0, 1]);
 
-    // Deleting a marked referenced pattern is refused atomically.
+    // Deleting a marked pattern referenced by an order removes that order
+    // slot, reindexes the rest and cleans arranger lane overrides too.
     app.handle_keys(&[Key::Delete], false, false);
-    assert_eq!(app.lock().module.patterns.len(), 5);
+    assert_eq!(app.lock().module.patterns.len(), 3);
     assert!(app.pattern_menu_open);
-    assert_eq!(app.pattern_menu_marks, vec![0, 1]);
+    assert!(app.pattern_menu_marks.is_empty());
+    // Old P02/P03/P04 are now P00/P01/P02; the old P04 note survives at
+    // its reindexed slot.
+    {
+        let eng = app.lock();
+        let module = &eng.module;
+        assert_eq!(module.orders, vec![0]); // old slot 0 (P00) removed; old P02 -> P00
+        assert_eq!(module.lane_ref(0, 0), LaneRef::Pattern(1)); // old P03 lane
+        assert_eq!(module.patterns[2].get(0, 0, 2).note, 49);
+    }
+    assert_eq!(app.selected_order, 0);
+    assert_eq!(app.pattern_menu_hover, Some(0));
     assert!(
         app.status_message()
             .unwrap_or("")
-            .contains("Cannot delete P00"),
+            .contains("Deleted 2 patterns: P00, P01 (removed 1 order)"),
         "status: {:?}",
         app.status_message()
     );
 
-    // Shift-click toggles marks too: unmark P00, mark P04, then delete both
-    // unreferenced patterns (P01 and P04) with the footer button.
+    // Undo restores the deleted patterns, orders, lanes and indices.
+    app.handle_keys(&[Key::Z], false, true);
+    {
+        let eng = app.lock();
+        let module = &eng.module;
+        assert_eq!(module.patterns.len(), 5);
+        assert_eq!(module.orders, vec![0, 2]);
+        assert_eq!(module.lane_ref(1, 0), LaneRef::Pattern(3));
+        assert_eq!(module.patterns[4].get(0, 0, 2).note, 49);
+    }
+
+    // Shift-click marking still works; the footer DELETE button deletes with
+    // no marks too. First delete an unused pattern with the keyboard.
+    assert!(click_spot(&mut app, Action::PatternMenu));
+    app.handle_keys(&[Key::Home], false, false);
+    app.handle_keys(&[Key::Down], false, false);
+    app.handle_keys(&[Key::Delete], false, false);
+    {
+        let eng = app.lock();
+        let module = &eng.module;
+        assert_eq!(module.patterns.len(), 4);
+        assert_eq!(module.orders, vec![0, 1]); // old P02 -> P01
+        assert_eq!(module.lane_ref(1, 0), LaneRef::Pattern(2)); // old P03 -> P02
+    }
+    assert!(
+        app.status_message()
+            .unwrap_or("")
+            .contains("Deleted 1 pattern: P01"),
+        "status: {:?}",
+        app.status_message()
+    );
+
+    // With no marks the next Delete removes the highlighted pattern even when
+    // an order uses it; that order slot is removed and everything is undoable.
+    app.handle_keys(&[Key::Delete], false, false);
+    {
+        let eng = app.lock();
+        let module = &eng.module;
+        assert_eq!(module.patterns.len(), 3);
+        assert_eq!(module.orders, vec![0]);
+        assert_eq!(module.patterns[2].get(0, 0, 2).note, 49);
+    }
+    assert!(
+        app.status_message()
+            .unwrap_or("")
+            .contains("Deleted 1 pattern: P00 (removed 1 order)"),
+        "status: {:?}",
+        app.status_message()
+    );
+
+    // Shift+click toggling on the reopened picker marks rows for the footer
+    // DELETE button (which removes all marked patterns in one undo step).
+    app.handle_keys(&[Key::Z], false, true);
+    assert_eq!(app.lock().module.patterns.len(), 4);
+    assert!(click_spot(&mut app, Action::PatternMenu));
     let row0 = loomtrak::ui::layout::pattern_menu_item_rect(0);
-    let row4 = loomtrak::ui::layout::pattern_menu_item_rect(4);
+    let row2 = loomtrak::ui::layout::pattern_menu_item_rect(2);
     let (x0, y0) = (row0.0 + 10, row0.1 + row0.3 / 2);
     app.handle_mouse(x0, y0, true, true, None);
     app.handle_mouse(x0, y0, false, true, None);
-    assert_eq!(app.pattern_menu_marks, vec![1]);
-    let (x4, y4) = (row4.0 + 10, row4.1 + row4.3 / 2);
-    app.handle_mouse(x4, y4, true, true, None);
-    app.handle_mouse(x4, y4, false, true, None);
-    assert_eq!(app.pattern_menu_marks, vec![1, 4]);
+    assert_eq!(app.pattern_menu_marks, vec![0]);
+    let (x2, y2) = (row2.0 + 10, row2.1 + row2.3 / 2);
+    app.handle_mouse(x2, y2, true, true, None);
+    app.handle_mouse(x2, y2, false, true, None);
+    assert_eq!(app.pattern_menu_marks, vec![0, 2]);
+    // Unmark P00 again so only the unreferenced P02 stays marked.
+    app.handle_mouse(x0, y0, true, true, None);
+    app.handle_mouse(x0, y0, false, true, None);
+    assert_eq!(app.pattern_menu_marks, vec![2]);
 
-    // With marks active the DELETE button shows the count and is clickable.
     let (_, spots) = {
         let eng = app.lock();
         render::render(&app, &eng)
@@ -3218,54 +3345,21 @@ fn pattern_menu_marks_new_and_deletes_unreferenced_patterns() {
         .expect("delete button hotspot");
     app.handle_mouse(del.x + del.w / 2, del.y + del.h / 2, true, false, None);
     app.handle_mouse(del.x + del.w / 2, del.y + del.h / 2, false, false, None);
-
-    {
-        let eng = app.lock();
-        let module = &eng.module;
-        assert_eq!(module.patterns.len(), 3);
-        assert_eq!(module.orders, vec![0, 1]); // old P02 reindexed to P01
-        assert_eq!(module.lane_ref(0, 0), LaneRef::Primary);
-        assert_eq!(module.lane_ref(1, 0), LaneRef::Pattern(2)); // old P03 -> P02
-                                                                // The old P04 note is gone.
-        assert_eq!(module.patterns[2].get(0, 0, 2).note, 0);
-    }
+    assert_eq!(app.lock().module.patterns.len(), 3);
     assert!(app.pattern_menu_open);
     assert!(app.pattern_menu_marks.is_empty());
     assert!(
         app.status_message()
             .unwrap_or("")
-            .contains("Deleted 2 patterns: P01, P04"),
+            .contains("Deleted 1 pattern: P02"),
         "status: {:?}",
         app.status_message()
     );
-
-    // Undo restores the deleted patterns and their original indices.
     app.handle_keys(&[Key::Z], false, true);
-    {
-        let eng = app.lock();
-        let module = &eng.module;
-        assert_eq!(module.patterns.len(), 5);
-        assert_eq!(module.orders, vec![0, 2]);
-        assert_eq!(module.lane_ref(1, 0), LaneRef::Pattern(3));
-        assert_eq!(module.patterns[4].get(0, 0, 2).note, 49);
-    }
-
-    // Undo closed the picker; reopen it and delete a single hovered pattern
-    // with the keyboard.
-    assert!(click_spot(&mut app, Action::PatternMenu));
-    app.handle_keys(&[Key::Home], false, false);
-    app.handle_keys(&[Key::Down], false, false);
-    app.handle_keys(&[Key::Delete], false, false);
     assert_eq!(app.lock().module.patterns.len(), 4);
-    assert!(
-        app.status_message()
-            .unwrap_or("")
-            .contains("Deleted 1 pattern: P01"),
-        "status: {:?}",
-        app.status_message()
-    );
 
     // + NEW creates a pattern and selects its new order, closing the picker.
+    assert!(click_spot(&mut app, Action::PatternMenu));
     let orders_before = app.lock().module.orders.len();
     assert!(click_spot(&mut app, Action::PatternMenuNew));
     assert!(!app.pattern_menu_open);
@@ -10547,10 +10641,10 @@ fn visual_regression_golden_pixel_hashes() {
         ("orders", 0x68631465a9060320),
         ("arranger", 0x0dd17e87003982a0),
         ("jam", 0x62a9d56ce65516dd),
-        ("help", 0x8c34b17eb2d49bdb),
+        ("help", 0x03ee248ced59c1d3),
         ("tutorial", 0x5ac559bb2f2bd757),
         ("visualizer", 0x0882ba1191b11238),
-        ("dialog_song_info", 0xded74149ed914b17),
+        ("dialog_song_info", 0xa4f4f8234f54241b),
         ("dialog_import_notes", 0xcedf8e2e1b3765c6),
         ("dialog_record", 0x8aa2341882c990af),
         ("dialog_render", 0x5f51730ea73d4632),
@@ -13469,6 +13563,202 @@ fn grid_multiple_instruments_attach_navigate_and_preview_independently() {
 }
 
 #[test]
+fn grid_delete_key_clears_step_or_selected_block_not_column() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    let cols_before = app.lock().module.grids[0].columns.len();
+    let ch0 = app.lock().module.grids[0].channel_for_column(0);
+
+    // Enter/click adds a note, Delete clears the cursor step and keeps columns.
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    {
+        let eng = app.lock();
+        assert_eq!(
+            eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
+            49
+        );
+    }
+    app.grid_col = 0;
+    app.grid_row = 0;
+    app.grid_sel = None;
+    app.handle_keys(&[Key::Delete], false, false);
+    {
+        let eng = app.lock();
+        assert_eq!(
+            eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
+            0
+        );
+        assert_eq!(eng.module.grids[0].columns.len(), cols_before);
+    }
+    assert!(app.status_message().unwrap_or("").contains("cleared"));
+    // Undo brings the step back.
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert_eq!(
+            eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
+            49
+        );
+    }
+
+    // Backspace clears every lit step inside a selected block as one undo.
+    assert!(click_spot(&mut app, Action::GridStep(0, 2)));
+    assert!(click_spot(&mut app, Action::GridStep(1, 2)));
+    app.grid_col = 0;
+    app.grid_row = 2;
+    app.grid_sel = Some(GridSelection {
+        anchor_col: 0,
+        anchor_row: 2,
+        col: 1,
+        row: 2,
+    });
+    app.handle_keys(&[Key::Backspace], false, false);
+    {
+        let eng = app.lock();
+        // Row 0 is outside the selected block and stays lit.
+        assert_eq!(
+            eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
+            49
+        );
+        assert_eq!(
+            eng.module.patterns[0].get(2, ch0, eng.module.channels).note,
+            0
+        );
+        let ch1 = eng.module.grids[0].channel_for_column(1);
+        assert_eq!(
+            eng.module.patterns[0].get(2, ch1, eng.module.channels).note,
+            0
+        );
+        assert_eq!(eng.module.grids[0].columns.len(), cols_before);
+    }
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Cleared 2 GRID steps in selection"));
+    app.do_undo();
+    {
+        let eng = app.lock();
+        assert_eq!(
+            eng.module.patterns[0].get(0, ch0, eng.module.channels).note,
+            49
+        );
+        assert_eq!(
+            eng.module.patterns[0].get(2, ch0, eng.module.channels).note,
+            49
+        );
+    }
+}
+
+#[test]
+fn grid_paint_velocity_stepper_and_ctrl_wheel() {
+    let mut app = make_app(build_demo_song());
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::GridCreateGroup(0)));
+    assert_eq!(app.grid_paint_velocity, 8);
+    let ch0 = app.lock().module.grids[0].channel_for_column(0);
+    let ch1 = app.lock().module.grids[0].channel_for_column(1);
+
+    // On an empty step the stepper adjusts paint velocity for new notes and
+    // clamps to 1..=8.
+    for _ in 0..10 {
+        app.execute_action(Action::GridPaintVelocityStep(-1));
+    }
+    assert_eq!(app.grid_paint_velocity, 1);
+    for _ in 0..10 {
+        app.execute_action(Action::GridPaintVelocityStep(1));
+    }
+    assert_eq!(app.grid_paint_velocity, 8);
+    app.execute_action(Action::GridPaintVelocityStep(-1));
+    app.execute_action(Action::GridPaintVelocityStep(-1));
+    assert_eq!(app.grid_paint_velocity, 6);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("paint velocity 6/8"));
+    assert!(click_spot(&mut app, Action::GridStep(0, 0)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(0, ch0, eng.module.channels);
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+        assert_eq!(
+            loomtrak::grid::read_step_velocity(&eng.module, 0, 0, 0, 0, 0),
+            Some(6)
+        );
+    }
+
+    // New notes from piano keys and other columns also use the paint velocity.
+    app.grid_col = 0;
+    app.grid_row = 1;
+    app.grid_sel = None;
+    app.handle_keys(&[Key::Z], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(1, ch0, eng.module.channels);
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+    }
+    assert!(click_spot(&mut app, Action::GridStep(1, 2)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(2, ch1, eng.module.channels);
+        assert_eq!(cell.volume, loomtrak::grid::velocity_byte(6));
+    }
+
+    // Ctrl+wheel over a GRID cell nudges that step's velocity up/down.
+    let (x, y) = grid_cell_center(&app, 0, 0);
+    app.mouse_ctrl = true;
+    app.handle_mouse(x, y, false, false, Some((0.0, 1.0)));
+    assert_eq!(
+        loomtrak::grid::read_step_velocity(&app.lock().module, 0, 0, 0, 0, 0),
+        Some(7)
+    );
+    app.handle_mouse(x, y, false, false, Some((0.0, -1.0)));
+    assert_eq!(
+        loomtrak::grid::read_step_velocity(&app.lock().module, 0, 0, 0, 0, 0),
+        Some(6)
+    );
+    app.mouse_ctrl = false;
+
+    // With the cursor on the lit step, the same V stepper changes that note's
+    // velocity and leaves the paint velocity untouched.
+    app.execute_action(Action::GridPaintVelocityStep(1));
+    assert_eq!(
+        loomtrak::grid::read_step_velocity(&app.lock().module, 0, 0, 0, 0, 0),
+        Some(7)
+    );
+    assert_eq!(app.grid_paint_velocity, 6);
+    app.execute_action(Action::GridPaintVelocityStep(-1));
+    assert_eq!(
+        loomtrak::grid::read_step_velocity(&app.lock().module, 0, 0, 0, 0, 0),
+        Some(6)
+    );
+
+    // Moving to an empty step: stepping back to 8 restores full velocity
+    // (implicit, no volume column) for newly placed notes.
+    app.grid_col = 0;
+    app.grid_row = 3;
+    app.grid_sel = None;
+    assert!(!loomtrak::grid::read_step(
+        &app.lock().module,
+        0,
+        0,
+        0,
+        0,
+        3
+    ));
+    app.execute_action(Action::GridPaintVelocityStep(1));
+    app.execute_action(Action::GridPaintVelocityStep(1));
+    assert_eq!(app.grid_paint_velocity, 8);
+    assert!(click_spot(&mut app, Action::GridStep(0, 3)));
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(3, ch0, eng.module.channels);
+        assert!(!cell.is_empty());
+        assert_eq!(cell.volume, 0);
+    }
+}
+
+#[test]
 fn grid_play_previews_only_grid_channels_and_loops_the_current_page() {
     let mut m = Module::new(4);
     for (idx, name, value) in [(0usize, "A", 0.4f32), (1, "B", 0.6)] {
@@ -14123,8 +14413,10 @@ fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
         assert_eq!((g2.start, g2.count), (9, 3));
     }
 
-    // A selected sidebar group header must not hijack keys on other screens.
+    // A selected sidebar group header without list focus must not hijack
+    // keys on other screens.
     app.screen = Screen::Pattern;
+    app.instrument_list_focus = false;
     app.selected_group = None;
     app.selected_instrument_group = Some(0);
     app.edit_mode = false;
@@ -14158,6 +14450,55 @@ fn instrument_groups_create_select_collapse_rename_remove_and_undo() {
     assert!(app.preview_active, "R is a piano key on Sample");
     assert_eq!(app.lock().module.instrument_groups.len(), 2);
     app.update_preview_hold(&[]);
+}
+
+#[test]
+fn instrument_group_delete_works_from_sidebar_focus_and_minus_button() {
+    let mut app = make_app(Module::new(8));
+    app.text_callback_active = true;
+    app.select_instrument(2);
+    app.extend_instrument_selection(3);
+    app.handle_keys(&[Key::G], false, true);
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
+
+    // Click the group header while on Pattern, then press Delete: the focused
+    // instrument list removes the group instead of editing the pattern.
+    app.screen = Screen::Pattern;
+    app.edit_mode = false;
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    assert!(app.instrument_list_focus);
+    assert_eq!(app.selected_instrument_group, Some(0));
+    app.handle_keys(&[Key::Delete], false, false);
+    assert!(app.lock().module.instrument_groups.is_empty());
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Ungrouped 'GROUP 1'"));
+    app.do_undo();
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
+
+    // Same on the GRID screen.
+    app.screen = Screen::Grid;
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    app.handle_keys(&[Key::Delete], false, false);
+    assert!(app.lock().module.instrument_groups.is_empty());
+    app.do_undo();
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
+
+    // The sidebar '-' button removes the selected group too (no instrument
+    // remove confirmation; instruments keep their slots).
+    app.screen = Screen::Pattern;
+    assert!(click_spot(&mut app, Action::InstrumentGroupSelect(0)));
+    assert!(click_spot(&mut app, Action::RemoveInstrument));
+    assert!(app.lock().module.instrument_groups.is_empty());
+    assert!(app.dialog.is_none());
+    assert_eq!(app.lock().module.instruments.len(), MAX_INSTRUMENTS);
+    assert!(app
+        .status_message()
+        .unwrap_or("")
+        .contains("Ungrouped 'GROUP 1'"));
+    app.do_undo();
+    assert_eq!(app.lock().module.instrument_groups.len(), 1);
 }
 
 #[test]
@@ -14574,14 +14915,22 @@ fn sidebar_instrument_buttons_add_and_remove_instruments() {
     assert!(focus_app.dialog.is_none());
     assert!(focus_app.lock().module.instruments[0].has_samples());
 
-    // With an instrument-group header selected, minus asks for an instrument.
-    app.selected_instrument_group = Some(0);
-    app.execute_action(Action::RemoveInstrument);
-    assert!(app.dialog.is_none());
-    assert!(app
+    // With an instrument-group header selected, minus removes the group
+    // instead of opening an instrument-remove confirmation.
+    let mut grp_app = make_app(Module::new(8));
+    grp_app.screen = Screen::Pattern;
+    grp_app.select_instrument(2);
+    grp_app.extend_instrument_selection(3);
+    grp_app.create_instrument_group();
+    assert_eq!(grp_app.selected_instrument_group, Some(0));
+    assert_eq!(grp_app.lock().module.instrument_groups.len(), 1);
+    grp_app.execute_action(Action::RemoveInstrument);
+    assert!(grp_app.dialog.is_none());
+    assert!(grp_app.lock().module.instrument_groups.is_empty());
+    assert!(grp_app
         .status_message()
         .unwrap_or("")
-        .contains("Select an instrument"));
+        .contains("Ungrouped 'GROUP 1'"));
 }
 
 #[test]
@@ -16448,6 +16797,262 @@ fn ai_assist_supports_arrow_keys_home_end_delete_and_history() {
     assert_eq!(app.ai_state.prompt, "second prompt");
     app.handle_keys(&[Key::Down], false, false);
     assert_eq!(app.ai_state.prompt, "");
+}
+
+#[test]
+fn ai_assist_prompt_and_settings_click_positions_caret() {
+    let mut app = make_app(build_demo_song());
+    app.text_callback_active = true;
+    app.open_ai_assist();
+    app.ai_state.prompt = "hello world".into();
+    app.ai_state.cursor = 11;
+
+    // Click between characters in the prompt input bar to place the caret.
+    let (ix, iy, _, _) = app.ai_state.prompt_input_rect();
+    let click_col = |app: &mut App, col: i32| {
+        let x = ix + 6 + col * 8 + 4;
+        let y = iy + 10;
+        app.handle_mouse(x, y, true, false, None);
+        app.handle_mouse(x, y, false, false, None);
+    };
+    click_col(&mut app, 5);
+    assert_eq!(app.ai_state.focus, AiField::Prompt);
+    assert_eq!(app.ai_state.cursor, 5);
+    // Clicking past the end of the text clamps to the end.
+    click_col(&mut app, 40);
+    assert_eq!(app.ai_state.cursor, 11);
+
+    // A long prompt can be clicked inside its visible window too.
+    let long: String = (0..100)
+        .map(|i| char::from(b'a' + (i % 26) as u8))
+        .collect();
+    app.ai_state.prompt = long.clone();
+    app.ai_state.cursor = 100;
+    app.ai_state.text_scroll = 46; // visible window is chars 46..100 (55 cells)
+    click_col(&mut app, 0);
+    assert_eq!(app.ai_state.cursor, 46);
+    // The visible window stays anchored so the next click maps to 56.
+    assert_eq!(app.ai_state.text_scroll, 46);
+    click_col(&mut app, 10);
+    assert_eq!(app.ai_state.cursor, 56);
+
+    // Settings fields place the caret under the click too.
+    app.ai_set_tab(AiTab::Settings);
+    app.ai_state.config.base_url = "http://localhost:11434/v1".into();
+    app.ai_state.config.model = "llama3".into();
+    app.ai_state.cursor = app.ai_state.config.base_url.chars().count();
+    let (fx, fy, _, _) = app.ai_state.settings_field_rect(AiField::BaseUrl).unwrap();
+    let y = fy + 9;
+    app.handle_mouse(fx + 6 + 7 * 8 + 4, y, true, false, None);
+    app.handle_mouse(fx + 6 + 7 * 8 + 4, y, false, false, None);
+    assert_eq!(app.ai_state.focus, AiField::BaseUrl);
+    assert_eq!(app.ai_state.cursor, 7);
+    let (mx, my, _, _) = app.ai_state.settings_field_rect(AiField::Model).unwrap();
+    app.handle_mouse(mx + 6 + 3 * 8 + 4, my + 9, true, false, None);
+    app.handle_mouse(mx + 6 + 3 * 8 + 4, my + 9, false, false, None);
+    assert_eq!(app.ai_state.focus, AiField::Model);
+    assert_eq!(app.ai_state.cursor, 3);
+}
+
+#[test]
+fn ai_settings_fields_share_prompt_editing_behavior() {
+    let mut app = make_app(build_demo_song());
+    app.text_callback_active = true;
+    app.open_ai_assist();
+    // Click the real SETTINGS tab hotspot.
+    assert!(click_spot(&mut app, Action::AiTab(AiTab::Settings)));
+    assert_eq!(app.ai_state.tab, AiTab::Settings);
+    assert_eq!(app.ai_state.focus, AiField::BaseUrl);
+
+    // Click-to-caret + typing in Base URL.
+    app.ai_state.config.base_url = "https://example.com/v1".into();
+    app.ai_state.cursor = app.ai_state.config.base_url.chars().count();
+    let (fx, fy, _, _) = app.ai_state.settings_field_rect(AiField::BaseUrl).unwrap();
+    let cx = |col: i32| fx + 6 + col * 8 + 4;
+    let cy = fy + 9;
+    app.handle_mouse(cx(8), cy, true, false, None);
+    app.handle_mouse(cx(8), cy, false, false, None);
+    assert_eq!(app.ai_state.focus, AiField::BaseUrl);
+    assert_eq!(app.ai_state.cursor, 8);
+    app.handle_text_chars(&['X']);
+    assert_eq!(app.ai_state.config.base_url, "https://Xexample.com/v1");
+    assert_eq!(app.ai_state.cursor, 9);
+
+    // Held Backspace repeats inside the Settings field just like the prompt.
+    let t0 = Instant::now();
+    assert!(app.poll_key_repeat(&[Key::Backspace], t0).is_empty());
+    app.handle_keys(&[Key::Backspace], false, false);
+    assert_eq!(app.ai_state.config.base_url, "https://example.com/v1");
+    let rep = app.poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(400));
+    assert_eq!(rep, vec![Key::Backspace]);
+    app.handle_keys(&rep, false, false);
+    // The repeat deletes the character before the caret (the second slash).
+    assert_eq!(app.ai_state.config.base_url, "https:/example.com/v1");
+    assert!(app.poll_key_repeat(&[], t0).is_empty());
+
+    // Model field: click, type, arrow/Home/End all edit the focused field.
+    app.ai_state.config.model = "llama3".into();
+    let (mx, my, _, _) = app.ai_state.settings_field_rect(AiField::Model).unwrap();
+    app.handle_mouse(mx + 6 + 3 * 8 + 4, my + 9, true, false, None);
+    app.handle_mouse(mx + 6 + 3 * 8 + 4, my + 9, false, false, None);
+    assert_eq!(app.ai_state.focus, AiField::Model);
+    assert_eq!(app.ai_state.cursor, 3);
+    app.handle_text_chars(&['-']);
+    assert_eq!(app.ai_state.config.model, "lla-ma3");
+    app.handle_keys(&[Key::End], false, false);
+    app.handle_text_chars(&['x']);
+    assert_eq!(app.ai_state.config.model, "lla-ma3x");
+
+    // API key field masks text and edits at the clicked caret too.
+    app.ai_state.config.api_key.clear();
+    let (kx, ky, _, _) = app.ai_state.settings_field_rect(AiField::ApiKey).unwrap();
+    app.handle_mouse(kx + 6, ky + 9, true, false, None);
+    app.handle_mouse(kx + 6, ky + 9, false, false, None);
+    assert_eq!(app.ai_state.focus, AiField::ApiKey);
+    app.handle_text_chars(&"secret".chars().collect::<Vec<_>>());
+    assert_eq!(app.ai_state.config.api_key, "secret");
+    app.handle_keys(&[Key::Home], false, false);
+    app.handle_text_chars(&['X']);
+    assert_eq!(app.ai_state.config.api_key, "Xsecret");
+    let (vis, caret) = app.ai_state.text_window(AiField::ApiKey);
+    assert_eq!(vis, "*******");
+    assert_eq!(caret, 1);
+}
+
+#[test]
+fn ai_assist_chat_log_scrolls_with_wheel_and_follows_bottom() {
+    let mut app = make_app(build_demo_song());
+    app.open_ai_assist();
+    app.ai_state.log.clear();
+    for i in 0..30 {
+        app.ai_state.log.push(AiChatEntry {
+            role: "YOU",
+            text: format!("message {i}"),
+        });
+    }
+    assert_eq!(ai_chat_lines(&app.ai_state).len(), 30);
+    let visible = AI_LOG_VISIBLE;
+    let max_scroll = 30 - visible;
+    assert!(app.ai_state.log_follow);
+
+    // Wheel up over the dialog scrolls the chat log away from the bottom.
+    let (lx, ly, lw, lh) = app.ai_state.chat_log_rect();
+    let wheel = |app: &mut App, sy: f32| {
+        app.handle_mouse(lx + lw / 2, ly + lh / 2, false, false, Some((0.0, sy)));
+    };
+    wheel(&mut app, 1.0);
+    assert!(!app.ai_state.log_follow);
+    assert_eq!(app.ai_state.scroll, max_scroll.saturating_sub(3));
+    wheel(&mut app, 1.0);
+    assert_eq!(app.ai_state.scroll, max_scroll.saturating_sub(6));
+    // New lines arriving while scrolled up do not move the viewport anchor.
+    app.ai_state.log.push(AiChatEntry {
+        role: "AI",
+        text: "late reply".into(),
+    });
+    assert_eq!(app.ai_state.scroll, max_scroll.saturating_sub(6));
+    assert!(!app.ai_state.log_follow);
+
+    // Wheel down returns to the bottom and re-enables follow mode.
+    for _ in 0..10 {
+        wheel(&mut app, -1.0);
+    }
+    assert!(app.ai_state.log_follow);
+    assert_eq!(app.ai_state.scroll, 31 - visible);
+    // Scrolling up clamps at the oldest line.
+    for _ in 0..20 {
+        wheel(&mut app, 1.0);
+    }
+    assert_eq!(app.ai_state.scroll, 0);
+    // The vertical scrollbar accepts click/drag jumps to track positions.
+    let (sx, sy, sw, sh) = app.ai_state.chat_scrollbar_rect();
+    let cx = sx + sw / 2;
+    app.handle_mouse(cx, sy + 1, true, false, None);
+    assert_eq!(app.ai_state.scroll, 0);
+    assert!(!app.ai_state.log_follow);
+    app.handle_mouse(cx, sy + sh - 1, true, false, None);
+    assert!(app.ai_state.log_follow);
+    assert_eq!(app.ai_state.scroll, 31 - visible);
+    app.handle_mouse(cx, sy + sh - 1, false, false, None);
+    assert!(!app.ai_state.log_scroll_drag);
+    // Clearing the chat resets follow mode.
+    app.ai_clear_chat();
+    assert!(app.ai_state.log_follow);
+    assert_eq!(app.ai_state.scroll, 0);
+}
+
+#[test]
+fn ai_prompt_deletes_continuously_while_key_held() {
+    let mut app = make_app(build_demo_song());
+    app.text_callback_active = true;
+    app.open_ai_assist();
+    app.ai_state.prompt = "hello world".into();
+    app.ai_state.cursor = 11;
+    let t0 = Instant::now();
+
+    // First press still comes from the normal key event; polling arms repeat.
+    assert!(app.poll_key_repeat(&[Key::Backspace], t0).is_empty());
+    app.handle_keys(&[Key::Backspace], false, false);
+    assert_eq!(app.ai_state.prompt, "hello worl");
+    // No repeat before the initial hold delay.
+    assert!(app
+        .poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(399))
+        .is_empty());
+    // At 400ms the held key repeats and deletes another character.
+    let rep = app.poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(400));
+    assert_eq!(rep, vec![Key::Backspace]);
+    app.handle_keys(&rep, false, false);
+    assert_eq!(app.ai_state.prompt, "hello wor");
+    // Next repeat after the 45ms interval.
+    assert!(app
+        .poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(440))
+        .is_empty());
+    let rep = app.poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(445));
+    assert_eq!(rep, vec![Key::Backspace]);
+    app.handle_keys(&rep, false, false);
+    assert_eq!(app.ai_state.prompt, "hello wo");
+
+    // Releasing stops repeats and re-arms the initial delay on the next hold.
+    assert!(app
+        .poll_key_repeat(&[], t0 + Duration::from_millis(500))
+        .is_empty());
+    assert!(app
+        .poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(510))
+        .is_empty());
+    assert!(app
+        .poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(900))
+        .is_empty());
+    assert_eq!(
+        app.poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(910)),
+        vec![Key::Backspace]
+    );
+
+    // Delete and cursor movement repeat as well.
+    app.ai_state.prompt = "abcdef".into();
+    app.ai_state.cursor = 1;
+    assert!(app.poll_key_repeat(&[], t0).is_empty());
+    assert!(app.poll_key_repeat(&[Key::Delete], t0).is_empty());
+    assert_eq!(
+        app.poll_key_repeat(&[Key::Delete], t0 + Duration::from_millis(400)),
+        vec![Key::Delete]
+    );
+    app.handle_keys(&[Key::Delete], false, false);
+    assert_eq!(app.ai_state.prompt, "acdef");
+    assert!(app.poll_key_repeat(&[], t0).is_empty());
+    assert!(app.poll_key_repeat(&[Key::Right], t0).is_empty());
+    assert_eq!(
+        app.poll_key_repeat(&[Key::Right], t0 + Duration::from_millis(400)),
+        vec![Key::Right]
+    );
+    app.handle_keys(&[Key::Right], false, false);
+    assert_eq!(app.ai_state.cursor, 2);
+
+    // Repeats stop once the AI dialog is closed.
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    assert!(app
+        .poll_key_repeat(&[Key::Backspace], t0 + Duration::from_millis(2000))
+        .is_empty());
 }
 
 #[test]

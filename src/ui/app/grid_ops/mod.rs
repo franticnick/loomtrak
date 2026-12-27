@@ -57,7 +57,7 @@ impl App {
             let before = eng.module.patterns.get(pat_idx).cloned();
             let before_data =
                 crate::grid::read_step_data(&eng.module, grid_idx, pat_idx, col, page, row);
-            let changed = crate::grid::click_paint_step_with_note(
+            let changed = crate::grid::click_paint_step_with_note_vel(
                 &mut eng.module,
                 grid_idx,
                 pat_idx,
@@ -66,6 +66,7 @@ impl App {
                 row,
                 paint,
                 paint_note,
+                self.grid_paint_velocity,
             );
             (before, before_data, changed)
         };

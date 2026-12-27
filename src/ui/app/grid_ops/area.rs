@@ -185,7 +185,7 @@ impl App {
         let (before, changed) = {
             let mut eng = self.lock();
             let before = eng.module.patterns.get(pat_idx).cloned();
-            let wrote = crate::grid::set_step_note_with_instrument(
+            let wrote = crate::grid::set_step_note_with_instrument_vel(
                 &mut eng.module,
                 grid_idx,
                 pat_idx,
@@ -194,6 +194,7 @@ impl App {
                 row,
                 note,
                 paint,
+                self.grid_paint_velocity,
             );
             let changed = wrote
                 && before
@@ -213,6 +214,59 @@ impl App {
             crate::grid::step_row(page, row),
             note_to_string(note)
         ));
+    }
+
+    /// Context-aware velocity stepper (the `V8` -/+ buttons): when the cursor
+    /// cell has a note (or a selected block contains lit steps), adjust that
+    /// step/selection's velocity; on an empty step adjust the paint velocity
+    /// written into new steps.
+    pub fn grid_velocity_stepper(&mut self, delta: i32) {
+        let has_lit_target = {
+            let eng = self.lock();
+            Self::grid_area_target(
+                &eng.module,
+                self.grid_index,
+                self.selected_order,
+                self.pattern_edit,
+                self.grid_page,
+                self.grid_col,
+                self.grid_row,
+                self.grid_sel,
+                true,
+            )
+            .is_some_and(|t| {
+                let mut lit = false;
+                for col in t.col0..=t.col1 {
+                    for step in t.step0..=t.step1 {
+                        if crate::grid::read_step(&eng.module, t.grid, t.pat_idx, col, t.page, step)
+                        {
+                            lit = true;
+                            break;
+                        }
+                    }
+                    if lit {
+                        break;
+                    }
+                }
+                lit
+            })
+        };
+        if has_lit_target {
+            self.grid_adjust_velocity(delta);
+        } else {
+            self.grid_step_paint_velocity(delta);
+        }
+    }
+
+    /// Change the velocity level (1..=8) used when painting new GRID steps.
+    pub fn grid_step_paint_velocity(&mut self, delta: i32) {
+        let next = (self.grid_paint_velocity as i32 + delta).clamp(1, 8) as u8;
+        if next == self.grid_paint_velocity {
+            self.set_status(format!("GRID paint velocity already {}/8", next));
+        } else {
+            self.grid_paint_velocity = next;
+            self.set_status(format!("GRID paint velocity {}/8 for new steps", next));
+        }
     }
 
     /// Raise/lower the velocity level of the selected step (or every lit step
@@ -720,16 +774,16 @@ impl App {
 /// Clamped GRID edit target used by the rhythm tools.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct GridAreaTarget {
-    grid: usize,
-    pat_idx: usize,
-    rows: usize,
-    page: usize,
-    valid_steps: usize,
-    total_cols: usize,
-    col0: usize,
-    col1: usize,
-    step0: usize,
-    step1: usize,
+    pub(super) grid: usize,
+    pub(super) pat_idx: usize,
+    pub(super) rows: usize,
+    pub(super) page: usize,
+    pub(super) valid_steps: usize,
+    pub(super) total_cols: usize,
+    pub(super) col0: usize,
+    pub(super) col1: usize,
+    pub(super) step0: usize,
+    pub(super) step1: usize,
 }
 
 impl GridAreaTarget {

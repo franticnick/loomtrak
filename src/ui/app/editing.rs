@@ -203,9 +203,10 @@ impl App {
             self.set_status("Pattern limit reached (256)");
             return;
         }
-        self.pattern_edit = None;
         self.close_pattern_menu();
-        self.add_new_pattern();
+        if !self.add_new_pattern() {
+            return;
+        }
         let (new_idx, has_order) = {
             let eng = self.lock();
             let new_idx = eng.module.patterns.len().saturating_sub(1);
@@ -217,9 +218,6 @@ impl App {
                 .is_some_and(|p| p as usize == new_idx);
             (new_idx, has_order)
         };
-        if !has_order {
-            self.pattern_edit = Some(new_idx);
-        }
         self.clamp_all();
         self.set_status(format!(
             "Created pattern P{:02X} - editing{}",
@@ -310,7 +308,9 @@ impl App {
     }
 
     /// Delete the marked patterns (or the highlighted pattern when none are
-    /// marked). Referenced patterns are refused with a status explanation.
+    /// marked). Order slots whose primary pattern is deleted are removed and
+    /// arranger lane overrides that borrowed a deleted pattern fall back to
+    /// Primary; everything is undoable as one step.
     pub fn pattern_menu_delete(&mut self) {
         let targets = if self.pattern_menu_marks.is_empty() {
             self.pattern_menu_hover.into_iter().collect::<Vec<_>>()
@@ -326,6 +326,11 @@ impl App {
         }
         self.stop_preview_if_active();
         let old_hover = self.pattern_menu_hover;
+        let old_selected_order = self.selected_order;
+        let old_current = {
+            let eng = self.lock();
+            self.current_pattern_index(&eng.module)
+        };
         let applied = {
             let mut eng = self.lock();
             let before = eng.module.clone();
@@ -348,6 +353,24 @@ impl App {
         if let Some(p) = self.pattern_edit {
             self.pattern_edit = res.pattern_map.get(p).copied().flatten();
         }
+        let (orders_len, new_total) = {
+            let eng = self.lock();
+            let module = &eng.module;
+            (module.orders.len(), module.patterns.len())
+        };
+        self.selected_order = res
+            .order_map
+            .get(old_selected_order)
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| old_selected_order.min(orders_len.saturating_sub(1)));
+        let new_current = {
+            let eng = self.lock();
+            self.current_pattern_index(&eng.module)
+        };
+        if new_current != old_current {
+            self.clear_pattern_selection();
+        }
         self.clear_live_record_state();
         self.preview_active = false;
         self.sample_preview_active = false;
@@ -355,16 +378,9 @@ impl App {
         self.preview_note = None;
         self.midi_preview_owned = false;
         self.pattern_menu_marks.clear();
-        let new_total = self.lock().module.patterns.len();
         let new_hover = old_hover
             .and_then(|h| res.pattern_map.get(h).copied().flatten())
-            .or_else(|| {
-                let eng = self.lock();
-                Some(
-                    self.current_pattern_index(&eng.module)
-                        .min(new_total.saturating_sub(1)),
-                )
-            });
+            .or_else(|| Some(new_current.min(new_total.saturating_sub(1))));
         self.pattern_menu_hover = new_hover;
         self.pattern_menu_scroll = Self::pattern_menu_scroll_for(new_hover.unwrap_or(0), new_total);
         self.clamp_all();
@@ -374,12 +390,21 @@ impl App {
             .map(|&idx| format!("P{:02X}", idx))
             .collect::<Vec<_>>()
             .join(", ");
-        self.set_status(format!(
+        let mut msg = format!(
             "Deleted {} pattern{}: {}",
             res.deleted.len(),
             if res.deleted.len() == 1 { "" } else { "s" },
             names
-        ));
+        );
+        if !res.removed_orders.is_empty() {
+            let n = res.removed_orders.len();
+            msg.push_str(&format!(
+                " (removed {} order{})",
+                n,
+                if n == 1 { "" } else { "s" }
+            ));
+        }
+        self.set_status(msg);
     }
 
     pub fn toggle_pattern_menu(&mut self) {

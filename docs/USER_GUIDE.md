@@ -86,7 +86,8 @@ pause/resume, and **`F8`** to stop.
     module has more than six channels. Click the order gutter to select/jump;
     wheel steps orders; footer buttons `+`/`-` add/remove orders, `N` creates a
     new pattern/order, and `P-`/`P+` assign the previous/next pattern to the
-    selected order. Click a lane cell with the **left mouse button** to
+    selected order. Creating a pattern from Orders (New Pat, deck `N`) opens
+    it immediately in the Pattern editor. Click a lane cell with the **left mouse button** to
     increase its pattern number, or the **right mouse button** to decrease it
     (wraps across patterns; equal to the order's primary pattern resets to
     primary; `OFF` enters at the first/last pattern). Edits are undoable.
@@ -247,9 +248,11 @@ press `Ctrl+F` to re-enable it.
 - Tick one or more patterns with `Space` on the highlighted row or
   `Shift+click` (`[x]` marks appear; `Space`/`Shift+click` again unticks), then
   use **`DELETE N`**, `Delete` or `Backspace` to remove them. With nothing
-  ticked, `DELETE`/`Delete` removes the highlighted pattern. Patterns still
-  referenced by an order or an Arranger lane are refused (reassign them first);
-  at least one pattern must remain, and deletion is undoable with `Ctrl+Z`.
+  ticked, `DELETE`/`Delete` removes the highlighted pattern. Order slots whose
+  primary pattern is deleted are removed with it (if every slot is removed the
+  song keeps one order for the first remaining pattern), and Arranger lane
+  overrides that borrowed a deleted pattern fall back to Primary. At least one
+  pattern must remain, and deletion is undoable with `Ctrl+Z`.
 
 ### Entering notes
 
@@ -915,9 +918,11 @@ you can see them on first launch.
   **-** clears the selected instrument(s) (confirm; undoable; pattern notes
   stay). `Del` does the same when the INSTRUMENTS list has focus (click the
   list on any screen, including Grid), or on the Instrument screen when no
-  envelope point is selected. Clicking elsewhere clears list focus so Delete
-  keeps its normal editor action. Empty slots report that there is nothing to
-  remove.
+  envelope point is selected. When an instrument-group header is selected
+  instead, **`Del`** (with list focus) and the sidebar **`-`** button ungroup
+  it immediately on any screen (instruments and their slots are kept; undoable,
+  no confirmation). Clicking elsewhere clears list focus so Delete keeps its
+  normal editor action. Empty slots report that there is nothing to remove.
 - **Multi-select & delete:** **Shift+LMB** selects a contiguous range from the
   current anchor; **Ctrl+LMB** toggles individual rows to cherry-pick any set
   (a contiguous Ctrl-picked set still works with `Ctrl+G`). Selected rows are
@@ -942,10 +947,13 @@ you can see them on first launch.
   collapsed groups show only `> NAME`. Click a header to select it, or click the
   arrow area to toggle collapse/expand. **Double-click the header name to rename
   the group directly from the INSTRUMENTS list on any screen.** With a header
-  selected on the Instrument screen (`F3`), `Enter`/`Space` toggles, `R` also
-  renames, and `Delete`/`Backspace` ungroups; other screens keep their own
-  Space/Delete/R editing keys. `Ctrl+Shift+G` toggles the selected group or the
-  group at the selected instrument from any screen; `Esc` clears selection.
+  selected and the INSTRUMENTS list focused (click the header), **`Del`** or
+  the sidebar **`-`** button ungroups it on any screen (instruments keep their
+  slots; undoable); `Backspace` also ungroups on the Instrument screen (`F3`).
+  On the Instrument screen, `Enter`/`Space` toggles and `R` renames; other
+  screens keep their own Space/R editing keys. `Ctrl+Shift+G` toggles the
+  selected group or the group at the selected instrument from any screen; `Esc`
+  clears selection.
 - **Visuals & navigation:** group headers and expanded member rows use a
   cycling accent colour and left stripe; expanded member rows are subtly
   tinted. Collapsed members are hidden and `Ctrl+Up/Down` plus sidebar wheel
@@ -1116,6 +1124,7 @@ non-destructive draft audio preview.
 | `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
 | `-` / `=` | Lower/raise velocity level 1..8 of the cursor step, or every lit step in the selection |
 | **ROOT** button | Latch the selected column's default/root note; press a piano key to set it (`Esc` cancels) |
+| **`V8` stepper** (`-` / `+` next to PAINT) | Context velocity stepper: on a cursor step with a note (or a selection containing lit steps) `-`/`+` change that step/selection's velocity and the label shows its level; on an empty step they set the paint velocity (default 8) written into newly placed steps. `Ctrl+Wheel` over a cell nudges the cursor/selection velocity too |
 | `Ctrl+E` | Open the generator dialog (EUCLIDEAN or RANDOM fill) for the selection or current column × page |
 | `Ctrl+Up` / `Ctrl+Down` | Rotate the target block up/earlier or down/later by one step |
 | `F` | Flip the target block vertically (reverse time) |
@@ -1128,7 +1137,8 @@ non-destructive draft audio preview.
 | `Esc` | Clear the GRID selection (stays on GRID; `Esc` again returns to Pattern); closes setup when open |
 | Column header (`CHxx-II`) / **PICK** / `I` | Open the instrument picker for that column (click a slot or press Enter; Esc cancels) |
 | **`+ COL`** / `Insert` | Extend the GRID by one column/channel on the right; the new column uses the active palette paint color (falling back to the selected instrument), existing channel data is kept, and stale selection/clipboard/drag state is cleared |
-| **`- LAST`** / `Delete` / `Backspace` | Detach the **last** (rightmost) column from the GRID; the channel and its data stay (removing the final column removes the GRID instrument) |
+| **`- LAST`** | Detach the **last** (rightmost) column from the GRID; the channel and its data stay (removing the final column removes the GRID instrument) |
+| **`Delete`** / **`Backspace`** | Clear the selected GRID beat block, or the cursor step when nothing is selected (notes, velocity and FX; undoable) |
 | **`Ctrl+Delete`** | Remove (detach) the **currently selected** GRID column |
 | **`Ctrl+Shift+Left/Right`** | Reorder the selected GRID column left or right |
 | **`< PAGE`** / **`PAGE >`** / `PgUp`/`PgDn` | Previous / next 16-row bar page (wheel over the grid also pages) |
@@ -1231,10 +1241,14 @@ non-destructive draft audio preview.
 - **Velocity / accents:** every hit has a velocity level 1–8, stored as an
   ordinary XM volume-column set-volume byte (`08`, `10`, ..., `40`; full level
   8 is implicit so default hits add no volume column). Level 1 draws a short
-  bar and level 8 fills the cell; level 6–7 make good accents. `-` / `=` lower
-  or raise the cursor step by one level, or adjust every lit step in the
-  selected block at once. Velocity plays, renders to WAV and exports to XM;
-  MOD export converts set-volume to `Cxx` as usual.
+  bar and level 8 fills the cell; level 6–7 make good accents. New hits are
+  painted at the **paint velocity** shown by the `V8` stepper when the cursor
+  is on an empty step (default 8; `-`/`+` change it). Move the cursor onto a
+  lit step (or select a block) and the same `-`/`+` buttons — like `-`/`=` or
+  **`Ctrl+Wheel`** — change that step/selection's velocity; the label then
+  shows the note's level and the info strip shows `STEP C-4 VEL 6/8`.
+  Velocity plays, renders to WAV and exports to XM; MOD export converts
+  set-volume to `Cxx` as usual.
 - **Notes & root notes:** the column header/info strip shows `ROOT C-4` by
   default (clicks and generators write that note). Press a piano key on a step
   to write an absolute note (current octave, `[`/`]` to change); pitched cells
@@ -1316,8 +1330,9 @@ non-destructive draft audio preview.
   loop switches to that order's pattern, and Jam launches the slot.
 - The deck **ORDER** panel footer duplicates the common order actions: `+`
   adds a copy after the selected order, `-` removes the selected order, `N`
-  creates a new empty pattern and inserts an order for it, and `P-`/`P+` assign
-  the previous/next pattern to the selected order.
+  creates a new empty pattern and inserts an order for it (opening it in the
+  Pattern editor outside GRID), and `P-`/`P+` assign the previous/next pattern
+  to the selected order.
 - Song Settings: `Name` + **Rename Module**, `Channels`, `Speed`, `BPM`,
   `Restart order`, `Engine` toggle, action rows (`Arranger`, `New Pat`, `Info`,
   `MIDI`, `ANALYZE`, `ROUTE`; then `Exp MOD`, `Exp WAV`, `Pat WAV` plus

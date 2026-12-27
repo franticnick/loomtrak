@@ -571,8 +571,9 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         if had_drop {
             app.handle_dropped_files(dropped);
         }
-        let keys = window.get_keys_pressed(KeyRepeat::No);
+        let mut keys = window.get_keys_pressed(KeyRepeat::No);
         let held = window.get_keys();
+        keys.extend(app.poll_key_repeat(&held, Instant::now()));
         let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
         let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
         let (ww, wh) = window.get_size();

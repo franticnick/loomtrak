@@ -323,9 +323,15 @@ Click the cyan **`AI`** button in the top tabs bar (right after `VIS`) or press
 
 ### `CHAT` tab
 - Wrapped color-coded conversation log (`YOU>`, tool lines in cyan, `AI >`,
-  `ERR>`).
+  `ERR>`) with a vertical scrollbar; the mouse wheel scrolls the log up/down
+  (new lines auto-follow at the bottom, scrolling up detaches), and the
+  scrollbar track can be clicked or dragged.
 - Quick starter prompt chips (`Acid 126 BPM`, `Analyze mix`, `Arrange & fix` — builds sections, grooves, then analyzes and fixes clipping/masking).
-- Prompt input bar (`Enter` sends) with **`SEND`**, **`UNDO`**, and **`CLR`**.
+- Prompt input bar (`Enter` sends) with **`SEND`**, **`UNDO`**, and **`CLR`**;
+  clicking inside the prompt (or a Settings text field) places the caret at
+  that character so you can jump straight to the text you want to correct.
+  Holding `Backspace`/`Delete` (or `Left`/`Right`) repeats after a short delay
+  like a Linux prompt.
 - **Live streaming & progress strip:** shows an animated spinner, elapsed
   timer, tool round (`R1/10`), current phase/tool call, live token count &
   **`tok/s`** (from SSE streaming chunks, `usage.completion_tokens`, or
