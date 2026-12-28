@@ -2,6 +2,122 @@
 
 use super::*;
 
+/// 8x8 pixel glyphs for the Arranger channel-header buttons (drawn at 1:1 so
+/// they stay crisp in the custom 960x540 framebuffer).
+const ROUTE_GLYPH: [&str; 8] = [
+    ".X....X.", ".X....X.", "XXX...X.", ".X....X.", ".X....X.", ".X...XXX", ".X....X.", ".X....X.",
+];
+const PAN_GLYPH: [&str; 8] = [
+    "..XXXX..", ".X....X.", "X...X..X", "X...X..X", "X...X..X", "X...X..X", ".X....X.", "..XXXX..",
+];
+
+struct HeaderButtonPalette {
+    bg: u32,
+    bg_on: u32,
+    well: u32,
+    well_on: u32,
+    hi: u32,
+    hi_on: u32,
+    lo: u32,
+    lo_on: u32,
+    icon: u32,
+    icon_on: u32,
+    text: u32,
+    text_on: u32,
+}
+
+const ROUTE_PALETTE: HeaderButtonPalette = HeaderButtonPalette {
+    bg: 0x0A2E3C,
+    bg_on: 0x007A96,
+    well: 0x041820,
+    well_on: 0x004F66,
+    hi: LCYAN,
+    hi_on: WHITE,
+    lo: 0x0A6678,
+    lo_on: LCYAN,
+    icon: YELLOW,
+    icon_on: WHITE,
+    text: WHITE,
+    text_on: YELLOW,
+};
+
+const PAN_PALETTE: HeaderButtonPalette = HeaderButtonPalette {
+    bg: 0x2E102C,
+    bg_on: 0x8A1C78,
+    well: 0x1C081C,
+    well_on: 0x5C1050,
+    hi: LMAGENTA,
+    hi_on: WHITE,
+    lo: 0x6A1260,
+    lo_on: LMAGENTA,
+    icon: YELLOW,
+    icon_on: WHITE,
+    text: WHITE,
+    text_on: YELLOW,
+};
+
+/// Draw a tall retro bevel button: an 8x8 8-bit icon in an inset dark well
+/// above a centered 8px label. `active` lights the button, border, icon and
+/// label so engaged routing/pan settings stand out at a glance.
+fn header_button(
+    f: &mut Frame,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    glyph: &[&str; 8],
+    label: &str,
+    palette: &HeaderButtonPalette,
+    active: bool,
+) {
+    let (bg, well, hi, lo, icon_fg, text_fg) = if active {
+        (
+            palette.bg_on,
+            palette.well_on,
+            palette.hi_on,
+            palette.lo_on,
+            palette.icon_on,
+            palette.text_on,
+        )
+    } else {
+        (
+            palette.bg,
+            palette.well,
+            palette.hi,
+            palette.lo,
+            palette.icon,
+            palette.text,
+        )
+    };
+    f.fill(x, y, w, h, bg);
+    f.hline(x, y, w, hi);
+    f.vline(x, y, h, hi);
+    f.hline(x, y + h - 1, w, lo);
+    f.vline(x + w - 1, y, h, lo);
+    // Icon well (12x10) centered above the label.
+    let well_w = 12;
+    let well_h = 10;
+    let well_x = x + (w - well_w) / 2;
+    let well_y = y + 2;
+    f.fill(well_x, well_y, well_w, well_h, well);
+    f.hline(well_x, well_y, well_w, lo);
+    f.vline(well_x, well_y, well_h, lo);
+    f.hline(well_x, well_y + well_h - 1, well_w, hi);
+    f.vline(well_x + well_w - 1, well_y, well_h, hi);
+    let icon_x = well_x + 2;
+    let icon_y = well_y + 1;
+    for (row, bits) in glyph.iter().enumerate() {
+        for (col, ch) in bits.chars().enumerate() {
+            if ch != '.' {
+                f.pixel(icon_x + col as i32, icon_y + row as i32, icon_fg);
+            }
+        }
+    }
+    let label_y = y + 13;
+    let tw = label.chars().count() as i32 * 8;
+    f.text(x + (w - tw) / 2, label_y, label, text_fg);
+}
+
 pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
     let orders = module.orders.len();
@@ -105,41 +221,43 @@ pub(super) fn draw_arranger(f: &mut Frame, app: &App, eng: &Engine, spots: &mut 
         }
         let _ = ix;
         let route_active = send_a || send_b || filter_on || duck_on;
-        f.button(
-            x + 2,
-            ARR_COLHEAD_Y + 9,
-            44,
-            11,
+        header_button(
+            f,
+            x + ARR_ROUTE_BTN_X,
+            ARR_COLHEAD_Y + ARR_HEADER_BTN_Y,
+            ARR_ROUTE_BTN_W,
+            ARR_HEADER_BTN_H,
+            &ROUTE_GLYPH,
             "ROUTE",
-            LGRAY,
-            0x000066,
+            &ROUTE_PALETTE,
             route_active,
         );
         spot(
             spots,
-            x + 2,
-            ARR_COLHEAD_Y + 9,
-            44,
-            11,
+            x + ARR_ROUTE_BTN_X,
+            ARR_COLHEAD_Y + ARR_HEADER_BTN_Y,
+            ARR_ROUTE_BTN_W,
+            ARR_HEADER_BTN_H,
             Action::ArrangerRouteChannel(ch),
         );
         let pan_active = pan != DEFAULT_CHANNEL_PAN;
-        f.button(
-            x + 48,
-            ARR_COLHEAD_Y + 9,
-            28,
-            11,
+        header_button(
+            f,
+            x + ARR_PAN_BTN_X,
+            ARR_COLHEAD_Y + ARR_HEADER_BTN_Y,
+            ARR_PAN_BTN_W,
+            ARR_HEADER_BTN_H,
+            &PAN_GLYPH,
             "PAN",
-            LGRAY,
-            0x000066,
+            &PAN_PALETTE,
             pan_active,
         );
         spot(
             spots,
-            x + 48,
-            ARR_COLHEAD_Y + 9,
-            28,
-            11,
+            x + ARR_PAN_BTN_X,
+            ARR_COLHEAD_Y + ARR_HEADER_BTN_Y,
+            ARR_PAN_BTN_W,
+            ARR_HEADER_BTN_H,
             Action::ArrangerPanChannel(ch),
         );
     }

@@ -97,7 +97,9 @@ impl App {
     }
 
     pub fn record_module_undo_labeled(&mut self, module: Module, label: &'static str) {
-        self.push_undo_entry(label, UndoKind::Module(ModuleSnapshot::new(module)));
+        let snapshot =
+            ModuleSnapshot::with_selection(module, self.selected_instrument, self.selected_sample);
+        self.push_undo_entry(label, UndoKind::Module(snapshot));
     }
 
     /// Capture the current module as a module-level undo step.
@@ -115,10 +117,12 @@ impl App {
     }
 
     pub(super) fn restore_module_snapshot(&mut self, snap: ModuleSnapshot) -> UndoKind {
+        let prev_selection = (self.selected_instrument, self.selected_sample);
+        let restored_selection = (snap.selected_instrument, snap.selected_sample);
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
         if eng.row_preview_active() {
-            eng.stop();
+            eng.stop_preview();
         }
         // Keep the current file path (saving is not an undoable edit), and mark
         // the restored content as unsaved. Swap in place to avoid cloning the
@@ -139,7 +143,17 @@ impl App {
             eng.stop();
         }
         drop(eng);
-        UndoKind::Module(ModuleSnapshot::new(current.into_inner()))
+        // The returned snapshot is used for the opposite direction (redo after
+        // undo, undo after redo), so it keeps the selection active right now,
+        // before we jump back to the selection stored with the restored state.
+        let redo = ModuleSnapshot::with_selection(
+            current.into_inner(),
+            prev_selection.0,
+            prev_selection.1,
+        );
+        self.apply_instrument_selection(restored_selection.0);
+        self.selected_sample = restored_selection.1;
+        UndoKind::Module(redo)
     }
 
     pub fn do_undo(&mut self) {

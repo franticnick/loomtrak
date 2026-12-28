@@ -41,7 +41,7 @@ impl App {
     pub fn scrub_preview_to_frame(&mut self, frame: usize) {
         let ins = self.current_instrument_number();
         let sample_idx = self.selected_sample;
-        let (frames, sid_active) = {
+        let (frames, voice_active) = {
             let eng = self.lock();
             let frames = eng
                 .module
@@ -49,7 +49,10 @@ impl App {
                 .and_then(|i| i.samples.get(sample_idx))
                 .map(|s| s.frames())
                 .unwrap_or(0);
-            (frames, eng.sid_preview_active())
+            (
+                frames,
+                eng.sid_preview_active() || eng.acid_preview_active(),
+            )
         };
         if frames == 0 {
             return;
@@ -67,7 +70,7 @@ impl App {
             self.midi_preview_owned = false;
             self.midi_active_note = None;
             self.set_status(format!("Sample preview at frame {frame} - Space pauses"));
-        } else if !sid_active {
+        } else if !voice_active {
             self.sample_preview_active = false;
             self.set_status(format!("Preview playhead at frame {frame} - Space plays"));
         }
@@ -134,7 +137,7 @@ impl App {
             let mut eng = self.lock();
             eng.stop_preview();
             eng.preview_sample_on_at(ins, sample_idx, 49, start_frame as f64);
-            eng.preview_sample_pos(ins, sample_idx).is_some()
+            eng.preview_voice_active()
         };
         if started {
             self.set_preview_cursor(ins, sample_idx, start_frame as f64, frames);
@@ -526,7 +529,7 @@ impl App {
         self.selected_group = None;
         if double {
             self.select_instrument(n);
-            self.open_rename_instrument();
+            self.open_instrument_sound_editor();
             return;
         }
         self.last_instrument_click = Some((idx, now));
@@ -582,7 +585,7 @@ impl App {
     pub fn toggle_sample_preview(&mut self) {
         let ins = self.current_instrument_number();
         let sample_idx = self.selected_sample;
-        let (active_pos, sid_active, frames) = {
+        let (active_pos, voice_active, frames) = {
             let eng = self.lock();
             let frames = eng
                 .module
@@ -592,7 +595,7 @@ impl App {
                 .unwrap_or(0);
             (
                 eng.preview_sample_pos(ins, sample_idx),
-                eng.sid_preview_active(),
+                eng.sid_preview_active() || eng.acid_preview_active(),
                 frames,
             )
         };
@@ -614,7 +617,7 @@ impl App {
             ));
             return;
         }
-        if sid_active {
+        if voice_active {
             self.lock().stop_preview();
             self.sample_preview_active = false;
             self.preview_active = false;
@@ -646,7 +649,7 @@ impl App {
     pub fn stop_pattern_preview(&mut self) {
         let active = { self.lock().row_preview_active() };
         if active {
-            self.lock().stop();
+            self.lock().stop_preview();
         }
         self.pattern_preview_active = false;
     }

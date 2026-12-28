@@ -63,7 +63,7 @@ impl App {
         })
     }
 
-    pub(super) fn grid_pattern_info(
+    pub(crate) fn grid_pattern_info(
         module: &Module,
         selected_order: usize,
         pattern_edit: Option<usize>,
@@ -182,12 +182,42 @@ impl App {
         ));
     }
 
+    /// Open the list of existing GRID instruments (click the GRID header name).
+    pub fn open_grid_select_dialog(&mut self) {
+        let (total, current) = {
+            let eng = self.lock();
+            let total = eng.module.grids.len();
+            let current = Self::active_grid_index(&eng.module, self.grid_index)
+                .unwrap_or(self.grid_index.min(total.saturating_sub(1)));
+            (total, current)
+        };
+        if total == 0 {
+            self.set_status("Create a GRID instrument first");
+            return;
+        }
+        let mut state = GridSelectState::default();
+        state.select(current, total, crate::ui::layout::GRID_SELECT_VISIBLE);
+        self.grid_note_latch = false;
+        self.grid_palette_popup = None;
+        self.grid_note_picker = None;
+        self.dialog = Some(Dialog::GridSelect(state));
+    }
+
+    pub fn close_grid_select_dialog(&mut self) {
+        if matches!(self.dialog, Some(Dialog::GridSelect(_))) {
+            self.dialog = None;
+        }
+    }
+
     /// Select one GRID instrument by index (clicking a selector button).
     pub fn grid_select_grid(&mut self, idx: usize) {
         let exists = { self.lock().module.grids.get(idx).is_some() };
         if !exists {
             self.set_status("No such GRID instrument");
             return;
+        }
+        if matches!(self.dialog, Some(Dialog::GridSelect(_))) {
+            self.dialog = None;
         }
         self.grid_switch_to(idx, Some(0), 0);
     }
@@ -225,7 +255,11 @@ impl App {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index).map(|grid_idx| {
                 let total_cols = eng.module.grids[grid_idx].columns.len();
-                let neighbor = if col_delta != 0 && self.grid_sel.is_none() {
+                let multipage = self.grid_multipage_step_active(&eng.module);
+                let (_, rows) =
+                    Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+                let pages = crate::grid::page_count(rows).max(1);
+                let neighbor = if !multipage && col_delta != 0 && self.grid_sel.is_none() {
                     let target = self.grid_col as isize + col_delta;
                     if target < 0 || target >= total_cols as isize {
                         let dir = if col_delta > 0 { 1 } else { -1 };
@@ -236,12 +270,39 @@ impl App {
                 } else {
                     None
                 };
-                (total_cols, neighbor)
+                (total_cols, neighbor, multipage, pages)
             })
         };
-        let Some((total_cols, neighbor)) = info else {
+        let Some((total_cols, neighbor, multipage, pages)) = info else {
             return;
         };
+        if multipage {
+            if row_delta != 0 {
+                if self.grid_sel.is_some() {
+                    // Selection stays on its page; wrap inside the page only.
+                    self.grid_row = (self.grid_row as isize + row_delta)
+                        .rem_euclid(crate::grid::GRID_STEPS as isize)
+                        as usize;
+                } else {
+                    let page = self.grid_page.min(pages.saturating_sub(1));
+                    let total_steps = pages * crate::grid::GRID_STEPS;
+                    let linear =
+                        (page * crate::grid::GRID_STEPS + self.grid_row) as isize + row_delta;
+                    let next = linear.rem_euclid(total_steps as isize) as usize;
+                    self.grid_page = next / crate::grid::GRID_STEPS;
+                    self.grid_row = next % crate::grid::GRID_STEPS;
+                    self.grid_sel = None;
+                }
+            }
+            if col_delta != 0 && self.grid_sel.is_none() {
+                let next = (self.grid_page as isize + col_delta)
+                    .clamp(0, pages.saturating_sub(1) as isize) as usize;
+                if next != self.grid_page {
+                    self.grid_page_select(next);
+                }
+            }
+            return;
+        }
         if let Some(next_idx) = neighbor {
             let landing = if col_delta > 0 {
                 Some(0)
@@ -329,7 +390,7 @@ impl App {
         }
     }
 
-    pub(super) fn grid_create_status(
+    pub(in crate::ui::app) fn grid_create_status(
         before_channels: usize,
         name: &str,
         base: usize,
@@ -412,6 +473,51 @@ impl App {
         }
     }
 
+    fn grid_after_kit_create(&mut self, grid_idx: usize, before: Module, undo_label: &'static str) {
+        let before_channels = before.channels;
+        self.stop_grid_preview_if_active();
+        self.record_module_undo_labeled(before, undo_label);
+        self.grid_index = grid_idx;
+        self.grid_setup_mode = false;
+        self.grid_row = 0;
+        self.grid_col = 0;
+        self.grid_page = 0;
+        self.grid_col_scroll = 0;
+        self.grid_target_channel = None;
+        self.grid_sel = None;
+        self.grid_clip = None;
+        self.grid_drag_active = false;
+        self.grid_drag_moved = false;
+        self.grid_note_latch = false;
+        self.grid_paint = None;
+        self.grid_paint_note = None;
+        self.grid_palette_popup = None;
+        self.grid_note_picker = None;
+        self.grid_last_click = None;
+        self.grid_paint_drag = false;
+        self.grid_paint_last = None;
+        self.grid_paint_before = None;
+        self.grid_acid_view_override = None;
+        self.grid_acid_knob_drag = None;
+        self.grid_acid_note_drag = None;
+        self.grid_acid_lock_before = None;
+        self.selected_group = None;
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
+        self.instrument_multi.clear();
+        let info = {
+            let eng = self.lock();
+            eng.module
+                .grids
+                .get(grid_idx)
+                .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
+        };
+        if let Some((name, base, n)) = info {
+            let msg = Self::grid_create_status(before_channels, &name, base, n, true);
+            self.set_status(msg);
+        }
+    }
+
     pub fn create_grid_from_kit(&mut self, kit_idx: usize) {
         let target = self.grid_target_channel;
         let (before, res) = {
@@ -421,51 +527,240 @@ impl App {
             (before, res)
         };
         match res {
-            Ok(grid_idx) => {
-                let before_channels = before.channels;
-                self.stop_grid_preview_if_active();
-                self.record_module_undo_labeled(before, "create GRID kit");
-                self.grid_index = grid_idx;
-                self.grid_setup_mode = false;
-                self.grid_row = 0;
-                self.grid_col = 0;
-                self.grid_page = 0;
-                self.grid_col_scroll = 0;
-                self.grid_target_channel = None;
-                self.grid_sel = None;
-                self.grid_clip = None;
-                self.grid_drag_active = false;
-                self.grid_drag_moved = false;
-                self.grid_note_latch = false;
-                self.grid_paint = None;
-                self.grid_paint_note = None;
-                self.grid_palette_popup = None;
-                self.grid_note_picker = None;
-                self.grid_last_click = None;
-                self.grid_paint_drag = false;
-                self.grid_paint_last = None;
-                self.grid_paint_before = None;
-                self.grid_acid_view_override = None;
-                self.grid_acid_knob_drag = None;
-                self.grid_acid_note_drag = None;
-                self.grid_acid_lock_before = None;
-                self.selected_group = None;
-                self.selected_instrument_group = None;
-                self.instrument_sel = None;
-                self.instrument_multi.clear();
-                let info = {
-                    let eng = self.lock();
-                    eng.module
-                        .grids
-                        .get(grid_idx)
-                        .map(|g| (g.name.clone(), g.base_channel, g.columns.len()))
-                };
-                if let Some((name, base, n)) = info {
-                    let msg = Self::grid_create_status(before_channels, &name, base, n, true);
-                    self.set_status(msg);
-                }
-            }
+            Ok(grid_idx) => self.grid_after_kit_create(grid_idx, before, "create GRID kit"),
             Err(msg) => self.set_status(msg),
+        }
+    }
+
+    pub fn create_grid_from_sid_kit(&mut self, kit_idx: usize) {
+        let target = self.grid_target_channel;
+        let (before, res) = {
+            let mut eng = self.lock();
+            eng.stop_preview();
+            let before = eng.module.clone();
+            let res = crate::grid::create_from_sid_kit(&mut eng.module, kit_idx, target);
+            (before, res)
+        };
+        match res {
+            Ok(grid_idx) => self.grid_after_kit_create(grid_idx, before, "create SID kit"),
+            Err(msg) => self.set_status(msg),
+        }
+    }
+
+    fn default_sid_kit_marks() -> Vec<usize> {
+        let first = &crate::grid::SID_KITS[0];
+        crate::grid::sid_preset_indices()
+            .into_iter()
+            .filter(|&pi| {
+                let name = crate::synth::preset_info(pi).name;
+                first
+                    .presets
+                    .iter()
+                    .any(|(preset, _)| name.eq_ignore_ascii_case(preset))
+            })
+            .collect()
+    }
+
+    fn sid_picker_current_preset(&self) -> Option<usize> {
+        let Some(Dialog::GridSidPicker(st)) = self.dialog.as_ref() else {
+            return None;
+        };
+        let list = crate::grid::sid_preset_indices();
+        list.get(st.selected.min(list.len().saturating_sub(1)))
+            .copied()
+    }
+
+    pub fn open_grid_sid_picker(&mut self) {
+        {
+            let mut eng = self.lock();
+            eng.stop_preview();
+        }
+        let marked = Self::default_sid_kit_marks();
+        self.dialog = Some(Dialog::GridSidPicker(GridSidPickerState {
+            selected: 0,
+            marked,
+            message: String::new(),
+        }));
+        self.set_status(
+            "Custom SID kit: click/Space marks & auditions presets, Up/Down selects, Enter builds Group + GRID",
+        );
+        self.grid_sid_picker_preview_selected();
+    }
+
+    pub fn grid_sid_picker_preview_selected(&mut self) {
+        let Some(preset_idx) = self.sid_picker_current_preset() else {
+            return;
+        };
+        let info = crate::synth::preset_info(preset_idx);
+        let params = crate::synth::preset_params(preset_idx);
+        let root = crate::grid::default_sid_root_note(info.name);
+        let started = {
+            let mut eng = self.lock();
+            eng.stop_preview();
+            eng.preview_sid_patch(params.sid, root, Some(0.75))
+        };
+        if started {
+            self.preview_active = false;
+            self.sample_preview_active = false;
+            self.pattern_preview_active = false;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
+            let selected = self
+                .sid_picker_current_preset()
+                .and_then(|pi| {
+                    crate::grid::sid_preset_indices()
+                        .iter()
+                        .position(|&p| p == pi)
+                })
+                .unwrap_or(0);
+            self.set_status(format!(
+                "SID preview {:02} {} ({}) - Space mark, Enter build",
+                selected + 1,
+                info.name,
+                note_to_string(root)
+            ));
+        }
+    }
+
+    pub fn grid_sid_picker_select(&mut self, idx: usize) {
+        let n = crate::grid::sid_preset_indices().len().max(1);
+        let idx = idx.min(n - 1);
+        if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+            st.selected = idx;
+            st.message.clear();
+        }
+        self.grid_sid_picker_preview_selected();
+    }
+
+    pub fn grid_sid_picker_move(&mut self, delta: i32) {
+        let Some(Dialog::GridSidPicker(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let n = crate::grid::sid_preset_indices().len().max(1) as i32;
+        let next = (st.selected as i32 + delta).rem_euclid(n) as usize;
+        self.grid_sid_picker_select(next);
+    }
+
+    pub fn grid_sid_picker_toggle(&mut self, preset_idx: usize) {
+        let list = crate::grid::sid_preset_indices();
+        let Some(pos) = list.iter().position(|&p| p == preset_idx) else {
+            return;
+        };
+        if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+            st.selected = pos;
+            if let Some(ix) = st.marked.iter().position(|&p| p == preset_idx) {
+                st.marked.remove(ix);
+                st.message.clear();
+            } else if st.marked.len() >= crate::grid::SID_KIT_MAX_COLUMNS {
+                st.message = format!(
+                    "{} marked is the maximum - unmark one first.",
+                    crate::grid::SID_KIT_MAX_COLUMNS
+                );
+            } else {
+                st.marked.push(preset_idx);
+                st.marked
+                    .sort_by_key(|p| list.iter().position(|q| q == p).unwrap_or(usize::MAX));
+                st.message.clear();
+            }
+        }
+        self.grid_sid_picker_preview_selected();
+    }
+
+    pub fn grid_sid_picker_toggle_selected(&mut self) {
+        if let Some(pi) = self.sid_picker_current_preset() {
+            self.grid_sid_picker_toggle(pi);
+        }
+    }
+
+    pub fn grid_sid_picker_clear(&mut self) {
+        if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+            st.marked.clear();
+            st.message.clear();
+        }
+        self.set_status("SID kit: marks cleared - click or Space to mark presets");
+    }
+
+    pub fn grid_sid_picker_default(&mut self) {
+        let marked = Self::default_sid_kit_marks();
+        if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+            st.marked = marked;
+            st.message.clear();
+        }
+        self.set_status("SID kit: restored CHIP CLASSIC marks");
+    }
+
+    pub fn grid_sid_picker_cancel(&mut self) {
+        {
+            let mut eng = self.lock();
+            eng.stop_preview();
+        }
+        if matches!(self.dialog, Some(Dialog::GridSidPicker(_))) {
+            self.dialog = None;
+            self.set_status("Custom SID kit closed");
+        }
+    }
+
+    pub fn grid_sid_picker_confirm(&mut self) {
+        let Some(Dialog::GridSidPicker(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let list = crate::grid::sid_preset_indices();
+        let marked: Vec<usize> = list
+            .iter()
+            .copied()
+            .filter(|pi| st.marked.contains(pi))
+            .collect();
+        if marked.len() < crate::grid::SID_KIT_MIN_COLUMNS {
+            let msg = format!(
+                "Mark at least {} SID presets to build a Group + GRID.",
+                crate::grid::SID_KIT_MIN_COLUMNS
+            );
+            if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+                st.message = msg.clone();
+            }
+            self.set_status(msg);
+            return;
+        }
+        if marked.len() > crate::grid::SID_KIT_MAX_COLUMNS {
+            let msg = format!(
+                "{} marked exceeds the {}-column SID kit limit.",
+                marked.len(),
+                crate::grid::SID_KIT_MAX_COLUMNS
+            );
+            if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+                st.message = msg.clone();
+            }
+            self.set_status(msg);
+            return;
+        }
+        {
+            let mut eng = self.lock();
+            eng.stop_preview();
+        }
+        let target = self.grid_target_channel;
+        let (before, res) = {
+            let mut eng = self.lock();
+            let before = eng.module.clone();
+            let res = crate::grid::create_from_sid_preset_indices(
+                &mut eng.module,
+                "SID KIT",
+                &marked,
+                target,
+            );
+            (before, res)
+        };
+        match res {
+            Ok(grid_idx) => {
+                self.dialog = None;
+                self.grid_after_kit_create(grid_idx, before, "create SID kit");
+            }
+            Err(msg) => {
+                if let Some(Dialog::GridSidPicker(st)) = self.dialog.as_mut() {
+                    st.message = msg.clone();
+                }
+                self.set_status(msg);
+            }
         }
     }
 
@@ -482,7 +777,30 @@ impl App {
         self.grid_paint_drag = false;
         self.grid_paint_last = None;
         self.grid_paint_before = None;
-        self.set_status("GRID setup: choose an instrument group or kit for a new GRID instrument");
+        self.set_status(
+            "GRID setup: R record audio, S slice sample, C custom SID kit, A acid, or pick a group/kit",
+        );
+    }
+
+    /// Open the Slice planner for the currently selected audio sample (e.g. a
+    /// recording not yet sliced) targeting a new Instrument Group + GRID.
+    pub fn grid_slice_selected_sample(&mut self) {
+        let ok = {
+            let eng = self.lock();
+            let slot = (self.selected_instrument.max(1) - 1) as usize;
+            eng.module
+                .instruments
+                .get(slot)
+                .and_then(|ins| ins.samples.get(self.selected_sample))
+                .is_some_and(|smp| {
+                    !smp.data.is_empty() && smp.frames() >= crate::sample_edit::MIN_SLICE_FRAMES
+                })
+        };
+        if !ok {
+            self.set_status("Select an audio sample or recording first (Sample editor or F3)");
+            return;
+        }
+        self.open_sample_slice_for_grid();
     }
 
     /// Close setup and return to the active GRID editor.

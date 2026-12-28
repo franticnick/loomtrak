@@ -63,7 +63,7 @@ impl App {
             (before, before_data, changed)
         };
         self.grid_paint_drag = true;
-        self.grid_paint_last = Some((col, row));
+        self.grid_paint_last = Some((page, col, row));
         self.grid_paint_before = before.map(|b| (pat_idx, b));
         if changed {
             let name = {
@@ -238,9 +238,6 @@ impl App {
             return false;
         }
         let row = row.min(crate::grid::GRID_STEPS - 1);
-        if self.grid_paint_last == Some((col, row)) {
-            return true;
-        }
         let info = {
             let eng = self.lock();
             let Some(grid_idx) = Self::active_grid_index(&eng.module, self.grid_index) else {
@@ -265,14 +262,18 @@ impl App {
             )
         };
         let (pat_idx, rows, page, grid_idx, col, total_cols, paint, paint_note) = info;
+        if self.grid_paint_last == Some((page, col, row)) {
+            return true;
+        }
         let pattern_row = crate::grid::step_row(page, row);
         if pattern_row >= rows {
             return true;
         }
         self.grid_col = col;
         self.grid_row = row;
+        self.grid_page = page;
         self.grid_ensure_col_scroll(col, total_cols);
-        self.grid_paint_last = Some((col, row));
+        self.grid_paint_last = Some((page, col, row));
         let (before_data, changed) = {
             let mut eng = self.lock();
             let before_data =
@@ -939,6 +940,62 @@ impl App {
             crate::grid::page_count(rows)
         };
         let next = (self.grid_page as isize + delta).clamp(0, pages as isize - 1) as usize;
+        self.grid_page_select(next);
+    }
+
+    /// Make GRID page `page` active (used by page buttons, page headers and
+    /// the multi-page STEP overview).
+    pub fn grid_page_select(&mut self, page: usize) {
+        let pages = {
+            let eng = self.lock();
+            let (_, rows) =
+                Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+            crate::grid::page_count(rows)
+        };
+        let next = page.min(pages.saturating_sub(1));
+        let changed = next != self.grid_page;
+        if !changed {
+            let preview_active = {
+                let eng = self.lock();
+                eng.playing && eng.preview_grid_only
+            };
+            if preview_active {
+                self.play_grid_preview_page(next);
+            }
+            return;
+        }
+        self.grid_page = next;
+        self.grid_sel = None;
+        self.grid_drag_active = false;
+        self.grid_drag_moved = false;
+        self.grid_note_latch = false;
+        self.grid_paint_drag = false;
+        self.grid_paint_last = None;
+        self.grid_paint_before = None;
+        // Selecting a page while a GRID preview is active focuses preview on
+        // that page alone (page headers start this even while stopped).
+        let preview_active = {
+            let eng = self.lock();
+            eng.playing && eng.preview_grid_only
+        };
+        if preview_active {
+            self.play_grid_preview_page(next);
+        } else {
+            self.set_status(format!("GRID page {}/{}", next + 1, pages));
+        }
+    }
+
+    /// Clicking a page header in the multi-page STEP overview selects that
+    /// page and previews only it (single-page loop), retargeting any active
+    /// all-pages preview.
+    pub fn grid_page_header_click(&mut self, page: usize) {
+        let pages = {
+            let eng = self.lock();
+            let (_, rows) =
+                Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+            crate::grid::page_count(rows)
+        };
+        let next = page.min(pages.saturating_sub(1));
         if next != self.grid_page {
             self.grid_page = next;
             self.grid_sel = None;
@@ -948,18 +1005,7 @@ impl App {
             self.grid_paint_drag = false;
             self.grid_paint_last = None;
             self.grid_paint_before = None;
-            // Retarget a live GRID page preview to the page now on screen;
-            // otherwise paging while previewing keeps looping the old page
-            // and Space only pauses/resumes that stale loop.
-            let preview_active = {
-                let eng = self.lock();
-                eng.playing && eng.preview_grid_only
-            };
-            if preview_active {
-                self.play_grid_preview();
-            } else {
-                self.set_status(format!("GRID page {}/{}", next + 1, pages));
-            }
         }
+        self.play_grid_preview_page(next);
     }
 }

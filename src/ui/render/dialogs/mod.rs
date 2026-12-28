@@ -44,6 +44,11 @@ pub(super) fn draw_modal(
         Dialog::SongList(state) => draw_song_list_modal(f, state, spots),
         Dialog::GridInstrument(state) => draw_grid_picker_modal(f, eng, state, spots),
         Dialog::GridGen(state) => draw_grid_gen_modal(f, state, spots),
+        Dialog::GridSidPicker(state) => draw_grid_sid_picker_modal(f, eng, state, spots),
+        Dialog::GridAcidPreset(state) => {
+            grid_acid_preset::draw_grid_acid_preset_modal(f, state, spots)
+        }
+        Dialog::GridSelect(state) => grid_select::draw_grid_select_modal(f, eng, state, spots),
         Dialog::AddInstrument => draw_add_instrument_modal(f, spots),
         Dialog::NewLayerType => draw_new_layer_type_modal(f, spots),
         Dialog::StarterLayerPicker(state) => draw_starter_layer_modal(f, app, eng, state, spots),
@@ -53,6 +58,7 @@ pub(super) fn draw_modal(
         Dialog::AudioDevices(state) => draw_audio_devices_modal(f, app, state, spots),
         Dialog::AudioRecord(state) => draw_audio_record_modal(f, app, state, spots),
         Dialog::SampleRender(state) => draw_sample_render_modal(f, eng, state, spots),
+        Dialog::SampleSlice(state) => slice::draw_sample_slice_modal(f, eng, app, state, spots),
         Dialog::MidiExport(state) => draw_midi_export_modal(f, app, eng, state, spots),
         Dialog::MixAnalysis(state) => draw_mix_analysis_modal(f, state, spots),
         Dialog::MasterFx => master_fx::draw_master_fx_modal(f, app, eng, spots),
@@ -70,11 +76,14 @@ mod analysis;
 mod basic;
 mod file_browser;
 mod fx_assist_modal;
+mod grid_acid_preset;
+mod grid_select;
 mod info;
 mod master_fx;
 mod record_render;
 mod routing;
 mod scale_editor;
+mod slice;
 mod sound_lab;
 mod welcome;
 pub(in crate::ui) use master_fx::{
@@ -302,21 +311,167 @@ pub(super) fn draw_grid_picker_modal(
     );
 }
 
+pub(super) fn draw_grid_sid_picker_modal(
+    f: &mut Frame,
+    _eng: &Engine,
+    state: &GridSidPickerState,
+    spots: &mut Vec<Hotspot>,
+) {
+    let (x, y, w, h) = grid_sid_modal_rect();
+    modal_frame(f, spots, x, y, w, h, "CUSTOM SID KIT - GROUP + GRID");
+    let ix = x + 14;
+    let iw = w - 28;
+    let max_chars = (iw / 8) as usize;
+    let list = crate::grid::sid_preset_indices();
+    let marked_count = list.iter().filter(|pi| state.marked.contains(pi)).count();
+    f.text_lim(
+        ix,
+        y + 23,
+        &format!(
+            "Mark SID presets for a live-SID Group + GRID ({} marked, 2-16):",
+            marked_count
+        ),
+        LGRAY,
+        max_chars,
+    );
+    let (lx, ly, lw, _lh) = grid_sid_list_rect();
+    let col_gap = 8;
+    let col_w = (lw - col_gap) / 2;
+    let row_h = crate::ui::layout::GRID_SID_ROW_H;
+    for (i, &preset_idx) in list.iter().enumerate() {
+        let col = i / crate::ui::layout::GRID_SID_ROWS;
+        let row = i % crate::ui::layout::GRID_SID_ROWS;
+        if col >= crate::ui::layout::GRID_SID_COLS {
+            break;
+        }
+        let rx = lx + col as i32 * (col_w + col_gap);
+        let ry = ly + row as i32 * row_h;
+        let selected = i == state.selected;
+        let marked = state.marked.contains(&preset_idx);
+        let info = crate::synth::preset_info(preset_idx);
+        let root = crate::grid::default_sid_root_note(info.name);
+        let bg = if selected {
+            CURSOR_BG
+        } else if marked {
+            0x0E2438
+        } else {
+            PANEL_BG
+        };
+        f.fill(rx, ry, col_w, row_h - 1, bg);
+        f.rect(
+            rx,
+            ry,
+            col_w,
+            row_h - 1,
+            if selected {
+                YELLOW
+            } else if marked {
+                0x336699
+            } else {
+                PANEL_LINE_DIM
+            },
+        );
+        let mark = if marked { "x" } else { " " };
+        let label = format!(
+            "[{}] {:02} {:<16} {}",
+            mark,
+            i + 1,
+            take_chars(info.name, 16),
+            crate::model::note_to_string(root)
+        );
+        let fg = if selected {
+            YELLOW
+        } else if marked {
+            WHITE
+        } else {
+            LGRAY
+        };
+        f.text_lim(rx + 4, ry + 3, &label, fg, ((col_w - 8) / 8) as usize);
+        spot(
+            spots,
+            rx,
+            ry,
+            col_w,
+            row_h - 1,
+            Action::GridSidToggle(preset_idx),
+        );
+    }
+    let hint_y = ly + crate::ui::layout::GRID_SID_ROWS as i32 * row_h + 5;
+    f.text_lim(
+        ix,
+        hint_y,
+        "Click/Space mark+audition   Arrows   C clear   D default",
+        0x88AACC,
+        max_chars,
+    );
+    let line2 = if !state.message.is_empty() {
+        (state.message.clone(), LRED)
+    } else if let Some(&pi) = list.get(state.selected.min(list.len().saturating_sub(1))) {
+        let info = crate::synth::preset_info(pi);
+        let root = crate::grid::default_sid_root_note(info.name);
+        (
+            format!(
+                "Selected {:02}: {} ({})  -  {} marked",
+                state.selected.min(list.len().saturating_sub(1)) + 1,
+                info.name,
+                crate::model::note_to_string(root),
+                marked_count
+            ),
+            LGRAY,
+        )
+    } else {
+        (String::new(), LGRAY)
+    };
+    f.text_lim(ix, hint_y + 11, &line2.0, line2.1, max_chars);
+    let by = y + h - 40;
+    f.button(ix, by, 94, 20, "CLEAR [C]", WHITE, 0x000044, false);
+    spot(spots, ix, by, 94, 20, Action::GridSidClear);
+    f.button(ix + 100, by, 106, 20, "DEFAULT [D]", WHITE, 0x000044, false);
+    spot(spots, ix + 100, by, 106, 20, Action::GridSidDefault);
+    let can_build = (crate::grid::SID_KIT_MIN_COLUMNS..=crate::grid::SID_KIT_MAX_COLUMNS)
+        .contains(&marked_count);
+    let build_label = format!("BUILD {} COLUMNS [Enter]", marked_count);
+    f.button(
+        ix + 212,
+        by,
+        202,
+        20,
+        &build_label,
+        if can_build { WHITE } else { DGRAY },
+        0x000066,
+        can_build,
+    );
+    spot(spots, ix + 212, by, 202, 20, Action::GridSidConfirm);
+    f.button(
+        ix + 420,
+        by,
+        112,
+        20,
+        "CANCEL [Esc]",
+        WHITE,
+        0x000044,
+        false,
+    );
+    spot(spots, ix + 420, by, 112, 20, Action::GridSidCancel);
+}
+
 pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>) {
-    let w = 420;
-    let h = 212;
+    let w = 560;
+    let h = 236;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
     modal_frame(f, spots, x, y, w, h, "NEW LAYER - CHOOSE SOURCE TYPE");
     let ix = x + 14;
     let iw = w - 28;
-    f.text(
+    let max_chars = (iw / 8) as usize;
+    f.text_lim(
         ix,
         y + 24,
         "Create a new sound layer inside the selected instrument:",
         LGRAY,
+        max_chars,
     );
-    let options: [(&str, &str, Action); 5] = [
+    let options: [(&str, &str, Action); 6] = [
         (
             "SYNTH   - oscillator / pitch envelope / filter (1)",
             "1",
@@ -342,6 +497,11 @@ pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
             "5",
             Action::NewLayerTypeChoose(4),
         ),
+        (
+            "RECORD  - capture mic/line-in as a new layer (6 / R)",
+            "6",
+            Action::NewLayerRecord,
+        ),
     ];
     let mut by = y + 40;
     for (label, _key, action) in options {
@@ -349,17 +509,19 @@ pub(super) fn draw_new_layer_type_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
         spot(spots, ix, by, iw, 20, action);
         by += 24;
     }
-    f.text(
+    f.text_lim(
         ix,
-        y + h - 34,
-        "The selected layer editor opens with parameters and live preview.",
+        y + h - 36,
+        "Types open Sound Lab; Record opens input capture + Slice After.",
         DGRAY,
+        max_chars,
     );
-    f.text(
+    f.text_lim(
         ix,
-        y + h - 20,
-        "1 Synth  2 Drum  3 FX  4 SID  5 LOOM3  Esc cancel",
+        y + h - 22,
+        "1 Synth  2 Drum  3 FX  4 SID  5 LOOM3  6/R Record  Esc cancel",
         0x88AACC,
+        max_chars,
     );
 }
 
@@ -371,10 +533,7 @@ pub(super) fn draw_starter_layer_modal(
     spots: &mut Vec<Hotspot>,
 ) {
     let kit = crate::starter::build_starter_instruments();
-    let w = 430;
-    let h = 452;
-    let x = (SCREEN_W as i32 - w) / 2;
-    let y = (SCREEN_H as i32 - h) / 2;
+    let (x, y, w, h) = starter_layer_modal_rect();
     let ins_num = app.current_instrument_number();
     let layers_used = eng
         .module
@@ -391,69 +550,97 @@ pub(super) fn draw_starter_layer_modal(
         h,
         &format!("STARTER KIT - ADD LAYER TO I{:02X}", ins_num),
     );
-    let ix = x + 10;
-    let iw = w - 20;
+    let ix = x + 14;
+    let iw = w - 28;
     f.text_lim(
         ix,
-        y + 22,
+        y + 24,
         &format!(
             "Choose a built-in sound to add as layer ({} / 16 used):",
             layers_used
         ),
         LGRAY,
-        50,
+        (iw / 8) as usize,
     );
-    let row_h = 13;
-    let list_y = y + 34;
-    for (i, ins) in kit.iter().enumerate() {
-        let ry = list_y + i as i32 * row_h;
+
+    let (lx, ly, lw, _) = starter_layer_list_rect();
+    let total = kit.len().min(crate::starter::STARTER_KIT_COUNT);
+    let visible = STARTER_LAYER_VISIBLE;
+    let max_scroll = total.saturating_sub(visible);
+    let scroll = state.scroll.min(max_scroll);
+    let row_h = STARTER_LAYER_ROW_H;
+    for vis in 0..visible {
+        let i = scroll + vis;
+        if i >= kit.len() {
+            break;
+        }
+        let ry = ly + vis as i32 * row_h;
         let selected = i == state.selected;
         f.fill(
-            ix,
+            lx,
             ry,
-            iw,
+            lw,
             row_h - 1,
             if selected { CURSOR_BG } else { PANEL_BG },
         );
         f.rect(
-            ix,
+            lx,
             ry,
-            iw,
+            lw,
             row_h - 1,
             if selected { YELLOW } else { PANEL_LINE_DIM },
         );
         f.text(
-            ix + 4,
+            lx + 4,
             ry + 2,
-            &format!("{:02} {}", i + 1, ins.name),
+            &format!("{:02} {}", i + 1, kit[i].name),
             if selected { YELLOW } else { LGRAY },
         );
-        spot(spots, ix, ry, iw, row_h - 1, Action::StarterLayerAdd(i));
+        spot(spots, lx, ry, lw, row_h - 1, Action::StarterLayerSelect(i));
     }
-    let by = y + h - 32;
-    f.button(ix, by, 132, 18, "ADD LAYER [Enter]", WHITE, 0x000066, true);
+    if total > visible {
+        let (sx, sy, sw, sh) = starter_layer_scrollbar_rect();
+        f.fill(sx, sy, sw, sh, 0x000008);
+        f.rect(sx, sy, sw, sh, PANEL_LINE_DIM);
+        f.scrollbar_v(sx + 1, sy + 1, sw - 2, sh - 2, total, visible, scroll);
+    }
+
+    let by = y + h - 46;
+    f.button(ix, by, 146, 20, "PREVIEW [Space]", WHITE, 0x000044, false);
+    spot(spots, ix, by, 146, 20, Action::StarterLayerPreview);
+    f.button(
+        ix + 156,
+        by,
+        168,
+        20,
+        "ADD LAYER [Enter]",
+        WHITE,
+        0x000066,
+        true,
+    );
     spot(
         spots,
-        ix,
+        ix + 156,
         by,
-        132,
-        18,
+        168,
+        20,
         Action::StarterLayerAdd(state.selected),
     );
-    let close_x = x + w - 102;
-    f.button(close_x, by, 92, 18, "CLOSE [Esc]", WHITE, 0x000066, false);
-    spot(spots, close_x, by, 92, 18, Action::StarterLayerCancel);
-    f.text(
+    let close_x = x + w - 14 - 112;
+    f.button(close_x, by, 112, 20, "CLOSE [Esc]", WHITE, 0x000044, false);
+    spot(spots, close_x, by, 112, 20, Action::StarterLayerCancel);
+    f.text_lim(
         ix,
-        y + h - 12,
-        "Up/Down choose   Enter/click adds one audio layer   Esc cancel",
+        y + h - 16,
+        "Up/Down/wheel choose  Space preview  Enter/ADD adds  Esc closes",
         0x88AACC,
+        (iw / 8) as usize,
     );
 }
 
 pub(super) fn draw_add_instrument_modal(f: &mut Frame, spots: &mut Vec<Hotspot>) {
     let w = 540;
-    let h = 228;
+    let h = 250;
     let x = (SCREEN_W as i32 - w) / 2;
     let y = (SCREEN_H as i32 - h) / 2;
     modal_frame(f, spots, x, y, w, h, "ADD INSTRUMENT");
@@ -527,6 +714,18 @@ pub(super) fn draw_add_instrument_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
         18,
         Action::InstrumentAddStarter,
     );
+    by += 22;
+    f.button(
+        inner_x,
+        by,
+        inner_w,
+        18,
+        "NEW LOOM3 INSTRUMENT - 10 PRESETS + CUSTOM...   (A)",
+        0xFF8833,
+        0x1C1004,
+        false,
+    );
+    spot(spots, inner_x, by, inner_w, 18, Action::InstrumentAddLoom3);
     by += 24;
     f.text(
         inner_x,
@@ -551,8 +750,8 @@ pub(super) fn draw_add_instrument_modal(f: &mut Frame, spots: &mut Vec<Hotspot>)
     );
     f.text(
         inner_x,
-        y + h - 22,
-        "L Sound Lab  N blank  W audio  S starter  1-5 kit  Esc cancel",
+        y + h - 38,
+        "L Sound Lab  N blank  W audio  S starter  A Loom3  1-5 kit  Esc",
         0x6688AA,
     );
     f.button(

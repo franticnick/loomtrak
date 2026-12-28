@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::agent_api::{parse_root_pc, AgentSession};
+use crate::agent_api::{instrument_hex_label, parse_root_pc, AgentSession};
 use crate::drumsynth::{DrumVoice, KITS, VOICE_COUNT};
 use crate::grid::{self, AcidGate, GridStepData, GRID_STEPS};
 use crate::json::Json;
@@ -471,6 +471,10 @@ pub(crate) fn get_grid_read(module: &Module, args: &Json) -> Result<Json, String
                 ("column", Json::int(col as i64)),
                 ("ch", Json::int(ch as i64)),
                 ("instrument", Json::int(ins as i64)),
+                (
+                    "instrument_hex",
+                    Json::str(instrument_hex_label(ins as usize)),
+                ),
                 ("instrument_name", Json::str(ins_name.clone())),
                 (
                     "default_note",
@@ -498,13 +502,15 @@ pub(crate) fn get_grid_read(module: &Module, args: &Json) -> Result<Json, String
                     ];
                     if data.on {
                         f.push(("note", Json::str(note_to_string(data.note))));
+                        let held_ins = if data.instrument != 0 {
+                            data.instrument
+                        } else {
+                            ins
+                        };
+                        f.push(("instrument", Json::int(held_ins as i64)));
                         f.push((
-                            "instrument",
-                            Json::int(if data.instrument != 0 {
-                                data.instrument as i64
-                            } else {
-                                ins as i64
-                            }),
+                            "instrument_hex",
+                            Json::str(instrument_hex_label(held_ins as usize)),
                         ));
                     }
                     if data.effect != 0 || data.param != 0 {
@@ -521,6 +527,10 @@ pub(crate) fn get_grid_read(module: &Module, args: &Json) -> Result<Json, String
                 ("column", Json::int(col as i64)),
                 ("ch", Json::int(ch as i64)),
                 ("instrument", Json::int(ins as i64)),
+                (
+                    "instrument_hex",
+                    Json::str(instrument_hex_label(ins as usize)),
+                ),
                 ("instrument_name", Json::str(ins_name)),
                 (
                     "default_note",

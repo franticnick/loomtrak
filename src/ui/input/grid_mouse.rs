@@ -3,8 +3,10 @@
 use super::*;
 
 impl App {
-    /// Map a screen coordinate to a visible GRID `(column, step)` cell.
-    pub(super) fn grid_cell_at(&self, x: i32, y: i32) -> Option<(usize, usize)> {
+    /// Map a screen coordinate to a visible GRID `(column, step, page)` cell.
+    /// In the multi-page Loom3 STEP overview each visual page column resolves
+    /// to the same grid column with a different page index.
+    pub(super) fn grid_cell_at(&self, x: i32, y: i32) -> Option<(usize, usize, usize)> {
         let eng = self.lock();
         let grid = eng.module.grids.get(
             self.grid_index
@@ -14,22 +16,38 @@ impl App {
         if total_cols == 0 {
             return None;
         }
-        let visible_cols = total_cols.min(crate::grid::GRID_VISIBLE_COLS);
         let rows_h = crate::grid::GRID_STEPS as i32 * GRID_ROW_H;
-        if x < GRID_COL_X
-            || x >= GRID_COL_X + visible_cols as i32 * GRID_COL_PITCH
-            || y < GRID_ROWS_Y
-            || y >= GRID_ROWS_Y + rows_h
-        {
+        if y < GRID_ROWS_Y || y >= GRID_ROWS_Y + rows_h {
             return None;
         }
         let step = ((y - GRID_ROWS_Y) / GRID_ROW_H) as usize;
+        let (_, rows) =
+            Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+        let pages = crate::grid::page_count(rows).max(1);
+        let page = self.grid_page.min(pages - 1);
+        if self.grid_multipage_step_active(&eng.module) {
+            if x < GRID_COL_X {
+                return None;
+            }
+            let rel = x - GRID_COL_X;
+            let vis = (rel / GRID_MP_COL_PITCH) as usize;
+            let in_col = rel % GRID_MP_COL_PITCH < GRID_MP_COL_W;
+            let (base, count) = crate::ui::layout::grid_mp_page_window(page, pages);
+            if !in_col || vis >= count {
+                return None;
+            }
+            return Some((0, step, base + vis));
+        }
+        let visible_cols = total_cols.min(crate::grid::GRID_VISIBLE_COLS);
+        if x < GRID_COL_X || x >= GRID_COL_X + visible_cols as i32 * GRID_COL_PITCH {
+            return None;
+        }
         let vis = ((x - GRID_COL_X) / GRID_COL_PITCH) as usize;
         let scroll = self
             .grid_col_scroll
             .min(total_cols.saturating_sub(crate::grid::GRID_VISIBLE_COLS));
         let col = (scroll + vis).min(total_cols - 1);
-        Some((col, step))
+        Some((col, step, page))
     }
 
     /// Note/scale picker popup mouse handling: hover auditions notes, clicks
@@ -104,9 +122,12 @@ impl App {
                 .map(|gi| crate::grid::grid_palette_instruments(&eng.module, &eng.module.grids[gi]))
                 .unwrap_or_default()
         };
-        let pick = grid_palette_popup_hit(popup.x, popup.y, entries.len(), x, y)
-            .and_then(|i| entries.get(i).copied());
-        if let Some(ins) = pick {
+        let off_index = entries.len();
+        let pick = grid_palette_popup_hit(popup.x, popup.y, entries.len() + 1, x, y);
+        if pick == Some(off_index) {
+            self.grid_close_palette_popup();
+            self.grid_choose_palette_off();
+        } else if let Some(ins) = pick.and_then(|i| entries.get(i).copied()) {
             // Close first so the hover audition stops; choosing a color should
             // not leave a looping synth preview playing until a cell is drawn.
             self.grid_close_palette_popup();
@@ -149,31 +170,35 @@ impl App {
         }
         if self.grid_drag_active {
             if down {
-                if let Some((col, row)) = self.grid_cell_at(x, y) {
-                    let mut moved = false;
-                    if let Some(sel) = self.grid_sel.as_mut() {
-                        if sel.col != col || sel.row != row {
-                            sel.col = col;
-                            sel.row = row;
-                            moved = true;
+                if let Some((col, row, hit_page)) = self.grid_cell_at(x, y) {
+                    // Block selection is page-local; dragging across page
+                    // columns keeps the original page selection.
+                    if hit_page == self.grid_page {
+                        let mut moved = false;
+                        if let Some(sel) = self.grid_sel.as_mut() {
+                            if sel.col != col || sel.row != row {
+                                sel.col = col;
+                                sel.row = row;
+                                moved = true;
+                            }
                         }
-                    }
-                    self.grid_col = col;
-                    self.grid_row = row;
-                    let total_cols = {
-                        let eng = self.lock();
-                        eng.module
-                            .grids
-                            .get(
-                                self.grid_index
-                                    .min(eng.module.grids.len().saturating_sub(1)),
-                            )
-                            .map(|g| g.columns.len())
-                            .unwrap_or(0)
-                    };
-                    self.grid_ensure_col_scroll(col, total_cols);
-                    if moved {
-                        self.grid_drag_moved = true;
+                        self.grid_col = col;
+                        self.grid_row = row;
+                        let total_cols = {
+                            let eng = self.lock();
+                            eng.module
+                                .grids
+                                .get(
+                                    self.grid_index
+                                        .min(eng.module.grids.len().saturating_sub(1)),
+                                )
+                                .map(|g| g.columns.len())
+                                .unwrap_or(0)
+                        };
+                        self.grid_ensure_col_scroll(col, total_cols);
+                        if moved {
+                            self.grid_drag_moved = true;
+                        }
                     }
                 }
             }
@@ -197,7 +222,8 @@ impl App {
         }
         if self.grid_paint_drag {
             if down {
-                if let Some((col, row)) = self.grid_cell_at(x, y) {
+                if let Some((col, row, hit_page)) = self.grid_cell_at(x, y) {
+                    self.grid_page = hit_page;
                     self.grid_drag_paint_to(col, row);
                 }
                 return true;
@@ -210,9 +236,14 @@ impl App {
         if !clicked {
             return false;
         }
-        let Some((col, row)) = self.grid_cell_at(x, y) else {
+        let Some((col, row, hit_page)) = self.grid_cell_at(x, y) else {
             return false;
         };
+        let page_changed = hit_page != self.grid_page;
+        self.grid_page = hit_page;
+        if page_changed {
+            self.grid_last_click = None;
+        }
         self.grid_note_latch = false;
         let total_cols = {
             let eng = self.lock();
@@ -230,8 +261,8 @@ impl App {
         }
         if shift {
             let (anchor_col, anchor_row) = match self.grid_sel {
-                Some(sel) => (sel.anchor_col, sel.anchor_row),
-                None => (col, row),
+                Some(sel) if !page_changed => (sel.anchor_col, sel.anchor_row),
+                _ => (col, row),
             };
             self.grid_last_click = None;
             self.grid_sel = Some(GridSelection {
@@ -256,14 +287,17 @@ impl App {
             self.grid_sel = None;
         }
         let now = Instant::now();
-        let double = self.grid_last_click.is_some_and(|(c, r, t)| {
-            c == col && r == row && now.duration_since(t) <= Duration::from_millis(400)
+        let double = self.grid_last_click.is_some_and(|(c, r, p, t)| {
+            c == col
+                && r == row
+                && p == hit_page
+                && now.duration_since(t) <= Duration::from_millis(400)
         });
         if double {
             self.grid_last_click = None;
             self.grid_clear_step_at(col, row);
         } else {
-            self.grid_last_click = Some((col, row, now));
+            self.grid_last_click = Some((col, row, hit_page, now));
             self.grid_begin_paint_drag(col, row);
         }
         true

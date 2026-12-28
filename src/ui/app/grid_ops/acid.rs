@@ -220,6 +220,213 @@ impl App {
         }
     }
 
+    /// Current acid patch + layer name of the active LOOM3 GRID instrument.
+    fn grid_acid_patch_and_name(&self) -> Option<(crate::model::AcidPatch, String)> {
+        let eng = self.lock();
+        let gi = Self::active_grid_index(&eng.module, self.grid_index)?;
+        let col = self.grid_acid_column(&eng.module)?;
+        let ins_num = eng.module.grids.get(gi)?.columns.get(col).copied()?;
+        let (smp_idx, patch) = grid::acid_instrument_patch(&eng.module, ins_num)?;
+        let name = eng
+            .module
+            .instruments
+            .get((ins_num.saturating_sub(1)) as usize)?
+            .samples
+            .get(smp_idx)?
+            .name
+            .clone();
+        Some((patch, name))
+    }
+
+    /// Open the LOOM3 preset picker for the horizontal ACID view, starting on
+    /// the preset currently loaded in the active instrument.
+    pub fn open_grid_acid_preset_picker(&mut self) {
+        if self.grid_acid_context().is_none() {
+            self.set_status("Activate the LOOM3 ACID view first (STEP toggles back)");
+            return;
+        }
+        let Some((patch, fallback)) = self.grid_acid_patch_and_name() else {
+            self.set_status("No LOOM3 instrument in the active column");
+            return;
+        };
+        let user_presets = crate::preset_store::load_presets();
+        let lookup = crate::preset_store::acid_preset_lookup(&patch, &fallback, &user_presets);
+        let mut state = GridAcidPresetState::with_presets(user_presets.clone());
+        if let Some(pos) = lookup.position {
+            state.select(pos, crate::ui::layout::GRID_ACID_PRESET_VISIBLE);
+        }
+        self.acid_presets = user_presets;
+        self.dialog = Some(Dialog::GridAcidPreset(state));
+    }
+
+    /// Step to the previous/next LOOM3 preset (built-in + custom) directly from
+    /// the header arrows, applying it as one undoable change.
+    pub fn grid_acid_cycle_preset(&mut self, delta: i32) {
+        let Some((patch, fallback)) = self.grid_acid_patch_and_name() else {
+            self.set_status("Activate the LOOM3 ACID view first (STEP toggles back)");
+            return;
+        };
+        // Cycle the same cached built-in + custom list the header displays.
+        let lookup = crate::preset_store::acid_preset_lookup(&patch, &fallback, &self.acid_presets);
+        let total = lookup.entries.len();
+        if total == 0 {
+            return;
+        }
+        let pos = match lookup.position {
+            Some(cur) => (cur as i32 + delta).rem_euclid(total as i32) as usize,
+            None if delta >= 0 => 0,
+            None => total - 1,
+        };
+        let idx = lookup.entries[pos];
+        self.grid_acid_preset_apply(idx);
+    }
+
+    /// Open the LOOM3 preset list to create a standalone Loom3 instrument
+    /// from the chosen built-in or custom preset (Add Instrument -> Loom3).
+    pub fn open_add_loom3_instrument_picker(&mut self) {
+        let cur = (self.current_instrument_number() - 1) as usize;
+        let target = {
+            let eng = self.lock();
+            if eng
+                .module
+                .instruments
+                .get(cur)
+                .is_some_and(Self::instrument_is_empty)
+            {
+                Some(cur)
+            } else {
+                Self::first_empty_instrument_except(&eng.module, Some(cur))
+            }
+        };
+        let user_presets = crate::preset_store::load_presets();
+        self.acid_presets = user_presets.clone();
+        let mut state = GridAcidPresetState::for_new_instrument(user_presets, target);
+        if target.is_none() {
+            state.message = "All 128 instruments are in use".into();
+        }
+        self.dialog = Some(Dialog::GridAcidPreset(state));
+    }
+
+    fn set_loom3_picker_error(&mut self, msg: impl Into<String>) {
+        if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+            st.message = msg.into();
+        }
+    }
+
+    fn create_loom3_instrument_from_preset(
+        &mut self,
+        name: String,
+        params: crate::synth::SoundParams,
+        target: Option<usize>,
+    ) {
+        let Some(slot) = target else {
+            self.set_loom3_picker_error("All 128 instruments are in use");
+            return;
+        };
+        let layer_name: String = name.chars().take(22).collect();
+        let before = {
+            let mut eng = self.lock();
+            if eng
+                .module
+                .instruments
+                .get(slot)
+                .is_none_or(|ins| !ins.is_unused_slot())
+            {
+                drop(eng);
+                self.set_loom3_picker_error(format!("Slot I{:02X} is no longer free", slot + 1));
+                return;
+            }
+            let before = eng.module.clone();
+            let mut ins = Instrument::default();
+            ins.name = layer_name.clone();
+            let sample = crate::synth::generate_sound(&params, &layer_name);
+            ins.sample_map = [0; 96];
+            ins.samples.push(sample);
+            eng.module.instruments[slot] = ins;
+            eng.module.modified = true;
+            before
+        };
+        self.record_module_undo_labeled(before, "Add LOOM3 instrument");
+        self.dialog = None;
+        self.apply_instrument_selection((slot + 1) as u8);
+        self.selected_sample = 0;
+        self.wave_sel = None;
+        self.env_point_sel = None;
+        self.selected_field = None;
+        self.num_edit = None;
+        self.set_status(format!("Created LOOM3 '{}' in I{:02X}", name, slot + 1));
+    }
+
+    pub fn grid_acid_preset_cancel(&mut self) {
+        if matches!(self.dialog, Some(Dialog::GridAcidPreset(_))) {
+            self.dialog = None;
+            self.set_status("LOOM3 preset picker closed");
+        }
+    }
+
+    /// Apply a built-in or custom LOOM3 preset to the GRID's acid instrument.
+    pub fn grid_acid_preset_apply(&mut self, idx: usize) {
+        let target = match self.dialog.as_ref() {
+            Some(Dialog::GridAcidPreset(st)) => st.target,
+            _ => crate::ui::app::AcidPresetTarget::Grid,
+        };
+        let user_presets = match self.dialog.as_ref() {
+            Some(Dialog::GridAcidPreset(st)) => st.user_presets.clone(),
+            _ => self.acid_presets.clone(),
+        };
+        self.acid_presets = user_presets.clone();
+        let Some((name, params)) = crate::preset_store::resolve_preset(idx, &user_presets) else {
+            if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                st.message = "Preset not found".into();
+            }
+            return;
+        };
+        if params.model != crate::synth::SoundModel::Acid {
+            self.set_loom3_picker_error("Not a LOOM3 preset");
+            return;
+        }
+        if let crate::ui::app::AcidPresetTarget::NewInstrument { instrument } = target {
+            self.create_loom3_instrument_from_preset(name, params, instrument);
+            return;
+        }
+        let before = {
+            let mut eng = self.lock();
+            let Some(gi) = Self::active_grid_index(&eng.module, self.grid_index) else {
+                return;
+            };
+            let Some(col) = self.grid_acid_column(&eng.module) else {
+                return;
+            };
+            let ins_num = eng.module.grids[gi].columns[col];
+            let Some((smp_idx, _)) = grid::acid_instrument_patch(&eng.module, ins_num) else {
+                return;
+            };
+            let before = eng.module.clone();
+            let Some(ins) = eng.module.instruments.get_mut((ins_num - 1) as usize) else {
+                return;
+            };
+            let Some(smp) = ins.samples.get_mut(smp_idx) else {
+                return;
+            };
+            let (vol, pan, fine, rel) = (smp.volume, smp.panning, smp.finetune, smp.rel_note);
+            // The layer name follows the applied preset (clipped to 22 chars by
+            // generate_sound), and doubles as the edited-patch fallback label in
+            // the header preset selector.
+            let mut rebuilt = crate::synth::generate_sound(&params, &name);
+            rebuilt.volume = vol;
+            rebuilt.panning = pan;
+            rebuilt.finetune = fine;
+            rebuilt.rel_note = rel;
+            rebuilt.generator = Some(Box::new(params));
+            *smp = rebuilt;
+            eng.module.modified = true;
+            before
+        };
+        self.record_module_undo_labeled(before, "LOOM3 preset");
+        self.dialog = None;
+        self.set_status(format!("LOOM3 preset: {name}"));
+    }
+
     pub fn grid_acid_toggle_lock_mode(&mut self) {
         self.grid_acid_lock_mode = !self.grid_acid_lock_mode;
         self.set_status(if self.grid_acid_lock_mode {

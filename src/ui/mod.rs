@@ -8,6 +8,7 @@ pub mod fx_assist;
 pub mod icon;
 pub mod input;
 pub mod layout;
+mod modifiers;
 pub mod pattern_tools;
 pub mod render;
 pub mod settings;
@@ -116,7 +117,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 i += 1;
                 if i >= args.len() {
                     return Err(
-                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|record|render|midi|analysis|route|routing|help|welcome|ai|aisettings)"
+                        "--dialog needs a value (open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|audiodevices|record|render|slice|sidkit|midi|analysis|route|routing|help|welcome|ai|aisettings)"
                             .into(),
                     );
                 }
@@ -227,6 +228,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     );
     if !headless {
         app.settings_path = settings::Settings::default_path();
+        app.input_audio_device = settings.input_audio_device.clone();
         app.show_welcome = settings.show_welcome.unwrap_or(true);
         app.check_updates_enabled = settings.check_updates.unwrap_or(true);
         app.last_update_check = settings.last_update_check;
@@ -347,6 +349,15 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             "render" | "bounce" | "resample" => {
                 app.screen = Screen::Sample;
                 app.open_sample_render();
+            }
+            "slice" | "sampleslice" | "slice-sample" => {
+                app.screen = Screen::Sample;
+                app.open_sample_slice();
+            }
+            "sidkit" | "sid-kit" | "grid-sid" | "gridsid" => {
+                app.screen = Screen::Grid;
+                app.grid_setup_mode = true;
+                app.open_grid_sid_picker();
             }
             "midi" | "midiexport" | "midi-export" => {
                 app.screen = Screen::Orders;
@@ -517,6 +528,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let mut last_mouse = (-2, -2);
     let mut animating_last = true;
 
+    let modifiers = modifiers::ModifierSampler::new();
     while !app.quit {
         // Watch the audio stream: a lost device is rebuilt with backoff while
         // playback continues on the silent clock.
@@ -574,8 +586,10 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         let mut keys = window.get_keys_pressed(KeyRepeat::No);
         let held = window.get_keys();
         keys.extend(app.poll_key_repeat(&held, Instant::now()));
-        let shift = window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift);
-        let ctrl = window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl);
+        let (shift, ctrl) = modifiers.query(
+            window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift),
+            window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl),
+        );
         let (ww, wh) = window.get_size();
         let (raw_x, raw_y) = window
             .get_unscaled_mouse_pos(MouseMode::Pass)
@@ -599,6 +613,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
         app.update_preview_hold(&held);
         app.update_fx_preview();
         app.update_pattern_preview();
+        app.update_slice_preview();
         app.mouse_ctrl = ctrl;
         app.handle_mouse(mx, my, down, shift, scroll);
         app.handle_mouse_right(mx, my, right_down);
@@ -736,6 +751,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             || app.preview_active
             || app.sample_preview_active
             || app.pattern_preview_active
+            || app.slice_preview.is_some()
             || app.fx_assist_preview_active
             || app.fx_assist_preview_deadline.is_some()
             || render_eng.is_animating()

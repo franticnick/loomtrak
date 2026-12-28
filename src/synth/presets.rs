@@ -45,6 +45,15 @@ const fn default_acid() -> AcidPatch {
         decay: 38,
         accent: 65,
         drive: 25,
+        filter_attack: 25,
+        amp_decay: 100,
+        amp_release: 25,
+        slide_time: 50,
+        key_track: 0,
+        accent_decay: 50,
+        pulse_width: 56,
+        sub_level: 0,
+        pre_drive: 0,
     }
 }
 
@@ -1336,7 +1345,7 @@ const PRESET_TABLE: &[PresetEntry] = &[
             ..BASE
         },
     },
-    // Loom3 diode-ladder acid bass bank (6 presets).
+    // Loom3 diode-ladder acid bass bank (10 presets).
     PresetEntry {
         info: PresetInfo {
             name: "Loom3 Classic",
@@ -1352,6 +1361,7 @@ const PRESET_TABLE: &[PresetEntry] = &[
                 decay: 36,
                 accent: 75,
                 drive: 28,
+                ..default_acid()
             },
             ..BASE
         },
@@ -1371,6 +1381,7 @@ const PRESET_TABLE: &[PresetEntry] = &[
                 decay: 52,
                 accent: 55,
                 drive: 16,
+                ..default_acid()
             },
             ..BASE
         },
@@ -1390,6 +1401,7 @@ const PRESET_TABLE: &[PresetEntry] = &[
                 decay: 32,
                 accent: 72,
                 drive: 22,
+                ..default_acid()
             },
             ..BASE
         },
@@ -1409,6 +1421,7 @@ const PRESET_TABLE: &[PresetEntry] = &[
                 decay: 42,
                 accent: 90,
                 drive: 48,
+                ..default_acid()
             },
             ..BASE
         },
@@ -1428,6 +1441,7 @@ const PRESET_TABLE: &[PresetEntry] = &[
                 decay: 26,
                 accent: 96,
                 drive: 82,
+                ..default_acid()
             },
             ..BASE
         },
@@ -1447,13 +1461,118 @@ const PRESET_TABLE: &[PresetEntry] = &[
                 decay: 68,
                 accent: 60,
                 drive: 32,
+                ..default_acid()
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Sub Drive",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: 0,
+                cutoff: 22,
+                resonance: 60,
+                env_mod: 55,
+                decay: 45,
+                accent: 70,
+                drive: 55,
+                sub_level: 65,
+                pre_drive: 55,
+                key_track: 30,
+                amp_release: 30,
+                ..default_acid()
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Slow Sweep",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: 0,
+                cutoff: 20,
+                resonance: 78,
+                env_mod: 90,
+                decay: 70,
+                accent: 50,
+                drive: 24,
+                filter_attack: 70,
+                amp_release: 35,
+                key_track: 20,
+                accent_decay: 60,
+                pre_drive: 20,
+                ..default_acid()
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Rubber Glide",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 1,
+                tuning: 0,
+                cutoff: 34,
+                resonance: 76,
+                env_mod: 62,
+                decay: 52,
+                accent: 72,
+                drive: 30,
+                pulse_width: 40,
+                sub_level: 18,
+                pre_drive: 10,
+                slide_time: 65,
+                key_track: 45,
+                accent_decay: 70,
+                amp_decay: 60,
+                amp_release: 55,
+                ..default_acid()
+            },
+            ..BASE
+        },
+    },
+    PresetEntry {
+        info: PresetInfo {
+            name: "Loom3 Bright Pluck",
+            model: SoundModel::Acid,
+        },
+        spec: PresetSpec {
+            acid: AcidPatch {
+                waveform: 0,
+                tuning: 0,
+                cutoff: 36,
+                resonance: 72,
+                env_mod: 85,
+                decay: 18,
+                accent: 80,
+                drive: 38,
+                filter_attack: 0,
+                amp_decay: 35,
+                amp_release: 20,
+                slide_time: 35,
+                key_track: 65,
+                accent_decay: 35,
+                pre_drive: 30,
+                ..default_acid()
             },
             ..BASE
         },
     },
 ];
 
-const PRESET_COUNT: usize = 70;
+const PRESET_COUNT: usize = 74;
 
 const fn build_preset_meta() -> [PresetInfo; PRESET_COUNT] {
     assert!(PRESET_TABLE.len() == PRESET_COUNT);

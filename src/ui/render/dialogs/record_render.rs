@@ -54,49 +54,57 @@ pub(in crate::ui::render) fn draw_audio_record_modal(
     state: &AudioRecordState,
     spots: &mut Vec<Hotspot>,
 ) {
-    let w = 600;
-    let rows = state.devices.len() + 1;
+    let device_count = state.devices.len();
+    let (x, y, w, h) = record_modal_rect(device_count);
+    let rows = device_count + 1;
     let visible_rows = rows.min(RECORD_DEVICES_VISIBLE);
-    let h = 328 - (RECORD_DEVICES_VISIBLE - visible_rows) as i32 * RECORD_DEVICE_ROW_H;
-    let x = (SCREEN_W as i32 - w) / 2;
-    let y = (SCREEN_H as i32 - h) / 2;
-    modal_frame(f, spots, x, y, w, h, "RECORD AUDIO");
+    let grid_mode = app.grid_record_intent;
+    modal_frame(
+        f,
+        spots,
+        x,
+        y,
+        w,
+        h,
+        if grid_mode {
+            "RECORD AUDIO - NEW GRID"
+        } else {
+            "RECORD AUDIO"
+        },
+    );
 
     let recorder = app.recorder.as_ref();
     // Stream line: device, rate, channel layout.
+    f.text(x + 14, y + 23, "INPUT", LBLUE);
     if let Some(rec) = recorder {
         let info = rec.info();
         f.text_lim(
-            x + 14,
+            x + 58,
             y + 23,
-            &format!("INPUT  {}", info.label()),
+            &info.label(),
             LGREEN,
-            ((w - 28) / 8) as usize,
+            ((w - 72) / 8) as usize,
         );
     } else {
         f.text_lim(
-            x + 14,
+            x + 58,
             y + 23,
-            "INPUT  no input stream open",
+            "no input stream open",
             YELLOW,
-            ((w - 28) / 8) as usize,
+            ((w - 72) / 8) as usize,
         );
     }
 
     // ---- Input device list ------------------------------------------------
-    f.text(x + 14, y + 39, "INPUT DEVICE", LBLUE);
-    f.hline(x + 110, y + 43, w - 124, PANEL_LINE_DIM);
-    f.button(x + w - 86, y + 36, 72, 14, "RESCAN", WHITE, 0x000044, false);
-    spot(spots, x + w - 86, y + 36, 72, 14, Action::RecorderRescan);
+    f.text(x + 14, y + 42, "INPUT DEVICE", LBLUE);
+    f.hline(x + 110, y + 46, w - 124, PANEL_LINE_DIM);
+    f.button(x + w - 88, y + 38, 74, 16, "RESCAN", WHITE, 0x000044, false);
+    spot(spots, x + w - 88, y + 38, 74, 16, Action::RecorderRescan);
 
-    let lx = x + 14;
-    let ly = y + 50;
-    let lw = w - 28;
-    let lh = visible_rows as i32 * RECORD_DEVICE_ROW_H;
+    let (lx, ly, lw, lh) = record_device_list_rect(device_count);
     f.fill(lx, ly, lw, lh, 0x000008);
     f.rect(lx, ly, lw, lh, PANEL_LINE_DIM);
-    let scroll =
-        visible_scroll_offset(state.scroll, state.device_row, rows, RECORD_DEVICES_VISIBLE);
+    let scroll = state.scroll.min(rows.saturating_sub(visible_rows));
     for i in 0..RECORD_DEVICES_VISIBLE {
         let idx = scroll + i;
         if idx >= rows {
@@ -109,19 +117,20 @@ pub(in crate::ui::render) fn draw_audio_record_modal(
             state.devices[idx - 1].name.as_str()
         };
         let selected = state.device_row == idx;
-        f.fill(
-            lx + 1,
-            ry,
-            lw - 2,
-            RECORD_DEVICE_ROW_H - 1,
-            if selected { 0x1B4076 } else { 0x000818 },
-        );
+        let row_bg = if selected {
+            0x1B4076
+        } else if i % 2 == 0 {
+            0x000818
+        } else {
+            0x000A14
+        };
+        f.fill(lx + 1, ry, lw - 2, RECORD_DEVICE_ROW_H - 1, row_bg);
         if selected {
-            f.text(lx + 5, ry + 2, "*", YELLOW);
+            f.text(lx + 5, ry + 4, ">", YELLOW);
         }
         f.text_lim(
-            lx + 17,
-            ry + 2,
+            lx + 16,
+            ry + 4,
             name,
             if selected {
                 YELLOW
@@ -130,7 +139,7 @@ pub(in crate::ui::render) fn draw_audio_record_modal(
             } else {
                 LGRAY
             },
-            ((lw - 24) / 8) as usize,
+            ((lw - 28) / 8) as usize,
         );
         spot(
             spots,
@@ -141,12 +150,8 @@ pub(in crate::ui::render) fn draw_audio_record_modal(
             Action::RecorderDeviceSelect(idx),
         );
     }
-    if rows > RECORD_DEVICES_VISIBLE {
-        let track = lh - 2;
-        let thumb = ((track * RECORD_DEVICES_VISIBLE as i32) / rows as i32).max(8);
-        let max_scroll = (rows - RECORD_DEVICES_VISIBLE) as i32;
-        let thumb_y = ly + 1 + (track - thumb) * scroll as i32 / max_scroll;
-        f.fill(lx + lw - 6, thumb_y, 4, thumb, PANEL_LINE);
+    if let Some((sx, sy, sw, sh)) = record_device_scrollbar_rect(device_count) {
+        f.scrollbar_v(sx, sy, sw, sh, rows, visible_rows, scroll);
     }
 
     // Message / status line.
@@ -172,92 +177,164 @@ pub(in crate::ui::render) fn draw_audio_record_modal(
         ((w - 28) / 8) as usize,
     );
 
-    // ---- Live meter + timer ----------------------------------------------
-    let my = ly + lh + 22;
+    // ---- Live meter + timer cards ----------------------------------------
+    let panel_y = ly + lh + 20;
+    let panel_h = 48;
     let (peak_l, peak_r) = recorder.map_or((0.0, 0.0), |rec| rec.peaks());
     let seconds = recorder.map_or(0.0, |rec| rec.seconds());
     let frames = recorder.map_or(0, |rec| rec.frames());
-    draw_input_meter(f, x + 14, my, 190, "L", peak_l, LCYAN);
-    draw_input_meter(f, x + 14, my + 14, 190, "R", peak_r, LGREEN);
-    let tx = x + 310;
-    f.text(tx, my, "TIME", DGRAY);
+
+    f.fill(x + 14, panel_y, 356, panel_h, 0x000010);
+    f.rect(x + 14, panel_y, 356, panel_h, PANEL_LINE_DIM);
+    f.text(x + 20, panel_y + 4, "INPUT LEVELS", LBLUE);
+    draw_input_meter(f, x + 20, panel_y + 16, 225, "L", peak_l, LCYAN);
+    draw_input_meter(f, x + 20, panel_y + 31, 225, "R", peak_r, LGREEN);
+
+    f.fill(x + 378, panel_y, 248, panel_h, 0x000010);
+    f.rect(x + 378, panel_y, 248, panel_h, PANEL_LINE_DIM);
+    f.text(x + 384, panel_y + 4, "TIME", LBLUE);
+    let time_col = if state.recording {
+        LRED
+    } else if recorder.is_some() {
+        YELLOW
+    } else {
+        DGRAY
+    };
+    f.fill(x + 384, panel_y + 17, 96, 16, 0x000008);
+    f.rect(x + 384, panel_y + 17, 96, 16, PANEL_LINE_DIM);
+    f.text(x + 392, panel_y + 21, &fmt_time(seconds), time_col);
+    f.text(x + 490, panel_y + 21, "FRAMES", DGRAY);
     f.text(
-        tx + 46,
-        my,
-        &fmt_time(seconds),
-        if state.recording { LRED } else { LGRAY },
+        x + 490,
+        panel_y + 33,
+        &format!("{frames}"),
+        if recorder.is_some() { LGRAY } else { DGRAY },
     );
-    f.text(tx, my + 14, "FRAMES", DGRAY);
-    f.text(tx + 46, my + 14, &format!("{frames}"), LGRAY);
 
     // ---- Destination ------------------------------------------------------
-    let dy = my + 32;
-    f.text(x + 14, dy, "DESTINATION", LBLUE);
-    f.hline(x + 106, dy + 4, w - 120, PANEL_LINE_DIM);
-    let by = dy + 10;
+    let dest_label_y = panel_y + panel_h + 12;
+    f.text(x + 14, dest_label_y, "DESTINATION", LBLUE);
+    f.hline(x + 106, dest_label_y + 4, w - 120, PANEL_LINE_DIM);
+    let by = dest_label_y + 9;
     f.button(
         x + 14,
         by,
-        152,
-        18,
+        162,
+        22,
         "NEW INSTRUMENT",
-        if state.target_new { YELLOW } else { LGRAY },
+        if state.target_new || grid_mode {
+            YELLOW
+        } else {
+            LGRAY
+        },
         0x000044,
-        state.target_new,
+        state.target_new || grid_mode,
     );
-    spot(spots, x + 14, by, 152, 18, Action::RecorderSetTarget(true));
+    spot(spots, x + 14, by, 162, 22, Action::RecorderSetTarget(true));
     f.button(
-        x + 172,
+        x + 182,
         by,
-        176,
-        18,
+        190,
+        22,
         "CURRENT INSTRUMENT",
-        if state.target_new { LGRAY } else { YELLOW },
+        if grid_mode {
+            DGRAY
+        } else if state.target_new {
+            LGRAY
+        } else {
+            YELLOW
+        },
         0x000044,
-        !state.target_new,
+        !state.target_new && !grid_mode,
     );
     spot(
         spots,
-        x + 172,
+        x + 182,
         by,
-        176,
-        18,
+        190,
+        22,
         Action::RecorderSetTarget(false),
     );
-    let target_note = if state.target_new {
-        "Creates a new instrument with this take (undoable)."
+    let slice_label = if state.slice_after {
+        "SLICE AFTER: ON"
     } else {
-        "Adds the take as a new sample in the current instrument."
+        "SLICE AFTER: OFF"
     };
-    f.text_lim(x + 14, by + 24, target_note, LGRAY, ((w - 28) / 8) as usize);
+    f.button(
+        x + 378,
+        by,
+        248,
+        22,
+        slice_label,
+        if state.slice_after || grid_mode {
+            YELLOW
+        } else {
+            LGRAY
+        },
+        0x000044,
+        state.slice_after || grid_mode,
+    );
+    spot(
+        spots,
+        x + 378,
+        by,
+        248,
+        22,
+        Action::RecorderToggleSliceAfter,
+    );
+
+    let target_note = if grid_mode {
+        "GRID mode: new instrument -> Slice -> Instrument Group + GRID."
+    } else {
+        match (state.target_new, state.slice_after) {
+            (true, true) => "New instrument; Slice planner opens after stopping.",
+            (true, false) => "New instrument with this take (undoable).",
+            (false, true) => "Current instrument; Slice planner opens after stopping.",
+            (false, false) => "Adds the take as a sample on the current instrument.",
+        }
+    };
+    f.text_lim(x + 14, by + 28, target_note, LGRAY, ((w - 28) / 8) as usize);
 
     // ---- Record toggle + close -------------------------------------------
     let ready = recorder.is_some();
+    let opening = app.recorder_opening();
     let (btn_label, btn_col) = if state.recording {
-        ("STOP & ADD [Enter]", LRED)
+        if grid_mode {
+            ("STOP & SLICE TO GRID [Enter]", LRED)
+        } else if state.slice_after {
+            ("STOP & SLICE [Enter]", LRED)
+        } else {
+            ("STOP & ADD [Enter]", LRED)
+        }
     } else if ready {
-        ("START RECORDING [Enter]", LGREEN)
+        if grid_mode {
+            ("START GRID RECORDING [Enter]", LGREEN)
+        } else {
+            ("START RECORDING [Enter]", LGREEN)
+        }
+    } else if opening {
+        ("OPENING INPUT...", YELLOW)
     } else {
         ("NO INPUT DEVICE [Enter]", DGRAY)
     };
-    let btx = x + w / 2 - 130;
+    let btx = x + w / 2 - 150;
     let bty = y + h - 68;
     f.button(
         btx,
         bty,
-        240,
-        22,
+        300,
+        24,
         btn_label,
         btn_col,
         0x000044,
         state.recording,
     );
-    spot(spots, btx, bty, 240, 22, Action::RecorderToggle);
+    spot(spots, btx, bty, 300, 24, Action::RecorderToggle);
     f.button(
-        x + w - 106,
+        x + w - 118,
         bty + 3,
-        86,
-        16,
+        104,
+        18,
         "CLOSE [Esc]",
         LGRAY,
         0x000044,
@@ -265,18 +342,19 @@ pub(in crate::ui::render) fn draw_audio_record_modal(
     );
     spot(
         spots,
-        x + w - 106,
+        x + w - 118,
         bty + 3,
-        86,
-        16,
+        104,
+        18,
         Action::AudioRecordClose,
     );
 
-    f.text(
+    f.text_lim(
         x + 14,
         y + h - 22,
-        "Enter/Space start-stop   Up/Down device   T target   R rescan   Esc close",
+        "Enter rec  Up/Dn device  R rescan  T target  S slice-after  Esc close",
         0x6688AA,
+        ((w - 28) / 8) as usize,
     );
 }
 

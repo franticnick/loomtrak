@@ -12,15 +12,18 @@ impl App {
         released: bool,
     ) {
         let ins_idx = (self.selected_instrument - 1) as usize;
+        let map_active = self.instrument_tab == InstrumentTab::Map;
         let map_cell = |px: i32, py: i32| -> Option<usize> {
-            if !click_in(
-                px,
-                py,
-                INS_MAP_X,
-                INS_MAP_Y,
-                INS_MAP_COLS * INS_MAP_CW,
-                INS_MAP_ROWS * INS_MAP_CH,
-            ) {
+            if !map_active
+                || !click_in(
+                    px,
+                    py,
+                    INS_MAP_X,
+                    INS_MAP_Y,
+                    INS_MAP_COLS * INS_MAP_CW,
+                    INS_MAP_ROWS * INS_MAP_CH,
+                )
+            {
                 return None;
             }
             let col = ((px - INS_MAP_X) / INS_MAP_CW) as usize;
@@ -162,7 +165,8 @@ impl App {
             return;
         }
         // Envelope graph.
-        let in_graph = click_in(x, y, INS_GRAPH_X, INS_GRAPH_Y, INS_GRAPH_W, INS_GRAPH_H);
+        let in_graph = self.instrument_tab == InstrumentTab::Envelope
+            && click_in(x, y, INS_GRAPH_X, INS_GRAPH_Y, INS_GRAPH_W, INS_GRAPH_H);
         if clicked && in_graph {
             let ticks = {
                 let __engine_arc = Arc::clone(&self.engine);
@@ -270,7 +274,7 @@ impl App {
             return;
         }
 
-        if down {
+        if down && self.instrument_tab == InstrumentTab::Envelope {
             if let DragState::EnvPoint { env: kind, idx } = self.drag {
                 let ticks = {
                     let __engine_arc = Arc::clone(&self.engine);
@@ -429,13 +433,19 @@ impl App {
             }
             return;
         }
-        let in_loop_lane = (WAVE_Y..WAVE_Y + WAVE_LOOP_LANE_H).contains(&y);
+        let in_loop_lane = (WAVE_LOOP_LANE_Y..WAVE_LOOP_LANE_Y + WAVE_LOOP_LANE_H).contains(&y);
         let in_body = (WAVE_BODY_Y..WAVE_Y + WAVE_H).contains(&y);
+        let (view_start, view_end) = self.sample_view_range(len);
+        let view_span = view_end.saturating_sub(view_start).max(1);
+        let frame_at =
+            |px: i32| -> usize { px_to_view_frame(px, view_start, view_span, WAVE_X, WAVE_W) };
 
         if clicked && in_wave {
-            let idx = px_to_sample(x, WAVE_X, WAVE_W, len);
+            let idx = frame_at(x);
             if in_loop_lane {
-                self.drag = DragState::WaveLoop { anchor: idx };
+                self.drag = DragState::WaveLoop {
+                    anchor: idx.min(len),
+                };
                 self.drag_undo_pushed = false;
             } else if in_body {
                 let idx = idx.min(len - 1);
@@ -445,7 +455,7 @@ impl App {
             return;
         }
         if down {
-            let cur = px_to_sample(x, WAVE_X, WAVE_W, len);
+            let cur = frame_at(x);
             match self.drag {
                 DragState::WaveSelect { anchor } => {
                     let c = cur.min(len - 1);

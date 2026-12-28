@@ -1,6 +1,6 @@
 //! In-app AI Assist panel actions + live MCP bridge polling.
 
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::Instant;
 
@@ -8,6 +8,7 @@ use super::*;
 use crate::agent_api::AgentSession;
 use crate::ai_assist::{self, AiConfig, AiProgress, AiTurnResult, DiscoveredModel};
 use crate::json::Json;
+use crate::mcp_bridge::LiveMcpRequest;
 use crate::ui::fb::{LCYAN, LGREEN, LRED, YELLOW};
 use minifb::Key;
 
@@ -28,6 +29,17 @@ pub const AI_FIELD_MAX_VIS: usize = 65;
 pub enum AiTab {
     Chat,
     Settings,
+}
+
+/// One live MCP tool call currently executing on a worker thread. Only one
+/// call is in flight at a time so edits stay ordered and do not race.
+pub(super) struct McpInFlight {
+    tool: String,
+    before: Module,
+    module_serial: u64,
+    stateless: bool,
+    reply: Sender<Result<Json, String>>,
+    result_rx: Receiver<Result<(Json, Module), String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -316,105 +328,188 @@ pub const AI_STARTER_PROMPTS: [&str; 3] = [
 
 impl App {
     /// Poll pending live MCP requests from `loomtrak mcp --live`.
+    ///
+    /// Live-only commands (undo/redo/transport/set_mixer) run immediately on
+    /// the UI thread, while every other tool runs on a single background
+    /// worker thread. Offline analysis/renders/exports therefore keep the UI
+    /// and audio loop responsive, and queued calls stay strictly ordered.
     pub fn poll_mcp_bridge(&mut self) -> bool {
-        let mut pending = Vec::new();
+        let mut changed = self.poll_mcp_tool_result();
         if let Some(bridge) = self.mcp_bridge.as_ref() {
             while let Ok(req) = bridge.rx.try_recv() {
-                pending.push(req);
+                self.mcp_pending.push_back(req);
             }
         }
-        if pending.is_empty() {
-            return false;
+        while self.mcp_inflight.is_none() {
+            let Some(req) = self.mcp_pending.pop_front() else {
+                break;
+            };
+            if self.handle_mcp_request(req) {
+                changed = true;
+            }
         }
+        changed
+    }
+
+    /// Collect the result of the in-flight MCP worker job, if it has finished.
+    fn poll_mcp_tool_result(&mut self) -> bool {
+        let finished = match self.mcp_inflight.as_ref() {
+            None => return false,
+            Some(job) => match job.result_rx.try_recv() {
+                Ok(res) => res,
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => {
+                    Err("MCP worker stopped unexpectedly".to_string())
+                }
+            },
+        };
+        let Some(job) = self.mcp_inflight.take() else {
+            return false;
+        };
+        let McpInFlight {
+            tool,
+            before,
+            module_serial,
+            stateless,
+            reply,
+            ..
+        } = job;
+        match finished {
+            Ok((val, updated)) => {
+                if stateless {
+                    let _ = reply.send(Ok(val));
+                    self.set_status(format!("MCP live: {tool}"));
+                    return true;
+                }
+                // Refuse to overwrite edits made in the UI while the worker
+                // held its snapshot. The caller can simply retry.
+                let committed = {
+                    let mut eng = self.lock();
+                    if eng.module.edit_serial() != module_serial {
+                        false
+                    } else {
+                        eng.set_module(updated);
+                        true
+                    }
+                };
+                if committed {
+                    self.record_module_undo_labeled(before, "MCP edit");
+                    self.clamp_all();
+                    self.set_status(format!("MCP live: {tool}"));
+                    let _ = reply.send(Ok(val));
+                } else {
+                    let _ = reply.send(Err(format!(
+                        "song changed while '{tool}' was running; retry the tool call"
+                    )));
+                    self.set_status(format!("MCP live: {tool} (song changed, retry)"));
+                }
+                true
+            }
+            Err(e) => {
+                let _ = reply.send(Err(e));
+                self.set_status(format!("MCP live: {tool}"));
+                true
+            }
+        }
+    }
+
+    /// Dispatch one live MCP request. Returns `true` when UI/song state changed.
+    fn handle_mcp_request(&mut self, req: LiveMcpRequest) -> bool {
+        let LiveMcpRequest {
+            method,
+            tool_name,
+            arguments: args,
+            reply,
+        } = req;
         let mut changed = false;
-        for req in pending {
-            let reply = match req.method.as_str() {
-                "ping" => Ok(Json::obj(vec![("pong", Json::Bool(true))])),
-                "tools/call" => {
-                    let name = req.tool_name.unwrap_or_default();
-                    let args = req.arguments;
-                    // Live-GUI-only tools wired directly into the open App/Engine.
-                    match name.as_str() {
-                        "undo" => {
-                            if !self.undo.is_empty() {
-                                self.do_undo();
-                                self.clamp_all();
-                                self.set_status("MCP live: undo");
-                                changed = true;
-                                Ok(Json::obj(vec![("undone", Json::Bool(true))]))
-                            } else {
-                                Err("GUI undo stack is empty".into())
-                            }
+        let response = match method.as_str() {
+            "ping" => Ok(Json::obj(vec![("pong", Json::Bool(true))])),
+            "tools/call" => {
+                let name = tool_name.unwrap_or_default();
+                // Live-GUI-only tools wired directly into the open App/Engine.
+                match name.as_str() {
+                    "undo" => {
+                        if !self.undo.is_empty() {
+                            self.do_undo();
+                            self.clamp_all();
+                            self.set_status("MCP live: undo");
+                            changed = true;
+                            Ok(Json::obj(vec![("undone", Json::Bool(true))]))
+                        } else {
+                            Err("GUI undo stack is empty".into())
                         }
-                        "redo" => {
-                            if !self.redo.is_empty() {
-                                self.do_redo();
-                                self.clamp_all();
-                                self.set_status("MCP live: redo");
-                                changed = true;
-                                Ok(Json::obj(vec![("redone", Json::Bool(true))]))
-                            } else {
-                                Err("GUI redo stack is empty".into())
-                            }
+                    }
+                    "redo" => {
+                        if !self.redo.is_empty() {
+                            self.do_redo();
+                            self.clamp_all();
+                            self.set_status("MCP live: redo");
+                            changed = true;
+                            Ok(Json::obj(vec![("redone", Json::Bool(true))]))
+                        } else {
+                            Err("GUI redo stack is empty".into())
                         }
-                        "transport" => {
-                            let r = self.mcp_live_transport(&args);
-                            if r.is_ok() {
-                                changed = true;
-                            }
-                            r
+                    }
+                    "transport" => {
+                        let r = self.mcp_live_transport(&args);
+                        if r.is_ok() {
+                            changed = true;
                         }
-                        "set_mixer" => {
-                            let r = self.mcp_live_set_mixer(&args);
-                            if r.is_ok() {
-                                changed = true;
-                            }
-                            r
+                        r
+                    }
+                    "set_mixer" => {
+                        let r = self.mcp_live_set_mixer(&args);
+                        if r.is_ok() {
+                            changed = true;
                         }
-                        _ => {
-                            let is_read = crate::agent_api::is_stateless_tool(&name);
-                            // Snapshot under the engine lock, then release it before
-                            // running the tool so offline analysis/renders never block
-                            // the audio thread or UI.
-                            let (before, mix, limiter_enabled, limiter_ceiling_db) = {
-                                let eng = self.lock();
-                                (
-                                    eng.module.clone(),
-                                    eng.mix_snapshot(),
-                                    eng.limiter_enabled(),
-                                    eng.limiter_ceiling_db() as f64,
-                                )
-                            };
+                        r
+                    }
+                    _ => {
+                        let stateless = crate::agent_api::is_stateless_tool(&name);
+                        // Snapshot under the engine lock, then release it before
+                        // handing the tool to the worker so the audio thread and
+                        // UI keep running.
+                        let (before, mix, limiter_enabled, limiter_ceiling_db, module_serial) = {
+                            let eng = self.lock();
+                            (
+                                eng.module.clone(),
+                                eng.mix_snapshot(),
+                                eng.limiter_enabled(),
+                                eng.limiter_ceiling_db() as f64,
+                                eng.module.edit_serial(),
+                            )
+                        };
+                        let worker_module = before.clone();
+                        let worker_name = name.clone();
+                        let (tx, rx) = mpsc::channel();
+                        thread::spawn(move || {
                             let mut session = AgentSession::with_mix(
-                                before.clone(),
+                                worker_module,
                                 mix,
                                 limiter_enabled,
                                 limiter_ceiling_db,
                             );
-                            let res = session.call_tool(&name, &args).map(|v| (v, session.module));
-                            match res {
-                                Ok((val, updated)) => {
-                                    if !is_read {
-                                        {
-                                            let mut eng = self.lock();
-                                            eng.set_module(updated);
-                                        }
-                                        self.record_module_undo_labeled(before, "MCP edit");
-                                        self.clamp_all();
-                                        self.set_status(format!("MCP live: {name}"));
-                                        changed = true;
-                                    }
-                                    Ok(val)
-                                }
-                                Err(e) => Err(e),
-                            }
-                        }
+                            let res = session
+                                .call_tool(&worker_name, &args)
+                                .map(|v| (v, session.module));
+                            let _ = tx.send(res);
+                        });
+                        self.mcp_inflight = Some(McpInFlight {
+                            tool: name.clone(),
+                            before,
+                            module_serial,
+                            stateless,
+                            reply,
+                            result_rx: rx,
+                        });
+                        self.set_status(format!("MCP live: {name}..."));
+                        return true;
                     }
                 }
-                other => Err(format!("unknown live MCP method: {other}")),
-            };
-            let _ = req.reply.send(reply);
-        }
+            }
+            other => Err(format!("unknown live MCP method: {other}")),
+        };
+        let _ = reply.send(response);
         changed
     }
 
@@ -1167,5 +1262,104 @@ mod tests {
         app.ai_resolve_write(false);
         assert!(!reply_rx.try_recv().unwrap());
         assert!(app.ai_state.pending_write.is_none());
+    }
+
+    fn enqueue_tool(
+        tx: &Sender<LiveMcpRequest>,
+        name: &str,
+        args: Json,
+    ) -> Receiver<Result<Json, String>> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        tx.send(LiveMcpRequest {
+            method: "tools/call".into(),
+            tool_name: Some(name.into()),
+            arguments: args,
+            reply: reply_tx,
+        })
+        .unwrap();
+        reply_rx
+    }
+
+    fn wait_mcp_reply(app: &mut App, rx: &Receiver<Result<Json, String>>) -> Result<Json, String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.poll_mcp_bridge();
+            match rx.try_recv() {
+                Ok(reply) => return reply,
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => panic!("MCP reply channel dropped"),
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for MCP worker"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn live_mcp_tools_run_off_the_ui_thread_and_commit_with_undo() {
+        let mut app = test_app();
+        let (bridge, tx) = crate::mcp_bridge::McpBridgeHandle::test_pair();
+        app.mcp_bridge = Some(bridge);
+        let rx = enqueue_tool(&tx, "set_song_meta", Json::parse(r#"{"bpm":143}"#).unwrap());
+        let started = Instant::now();
+        assert!(app.poll_mcp_bridge());
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "poll must dispatch the worker without waiting for the tool"
+        );
+        assert!(app.mcp_inflight.is_some());
+        assert!(
+            rx.try_recv().is_err(),
+            "reply must arrive only after a later poll collects the worker result"
+        );
+
+        wait_mcp_reply(&mut app, &rx).unwrap();
+        assert_eq!(app.lock().module.bpm, 143);
+        assert!(app.mcp_inflight.is_none());
+        assert!(app.can_undo());
+        assert_eq!(app.undo.last().unwrap().label, "MCP edit");
+    }
+
+    #[test]
+    fn live_mcp_requests_run_one_at_a_time_and_keep_order() {
+        let mut app = test_app();
+        let (bridge, tx) = crate::mcp_bridge::McpBridgeHandle::test_pair();
+        app.mcp_bridge = Some(bridge);
+        let first = enqueue_tool(&tx, "set_song_meta", Json::parse(r#"{"bpm":128}"#).unwrap());
+        let second = enqueue_tool(&tx, "get_song_summary", Json::obj(vec![]));
+
+        app.poll_mcp_bridge();
+        assert!(app.mcp_inflight.is_some());
+        assert_eq!(app.mcp_pending.len(), 1, "second call waits for the first");
+        assert!(first.try_recv().is_err());
+        assert!(second.try_recv().is_err());
+
+        wait_mcp_reply(&mut app, &first).unwrap();
+        let summary = wait_mcp_reply(&mut app, &second).unwrap();
+        assert_eq!(
+            summary.get("bpm").and_then(Json::as_u64),
+            Some(128),
+            "the queued read must observe the committed first edit"
+        );
+    }
+
+    #[test]
+    fn live_mcp_mutation_refuses_to_overwrite_concurrent_ui_edit() {
+        let mut app = test_app();
+        let (bridge, tx) = crate::mcp_bridge::McpBridgeHandle::test_pair();
+        app.mcp_bridge = Some(bridge);
+        let rx = enqueue_tool(&tx, "set_song_meta", Json::parse(r#"{"bpm":150}"#).unwrap());
+        app.poll_mcp_bridge();
+        assert!(app.mcp_inflight.is_some());
+        {
+            let mut eng = app.lock();
+            eng.module.bpm = 111;
+        }
+        let err = wait_mcp_reply(&mut app, &rx).unwrap_err();
+        assert!(err.contains("song changed"), "unexpected error: {err}");
+        assert_eq!(app.lock().module.bpm, 111, "UI edit must be preserved");
+        assert!(!app.can_undo(), "stale result must not push an undo step");
     }
 }

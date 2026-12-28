@@ -28,7 +28,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v1.1.2</span>
+<span class="lt-pill">v1.1.3</span>
 </div>
 
 </div>
@@ -89,12 +89,13 @@ discoverable.
 
     ---
 
-    Turn any sidebar instrument group into a tracker-style 16-step GRID
-    instrument over ordinary channel lines and rows running top-to-bottom. GRID
-    is a non-destructive view: attaching to existing channels keeps their notes,
-    channel groups and arranger lanes, and existing notes show as steps. Choose
-    the target start channel on setup, start from the demo groups, five
-    built-in procedural drum kits, or the **LOOM3 ACID** 16-step horizontal
+    Build a tracker-style 16-step GRID instrument over ordinary channel lines
+    and rows running top-to-bottom. The redesigned GRID SETUP screen can record
+    audio directly (**R** opens Record Audio locked to new instrument + Slice
+    After -> Slice builds Instrument Group + GRID), slice the selected sample
+    (**S**), or start from a sidebar instrument group/recording slice, four
+    built-in live **CHIPTUNE / SID kits** (plus the **CUSTOM SID KIT** preset
+    picker), five built-in procedural drum kits, or the **LOOM3 ACID** 16-step horizontal
     sequencer (live rotary knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes,
     `RAND`/`MUT`/rotate/`-1`/`+1`/`-O`/`+O` transpose, and **`PLAY L3`** /
     **`PLAY`** page-preview toggles). Single-channel GRIDs stay standalone in
@@ -103,8 +104,10 @@ discoverable.
     collapsible Pattern groups. Right-click opens a floating **SOUND PALETTE**
     popup (or sets `GATE=OFF` / clears `CUT`/`RES` locks in ACID view). On
     Loom3 columns, `Shift+A`/`Shift+S` toggle accent/slide and cells show
-    orange/cyan badges or edge bars. Steps are ordinary pattern data and export
-    to XM/MOD normally.
+    orange/cyan badges or edge bars; its four-page STEP overview shows `PAGE
+    1`–`PAGE 4` side by side for cross-page editing and single-page header
+    audition, and clicking the GRID/preset names opens their lists. Steps are
+    ordinary pattern data and export to XM/MOD normally.
 
     [:octicons-arrow-right-24: GRID guide](USER_GUIDE.md#6b-grid-step-sequencer-f4-ctrlshiftb)
 
@@ -123,9 +126,11 @@ discoverable.
     ---
 
     Drive LoomTrak from external agents via **`loomtrak mcp [--live | --file | --new]`**
-    (65 music-semantic tools, loopback-authenticated live bridge, starter
-    song templates, atomic `write_track` with chords/lengths/auto-OFF,
-    symbolic `analyze_composition` critique, drum-kit `get_grid`/
+    (84 music-semantic tools, loopback-authenticated live bridge, starter
+    song templates, scale/roman harmony helpers, deterministic melody/bass/arp/
+    chord/motif generators, atomic `write_track` with degrees/chords/lengths/
+    auto-OFF, `analyze_composition`/`critique_melody` feedback, mixed-layer
+    sound design and isolated `analyze_timbre`, SID/drum-kit `get_grid`/
     `generate_drums`, role-tagged presets, deterministic
     mix/spectrum/masking/clipping/stem/arrangement analysis with audio-aware
     feedback, groove/arrangement/batch transforms, routing/automation/macros
@@ -142,9 +147,12 @@ discoverable.
     ---
 
     Create new instruments from Synth, Drum, FX, live **ChipTune / SID** (MOS
-    6581/8580) or live **Loom3** diode-ladder acid bass (70 presets total) using
-    retro pixel-art **rotary-knob faceplates** (drag vertically or scroll wheel
-    on any knob; live Loom3 preview updates as you turn them). Reopen and edit
+    6581/8580) or live **Loom3** diode-ladder acid bass (74 built-in presets)
+    using retro pixel-art **rotary-knob faceplates** (drag vertically or scroll
+    wheel on any knob; live Loom3 preview updates as you turn them). Save your
+    own sounds as named custom presets with **SAVE PRESET [P]**; they persist
+    in the per-user `presets` file and appear in the scrollable Sound Lab list
+    and the GRID LOOM3 **preset selector** (arrow buttons cycle; click the name for the list). Reopen and edit
     existing generated samples, SID patches and Loom3 recipes in place (all
     persisted in `.loomtrak`). Preview raw/live or
     from MIDI, Create/Apply, Save as New or Add Layer. The framed 96-note
@@ -156,15 +164,18 @@ discoverable.
     the import browser (optionally grouping new instruments), or drop audio
     files onto the window (decoded and embedded in `.loomtrak`; stereo files
     stay true stereo with stacked L/R waveforms and mid/side sample tools).
-    The Sample editor records mic/line-in/wave audio into a new or current
-    instrument, renders the current pattern, one channel or the full song into
-    a stereo sample, auto-trims silence and slices hits by transient into a new
-    instrument.
+    The Sample editor has a zoomable waveform workspace and tabbed
+    EDIT/LOOP-FX/PARAMS/INFO inspector, records mic/line-in/wave audio into a
+    new or current instrument (remembering the input device), renders the
+    current pattern, one channel or the full song into a stereo sample,
+    auto-trims silence and opens a full **Slice** planner (transient/beat-grid/
+    equal/manual, float sensitivity, audition with live playhead, merged
+    instrument, Instrument Group + GRID or Split into Layers with one undo).
     The
     28-instrument Starter Kit provides drums, basses, leads, pads and FX — all
     procedural.
     The sidebar **INSTRUMENTS** list shows all 128 slots with names and sample
-    counts (click to preview, double-click to rename), collapsible instrument
+    counts (click to preview, double-click to edit sound, right-click to rename), collapsible instrument
     groups and **+**/**-** Add/Remove Instrument buttons including the five
     drum-kit choosers.
 
@@ -312,7 +323,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![FX Assist](assets/screenshots/fx-assist.png) | ![Live Jam](assets/screenshots/jam.png) |
 | **FX Assist** — effects by name with sliders and presets | **Live Jam** — clip grid with scale lock |
 | ![Sound Lab](assets/screenshots/soundlab.png) | ![Orders & song settings](assets/screenshots/orders.png) |
-| **Sound Lab** — rotary-knob faceplates for Synth, Drum, FX, SID and Loom3 (70 presets) | **Orders** — sequence, song settings, engine and export |
+| **Sound Lab** — rotary-knob faceplates for Synth, Drum, FX, SID and Loom3 (74 built-in + custom presets) | **Orders** — sequence, song settings, engine and export |
 | ![Contextual help](assets/screenshots/context-help.png) | ![WAV export progress](assets/screenshots/wav-export.png) |
 | **Contextual help** — F1 annotated map, clickable pins, detail pages and shortcuts | **WAV export** — background rendering with safe cancel |
 | ![Audio Monitor & Limiter](assets/screenshots/audio-monitor.png) | ![Guided tutorial](assets/screenshots/tutorial.png) |
@@ -322,11 +333,11 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Songs in Folder](assets/screenshots/song-list.png) | ![Import Notes](assets/screenshots/import-notes.png) |
 | **Song / Songs in Folder** — title click: open, import SID, new, save, save as, project, export + folder songs | **Import Notes** — S3M/IT/SID conversion notes opened from Song Info |
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
-| **Channel & instrument groups** — coloured group banners, aggregate meters and collapsible sidebar groups | **Add Instrument** — blank slot, audio import, Starter Kit or five drum kits |
+| **Channel & instrument groups** — coloured group banners, aggregate meters and collapsible sidebar groups | **Add Instrument** — Sound Lab, blank slot, audio import, Starter Kit, LOOM3 presets or five drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
-| **GRID setup** — start-channel target, instrument groups, drum kits and **LOOM3 ACID** | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker, Loom3 ACC/SLD indicators and FX Assist |
+| **GRID setup** — record/slice cards, target channels, existing grids, groups, kits and **LOOM3 ACID** | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker, Loom3 ACC/SLD indicators and FX Assist |
 | ![LOOM3 ACID sequencer](assets/screenshots/loom3-acid.png) | ![Pattern GRID badges](assets/screenshots/pattern-grid-badges.png) |
-| **LOOM3 ACID** — horizontal 16-step melody sequencer with live rotary knobs, ACC/SLD LEDs and CUT/RES lock bars | **Pattern GRID badges** — clickable `L3` (orange) and `GR` (cyan) header badges jump directly to `F4 GRID` |
+| **LOOM3 ACID** — horizontal 16-step melody sequencer with live knobs, clickable preset selector/list, four-page STEP overview, ACC/SLD LEDs and CUT/RES lock bars | **Pattern GRID badges** — clickable `L3` (orange) and `GR` (cyan) header badges jump directly to `F4 GRID` |
 | ![Master FX Rack](assets/screenshots/master-fx.png) | ![LoomTrak colour themes](assets/screenshots/themes.png) |
 | **Master FX Rack** — rotary-knob Drive/Crush, tempo-synced Ping-Pong Delay & Stereo Reverb with 6 presets | **Nine colour themes** — Classic VGA through colorblind-safe High Contrast |
 

@@ -1,600 +1,70 @@
-//! Rendering helpers extracted from the monolithic render module.
+//! Instrument editor rendering: top bar, envelope/map panel, layer workspace,
+//! adaptive layer inspector, preview strip and bottom panel.
 
 use super::*;
+
+mod inspector;
+mod layers;
+mod left;
+mod top;
+
+fn sample_badge(s: &Sample) -> (&'static str, u32) {
+    match s.generator.as_deref().map(|g| g.model) {
+        Some(crate::synth::SoundModel::Synth) => ("SY", LCYAN),
+        Some(crate::synth::SoundModel::Drum) => ("DR", LCYAN),
+        Some(crate::synth::SoundModel::Fx) => ("FX", LCYAN),
+        Some(crate::synth::SoundModel::Sid) => ("SD", LGREEN),
+        Some(crate::synth::SoundModel::Acid) => ("L3", 0xFF8833),
+        None => ("AU", WHITE),
+    }
+}
+
+fn generator_long_label(model: crate::synth::SoundModel) -> &'static str {
+    match model {
+        crate::synth::SoundModel::Synth => "SYNTH GENERATOR",
+        crate::synth::SoundModel::Drum => "DRUM GENERATOR",
+        crate::synth::SoundModel::Fx => "FX GENERATOR",
+        crate::synth::SoundModel::Sid => "CHIPTUNE / SID",
+        crate::synth::SoundModel::Acid => "LOOM3 ACID",
+    }
+}
+
+fn generator_color(model: crate::synth::SoundModel) -> u32 {
+    match model {
+        crate::synth::SoundModel::Synth
+        | crate::synth::SoundModel::Drum
+        | crate::synth::SoundModel::Fx => LCYAN,
+        crate::synth::SoundModel::Sid => LGREEN,
+        crate::synth::SoundModel::Acid => 0xFF8833,
+    }
+}
 
 pub(super) fn draw_instrument(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<Hotspot>) {
     let module = &eng.module;
     let ins_num = app.current_instrument_number();
     let ins = &module.instruments[(ins_num - 1) as usize];
-
-    // Left panel.
-    f.fill(2, 145, 318, 241, PANEL_BG);
-    f.rect(2, 145, 318, 241, PANEL_LINE);
-    f.text(8, 150, &format!("INS {:02X}/80", ins_num), YELLOW);
-    f.button(84, 148, 16, 12, "<", LGRAY, 0x000066, false);
-    spot(spots, 84, 148, 16, 12, Action::InstrPrev);
-    let iname = if ins.name.is_empty() {
-        "(unnamed)"
-    } else {
-        &ins.name
-    };
-    f.text_lim(
-        102,
-        150,
-        iname,
-        if ins.name.is_empty() { DGRAY } else { WHITE },
-        15,
-    );
-    f.button(230, 148, 16, 12, ">", LGRAY, 0x000066, false);
-    spot(spots, 230, 148, 16, 12, Action::InstrNext);
-    f.button(250, 148, 64, 12, "Rename", LGRAY, 0x000066, false);
-    spot(spots, 250, 148, 64, 12, Action::RenameInstrument);
-
-    // Envelope selector / flags.
-    let (env_flags, env_pts_len) = {
-        let env = app.active_env(ins);
-        (env.flags, env.points.len())
-    };
-    let by = 163;
-    f.button(
-        8,
-        by,
-        40,
-        14,
-        "VOL",
-        WHITE,
-        0x000066,
-        app.env_edit == EnvKind::Vol,
-    );
-    spot(spots, 8, by, 40, 14, Action::EnvSelect(EnvKind::Vol));
-    f.button(
-        50,
-        by,
-        40,
-        14,
-        "PAN",
-        WHITE,
-        0x000066,
-        app.env_edit == EnvKind::Pan,
-    );
-    spot(spots, 50, by, 40, 14, Action::EnvSelect(EnvKind::Pan));
-    f.button(96, by, 40, 14, "ON", LGRAY, 0x000066, env_flags & 1 != 0);
-    spot(
-        spots,
-        96,
-        by,
-        40,
-        14,
-        Action::EnvToggle(app.env_edit, EnvelopeFlag::On as u8),
-    );
-    f.button(138, by, 44, 14, "SUS", LGRAY, 0x000066, env_flags & 2 != 0);
-    spot(
-        spots,
-        138,
-        by,
-        44,
-        14,
-        Action::EnvToggle(app.env_edit, EnvelopeFlag::Sustain as u8),
-    );
-    f.button(184, by, 48, 14, "LOOP", LGRAY, 0x000066, env_flags & 4 != 0);
-    spot(
-        spots,
-        184,
-        by,
-        48,
-        14,
-        Action::EnvToggle(app.env_edit, EnvelopeFlag::Loop as u8),
-    );
-    f.text(242, by + 3, &format!("PTS {}/12", env_pts_len), LBLUE);
-
-    // Envelope graph.
-    let gx = INS_GRAPH_X;
-    let gy = INS_GRAPH_Y;
-    let gw = INS_GRAPH_W;
-    let gh = INS_GRAPH_H;
-    let ticks = env_graph_ticks(ins);
-    f.fill(gx, gy, gw, gh, SCOPE_BG);
-    f.rect(gx, gy, gw, gh, PANEL_LINE);
-    // Grid.
-    for k in 0..=4 {
-        let tx = ticks * k / 4;
-        let (px, _) = env_point_px(ticks, gx, gy, gw, gh, tx, 0);
-        f.vline(
-            px,
-            gy + 2,
-            gh - 4,
-            if k == 0 || k == 4 { 0x223050 } else { 0x18263C },
-        );
-        let vy = 64 * k / 4;
-        let (_, py) = env_point_px(ticks, gx, gy, gw, gh, 0, vy);
-        f.hline(
-            gx + 2,
-            py,
-            gw - 4,
-            if k == 2 {
-                0x2A3A58
-            } else if k == 0 || k == 4 {
-                0x223050
-            } else {
-                0x18263C
-            },
-        );
-    }
-    match app.env_edit {
-        EnvKind::Vol => {
-            draw_env_curve(
-                f,
-                gx,
-                gy,
-                gw,
-                gh,
-                ticks,
-                &ins.pan_env,
-                EnvKind::Pan,
-                false,
-                None,
-            );
-            draw_env_curve(
-                f,
-                gx,
-                gy,
-                gw,
-                gh,
-                ticks,
-                &ins.vol_env,
-                EnvKind::Vol,
-                true,
-                app.env_point_sel,
-            );
-        }
-        EnvKind::Pan => {
-            draw_env_curve(
-                f,
-                gx,
-                gy,
-                gw,
-                gh,
-                ticks,
-                &ins.vol_env,
-                EnvKind::Vol,
-                false,
-                None,
-            );
-            draw_env_curve(
-                f,
-                gx,
-                gy,
-                gw,
-                gh,
-                ticks,
-                &ins.pan_env,
-                EnvKind::Pan,
-                true,
-                app.env_point_sel,
-            );
-        }
-    }
-    // Axis legend / empty hint.
-    if app.active_env(ins).points.is_empty() {
-        f.text_center(
-            gx + gw / 2,
-            gy + gh / 2 - 4,
-            "Click to add envelope points",
-            0x557799,
-        );
-    }
-    f.text(gx + 4, gy + gh - 10, &format!("T 0..{}", ticks), 0x446688);
-    f.text(gx + gw - 84, gy + 2, "V 0..64", 0x446688);
-
-    // Envelope parameter fields.
-    let fy = INS_FIELDS_Y;
-    let (sus_f, lps_f, lpe_f) = match app.env_edit {
-        EnvKind::Vol => (
-            NumField::VolSustain,
-            NumField::VolLoopStart,
-            NumField::VolLoopEnd,
-        ),
-        EnvKind::Pan => (
-            NumField::PanSustain,
-            NumField::PanLoopStart,
-            NumField::PanLoopEnd,
-        ),
-    };
-    draw_edit_field(f, spots, app, eng, 8, fy + 2, "SUS", 36, fy, 20, sus_f, 2);
-    draw_edit_field(f, spots, app, eng, 66, fy + 2, "LPS", 94, fy, 20, lps_f, 2);
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        124,
-        fy + 2,
-        "LPE",
-        152,
-        fy,
-        20,
-        lpe_f,
-        2,
-    );
-    f.text(184, fy + 2, &format!("PTS {:02}", env_pts_len), DGRAY);
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        236,
-        fy + 2,
-        "FADE",
-        268,
-        fy,
-        28,
-        NumField::Fadeout,
-        3,
-    );
-
-    // Vibrato row.
-    let vy = INS_VIB_Y;
-    f.text(8, vy + 2, "VIB", DGRAY);
-    let vtype = ["SINE", "SQR", "RAMP+", "RAMP-"][(ins.vibrato.kind & 3) as usize];
-    f.button(36, vy, 56, 12, vtype, LGRAY, 0x000066, false);
-    spot(spots, 36, vy, 56, 12, Action::VibTypeCycle);
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        100,
-        vy + 2,
-        "SWP",
-        128,
-        vy,
-        20,
-        NumField::VibSweep,
-        2,
-    );
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        154,
-        vy + 2,
-        "DEP",
-        182,
-        vy,
-        20,
-        NumField::VibDepth,
-        2,
-    );
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        208,
-        vy + 2,
-        "RATE",
-        240,
-        vy,
-        20,
-        NumField::VibRate,
-        2,
-    );
-
-    // Sample map.
-    f.text(8, 305, "SAMPLE MAP", LBLUE);
-    f.text(92, 305, "click=cyc drag=paint", DGRAY);
-    f.button(256, 302, 60, 12, "MAP ALL", LGRAY, 0x000066, false);
-    spot(spots, 256, 302, 60, 12, Action::SampleMapAll);
-    for row in 0..INS_MAP_ROWS {
-        for col in 0..INS_MAP_COLS {
-            let note_idx = (row * 12 + col) as usize;
-            if note_idx >= 96 {
-                continue;
-            }
-            let cx = INS_MAP_X + col * INS_MAP_CW;
-            let cy = INS_MAP_Y + row * INS_MAP_CH;
-            let map = ins.sample_map[note_idx];
-            let exists = (map as usize) < ins.samples.len();
-            let selected = exists && map as usize == app.selected_sample;
-            let (bg, border) = if selected {
-                (0x00142E, 0x3A6FA8)
-            } else if exists {
-                (0x060E1C, 0x25507A)
-            } else {
-                (0x080810, 0x1B1E2C)
-            };
-            let cell_w = INS_MAP_CW - 2;
-            f.fill(cx, cy, cell_w, INS_MAP_CH, bg);
-            f.rect(cx, cy, cell_w, INS_MAP_CH, border);
-            let txt = if ins.samples.is_empty() {
-                "..".to_string()
-            } else {
-                hex(map as u32, 2)
-            };
-            let colr = if selected {
-                YELLOW
-            } else if exists {
-                LGRAY
-            } else {
-                DGRAY
-            };
-            f.text(cx + 1, cy, &txt, colr);
-        }
-    }
-
-    // Right panel.
-    let rpw = MAIN_W - 322 - 4;
-    f.fill(322, 145, rpw, 241, PANEL_BG);
-    f.rect(322, 145, rpw, 241, PANEL_LINE);
     let legacy_sid = ins.sid.is_some();
-    let layer_count = if legacy_sid { 1 } else { ins.samples.len() };
-    f.text(328, 150, &format!("LAYERS ({}/16)", layer_count), LBLUE);
-    let starter_x = MAIN_W - 8 - 112;
-    f.button(
-        starter_x,
-        146,
-        112,
-        14,
-        "Starter Kit",
-        LGRAY,
-        0x000066,
-        false,
-    );
-    spot(
-        spots,
-        starter_x,
-        146,
-        112,
-        14,
-        Action::OpenStarterLayerPicker,
-    );
 
-    if legacy_sid {
-        let x = INS_LIST_X;
-        let y = INS_LIST_Y;
-        let cell_w = INS_LIST_COL_W - 6;
-        f.fill(x, y, cell_w, 12, CURSOR_BG);
-        f.rect(x, y, cell_w, 12, YELLOW);
-        f.text(x + 3, y + 2, "00", YELLOW);
-        let nm = if ins.name.is_empty() {
-            "SID Patch"
-        } else {
-            ins.name.as_str()
-        };
-        f.text_lim(x + 24, y + 2, nm, YELLOW, 11);
-        f.text_lim(x + 118, y + 2, "SID", LGREEN, 6);
-        spot(spots, x, y, 148, 12, Action::SampleSelect(0));
-    } else if ins.samples.is_empty() {
-        f.text(328, 168, "No layers in this instrument yet.", DGRAY);
-        f.text(328, 180, "Import audio, or press New to", DGRAY);
-        f.text(328, 192, "choose Synth, Drum, FX, SID or", DGRAY);
-        f.text(328, 204, "LOOM3.", DGRAY);
-    } else {
-        for i in 0..ins.samples.len().min(MAX_SAMPLES_PER_INSTRUMENT) {
-            let col = i / INS_LIST_ROWS;
-            let row = i % INS_LIST_ROWS;
-            let x = 326 + col as i32 * INS_LIST_COL_W;
-            let y = INS_LIST_Y + row as i32 * INS_LIST_ROW_H;
-            let s = &ins.samples[i];
-            let selected = i == app.selected_sample;
-            let bg = if selected { CURSOR_BG } else { DIM_BG };
-            let cell_w = INS_LIST_COL_W - 6;
-            f.fill(x, y, cell_w, 12, bg);
-            f.rect(
-                x,
-                y,
-                cell_w,
-                12,
-                if selected { YELLOW } else { PANEL_LINE_DIM },
-            );
-            let nm = if s.name.is_empty() {
-                "(unnamed)"
-            } else {
-                s.name.as_str()
-            };
-            let type_tag = s
-                .generator
-                .as_deref()
-                .map(|g| match g.model {
-                    crate::synth::SoundModel::Synth => "SY",
-                    crate::synth::SoundModel::Drum => "DR",
-                    crate::synth::SoundModel::Fx => "FX",
-                    crate::synth::SoundModel::Sid => "SD",
-                    crate::synth::SoundModel::Acid => "L3",
-                })
-                .unwrap_or("AU");
-            let name_col = if selected {
-                YELLOW
-            } else if s
-                .generator
-                .as_deref()
-                .is_some_and(|g| g.model == crate::synth::SoundModel::Sid)
-            {
-                LGREEN
-            } else if s
-                .generator
-                .as_deref()
-                .is_some_and(|g| g.model == crate::synth::SoundModel::Acid)
-            {
-                0xFF8833
-            } else if s.generator.is_some() {
-                LCYAN
-            } else {
-                WHITE
-            };
-            f.text(
-                x + 3,
-                y + 2,
-                &format!("{:02X}", i),
-                if selected { YELLOW } else { LBLUE },
-            );
-            f.text_lim(x + 24, y + 2, nm, name_col, 11);
-            f.text_lim(x + 118, y + 2, type_tag, LGRAY, 2);
-            spot(spots, x, y, 148, 12, Action::SampleSelect(i));
-        }
+    top::draw_instrument_top_bar(f, ins_num, ins, spots);
+    left::draw_instrument_left_panel(f, app, eng, ins, spots);
+    layers::draw_instrument_layers(f, app, ins, spots);
+    inspector::draw_instrument_inspector(f, app, eng, ins, legacy_sid, spots);
+
+    // Layer action toolbar.
+    let ty = INS_TOOLBAR_Y;
+    let toolbar: [(&str, i32, i32, Action); 7] = [
+        ("New", 262, 34, Action::SampleNew),
+        ("Import", 299, 52, Action::SampleImport),
+        ("Record", 354, 52, Action::OpenAudioRecord),
+        ("Name", 409, 48, Action::RenameSample),
+        ("Dup Layer", 460, 76, Action::SampleDuplicate),
+        ("Delete", 539, 52, Action::SampleDelete),
+        ("To New INS", 594, 84, Action::MoveSampleNewInstrument),
+    ];
+    for (label, tx, tw, action) in toolbar {
+        f.button(tx, ty, tw, 14, label, LGRAY, 0x000066, false);
+        spot(spots, tx, ty, tw, 14, action);
     }
-    // Buttons under sample list.
-    let btn_y = 278;
-    f.button(326, btn_y, 88, 14, "Import...", LGRAY, 0x000066, false);
-    spot(spots, 326, btn_y, 88, 14, Action::SampleImport);
-    f.button(418, btn_y, 56, 14, "New", LGRAY, 0x000066, false);
-    spot(spots, 418, btn_y, 56, 14, Action::SampleNew);
-    f.button(478, btn_y, 56, 14, "Delete", LGRAY, 0x000066, false);
-    spot(spots, 478, btn_y, 56, 14, Action::SampleDelete);
-    f.button(538, btn_y, 72, 14, "Name", LGRAY, 0x000066, false);
-    spot(spots, 538, btn_y, 72, 14, Action::RenameSample);
-
-    // Current sample properties.
-    let smp = ins.samples.get(app.selected_sample);
-    let ny = 300;
-    let nm = smp
-        .map(|s| s.name.as_str())
-        .unwrap_or("(no sample selected)");
-    f.text(328, ny, "NAME", DGRAY);
-    f.text_lim(
-        372,
-        ny,
-        if nm.is_empty() { "(unnamed)" } else { nm },
-        if smp.is_some() { LCYAN } else { DGRAY },
-        22,
-    );
-    spot(spots, 328, ny - 2, 280, 12, Action::RenameSample);
-
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        326,
-        316,
-        "VOL",
-        352,
-        314,
-        28,
-        NumField::SmpVolume,
-        2,
-    );
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        386,
-        316,
-        "FIN",
-        412,
-        314,
-        20,
-        NumField::SmpFinetune,
-        2,
-    );
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        440,
-        316,
-        "PAN",
-        466,
-        314,
-        32,
-        NumField::SmpPanning,
-        3,
-    );
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        506,
-        316,
-        "REL",
-        532,
-        314,
-        40,
-        NumField::SmpRelNote,
-        4,
-    );
-
-    let loop_label = smp.map(|s| s.loop_type.label()).unwrap_or("OFF");
-    f.text(326, 334, "LOOP", DGRAY);
-    f.button(
-        364,
-        330,
-        44,
-        14,
-        loop_label,
-        LGRAY,
-        0x000066,
-        smp.map(|s| s.loop_type != LoopType::None).unwrap_or(false),
-    );
-    spot(spots, 364, 330, 44, 14, Action::SampleLoopCycle);
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        414,
-        334,
-        "START",
-        458,
-        332,
-        48,
-        NumField::SmpLoopStart,
-        6,
-    );
-    draw_edit_field(
-        f,
-        spots,
-        app,
-        eng,
-        512,
-        334,
-        "LEN",
-        544,
-        332,
-        48,
-        NumField::SmpLoopLength,
-        6,
-    );
-
-    let bits = smp.map(|s| s.bits).unwrap_or(16);
-    f.text(326, 352, "BITS", DGRAY);
-    f.button(
-        364,
-        348,
-        44,
-        14,
-        &format!("{}", bits),
-        LGRAY,
-        0x000066,
-        false,
-    );
-    spot(spots, 364, 348, 44, 14, Action::SampleBitsCycle);
-    if let Some(s) = smp {
-        f.text(
-            418,
-            352,
-            &format!(
-                "FRAMES {}{}",
-                s.frames(),
-                if s.is_stereo() { " ST" } else { "" }
-            ),
-            LGRAY,
-        );
-    }
-    // Instrument/sample workflow actions.
-    let wy = 365;
-    f.button(326, wy, 60, 14, "New Ins", LGRAY, 0x000066, false);
-    spot(spots, 326, wy, 60, 14, Action::NewInstrument);
-    f.button(390, wy, 60, 14, "Dup Ins", LGRAY, 0x000066, false);
-    spot(spots, 390, wy, 60, 14, Action::DuplicateInstrument);
-    f.button(454, wy, 60, 14, "Dup Smp", LGRAY, 0x000066, false);
-    spot(spots, 454, wy, 60, 14, Action::SampleDuplicate);
-    f.button(518, wy, 86, 14, "To New Ins", LGRAY, 0x000066, false);
-    spot(spots, 518, wy, 86, 14, Action::MoveSampleNewInstrument);
 }
 
 pub(super) fn draw_preview_waveform(
@@ -744,7 +214,7 @@ pub(super) fn draw_instrument_bottom(
         w,
         h,
         &format!(
-            "SAMPLE PREVIEW  SMP {:02X}  {}",
+            "LAYER PREVIEW  SMP {:02X}  {}",
             app.selected_sample,
             take_chars(title_name, 22)
         ),

@@ -4,6 +4,91 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.1.3 (2026-12-28)
+
+Major AI/MCP, LOOM3/Sound Lab, sample-editing, GRID and instrument-workflow
+release, plus module refactoring and documentation/screenshot refresh.
+
+- **AI/MCP composition & sound design toolkit (84 tools; `src/agent_api.rs`,
+  `src/agent_tools_*.rs`, `src/agent_schemas_*.rs`, `src/music_theory.rs`,
+  `src/timbre.rs`):** added scale/chord/roman-numeral helpers (`get_scale`/
+  `describe_scale`, `set_grid_scale`, `write_progression`), seeded one-undo
+  generators (`generate_melody`, `generate_bassline`, `generate_arp`,
+  `generate_chords`, `develop_motif`, `critique_melody`), degree/roman/chord
+  input in `write_track`/`set_pattern_notes`, scale/inversion/retrograde/
+  arpeggio/legato `transform_pattern` operations, mixed-layer sound design
+  (`add_layer`, `edit_layer`, `set_layer_type`, `remove_layer`,
+  `apply_motion_recipe`, isolated `analyze_timbre`/`analyze_instrument`),
+  all 17 LOOM3 parameters through `set_loom3_params`/`set_instrument_params`/
+  `get_instrument`, full-field `set_sid_patch`, SID kit and LOOM3 acid
+  generators (`create_sid_kit`, `create_grid_from_sid_presets`,
+  `create_loom3_acid`, `generate_acid_line`), hex instrument labels and
+  `replace_instrument`/`set_grid_column_instrument`, plus a `composition_playbook`
+  in `get_agent_guide`. All tool input schemas now emit valid single JSON Schema
+  types with a regression test; live MCP calls run on a background worker so long
+  renders/analysis no longer freeze the UI.
+- **LOOM3 & Sound Lab (`src/acid.rs`, `src/synth/`, `src/ui/sound_lab.rs`,
+  `src/ui/render/dialogs/sound_lab.rs`, `src/preset_store.rs`):** LOOM3's
+  303-style voice gained 9 parameters (filter attack, amp decay/release, slide
+  time, key tracking, accent decay, pulse width, sub oscillator and pre-filter
+  drive) exposed as 15 rotary knobs, with four new presets (10 LOOM3 presets,
+  74 total) and backward-compatible recipe v3/17-byte patch codec. Added
+  **SAVE PRESET [P]** custom user presets persisted in the per-user `presets`
+  file with green `*` entries in the scrollable browser, piano-key auditioning
+  in Sound Lab (`Z`–`M` / `Q`–`U`, release-to-stop, `Shift+Up/Down` octave,
+  `Shift+R` reseed), and a **LOOM3 preset list** for Add Instrument.
+- **GRID & LOOM3 workflows (`src/grid/`, `src/ui/render/grid.rs`,
+  `src/ui/app/grid_ops/`, `src/ui/render/dialogs/grid_*.rs`):** GRID SETUP
+  redesigned with Record Audio → Slice → GRID and Slice Sample → GRID cards,
+  target channels, existing GRID tabs, curated **CHIPTUNE / SID kits** plus a
+  custom SID kit picker, five drum kits and LOOM3 ACID. Added the horizontal
+  LOOM3 ACID sequencer (live knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes,
+  RAND/MUT/rotate/transpose, presets), clickable `< preset name (i/N) >`
+  selector (arrows apply immediately, clicking the name opens the list, `I`
+  opens the picker), clickable GRID title with a scrollable list of existing
+  GRID instruments, and a **four-page STEP overview** for single-column Loom3
+  GRIDs: `PAGE 1`–`PAGE 4` columns side by side with cross-page click/drag
+  editing, page-local block selection, page-boundary arrow navigation, all-pages
+  PLAY preview, and page-header single-page preview. Added the OFF key-off grid
+  palette tile and stopped stale SID/LOOM3 hover previews.
+- **Add Instrument chooser (`src/ui/render/dialogs/mod.rs`,
+  `src/ui/app/grid_ops/acid.rs`):** added a direct **NEW LOOM3 INSTRUMENT -
+  10 PRESETS + CUSTOM (A)** entry that opens the built-in + custom LOOM3 preset
+  picker and creates a standalone one-layer Loom3 instrument in one undoable
+  step (no channel/GRID changes); menu also keeps Sound Lab, blank, audio
+  import, Starter Kit and five drum kits.
+- **F3 Instrument & Sample editor (`src/ui/render/instrument/`,
+  `src/ui/render/sample.rs`, `src/ui/render/dialogs/slice.rs`,
+  `src/ui/app/slice.rs`, `src/ui/app/sample_view.rs`):** F3 redesigned as a
+  layer hub (full-width instrument bar, ENVELOPE/MAP tabs, 16-slot vertical
+  layer rack/toolbar, adaptive audio/patch inspector, LAYER PREVIEW strip with
+  scrubbable playhead). Sample Editor gained a zoomable waveform workspace
+  (time ruler, selection/loop lanes, zoom 1×–64×), tabbed EDIT / LOOP-FX /
+  PARAMS / INFO inspector, a full **Slice Sample** planner (Transient /
+  Beat Grid / Equal / Manual, float sensitivity knob, slice audition with live
+  playhead, immediate selected-slice removal, MERGED INSTRUMENT / INSTRUMENT
+  GROUP + GRID / SPLIT INTO LAYERS destinations), New Layer → RECORD and quick
+  Slice After on recordings; the Record dialog remembers the input device and
+  gained remembered device selection, live L/R + time cards, target toggles
+  and Slice After integration.
+- **Sidebar & Arranger polish:** sidebar instrument rows now double-click
+  straight to the sound editor (Sound Lab / Sample / New Layer / F3) and
+  right-click rename; multi-select/remove/ungroup behavior, drag reorder and
+  project persistence preserved. Arranger channel headers got taller retro
+  **ROUTE** / **PAN** buttons with 8×8 pixel icons and clearer active states
+  plus the ROUTE-focused Routing modal and anchored pan popup.
+- **Stability and platform fixes:** X11 stuck Shift/Ctrl modifier detection
+  via physical keymap query; paused pattern click-audition snapshots/restores
+  transport; recorder hang fixes and remembered input device; fixed LOOM3/SID
+  preview tracking, GRID palette preview stop and New Layer dialog width.
+- **Refactoring, tests and docs:** split monolithic agent/UI/model/grid/
+  mix-analysis/render/context-help modules into focused submodules with
+  re-exports; full suite now **588 tests (364 library unit + 224 UI
+  integration)**, with updated README, User Guide, Reference, AI & MCP, Help,
+  Building/CLI, MIDI/Launchkey and docs home pages, release-notes template,
+  contextual F1 help topics and refreshed screenshots (including Sound Lab,
+  GRID setup/editor/LOOM3 ACID, Add Instrument and new STEP overview).
+
 ## v1.1.2 (2026-12-27)
 
 Pattern-management, AI Assist editbox, GRID editing and instrument-list fixes.

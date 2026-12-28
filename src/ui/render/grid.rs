@@ -94,11 +94,14 @@ pub(super) fn draw_grid(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
 
 fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
     let x0 = GRID_PANEL_X + 8;
-    let y0 = GRID_PANEL_Y + 14;
+    let inner_right = GRID_PANEL_X + GRID_PANEL_W - 8;
+    let inner_w = inner_right - x0;
+    let title_y = GRID_PANEL_Y + 12;
     if !module.grids.is_empty() {
+        let bx = inner_right - 88;
         f.button(
-            x0 + GRID_PANEL_W - 16 - 88,
-            y0 - 2,
+            bx,
+            title_y - 2,
             88,
             12,
             "BACK TO GRID",
@@ -106,57 +109,60 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
             0x000066,
             false,
         );
-        spot(
-            spots,
-            x0 + GRID_PANEL_W - 16 - 88,
-            y0 - 2,
-            88,
-            12,
-            Action::GridSetupClose,
-        );
+        spot(spots, bx, title_y - 2, 88, 12, Action::GridSetupClose);
     }
     f.text(
         x0,
-        y0,
-        "GRID INSTRUMENTS  -  NON-DESTRUCTIVE VIEW OVER CHANNEL LINES",
+        title_y,
+        "GRID SETUP  -  CREATE A NEW GRID INSTRUMENT",
         LCYAN,
     );
-    let intro = "Pick a sidebar instrument group or a built-in drum kit to create one GRID instrument per group/kit. GRID attaches to ordinary channels without clearing their notes or groups: existing notes show as steps, and multiple GRIDs use non-overlapping channel spans.";
-    let intro_lines = wrap_text(intro, 82);
-    for (i, line) in intro_lines.iter().enumerate() {
-        f.text(x0, y0 + 12 + i as i32 * 10, line, LGRAY);
-    }
-    let mut y_cursor = y0 + 12 + intro_lines.len() as i32 * 10 + 4;
+    f.text_lim(
+        x0,
+        title_y + 12,
+        "Record or pick a group/kit; existing notes, channel groups and lanes stay.",
+        LGRAY,
+        (inner_w / 8) as usize,
+    );
+    f.hline(x0, title_y + 24, inner_w, PANEL_LINE_DIM);
+    let mut y = title_y + 30;
 
-    // Existing GRID instruments as clickable tabs (one active unit each).
-    if !module.grids.is_empty() {
-        f.text(x0, y_cursor, "EXISTING GRID INSTRUMENTS", LBLUE);
-        let mut bx = x0;
-        let mut by = y_cursor + 12;
-        for (gi, grid) in module.grids.iter().enumerate() {
+    // ---- Existing GRIDs ----------------------------------------------------
+    f.text(x0, y, "EXISTING GRIDS", LBLUE);
+    if module.grids.is_empty() {
+        f.text(x0 + 128, y, "none yet - create one below", DGRAY);
+        y += 12;
+    } else {
+        let max_shown = 6usize;
+        if module.grids.len() > max_shown {
+            let extra = module.grids.len() - max_shown;
+            let msg = format!("+{extra} more - switch with < >");
+            f.text(inner_right - msg.chars().count() as i32 * 8, y, &msg, DGRAY);
+        }
+        let chips_y = y + 11;
+        let shown = module.grids.len().min(max_shown);
+        for (gi, grid) in module.grids.iter().take(shown).enumerate() {
+            let col = gi % 3;
+            let row = gi / 3;
+            let bx = x0 + col as i32 * 220;
+            let by = chips_y + row as i32 * 14;
             let label = format!(
-                "{} CH{:02}-{:02}",
-                take_chars(&grid.name, 10),
+                "{}  CH{:02}-{:02}",
+                take_chars(&grid.name, 15),
                 grid.base_channel + 1,
                 grid.end_channel()
             );
-            let bw = (label.chars().count() as i32 * 8 + 10).max(60);
-            if bx + bw > x0 + GRID_PANEL_W - 16 {
-                bx = x0;
-                by += 14;
-            }
-            f.button(bx, by, bw, 12, &label, LGRAY, 0x000066, false);
-            spot(spots, bx, by, bw, 12, Action::GridSelect(gi));
-            bx += bw + 4;
+            f.button(bx, by, 214, 12, &label, LGRAY, 0x000066, false);
+            spot(spots, bx, by, 214, 12, Action::GridSelect(gi));
         }
-        y_cursor = by + 16;
+        let rows = shown.div_ceil(3) as i32;
+        y = chips_y + rows * 14 + 1;
     }
 
-    // Target start-channel controls: the selected group/kit attaches to
-    // start..start+columns-1 without clearing existing data.
-    let target_y = y_cursor + 2;
-    f.text(x0, target_y + 3, "GRID CHANNELS", LBLUE);
-    let ctrl_x = x0 + 112;
+    // ---- Target start channel ---------------------------------------------
+    let target_y = y;
+    f.text(x0, target_y + 3, "TARGET CHANNELS", LBLUE);
+    let ctrl_x = x0 + 126;
     f.button(ctrl_x, target_y, 16, 14, "<", LGRAY, 0x000066, false);
     spot(spots, ctrl_x, target_y, 16, 14, Action::GridTargetPrev);
     let vx = ctrl_x + 18;
@@ -185,105 +191,300 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     );
     spot(spots, auto_x, target_y, 38, 14, Action::GridTargetAuto);
     let target_hint = match app.grid_target_channel {
-        Some(base) if base < module.channels => "attaches (existing notes shown)".to_string(),
-        Some(base) if base == module.channels => "appends at end".to_string(),
-        Some(_) => "adds empty channels before GRID".to_string(),
-        None if module.channels < MAX_CHANNELS => "auto append".to_string(),
-        None => "full - choose a start".to_string(),
+        Some(base) if base < module.channels => "attaches (existing notes shown)",
+        Some(base) if base == module.channels => "appends at end",
+        Some(_) => "adds empty channels",
+        None if module.channels < MAX_CHANNELS => "auto append",
+        None => "full - choose a start",
     };
-    f.text(auto_x + 48, target_y + 3, &target_hint, LGRAY);
+    f.text_lim(
+        auto_x + 46,
+        target_y + 3,
+        target_hint,
+        LGRAY,
+        ((inner_right - (auto_x + 46)) / 8) as usize,
+    );
+    y = target_y + 18;
+
+    // ---- Start from audio --------------------------------------------------
+    f.text(x0, y, "START FROM AUDIO", LBLUE);
+    y += 11;
+    let selected_audio = module
+        .instruments
+        .get((app.selected_instrument.max(1) - 1) as usize)
+        .and_then(|ins| {
+            ins.samples.get(app.selected_sample).and_then(|smp| {
+                (!smp.data.is_empty() && smp.frames() >= crate::sample_edit::MIN_SLICE_FRAMES).then(
+                    || {
+                        let base = if !smp.name.trim().is_empty() {
+                            smp.name.trim()
+                        } else if !ins.name.trim().is_empty() {
+                            ins.name.trim()
+                        } else {
+                            "Sample"
+                        };
+                        format!(
+                            "I{:02X} '{}'",
+                            app.selected_instrument.max(1),
+                            take_chars(base, 12)
+                        )
+                    },
+                )
+            })
+        });
+    let card_w = (inner_w - 12) / 2;
+    let card_h = 46;
+    let rec_x = x0;
+    let rec_y = y;
+    f.fill(rec_x, rec_y, card_w, card_h, 0x181008);
+    f.rect(rec_x, rec_y, card_w, card_h, YELLOW);
     f.text(
-        x0,
-        target_y + 16,
-        "Nothing is cleared: existing notes, channel groups and arranger lanes stay.",
+        rec_x + 8,
+        rec_y + 5,
+        "RECORD AUDIO -> SLICE -> GRID  [R]",
+        YELLOW,
+    );
+    f.text(
+        rec_x + 8,
+        rec_y + 17,
+        "Mic take -> Slice -> Group + GRID",
+        LGRAY,
+    );
+    f.text(
+        rec_x + 8,
+        rec_y + 29,
+        "New instrument; Slice After on.",
+        LGRAY,
+    );
+    spot(spots, rec_x, rec_y, card_w, card_h, Action::GridRecordAudio);
+
+    let slice_x = x0 + card_w + 12;
+    let slice_y = y;
+    let slice_ready = selected_audio.is_some();
+    let (slice_bg, slice_border, slice_title) = if slice_ready {
+        (0x081624, LCYAN, LCYAN)
+    } else {
+        (0x080A10, PANEL_LINE_DIM, DGRAY)
+    };
+    f.fill(slice_x, slice_y, card_w, card_h, slice_bg);
+    f.rect(slice_x, slice_y, card_w, card_h, slice_border);
+    f.text(
+        slice_x + 8,
+        slice_y + 5,
+        "SLICE SAMPLE -> GRID  [S]",
+        slice_title,
+    );
+    if let Some(label) = selected_audio.as_deref() {
+        f.text_lim(
+            slice_x + 8,
+            slice_y + 17,
+            label,
+            LGRAY,
+            ((card_w - 16) / 8) as usize,
+        );
+        f.text(
+            slice_x + 8,
+            slice_y + 29,
+            "Slice it into a Group + GRID.",
+            LGRAY,
+        );
+    } else {
+        f.text(slice_x + 8, slice_y + 17, "no audio sample selected", DGRAY);
+        f.text(
+            slice_x + 8,
+            slice_y + 29,
+            "Select a recording/sample first.",
+            DGRAY,
+        );
+    }
+    spot(
+        spots,
+        slice_x,
+        slice_y,
+        card_w,
+        card_h,
+        Action::GridSliceSelected,
+    );
+    y = rec_y + card_h + 8;
+
+    // ---- Instrument groups (recordings, slice groups, kits) ----------------
+    let groups = &module.instrument_groups;
+    f.text(x0, y, "INSTRUMENT GROUPS", LBLUE);
+    let groups_hint = "click a group -> new GRID";
+    f.text(
+        inner_right - groups_hint.chars().count() as i32 * 8,
+        y,
+        groups_hint,
         DGRAY,
     );
-
-    let groups = &module.instrument_groups;
-    let groups_label_y = target_y + 32;
-    f.text(x0, groups_label_y, "INSTRUMENT GROUPS", LBLUE);
-    f.hline(
-        x0 + 152,
-        groups_label_y + 4,
-        GRID_PANEL_W - 176,
-        PANEL_LINE_DIM,
-    );
-    let list_y = groups_label_y + 12;
-    if groups.is_empty() {
+    y += 11;
+    let list_y = y;
+    let hint_y = GRID_PANEL_Y + GRID_PANEL_H - 20;
+    let kit_card_h = 32;
+    let drum_cards_y = hint_y - 8 - kit_card_h;
+    let drum_header_y = drum_cards_y - 12;
+    let sid_cards_y = drum_header_y - 4 - kit_card_h;
+    let sid_header_y = sid_cards_y - 12;
+    let groups_rows = if groups.is_empty() {
         f.text(x0, list_y, "No instrument groups yet.", YELLOW);
-        let hint = "Shift-click instruments in the sidebar INSTRUMENTS list, then press Ctrl+G on F3 (or with the sidebar range selected).";
-        for (i, line) in wrap_text(hint, 82).iter().enumerate() {
-            f.text(x0, list_y + 12 + i as i32 * 10, line, LGRAY);
-        }
+        f.text(
+            x0,
+            list_y + 12,
+            "Record + slice audio above, or Shift-click instruments on F3 and press Ctrl+G.",
+            LGRAY,
+        );
+        2
     } else {
-        for (gi, g) in groups.iter().enumerate() {
+        let max_rows = ((sid_header_y - list_y - 1) / 14).max(1) as usize;
+        let max_cells = max_rows * 3;
+        let overflow = groups.len() > max_cells;
+        let shown = if overflow {
+            max_cells.saturating_sub(3).min(groups.len())
+        } else {
+            groups.len()
+        };
+        for (gi, g) in groups.iter().take(shown).enumerate() {
             let row = gi / 3;
             let col = gi % 3;
-            let bx = x0 + col as i32 * 218;
-            let by = list_y + row as i32 * 13;
-            if by + 13 > GRID_PANEL_Y + GRID_PANEL_H - 96 {
-                break;
-            }
+            let bx = x0 + col as i32 * 220;
+            let by = list_y + row as i32 * 14;
             let label = format!(
-                "{}  I{:02X}-I{:02X}",
+                "+ {} I{:02X}-I{:02X}",
                 take_chars(&g.name, 15),
                 g.start + 1,
                 g.start + g.count
             );
-            f.button(bx, by, 210, 12, &label, LGRAY, 0x000066, false);
-            spot(spots, bx, by, 210, 12, Action::GridCreateGroup(gi));
+            f.button(bx, by, 214, 12, &label, LGRAY, 0x000066, false);
+            spot(spots, bx, by, 214, 12, Action::GridCreateGroup(gi));
         }
+        let mut rows = shown.div_ceil(3) as i32;
+        if overflow {
+            let left = groups.len() - shown;
+            f.text(
+                x0,
+                list_y + rows * 14 + 2,
+                &format!("+{left} more groups - ungroup some on F3"),
+                DGRAY,
+            );
+            rows += 1;
+        }
+        rows
+    };
+
+    // Helpful flow reminder in the free space under short group lists.
+    let tip_y = list_y + groups_rows * 14 + 8;
+    if tip_y + 26 <= sid_header_y - 4 {
+        f.fill(x0, tip_y, inner_w, 26, 0x08121E);
+        f.rect(x0, tip_y, inner_w, 26, 0x224466);
+        f.text(x0 + 8, tip_y + 4, "FROM RECORDING TO GRID", LBLUE);
+        f.text(
+            x0 + 8,
+            tip_y + 14,
+            "R records; Slice builds Group + GRID; click any group above for another GRID.",
+            0x88AACC,
+        );
     }
 
-    let kits_y = if groups.is_empty() {
-        list_y + 42
-    } else {
-        (list_y + groups.len().min(33).div_ceil(3) as i32 * 13 + 10).max(list_y + 52)
-    };
+    // ---- ChipTune / SID kits ----------------------------------------------
+    let sid_title = "CHIPTUNE / SID KITS";
+    f.text(x0, sid_header_y, sid_title, LBLUE);
+    let custom_w = 180;
+    let custom_x = inner_right - custom_w;
+    let sid_line_x = x0 + sid_title.chars().count() as i32 * 8 + 6;
+    f.hline(
+        sid_line_x,
+        sid_header_y + 4,
+        (custom_x - 8 - sid_line_x).max(0),
+        PANEL_LINE_DIM,
+    );
+    f.fill(custom_x, sid_header_y - 2, custom_w, 12, 0x081A24);
+    f.rect(custom_x, sid_header_y - 2, custom_w, 12, LCYAN);
+    f.text(
+        custom_x + 5,
+        sid_header_y + 1,
+        "CUSTOM SID KIT... [C]",
+        LCYAN,
+    );
+    spot(
+        spots,
+        custom_x,
+        sid_header_y - 2,
+        custom_w,
+        12,
+        Action::GridSidCustom,
+    );
+    for (ki, kit) in grid_dom::SID_KITS.iter().enumerate() {
+        let cx = x0 + ki as i32 * 162;
+        let cw = 156;
+        f.fill(cx, sid_cards_y, cw, kit_card_h, 0x081422);
+        f.rect(cx, sid_cards_y, cw, kit_card_h, 0x1D4E66);
+        f.text(cx + 6, sid_cards_y + 2, kit.name, YELLOW);
+        for (li, line) in wrap_text(kit.blurb, 18).iter().take(2).enumerate() {
+            f.text(cx + 6, sid_cards_y + 11 + li as i32 * 9, line, LGRAY);
+        }
+        spot(
+            spots,
+            cx,
+            sid_cards_y,
+            cw,
+            kit_card_h,
+            Action::GridCreateSidKit(ki),
+        );
+    }
+
+    // ---- Drum kits + LOOM3 ACID -------------------------------------------
     let kits_title = "DEFAULT DRUM KITS";
-    f.text(x0, kits_y, kits_title, LBLUE);
+    f.text(x0, drum_header_y, kits_title, LBLUE);
+    let acid_w = 206;
+    let acid_x = inner_right - acid_w;
     let line_x = x0 + kits_title.chars().count() as i32 * 8 + 6;
     f.hline(
         line_x,
-        kits_y + 4,
-        (x0 + GRID_PANEL_W - 16 - line_x).max(0),
+        drum_header_y + 4,
+        (acid_x - 8 - line_x).max(0),
         PANEL_LINE_DIM,
     );
-    let cards_y = kits_y + 12;
+    f.fill(acid_x, drum_header_y - 2, acid_w, 14, 0x160C04);
+    f.rect(acid_x, drum_header_y - 2, acid_w, 14, 0xFF8833);
+    f.text(
+        acid_x + 6,
+        drum_header_y + 1,
+        "LOOM3 ACID SEQUENCER  [A]",
+        0xFF8833,
+    );
+    spot(
+        spots,
+        acid_x,
+        drum_header_y - 2,
+        acid_w,
+        14,
+        Action::GridCreateLoom3Acid,
+    );
     for (ki, kit) in KITS.iter().enumerate() {
         let cx = x0 + ki as i32 * 131;
         let cw = 126;
-        let ch = 50;
-        f.fill(cx, cards_y, cw, ch, 0x000C1C);
-        f.rect(cx, cards_y, cw, ch, PANEL_LINE_DIM);
-        f.text(cx + 6, cards_y + 4, kit.name, YELLOW);
-        for (li, line) in wrap_text(kit.blurb, 14).iter().take(3).enumerate() {
-            f.text(cx + 6, cards_y + 16 + li as i32 * 10, line, LGRAY);
+        f.fill(cx, drum_cards_y, cw, kit_card_h, 0x000C1C);
+        f.rect(cx, drum_cards_y, cw, kit_card_h, PANEL_LINE_DIM);
+        f.text(cx + 6, drum_cards_y + 2, kit.name, YELLOW);
+        for (li, line) in wrap_text(kit.blurb, 14).iter().take(2).enumerate() {
+            f.text(cx + 6, drum_cards_y + 11 + li as i32 * 9, line, LGRAY);
         }
-        spot(spots, cx, cards_y, cw, ch, Action::GridCreateKit(ki));
-    }
-
-    let acid_y = cards_y + 50 + 10;
-    if acid_y + 52 <= GRID_PANEL_Y + GRID_PANEL_H - 4 {
-        let acid_title = "ACID BASS SEQUENCER";
-        f.text(x0, acid_y, acid_title, 0xFF8833);
-        let ax_line = x0 + acid_title.chars().count() as i32 * 8 + 6;
-        f.hline(
-            ax_line,
-            acid_y + 4,
-            (x0 + GRID_PANEL_W - 16 - ax_line).max(0),
-            PANEL_LINE_DIM,
+        spot(
+            spots,
+            cx,
+            drum_cards_y,
+            cw,
+            kit_card_h,
+            Action::GridCreateKit(ki),
         );
-        let acy = acid_y + 12;
-        let acw = 248;
-        let ach = 44;
-        f.fill(x0, acy, acw, ach, 0x160C04);
-        f.rect(x0, acy, acw, ach, 0xFF8833);
-        f.text(x0 + 8, acy + 6, "LOOM3 ACID", 0xFF8833);
-        f.text(x0 + 8, acy + 19, "16-step melody, accent, slide", LGRAY);
-        f.text(x0 + 8, acy + 30, "& live diode-ladder knobs", DGRAY);
-        spot(spots, x0, acy, acw, ach, Action::GridCreateLoom3Acid);
     }
+    f.text_lim(
+        x0,
+        hint_y,
+        "R record  S slice  C custom SID  A acid  -  click a group or kit.",
+        0x6688AA,
+        (inner_w / 8) as usize,
+    );
 }
 
 fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Hotspot>) {
@@ -300,7 +501,7 @@ fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mu
     if palette.is_empty() {
         return;
     }
-    let (w, h) = grid_palette_popup_size(palette.len());
+    let (w, h) = grid_palette_popup_size(palette.len() + 1);
     let (px, py) = (popup.x, popup.y);
     f.fill(px + 2, py + 2, w, h, 0x000004);
     f.fill(px, py, w, h, 0x00081A);
@@ -308,12 +509,17 @@ fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mu
     let sel_col = app.grid_col.min(grid.columns.len().saturating_sub(1));
     let active = grid_dom::resolve_paint_instrument(module, grid, app.grid_paint, sel_col)
         .unwrap_or(palette[0]);
-    let active_name = grid_palette_name(module, grid, active);
-    let title = format!(
-        "SOUND PALETTE  {:02X} {}",
-        active,
-        take_chars(&active_name, 10)
-    );
+    let off_selected = app.grid_paint_note == Some(NOTE_OFF);
+    let title = if off_selected {
+        "SOUND PALETTE  OFF KEY-OFF".to_string()
+    } else {
+        let active_name = grid_palette_name(module, grid, active);
+        format!(
+            "SOUND PALETTE  {:02X} {}",
+            active,
+            take_chars(&active_name, 10)
+        )
+    };
     f.fill(
         px + 1,
         py + 1,
@@ -325,7 +531,7 @@ fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mu
     for (i, &ins) in palette.iter().enumerate() {
         let (ix, iy, iw, ih) = grid_palette_popup_item_rect(px, py, i);
         let hovered = popup.hover == Some(ins);
-        let is_active = ins == active;
+        let is_active = !off_selected && ins == active;
         let row = i / GRID_PALETTE_POPUP_COLS;
         let col = i % GRID_PALETTE_POPUP_COLS;
         let bg = if hovered {
@@ -365,6 +571,25 @@ fn draw_grid_palette_popup(f: &mut Frame, app: &App, module: &Module, spots: &mu
         f.text(ix + 16, iy + 3, &label, fg);
         spot(spots, ix, iy, iw, ih, Action::GridPalette(ins));
     }
+    // OFF entry: a selectable key-off paint tile next to the sound swatches.
+    let (ox, oy, ow, oh) = grid_palette_popup_item_rect(px, py, palette.len());
+    let off_hovered = popup.hover == Some(0);
+    let off_row = palette.len() / GRID_PALETTE_POPUP_COLS;
+    let off_col = palette.len() % GRID_PALETTE_POPUP_COLS;
+    let (bg, border, fg) = if off_hovered {
+        (0x3A1818, WHITE, WHITE)
+    } else if off_selected {
+        (0x321414, YELLOW, LRED)
+    } else if (off_row + off_col) % 2 == 0 {
+        (0x221014, PANEL_LINE_DIM, LRED)
+    } else {
+        (0x1A0C10, PANEL_LINE_DIM, LRED)
+    };
+    f.fill(ox, oy, ow, oh, bg);
+    f.rect(ox, oy, ow, oh, border);
+    f.fill(ox + 4, oy + 3, 8, 8, LRED);
+    f.text(ox + 16, oy + 3, "OFF key-off", fg);
+    spot(spots, ox, oy, ow, oh, Action::GridPaletteOff);
 }
 
 fn draw_popup_stepper(
@@ -610,6 +835,15 @@ fn draw_grid_editor(
     let title_x = x0 + 18;
     f.text(title_x, y0, &title, YELLOW);
     let next_x = title_x + title.chars().count() as i32 * 8 + 6;
+    let title_hit_x = title_x - 2;
+    spot(
+        spots,
+        title_hit_x,
+        nav_y,
+        (next_x - 2 - title_hit_x).max(8),
+        12,
+        Action::GridSelectOpen,
+    );
     f.button(next_x, nav_y, 14, 12, ">", LGRAY, 0x000066, false);
     spot(spots, next_x, nav_y, 14, 12, Action::GridNext);
     f.button(next_x + 18, nav_y, 54, 12, "+ GRID", LGRAY, 0x000066, false);
@@ -963,110 +1197,183 @@ fn draw_grid_editor(
         .grid_col_scroll
         .min(total_cols.saturating_sub(grid_dom::GRID_VISIBLE_COLS));
     let visible_cols = total_cols.min(grid_dom::GRID_VISIBLE_COLS);
+    let mp_mode = app.grid_multipage_step_active(module);
+    let (mp_base, mp_count) = if mp_mode {
+        crate::ui::layout::grid_mp_page_window(page, pages)
+    } else {
+        (0, 0)
+    };
 
-    // Column headers: compact CHxx-II labels (channel + instrument slot).
+    // Visual columns: normal view maps each GRID channel column to one visual
+    // column; multi-page Loom3 STEP view maps each page to one wide column.
+    struct VisCol {
+        page: usize,
+        col: usize,
+        x: i32,
+        w: i32,
+    }
+    let vis_cols: Vec<VisCol> = if mp_mode {
+        (0..mp_count)
+            .map(|v| VisCol {
+                page: mp_base + v,
+                col: 0,
+                x: GRID_COL_X + v as i32 * GRID_MP_COL_PITCH,
+                w: GRID_MP_COL_W,
+            })
+            .collect()
+    } else {
+        (0..visible_cols)
+            .map(|vis| VisCol {
+                page,
+                col: scroll + vis,
+                x: GRID_COL_X + vis as i32 * GRID_COL_PITCH,
+                w: GRID_COL_W,
+            })
+            .collect()
+    };
+    let playing_pattern = eng.playing && eng.pattern_index == pat_idx && rows > 0;
+    let play_page = playing_pattern.then_some(eng.row / grid_dom::GRID_STEPS);
+    let play_step = playing_pattern.then_some(eng.row % grid_dom::GRID_STEPS);
+
+    // Column/page headers: compact CHxx-II (normal) or PAGE N CHxx-II labels.
     f.text(x0 + 2, GRID_COL_HEADER_Y + 3, "ROW", LBLUE);
-    for vis_c in 0..visible_cols {
-        let col_idx = scroll + vis_c;
-        let Some(&ins_num) = grid.columns.get(col_idx) else {
-            break;
+    for vc in &vis_cols {
+        let Some(&ins_num) = grid.columns.get(vc.col) else {
+            continue;
         };
-        let x = GRID_COL_X + vis_c as i32 * GRID_COL_PITCH;
-        let ch = grid.channel_for_column(col_idx);
-        let selected = col_idx == sel_col;
-        let label = format!("CH{:02}-{:02X}", ch + 1, ins_num);
+        let ch = grid.channel_for_column(vc.col);
+        let selected_col = vc.col == sel_col;
+        let active_page = !mp_mode || vc.page == page;
+        let play_page_here = play_page == Some(vc.page);
+        let label = if mp_mode {
+            format!("PAGE {}  CH{:02}-{:02X}", vc.page + 1, ch + 1, ins_num)
+        } else {
+            format!("CH{:02}-{:02X}", ch + 1, ins_num)
+        };
         let head_color = grid_instrument_color(ins_num);
-        let bg = if selected {
+        let bg = if selected_col && active_page {
             0x1B2A55
+        } else if play_page_here {
+            0x123448
         } else {
             mix_rgb(
-                if vis_c % 2 == 0 { 0x0E1C33 } else { 0x0A1628 },
+                if vc.page % 2 == 0 { 0x0E1C33 } else { 0x0A1628 },
                 head_color,
                 0.22,
             )
         };
-        f.fill(x, GRID_COL_HEADER_Y, GRID_COL_W, GRID_COL_HEADER_H, bg);
+        f.fill(vc.x, GRID_COL_HEADER_Y, vc.w, GRID_COL_HEADER_H, bg);
         f.rect(
-            x,
+            vc.x,
             GRID_COL_HEADER_Y,
-            GRID_COL_W,
+            vc.w,
             GRID_COL_HEADER_H,
-            if selected { YELLOW } else { PANEL_LINE_DIM },
+            if selected_col && active_page {
+                YELLOW
+            } else if play_page_here {
+                LCYAN
+            } else {
+                PANEL_LINE_DIM
+            },
         );
-        f.text(
-            x + 1,
+        f.text_lim(
+            vc.x + 3,
             GRID_COL_HEADER_Y + 3,
             &label,
-            if selected { YELLOW } else { LCYAN },
+            if selected_col && active_page {
+                YELLOW
+            } else if play_page_here {
+                LCYAN
+            } else {
+                LCYAN
+            },
+            ((vc.w - 6) / 8).max(1) as usize,
         );
+        let action = if mp_mode {
+            Action::GridPageSelect(vc.page)
+        } else {
+            Action::GridColumnPick(vc.col)
+        };
         spot(
             spots,
-            x,
+            vc.x,
             GRID_COL_HEADER_Y,
-            GRID_COL_W,
+            vc.w,
             GRID_COL_HEADER_H,
-            Action::GridColumnPick(col_idx),
+            action,
         );
     }
-
-    let play_row = if eng.playing && eng.pattern_index == pat_idx && rows > 0 {
-        let bar = eng.row / grid_dom::GRID_STEPS;
-        if bar == page {
-            Some(eng.row % grid_dom::GRID_STEPS)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
 
     for row in 0..grid_dom::GRID_STEPS {
         let ry = GRID_ROWS_Y + row as i32 * GRID_ROW_H;
         let pattern_row = grid_dom::step_row(page, row);
-        let valid = pattern_row < rows;
         let selected_row = row == app.grid_row;
-        let playing_row = valid && play_row == Some(row);
-        let grid_w = GRID_COL_X + visible_cols as i32 * GRID_COL_PITCH;
-        if playing_row {
-            f.fill(x0, ry, grid_w - x0, GRID_ROW_H, 0x122A3E);
-        } else if selected_row {
-            f.fill(x0, ry, grid_w - x0, GRID_ROW_H, 0x0C1C2C);
+        let any_valid = if mp_mode {
+            (mp_base..mp_base + mp_count).any(|p| grid_dom::step_row(p, row) < rows)
+        } else {
+            pattern_row < rows
+        };
+        let playing_row_visible = play_step == Some(row)
+            && play_page.is_some_and(|p| {
+                if mp_mode {
+                    p >= mp_base && p < mp_base + mp_count
+                } else {
+                    p == page
+                }
+            });
+        if !mp_mode {
+            let grid_w = GRID_COL_X + visible_cols as i32 * GRID_COL_PITCH;
+            if playing_row_visible {
+                f.fill(x0, ry, grid_w - x0, GRID_ROW_H, 0x122A3E);
+            } else if selected_row {
+                f.fill(x0, ry, grid_w - x0, GRID_ROW_H, 0x0C1C2C);
+            }
         }
-        let row_col = if !valid {
+        let row_col = if !any_valid {
             DGRAY
+        } else if playing_row_visible {
+            LCYAN
         } else if selected_row {
             YELLOW
-        } else if playing_row {
-            LCYAN
         } else if row % 4 == 0 {
             LGRAY
         } else {
             DGRAY
         };
-        f.text(x0 + 8, ry + 4, &format!("{:02X}", pattern_row), row_col);
+        let row_label = if mp_mode {
+            format!("{:02X}", row)
+        } else {
+            format!("{:02X}", pattern_row)
+        };
+        f.text(x0 + 8, ry + 4, &row_label, row_col);
 
-        for vis_c in 0..visible_cols {
-            let col_idx = scroll + vis_c;
-            if col_idx >= total_cols {
-                break;
+        for vc in &vis_cols {
+            if vc.col >= total_cols {
+                continue;
             }
-            let sx = GRID_COL_X + vis_c as i32 * GRID_COL_PITCH;
+            let sx = vc.x;
             let sy = ry + 1;
-            let step_data = grid_dom::read_step_data(module, grid_idx, pat_idx, col_idx, page, row);
+            let cell_w = vc.w;
+            let cell_pattern_row = grid_dom::step_row(vc.page, row);
+            let valid = cell_pattern_row < rows;
+            let step_data =
+                grid_dom::read_step_data(module, grid_idx, pat_idx, vc.col, vc.page, row);
             let on = step_data.on;
-            let selected_cell = selected_row && col_idx == sel_col;
-            let in_sel = sel_bounds.is_some_and(|(c0, c1, r0, r1)| {
-                col_idx >= c0 && col_idx <= c1 && row >= r0 && row <= r1
-            });
+            let selected_cell = selected_row && vc.page == page && vc.col == sel_col;
+            let in_sel = vc.page == page
+                && sel_bounds.is_some_and(|(c0, c1, r0, r1)| {
+                    vc.col >= c0 && vc.col <= c1 && row >= r0 && row <= r1
+                });
+            let playing = play_page == Some(vc.page) && play_step == Some(row);
             let base = if !valid {
                 0x04080C
             } else if row % 4 == 0 {
-                if col_idx % 2 == 0 {
+                if vc.page % 2 == 0 {
                     0x122036
                 } else {
                     0x16263C
                 }
-            } else if col_idx % 2 == 0 {
+            } else if vc.page % 2 == 0 {
                 0x08121E
             } else {
                 0x0C1828
@@ -1081,19 +1388,23 @@ fn draw_grid_editor(
                 }
             } else if in_sel {
                 0x0D2B55
+            } else if playing {
+                0x16354A
+            } else if selected_row && vc.page == page {
+                0x102438
             } else {
                 base
             };
             let has_fx = step_data.effect != 0 || step_data.param != 0;
-            f.fill(sx, sy, GRID_COL_W, GRID_CELL_H, bg);
+            f.fill(sx, sy, cell_w, GRID_CELL_H, bg);
             if on {
                 if is_off {
                     let label = "OFF";
                     let tw = 24;
                     let tx = if has_fx {
-                        sx + 3
+                        sx + ((cell_w - 28 - tw) / 2).max(2)
                     } else {
-                        sx + (GRID_COL_W - tw) / 2
+                        sx + (cell_w - tw) / 2
                     };
                     f.fill(tx - 1, sy + 3, tw + 2, GRID_CELL_H - 6, 0x180810);
                     f.text(tx, sy + 3, label, LRED);
@@ -1101,7 +1412,7 @@ fn draw_grid_editor(
                     // Velocity level 1..=8 scales the inner bar width; the bar is
                     // colored by the step's instrument (the palette "color"), and
                     // pitched steps show their note name over the bar.
-                    let inner_max = GRID_COL_W - 8;
+                    let inner_max = cell_w - 8;
                     let level = step_data.level.clamp(1, grid_dom::GRID_VEL_LEVELS) as i32;
                     let span = grid_dom::GRID_VEL_LEVELS as i32 - 1;
                     let bar_w = 6 + ((inner_max - 6) * (level - 1)) / span;
@@ -1110,9 +1421,9 @@ fn draw_grid_editor(
                         let label = note_to_string(step_data.note);
                         let tw = label.chars().count() as i32 * 8;
                         let tx = if has_fx {
-                            sx + 3
+                            sx + ((cell_w - 28 - tw) / 2).max(2)
                         } else {
-                            sx + (GRID_COL_W - tw) / 2
+                            sx + (cell_w - tw) / 2
                         };
                         f.fill(tx - 1, sy + 3, tw + 2, GRID_CELL_H - 6, 0x04140C);
                         f.text(tx, sy + 3, &label, YELLOW);
@@ -1124,17 +1435,18 @@ fn draw_grid_editor(
                 // shown on lit and effect-only cells. Always 3 chars so it stays
                 // inside the narrow GRID cell border.
                 let code = grid_fx_code(step_data.effect, step_data.param);
-                f.fill(sx + 30, sy + 3, 26, GRID_CELL_H - 6, 0x04140C);
-                f.text(sx + 31, sy + 3, &code, LCYAN);
+                let fx_x = sx + cell_w - 28;
+                f.fill(fx_x, sy + 3, 26, GRID_CELL_H - 6, 0x04140C);
+                f.text(fx_x + 1, sy + 3, &code, LCYAN);
             }
             if on && !is_off {
                 let col_is_acid = grid
                     .columns
-                    .get(col_idx)
+                    .get(vc.col)
                     .is_some_and(|&ins| grid_dom::is_acid_instrument(module, ins));
                 if col_is_acid {
                     let acid_s =
-                        grid_dom::read_acid_step(module, grid_idx, pat_idx, col_idx, page, row);
+                        grid_dom::read_acid_step(module, grid_idx, pat_idx, vc.col, vc.page, row);
                     if acid_s.accent || acid_s.slide {
                         if has_fx {
                             // Keep FX and note text untouched: crisp edge bars
@@ -1143,10 +1455,10 @@ fn draw_grid_editor(
                                 f.fill(sx + 1, sy + 1, 2, GRID_CELL_H - 2, 0xFF8833);
                             }
                             if acid_s.slide {
-                                f.fill(sx + 1, sy + GRID_CELL_H - 3, GRID_COL_W - 2, 2, LCYAN);
+                                f.fill(sx + 1, sy + GRID_CELL_H - 3, cell_w - 2, 2, LCYAN);
                             }
                         } else {
-                            let mut bx = sx + GRID_COL_W - 3;
+                            let mut bx = sx + cell_w - 3;
                             if acid_s.slide {
                                 bx -= 9;
                                 f.fill(bx, sy + 3, 9, GRID_CELL_H - 6, 0x042834);
@@ -1166,6 +1478,8 @@ fn draw_grid_editor(
                 YELLOW
             } else if in_sel {
                 LCYAN
+            } else if playing {
+                LCYAN
             } else if on {
                 if is_off {
                     LRED
@@ -1181,15 +1495,13 @@ fn draw_grid_editor(
             } else {
                 0x1A2A3C
             };
-            f.rect(sx, sy, GRID_COL_W, GRID_CELL_H, border);
-            spot(
-                spots,
-                sx,
-                sy,
-                GRID_COL_W,
-                GRID_CELL_H,
-                Action::GridStep(col_idx, row),
-            );
+            f.rect(sx, sy, cell_w, GRID_CELL_H, border);
+            let action = if mp_mode {
+                Action::GridStepPage(vc.page, vc.col, row)
+            } else {
+                Action::GridStep(vc.col, row)
+            };
+            spot(spots, sx, sy, cell_w, GRID_CELL_H, action);
         }
     }
 
@@ -1261,8 +1573,22 @@ fn draw_grid_acid(
     let x0 = GRID_PANEL_X + 8;
     let y0 = GRID_PANEL_Y + 12;
     let acid_accent = 0xFF8833;
+    let acid_info = grid_dom::acid_instrument_patch(module, ins_num);
+    let acid_sample_idx = acid_info.map(|(smp_idx, _)| smp_idx);
+    let patch = acid_info.map(|(_, p)| p).unwrap_or_default();
+    let acid_layer_name = acid_sample_idx
+        .and_then(|smp_idx| {
+            module
+                .instruments
+                .get((ins_num.saturating_sub(1)) as usize)
+                .and_then(|ins| ins.samples.get(smp_idx))
+                .map(|s| s.name.as_str())
+        })
+        .unwrap_or("");
+    let preset_lookup =
+        crate::preset_store::acid_preset_lookup(&patch, acid_layer_name, &app.acid_presets);
 
-    // Header row: GRID selector + STEP toggle + location info.
+    // Header row: GRID selector + preset selector + STEP toggle.
     let nav_y = y0;
     f.button(x0, nav_y, 14, 12, "<", LGRAY, 0x000066, false);
     spot(spots, x0, nav_y, 14, 12, Action::GridPrev);
@@ -1275,6 +1601,15 @@ fn draw_grid_acid(
     let tx = x0 + 18;
     f.text(tx, nav_y + 2, &title, acid_accent);
     let next_x = tx + title.chars().count() as i32 * 8 + 6;
+    let title_hit_x = tx - 2;
+    spot(
+        spots,
+        title_hit_x,
+        nav_y,
+        (next_x - 2 - title_hit_x).max(8),
+        12,
+        Action::GridSelectOpen,
+    );
     f.button(next_x, nav_y, 14, 12, ">", LGRAY, 0x000066, false);
     spot(spots, next_x, nav_y, 14, 12, Action::GridNext);
     f.button(next_x + 18, nav_y, 54, 12, "+ GRID", LGRAY, 0x000066, false);
@@ -1288,6 +1623,54 @@ fn draw_grid_acid(
         12,
         Action::GridToggleAcidView,
     );
+    // Preset selector: < name (i/N) >, matching the GRID selector style.
+    // Arrows step presets immediately; clicking the name/count opens the full
+    // built-in + custom picker list.
+    let preset_left = next_x + 122;
+    let preset_right = GRID_PANEL_X + GRID_PANEL_W - 10;
+    let total_presets = preset_lookup.entries.len();
+    let count_txt = match preset_lookup.position {
+        Some(pos) => format!(" ({}/{})", pos + 1, total_presets),
+        None => format!(" (-/{})", total_presets),
+    };
+    let max_preset_chars = ((preset_right - preset_left - 38).max(8) / 8) as usize;
+    let name_cap = max_preset_chars.saturating_sub(count_txt.chars().count());
+    let preset_text = format!("{}{}", take_chars(&preset_lookup.name, name_cap), count_txt);
+    let preset_col = if preset_lookup.custom {
+        LGREEN
+    } else {
+        acid_accent
+    };
+    f.button(preset_left, nav_y, 14, 12, "<", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        preset_left,
+        nav_y,
+        14,
+        12,
+        Action::GridAcidPresetPrev,
+    );
+    let preset_name_x = preset_left + 18;
+    f.text(preset_name_x, nav_y + 2, &preset_text, preset_col);
+    let preset_next_x = preset_name_x + preset_text.chars().count() as i32 * 8 + 6;
+    let preset_hit_x = preset_name_x - 2;
+    spot(
+        spots,
+        preset_hit_x,
+        nav_y,
+        (preset_next_x - 2 - preset_hit_x).max(8),
+        12,
+        Action::GridAcidPresetOpen,
+    );
+    f.button(preset_next_x, nav_y, 14, 12, ">", LGRAY, 0x000066, false);
+    spot(
+        spots,
+        preset_next_x,
+        nav_y,
+        14,
+        12,
+        Action::GridAcidPresetNext,
+    );
     let info = format!(
         "CH{:02} I{:02X} P{:02X} PG {}/{}",
         ch + 1,
@@ -1297,13 +1680,9 @@ fn draw_grid_acid(
         pages
     );
     let ix = GRID_PANEL_X + GRID_PANEL_W - 10 - info.chars().count() as i32 * 8;
-    f.text(ix, nav_y + 2, &info, LCYAN);
 
     // Compact action strip: WAVE, TUNE, SCALE, RAND, MUT, ROT, OCT, CLR, PAGE, PLAY.
     let by = y0 + 15;
-    let patch = grid_dom::acid_instrument_patch(module, ins_num)
-        .map(|(_, p)| p)
-        .unwrap_or_default();
     let wave_label = if patch.waveform == 0 { "SAW" } else { "SQR" };
     f.button(x0, by, 34, 14, wave_label, acid_accent, 0x261204, true);
     spot(spots, x0, by, 34, 14, Action::GridAcidWaveToggle);
@@ -1810,9 +2189,10 @@ fn draw_grid_acid(
     f.text(
         x0,
         hint_y + 20,
-        "Space=preview page  Arrows=move  Enter=HIT/TIE  Shift+A/S=ACC/SLD",
+        "Space=preview  Arrows=move  Enter=HIT/TIE  Sh+A/S=ACC/SLD",
         DGRAY,
     );
+    f.text(ix, hint_y + 20, &info, LCYAN);
     draw_grid_note_picker_popup(f, app, module, spots);
 }
 

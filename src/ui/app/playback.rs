@@ -131,6 +131,7 @@ impl App {
             self.num_edit = None;
             self.preview_cursor = None;
             self.preview_scrub_active = false;
+            self.reset_sample_view();
         }
         let (total_lanes, lane) = {
             let eng = self.lock();
@@ -185,6 +186,7 @@ impl App {
         self.env_point_sel = None;
         self.selected_field = None;
         self.num_edit = None;
+        self.reset_sample_view();
         self.preview_cursor = None;
         self.preview_scrub_active = false;
     }
@@ -684,7 +686,14 @@ impl App {
     }
 
     pub fn toggle_pause(&mut self) {
-        if self.lock().row_preview_active() {
+        let (previewing_note, resumable) = {
+            let eng = self.lock();
+            (
+                eng.row_preview_active() && !eng.paused_preview_resumable(),
+                eng.paused_preview_resumable(),
+            )
+        };
+        if previewing_note {
             self.set_status("Previewing note - F8 stops");
             return;
         }
@@ -695,7 +704,12 @@ impl App {
         };
         match result {
             Some(true) => self.set_status("Paused - press Space to resume (or P / PAUSE)"),
-            Some(false) => self.set_status("Resumed"),
+            Some(false) => {
+                if resumable {
+                    self.pattern_preview_active = false;
+                }
+                self.set_status("Resumed")
+            }
             None => self.set_status("Nothing is playing"),
         }
     }

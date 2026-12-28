@@ -553,7 +553,12 @@ impl Engine {
             return;
         }
         let len = smp.frames() as f64;
-        if pv.pos >= len && smp.loop_type == LoopType::None {
+        if let Some(end) = pv.end_frame {
+            if pv.pos >= end {
+                self.preview = None;
+                return;
+            }
+        } else if pv.pos >= len && smp.loop_type == LoopType::None {
             self.preview = None;
             return;
         }
@@ -644,7 +649,12 @@ impl Engine {
             *out_r += v * gain * ang.sin();
         }
         pv.pos += pv.step;
-        if smp.has_valid_loop() {
+        if let Some(end) = pv.end_frame {
+            if pv.pos >= end {
+                self.preview = None;
+                return;
+            }
+        } else if smp.has_valid_loop() {
             let ls = smp.loop_start as f64;
             let ll = smp.loop_length as f64;
             match smp.loop_type {
@@ -747,10 +757,10 @@ impl Engine {
                     false
                 };
                 if expired {
-                    self.stop();
+                    self.end_row_preview();
                 }
             }
-            if self.playing {
+            if self.playing && !self.paused {
                 if self.frames_left <= 0.0 {
                     self.advance_tick();
                     self.frames_left += self.tick_duration_frames();

@@ -105,7 +105,7 @@ Visualizer.
 - Exporting WAV progress dialog
 - Lane Source picker
 - GRID instrument picker and GRID generator dialog (use the GRID help topic)
-- Add Instrument chooser (new blank, audio, Starter Kit, drum kits)
+- Add Instrument chooser (Sound Lab, new blank, audio, Starter Kit, LOOM3 preset picker, drum kits)
 - Song / Songs in Folder dialog (Open/Import SID/New/Save/Save As/Project/Export + folder list)
 - Song Info
 - Audio Monitor & Limiter

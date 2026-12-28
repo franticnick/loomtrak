@@ -20,6 +20,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::json::Json;
 
+/// How long the bridge waits for the GUI worker to finish one tool call.
+/// Heavy offline renders/exports can legitimately take much longer than the
+/// old 15-second cap.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
+
 pub struct LiveMcpRequest {
     pub method: String,
     pub tool_name: Option<String>,
@@ -41,6 +46,22 @@ impl McpBridgeHandle {
         if let Some(p) = self.discovery_path.take() {
             let _ = fs::remove_file(p);
         }
+    }
+
+    /// Test-only handle fed through a plain channel (no sockets or discovery file).
+    #[cfg(test)]
+    pub(crate) fn test_pair() -> (Self, Sender<LiveMcpRequest>) {
+        let (tx, rx) = mpsc::channel();
+        (
+            McpBridgeHandle {
+                port: 0,
+                token: String::new(),
+                discovery_path: None,
+                rx,
+                stop: Arc::new(AtomicBool::new(false)),
+            },
+            tx,
+        )
     }
 }
 
@@ -134,7 +155,9 @@ pub fn start_bridge() -> Result<McpBridgeHandle, String> {
 }
 
 fn handle_client(stream: TcpStream, expected_token: &str, tx: Sender<LiveMcpRequest>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    // Keep the connection open while the agent is idle: `loomtrak mcp --live`
+    // holds one persistent socket for the whole client session.
+    let _ = stream.set_read_timeout(None);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let Ok(writer_stream) = stream.try_clone() else {
         return;
@@ -187,16 +210,20 @@ fn handle_client(stream: TcpStream, expected_token: &str, tx: Sender<LiveMcpRequ
                             ("error", Json::str("GUI closed")),
                         ])
                     } else {
-                        match reply_rx.recv_timeout(Duration::from_secs(15)) {
+                        match reply_rx.recv_timeout(REQUEST_TIMEOUT) {
                             Ok(Ok(val)) => {
                                 Json::obj(vec![("ok", Json::Bool(true)), ("result", val)])
                             }
                             Ok(Err(e)) => {
                                 Json::obj(vec![("ok", Json::Bool(false)), ("error", Json::str(e))])
                             }
-                            Err(_) => Json::obj(vec![
+                            Err(mpsc::RecvTimeoutError::Timeout) => Json::obj(vec![
                                 ("ok", Json::Bool(false)),
-                                ("error", Json::str("GUI timed out")),
+                                ("error", Json::str("GUI timed out waiting for tool reply")),
+                            ]),
+                            Err(mpsc::RecvTimeoutError::Disconnected) => Json::obj(vec![
+                                ("ok", Json::Bool(false)),
+                                ("error", Json::str("GUI closed")),
                             ]),
                         }
                     }
@@ -237,7 +264,7 @@ impl LiveMcpClient {
     pub fn connect(port: u16, token: String) -> Result<Self, String> {
         let stream = TcpStream::connect(("127.0.0.1", port))
             .map_err(|e| format!("could not connect to running LoomTrak on :{port}: {e}"))?;
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = stream.set_read_timeout(Some(REQUEST_TIMEOUT + Duration::from_secs(15)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
         let read_clone = stream
             .try_clone()

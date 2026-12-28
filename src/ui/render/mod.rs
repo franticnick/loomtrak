@@ -70,7 +70,7 @@ pub fn render_scene_into(app: &App, eng: &Engine, f: &mut Frame, spots: &mut Vec
         }
         Screen::Sample => {
             draw_sample(f, app, eng, spots);
-            draw_sample_stats(f, app, eng);
+            draw_sample_inspector(f, app, eng, spots);
         }
         Screen::Orders => draw_orders(f, app, eng, spots),
         Screen::Arranger => draw_arranger(f, app, eng, spots),
@@ -128,6 +128,8 @@ fn draw_waveform_view(
     w: i32,
     h: i32,
     data: &[f32],
+    view_start: usize,
+    view_end: usize,
     selection: Option<(usize, usize)>,
     color: u32,
     highlight_selection: bool,
@@ -136,21 +138,27 @@ fn draw_waveform_view(
         return;
     }
     let len = data.len();
+    let view_start = view_start.min(len);
+    let view_end = view_end.clamp(view_start, len);
+    let span = view_end.saturating_sub(view_start);
+    if span == 0 {
+        return;
+    }
     let cy = y + h / 2;
     let amp = (h as f32 / 2.0 - 1.0).max(1.0);
     let sel = selection.filter(|(a, b)| b > a && *b <= len);
     for px in 0..w {
-        let start = (px as usize * len) / w as usize;
-        let mut end = ((px as usize + 1) * len) / w as usize;
+        let start = view_start + (px as usize * span) / w as usize;
+        let mut end = view_start + ((px as usize + 1) * span) / w as usize;
         if end <= start {
-            end = (start + 1).min(len);
+            end = (start + 1).min(view_end);
         }
-        if start >= len {
+        if start >= view_end {
             break;
         }
         let mut mn = f32::INFINITY;
         let mut mx = f32::NEG_INFINITY;
-        for &v in &data[start..end.min(len)] {
+        for &v in &data[start..end.min(view_end)] {
             if v < mn {
                 mn = v;
             }
@@ -177,7 +185,9 @@ fn draw_waveform_view(
 }
 
 /// Draw mono or stereo PCM into a rectangle. Mono keeps the single-lane
-/// waveform; stereo renders separate stacked L/R lanes.
+/// waveform; stereo renders separate stacked L/R lanes. `view` optionally
+/// restricts rendering to an absolute frame range (`None` = whole sample).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_waveform_pcm(
     f: &mut Frame,
     x: i32,
@@ -185,13 +195,30 @@ pub(super) fn draw_waveform_pcm(
     w: i32,
     h: i32,
     pcm: &Pcm,
+    view: Option<(usize, usize)>,
     selection: Option<(usize, usize)>,
     color: u32,
     highlight_selection: bool,
 ) {
     if pcm.is_mono() {
         if let Some(data) = pcm.mono_slice() {
-            draw_waveform_view(f, x, y, w, h, data, selection, color, highlight_selection);
+            let len = data.len();
+            let (vs, ve) = view
+                .map(|(a, b)| (a.min(len), b.clamp(a.min(len), len)))
+                .unwrap_or((0, len));
+            draw_waveform_view(
+                f,
+                x,
+                y,
+                w,
+                h,
+                data,
+                vs,
+                ve,
+                selection,
+                color,
+                highlight_selection,
+            );
         }
         return;
     }
@@ -202,6 +229,9 @@ pub(super) fn draw_waveform_pcm(
     if frames == 0 || w <= 0 || h <= 0 {
         return;
     }
+    let (vs, ve) = view
+        .map(|(a, b)| (a.min(frames), b.clamp(a.min(frames), frames)))
+        .unwrap_or((0, frames));
     let top_h = (h / 2).max(1);
     let bot_y = y + top_h;
     let bot_h = (h - top_h).max(1);
@@ -214,6 +244,8 @@ pub(super) fn draw_waveform_pcm(
         data,
         0,
         frames,
+        vs,
+        ve,
         selection,
         color,
         highlight_selection,
@@ -228,6 +260,8 @@ pub(super) fn draw_waveform_pcm(
         data,
         1,
         frames,
+        vs,
+        ve,
         selection,
         right_color,
         highlight_selection,
@@ -244,25 +278,31 @@ fn draw_stereo_lane(
     interleaved: &[f32],
     channel: usize,
     frames: usize,
+    view_start: usize,
+    view_end: usize,
     selection: Option<(usize, usize)>,
     color: u32,
     highlight_selection: bool,
 ) {
+    let span = view_end.saturating_sub(view_start);
+    if span == 0 {
+        return;
+    }
     let cy = y + h / 2;
     let amp = (h as f32 / 2.0 - 1.0).max(1.0);
     let sel = selection.filter(|(a, b)| b > a && *b <= frames);
     for px in 0..w {
-        let start = (px as usize * frames) / w as usize;
-        let mut end = ((px as usize + 1) * frames) / w as usize;
+        let start = view_start + (px as usize * span) / w as usize;
+        let mut end = view_start + ((px as usize + 1) * span) / w as usize;
         if end <= start {
-            end = (start + 1).min(frames);
+            end = (start + 1).min(view_end);
         }
-        if start >= frames {
+        if start >= view_end {
             break;
         }
         let mut mn = f32::INFINITY;
         let mut mx = f32::NEG_INFINITY;
-        for i in start..end.min(frames) {
+        for i in start..end.min(view_end) {
             let v = interleaved[i * 2 + channel];
             if v < mn {
                 mn = v;

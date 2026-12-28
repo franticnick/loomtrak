@@ -488,6 +488,119 @@ fn row_preview_holds_row_runs_fx_ticks_and_auto_stops() {
 }
 
 #[test]
+fn row_preview_while_paused_restores_paused_transport() {
+    let mut m = row_preview_module();
+    m.patterns[0].resize_rows(16, 2);
+    m.patterns[0].set(
+        0,
+        0,
+        2,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut e = Engine::new(m, 44100);
+    e.play_song(0, 0);
+    // Advance past row 0 (2646 frames per row at 250 BPM) and pause.
+    e.render(&mut vec![0.0f32; 2 * 3000]);
+    assert_eq!(e.row, 1);
+    assert_eq!(e.toggle_pause(), Some(true));
+    let saved = (
+        e.mode,
+        e.song_pos,
+        e.pattern_index,
+        e.row,
+        e.tick,
+        e.frames_left,
+        e.elapsed_seconds,
+        e.total_ticks,
+    );
+    let saved_pos: Vec<f64> = e.channels.iter().map(|c| c.pos).collect();
+    let saved_note = e.channel_note(0);
+
+    // Click-auditioning row 0 while paused replaces the transport temporarily.
+    assert!(e.play_row_preview(0, 0, 0, 1).is_some());
+    assert!(e.row_preview_active());
+    assert!(!e.paused);
+    assert_eq!(e.row, 0);
+    e.render(&mut vec![0.0f32; 2 * 4410]);
+    assert_eq!(e.row, 0, "the audition holds its row");
+
+    // Re-previewing another cell keeps the original paused snapshot.
+    assert!(e.play_row_preview(0, 0, 0, 1).is_some());
+    let more = ((ROW_PREVIEW_SECONDS + 0.1) * 44100.0) as usize;
+    e.render(&mut vec![0.0f32; 2 * more]);
+    assert!(!e.row_preview_active());
+    assert!(e.playing && e.paused, "paused transport should be restored");
+    assert_eq!(
+        (
+            e.mode,
+            e.song_pos,
+            e.pattern_index,
+            e.row,
+            e.tick,
+            e.frames_left,
+            e.elapsed_seconds,
+            e.total_ticks,
+        ),
+        saved
+    );
+    assert_eq!(e.channel_note(0), saved_note);
+    let restored_pos: Vec<f64> = e.channels.iter().map(|c| c.pos).collect();
+    assert_eq!(restored_pos, saved_pos);
+
+    // Resuming continues from the restored paused position.
+    assert_eq!(e.toggle_pause(), Some(false));
+    e.render(&mut vec![0.0f32; 2 * 1024]);
+    assert!(e.elapsed_seconds > saved.6);
+    assert!(e
+        .channels
+        .iter()
+        .zip(saved_pos.iter())
+        .any(|(c, p)| c.pos != *p));
+}
+
+#[test]
+fn toggle_pause_during_row_preview_resumes_paused_transport() {
+    let mut m = row_preview_module();
+    m.patterns[0].resize_rows(16, 2);
+    m.patterns[0].set(
+        0,
+        0,
+        2,
+        Cell {
+            note: 49,
+            instrument: 1,
+            ..Cell::default()
+        },
+    );
+    let mut e = Engine::new(m, 44100);
+    e.play_song(0, 0);
+    e.render(&mut vec![0.0f32; 2 * 3000]);
+    assert_eq!(e.toggle_pause(), Some(true));
+    let saved_row = e.row;
+    let saved_tick = e.tick;
+    let saved_frames = e.frames_left;
+    assert!(saved_row > 0);
+
+    assert!(e.play_row_preview(0, 0, 0, 1).is_some());
+    assert!(e.paused_preview_resumable());
+    // Space/PAUSE during the audition dismisses it and continues playback
+    // from the paused spot instead of losing it.
+    assert_eq!(e.toggle_pause(), Some(false));
+    assert!(e.playing && !e.paused);
+    assert!(!e.row_preview_active());
+    assert!(!e.paused_preview_resumable());
+    assert_eq!(e.mode, PlayMode::Song);
+    assert_eq!(e.row, saved_row);
+    assert_eq!(e.tick, saved_tick);
+    assert_eq!(e.frames_left, saved_frames);
+    assert!(e.row_preview.is_none());
+}
+
+#[test]
 fn row_preview_tone_portamento_glides_from_previous_note() {
     let mut m = row_preview_module();
     m.patterns[0].set(

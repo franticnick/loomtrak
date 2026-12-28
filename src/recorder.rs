@@ -5,7 +5,7 @@
 //! only while recording is armed. Capturing keeps the first two device
 //! channels as interleaved stereo, or the single channel as mono.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::model::Sample;
@@ -87,6 +87,8 @@ impl CapturedAudio {
 struct Shared {
     active: AtomicBool,
     buffer: Mutex<Vec<f32>>,
+    /// Frames appended to the current take (read lock-free by the UI timer).
+    frames: AtomicU64,
     peak_l: AtomicU32,
     peak_r: AtomicU32,
     error: Mutex<Option<String>>,
@@ -97,6 +99,7 @@ impl Shared {
         Self {
             active: AtomicBool::new(false),
             buffer: Mutex::new(Vec::new()),
+            frames: AtomicU64::new(0),
             peak_l: AtomicU32::new(0),
             peak_r: AtomicU32::new(0),
             error: Mutex::new(None),
@@ -228,6 +231,7 @@ impl Recorder {
                 buf.reserve(missing);
             }
         }
+        self.shared.frames.store(0, Ordering::Relaxed);
         self.shared.peak_l.store(0, Ordering::Relaxed);
         self.shared.peak_r.store(0, Ordering::Relaxed);
         self.shared.active.store(true, Ordering::Release);
@@ -258,16 +262,10 @@ impl Recorder {
         buf.shrink_to_fit();
     }
 
-    /// Captured frames so far (0 when idle).
+    /// Captured frames so far (0 when idle). Lock-free so the UI never blocks
+    /// on the capture callback's buffer mutex.
     pub fn frames(&self) -> usize {
-        let ch = self.info.capture_channels.max(1) as usize;
-        let len = self
-            .shared
-            .buffer
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .len();
-        len / ch
+        self.shared.frames.load(Ordering::Relaxed) as usize
     }
 
     pub fn seconds(&self) -> f64 {
@@ -324,15 +322,66 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, String> {
         .input_devices()
         .map_err(|e| format!("cannot list audio input devices: {e}"))?;
     let mut list: Vec<InputDevice> = Vec::new();
+    let mut pcm_hardware: Vec<InputDevice> = Vec::new();
     for device in devices {
         let name = input_device_name(&device);
         let is_default = default.as_deref() == Some(name.as_str());
         if is_default || list.iter().any(|d| d.name == name) {
             continue;
         }
-        list.push(InputDevice { name, is_default });
+        let entry = InputDevice { name, is_default };
+        if is_hardware_pcm_device(&device) {
+            pcm_hardware.push(entry.clone());
+        }
+        list.push(entry);
+    }
+    // Prefer real ALSA PCM hardware devices (hw/plughw/sysdefault/front/
+    // dsnoop): plugin pseudo-devices and the usbstream helper often enumerate
+    // as inputs but cannot actually capture.
+    if !pcm_hardware.is_empty() {
+        return Ok(pcm_hardware);
+    }
+    // Fallback: drop known virtual/plugin names instead of returning junk.
+    let hardware: Vec<InputDevice> = list
+        .iter()
+        .filter(|d| !is_alsa_virtual_device(&d.name))
+        .cloned()
+        .collect();
+    if !hardware.is_empty() {
+        return Ok(hardware);
     }
     Ok(list)
+}
+
+fn is_hardware_pcm_device(device: &cpal::Device) -> bool {
+    device
+        .id()
+        .map(|id| is_hardware_pcm_id(&id.to_string()))
+        .unwrap_or(false)
+}
+
+fn is_hardware_pcm_id(id: &str) -> bool {
+    let pcm = id.strip_prefix("alsa:").unwrap_or(id);
+    ["hw:", "plughw:", "sysdefault:", "front:", "dsnoop:"]
+        .iter()
+        .any(|prefix| pcm.starts_with(prefix))
+}
+
+/// ALSA plugin/helper names that are not physical capture hardware.
+fn is_alsa_virtual_device(name: &str) -> bool {
+    [
+        "Discard all samples",
+        "Rate Converter Plugin",
+        "JACK Audio Connection Kit",
+        "Open Sound System",
+        "PipeWire Sound Server",
+        "PulseAudio Sound Server",
+        "Plugin using",
+        "Plugin for",
+        "Default ALSA Output",
+    ]
+    .iter()
+    .any(|prefix| name.starts_with(prefix))
 }
 
 #[derive(Debug)]
@@ -496,6 +545,7 @@ fn capture_input<T: InputSample>(data: &[T], channels: usize, shared: &Shared) {
         None
     };
 
+    let mut pushed_frames = 0usize;
     for frame in data.chunks_exact(channels) {
         let l = input_to_f32(frame[0]);
         let r = if capture_stereo {
@@ -512,7 +562,13 @@ fn capture_input<T: InputSample>(data: &[T], channels: usize, shared: &Shared) {
             } else {
                 buf.push(l);
             }
+            pushed_frames += 1;
         }
+    }
+    if pushed_frames > 0 {
+        shared
+            .frames
+            .fetch_add(pushed_frames as u64, Ordering::Relaxed);
     }
     shared.peak_l.store(peak_l.to_bits(), Ordering::Relaxed);
     shared.peak_r.store(peak_r.to_bits(), Ordering::Relaxed);
@@ -670,6 +726,32 @@ mod tests {
         assert_eq!(*shared.buffer.lock().unwrap(), vec![0.1, 0.2, -0.3, -0.4]);
         assert_eq!(shared.peaks().0, 0.3);
         assert_eq!(shared.peaks().1, 0.4);
+    }
+
+    #[test]
+    fn capture_frame_counter_and_virtual_device_filter() {
+        let shared = Shared::new();
+        shared.active.store(true, Ordering::Release);
+        capture_input(&[0.1f32, -0.1, 0.2, -0.2, 0.3, -0.3], 2, &shared);
+        assert_eq!(shared.frames.load(Ordering::Relaxed), 3);
+        capture_input(&[0.1f32, -0.1], 2, &shared);
+        assert_eq!(shared.frames.load(Ordering::Relaxed), 4);
+        assert!(is_alsa_virtual_device(
+            "Rate Converter Plugin Using Speex Resampler"
+        ));
+        assert!(is_alsa_virtual_device("PulseAudio Sound Server"));
+        assert!(is_alsa_virtual_device(
+            "Default ALSA Output (currently PipeWire Media Server)"
+        ));
+        assert!(!is_alsa_virtual_device("HD USB Audio Device, USB Audio"));
+        assert!(!is_alsa_virtual_device("HD-Audio Generic, ALC1220 Analog"));
+        assert!(is_hardware_pcm_id("alsa:hw:CARD=Device,DEV=0"));
+        assert!(is_hardware_pcm_id("alsa:plughw:CARD=Device,DEV=0"));
+        assert!(is_hardware_pcm_id("alsa:sysdefault:CARD=Device"));
+        assert!(!is_hardware_pcm_id("alsa:usbstream:CARD=Device"));
+        assert!(!is_hardware_pcm_id("alsa:usbstream:CARD=HDMI"));
+        assert!(!is_hardware_pcm_id("alsa:pipewire"));
+        assert!(!is_hardware_pcm_id("alsa:null"));
     }
 
     #[test]

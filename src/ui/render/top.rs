@@ -412,6 +412,7 @@ pub(super) fn draw_deck(f: &mut Frame, app: &App, eng: &Engine, spots: &mut Vec<
                 gh - 4,
                 &s.data,
                 None,
+                None,
                 LCYAN,
                 false,
             );

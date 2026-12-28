@@ -51,7 +51,7 @@ impl App {
                 let mut eng = self.lock();
                 eng.stop_preview();
                 eng.preview_sample_on(instrument, sample_idx, note);
-                eng.preview_sample_pos(instrument, sample_idx).is_some()
+                eng.preview_voice_active()
             };
             if started {
                 self.sample_preview_active = true;
@@ -61,6 +61,12 @@ impl App {
                 self.midi_active_note = None;
                 self.midi_keys_down.clear();
                 self.midi_sustained.clear();
+            } else {
+                self.sample_preview_active = false;
+                self.preview_active = false;
+                self.preview_note = None;
+                self.midi_preview_owned = false;
+                self.midi_active_note = None;
             }
             started
         } else {
@@ -90,6 +96,9 @@ impl App {
             return;
         };
         self.grid_paint = Some(instrument);
+        if self.grid_paint_note == Some(NOTE_OFF) {
+            self.grid_paint_note = None;
+        }
         self.grid_note_latch = false;
         self.grid_last_click = None;
         self.selected_instrument = instrument;
@@ -124,6 +133,18 @@ impl App {
         }
     }
 
+    /// Choose the OFF entry in the right-click SOUND PALETTE: painting with it
+    /// writes key-off cells that stop sustained notes (SID, pads, etc.).
+    pub fn grid_choose_palette_off(&mut self) {
+        self.grid_palette_popup = None;
+        self.grid_note_picker = None;
+        self.grid_paint_note = Some(NOTE_OFF);
+        self.grid_note_latch = false;
+        self.grid_last_click = None;
+        self.stop_preview_if_active();
+        self.set_status("GRID paint OFF (key-off) - click/drag steps to stop sustained notes");
+    }
+
     /// Open the floating sound palette popup near `(x, y)` (right-click on the
     /// GRID editor).
     pub(crate) fn grid_open_palette_popup(&mut self, x: i32, y: i32) -> bool {
@@ -140,7 +161,7 @@ impl App {
             if palette.is_empty() {
                 return false;
             }
-            let (w, h) = grid_palette_popup_size(palette.len());
+            let (w, h) = grid_palette_popup_size(palette.len() + 1);
             let max_x = (MAIN_W - w - 4).max(4);
             let px = (x + 8).clamp(4, max_x);
             let max_y = (STATUS_Y - h - 4).max(TOP_H + 4);
@@ -191,17 +212,29 @@ impl App {
         };
         if entries.is_empty() {
             self.grid_palette_popup = None;
+            self.stop_preview_if_active();
             return;
         }
-        let hit = grid_palette_popup_hit(popup.x, popup.y, entries.len(), x, y)
-            .and_then(|i| entries.get(i).copied());
+        let off_index = entries.len();
+        let hit = grid_palette_popup_hit(popup.x, popup.y, entries.len() + 1, x, y).map(|i| {
+            if i == off_index {
+                0
+            } else {
+                entries[i]
+            }
+        });
         if popup.hover == hit {
             return;
         }
         if let Some(p) = self.grid_palette_popup.as_mut() {
             p.hover = hit;
         }
-        if let Some(ins) = hit {
+        if hit == Some(0) {
+            self.stop_preview_if_active();
+            self.set_status(
+                "GRID palette: OFF key-off - click to paint key-off (stops SID sustains)",
+            );
+        } else if let Some(ins) = hit {
             let info = {
                 let eng = self.lock();
                 Self::active_grid_index(&eng.module, self.grid_index)

@@ -406,7 +406,7 @@ applies to subsequently triggered notes and pattern effects.
 | `Shift+Delete` | Delete the cursor row in the current channel (EDIT mode; shifts up) |
 | `PAT xx v` header button | Open the pattern picker drop-down listing all patterns with row/event counts and order usage (`Up`/`Down`/`PgUp`/`PgDn`/`Home`/`End` + `Enter`, wheel, click, `Esc` closes). Referenced patterns select an order using them; unreferenced patterns edit directly (`F6` / `PAT WAV` target the chosen pattern; leaving Pattern restores the selected order's pattern). `Space` or `Shift+click` ticks `[x]` marks; `Delete`/`Backspace` or the footer `DELETE N` button removes marked patterns (or the highlighted pattern when none are marked), removing order slots whose primary pattern was deleted and resetting Arranger lane overrides that borrowed a deleted pattern to Primary (one order for the first remaining pattern is kept if all slots go); `+ NEW` appends a fresh pattern + order. New and delete are undoable with `Ctrl+Z` |
 | Arrow keys | Move row and cell cursor; Left/Right walks every digit |
-| Click a pattern cell (stopped or paused) | Audition that channel's note through the pattern engine with the cell's volume column, effect/parameter, envelopes, auto-vibrato and mixer levels; only that channel is audible, the row is held (no retrigger/advance) and the preview auto-stops after about 1.3s. Missing instrument numbers inherit the channel's last instrument above the row (or the selected sidebar instrument); tone portamento glides from the previous note. Clicking an empty/effect-only cell stops it; switching tabs or starting playback stops it. During active playback a click only selects (never interrupts) |
+| Click a pattern cell (stopped or paused) | Audition that channel's note through the pattern engine with the cell's volume column, effect/parameter, envelopes, auto-vibrato and mixer levels; only that channel is audible, the row is held (no retrigger/advance) and the preview auto-stops after about 1.3s. Missing instrument numbers inherit the channel's last instrument above the row (or the selected sidebar instrument); tone portamento glides from the previous note. Clicking an empty/effect-only cell stops it; switching tabs or starting playback stops it. When the preview replaces a paused song/pattern, the paused order/pattern/row/tick and channel state are restored on preview end (or Space/PAUSE during it) so copy/paste block edits while paused resume in place. During active playback a click only selects (never interrupts) |
 | Mouse drag in grid | Select a rectangular block (press, drag across rows/channels, release; drag above/below edges to auto-scroll; `Shift+click` extends) |
 | Click/drag row numbers (`00x` gutter) | Select whole lines across all channels (single click selects one line; vertical drag selects a row range; click/drag above/below auto-scrolls) |
 | `PLAY SEL` / right-click in grid | Loop-preview only the selected rows/channels and auto-tick the selection frame's `Loop?` checkbox (other channels filtered; `F8`/STOP ends playback, `Loop?` stays armed) |
@@ -604,10 +604,14 @@ FX Assist edits the effect column; volume-column shortcuts (`V`, `D/U`, `F/G`,
 
 ### Starter Kit
 
-The F3 LAYERS panel and Sample child header include a **`Starter Kit`** button
-that opens a 28-sound picker and adds the chosen kit sound as an **audio layer**
-to the current instrument (undoable, 16-layer limit; legacy SID instruments
-convert to a layer first). The **Add Instrument → Starter Kit** option still
+The F3 instrument bar and Sample child header include a **`Starter Kit`** button
+that opens a 20-row scrollable picker of the 28 kit sounds. Click a row or use
+the mouse wheel / scrollbar / `Up`/`Down`/`Home`/`End` to select and preview a
+sound (single click auditions only); **`PREVIEW [Space]`** replays it, and
+**`ADD LAYER [Enter]`** (or `Enter`) adds the selected sound as an **audio
+layer** to the current instrument (undoable, 16-layer limit; legacy SID
+instruments convert to a layer first). `Esc`/CLOSE closes and stops the preview.
+The **Add Instrument → Starter Kit** option still
 loads the full 28-instrument bank into slots 01–28: on a fresh module it loads
 immediately, while on a non-empty module it asks for confirmation and replaces
 only slots 01–28 (patterns, orders and later instruments are kept). Instrument
@@ -633,7 +637,7 @@ pre-filled `starter.xm`. `DIR` defaults to `starter-kit`.
 
 ![Sound Lab with Loom3 rotary-knob faceplate](../assets/screenshots/soundlab.png)
 
-Open with `Ctrl+Shift+D`, **New** in the F3 LAYERS panel (choosing Synth/Drum/FX/SID/LOOM3),
+Open with `Ctrl+Shift+D`, **New** in the F3 layer toolbar (choosing Synth/Drum/FX/SID/LOOM3),
 double-clicking a generated/SID/Loom3 layer, or **Add Instrument → New Instrument in
 Sound Lab** (`L`). All five engines render retro pixel-art **rotary-knob faceplates**
 (vertical drag or mouse wheel on any knob; `Tab` / `Left` / `Right` / `-` / `+` also
@@ -642,9 +646,17 @@ adjust). The modal is context-aware:
 - **New instrument (`NEW INSTRUMENT → Ixx`)** on an empty/starter path:
   engine tabs `SYNTH | DRUM | FX | SID | LOOM3` load an `INIT` draft; the browser
   shows only presets for the selected tab (Synth 14, Drum 14, FX 12, SID 24,
-  Loom3 6; 70 total, 20 visible rows, wheel and scrollbar scroll). Clicking a
+  Loom3 10; 74 total, 20 visible rows, wheel and scrollbar scroll). Clicking a
   preset (or `Up`/`Down` within the active bank) selects and immediately previews
-  it; Loom3 updates the live preview patch continuously as knobs turn. `Enter` /
+  it; Loom3 updates the live preview patch continuously as knobs turn. LOOM3's
+  faceplate has 15 rotary controls: cutoff, resonance, env mod, decay, accent,
+  drive, pre-drive, filter attack, amp decay (HOLD at 100), amp release, slide
+  time, key tracking, pulse width, sub level and accent decay.
+  **SAVE PRESET [P]** opens an inline name prompt and writes the current
+  recipe to the per-user `presets` file (name max 22 chars; same name
+  replaces); custom entries follow the built-ins with `*` and green text and
+  participate in the same scrollable list (wheel, scrollbar, Up/Down/Home/End).
+  `Enter` /
   **CREATE INSTRUMENT Ixx** allocates the free slot, selects it and closes the
   dialog (one undo step).
 - **Edit SID (`EDIT Ixx / SID`)**: selecting a live ChipTune/SID instrument and
@@ -665,19 +677,24 @@ adjust). The modal is context-aware:
   **NEW INSTRUMENT [N]** and **ADD SAMPLE TO Ixx [A]** actions.
 
 Model tabs in new/add modes start an `INIT` draft (`Init Synth`, `Init Drum`,
-`Init FX`, `Init SID`); `INIT [I]` resets the current engine, `RESEED [R]`
-rerolls noise seeds for non-SID models. The right inspector groups controls
-under section labels and shows waveform preview, frame count, `LOOP`/`ONE-SHOT`
-or `SID LIVE` badge, context/legato line and inline errors.
+`Init FX`, `Init SID`); `INIT [I]` resets the current engine, `Shift+R` (`RESEED`)
+rerolls noise seeds for non-SID models (plain `R` plays a piano note). The right
+inspector groups controls under section labels and shows waveform preview, frame
+count, `LOOP`/`ONE-SHOT` or `SID LIVE` badge, context/legato line and inline
+errors.
 
 Keys: `Up`/`Down`/`PgUp`/`PgDn` move within the active engine's presets,
 `Home`/`End` jump to the engine's first/last preset, `Tab`/`Shift+Tab` select a
 parameter, `Left`/`Right` (or `-`/`+`, `[`/`]`, `-`/`=`) adjust (`Shift` = 5×),
-`Space`/MIDI/Launchkey audition, `Enter` create/apply, `Shift+Enter` save as
-new, `Ctrl+Enter` add layer, `Esc` close and stop preview. Audio view uses
-`Enter`=Sample editor, `N`=new instrument, `A`=add generated sample. Inline
-errors cover full instruments (128), 16-sample instrument limit, stale target
-slots and non-sample/SID incompatibilities.
+`Space`/MIDI/Launchkey audition. The tracker piano keys `Z S X D C V G B H N J M`
+(lower octave) and `Q 2 W 3 E R 5 T 6 Y 7 U` (upper octave) also play the current
+sound at the current Pattern octave, with release stopping the preview;
+`Shift+Up`/`Shift+Down` changes the preview octave. `Enter` create/apply,
+`Shift+Enter` save as new, `Ctrl+Enter` add layer, `Esc` close and stop preview.
+Audio view uses `Enter`=Sample editor, `N`=new instrument, `A`=add generated
+sample, and the same piano keys preview the sample except `N`. Inline errors
+cover full instruments (128), 16-sample instrument limit, stale target slots
+and non-sample/SID incompatibilities.
 
 Engines and presets:
 - **Synth (Loop ON, 64-frame looped waveform):** Sub Sine, Saw Bass, Pulse
@@ -734,10 +751,12 @@ headless screenshots/tests.
   a group header appends into the group, and ungrouped rows remove the
   instrument from its group; slot references in patterns and GRID columns are
   remapped, group ranges stay contiguous, and the move is undoable (`Esc`
-  cancels while dragging). Double-click an instrument row to
-  rename that instrument directly from the list (undoable), or double-click a
-  group header to rename the group — both work on any screen (no `F3` switch
-  needed). With a header selected and the INSTRUMENTS list focused, `Del` and
+  cancels while dragging). Double-click an instrument row to jump straight to
+  its sound editor (Sound Lab for a single generator/SID layer, Sample editor
+  for a single audio layer, New Layer chooser for an empty slot, or the F3
+  layer hub for multi-layer instruments), or right-click an instrument row to
+  rename it from the list (undoable). Double-click a group header to rename the
+  group; these work on any screen (no `F3` switch needed). With a header selected and the INSTRUMENTS list focused, `Del` and
   the sidebar `-` button ungroup it on any screen (immediate and undoable;
   instruments keep their slots); on the Instrument screen (`F3`), `Enter`/`Space`
   toggles, `R` renames and `Backspace` also ungroups (other screens keep their own
@@ -746,10 +765,12 @@ headless screenshots/tests.
   ignored by XM/MOD export. The panel header also has **+** and **-** buttons:
   **+** opens the **Add Instrument** chooser — **new blank** (first empty
   slot), **import audio as new instrument** (empty slot + WAV/MP3/FLAC multi-select browser; one instrument per file, optional `GROUP IMPORTED` sidebar group), **Starter
-  Kit** (28 instruments, with replacement confirmation), or the five default
-  **drum kits** (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH; ten instruments + sidebar
-  instrument group only, no channels/GRID). Dialog shortcuts: `Enter`/`N`, `W`,
-  `S`, `1`–`5`, `Esc`. **Shift+click** selects a contiguous range; **Ctrl+click**
+  Kit** (28 instruments, with replacement confirmation), **New LOOM3
+  instrument** (built-in + custom LOOM3 preset picker creating a standalone
+  Loom3 instrument in one undo step), or the five default **drum kits** (BOOM,
+  PUNCH, LO-FI, ELECTRO, CRUNCH; ten instruments + sidebar instrument group
+  only, no channels/GRID). Dialog shortcuts: `Enter`/`L` (Sound Lab), `N`, `W`,
+  `S`, `A` (LOOM3), `1`–`5` (kits), `Esc`. **Shift+click** selects a contiguous range; **Ctrl+click**
   toggles individual rows for a cherry-picked multi-selection (contiguous sets
   still group with `Ctrl+G`; non-contiguous ones report that a contiguous range
   is needed); `Esc` clears. **-** clears all selected non-empty instruments
@@ -761,16 +782,23 @@ headless screenshots/tests.
   to the active editor. On the Instrument screen `Delete` also removes the
   selected instrument(s) when no envelope point is selected (a selected
   envelope point takes priority).
-- Click the envelope graph to add a point (envelopes switch on automatically);
-  drag points to edit them. Points stay sorted by tick; `Delete` removes the
-  selected point or right-click removes the hovered point (minimum two points
-  remain).
+- **Instrument bar (top):** `INS xx/80`, `<`/`>` instrument switch, name,
+  **Rename INS**, **New INS**, **Dup INS** and **Starter Kit** live in a
+  full-width bar above the panels. The left **INSTRUMENT** panel has
+  **ENVELOPE** and **MAP** tabs (click or `PgUp`/`PgDn` to switch); the right
+  **layer workspace** holds the 16-slot **LAYERS** rack, toolbar and adaptive
+  **layer inspector**.
+- **ENVELOPE tab:** click the graph to add a point (envelopes switch on
+  automatically); drag points to edit them. Points stay sorted by tick;
+  `Delete` removes the selected point or right-click removes the hovered point
+  (minimum two points remain). `ON`/`SUS`/`LOOP` toggle flags; `PTS` shows the
+  active point count.
 - Piano keys (`Z S X D C V G B H N J M` and `Q 2 W 3 E R 5 T 6 Y 7 U`, with
   `[`/`]` changing octave) preview the selected instrument using the current
   sample map. Hold a key to sustain a looped sample; releasing stops it.
   Volume/panning envelopes and auto-vibrato are applied to previews; fade-out
   runs when a note is keyed off (`OFF`/`1`/`Kxx`) during pattern/song playback.
-- **Live sample preview (bottom panel):** shows the selected sample with loop
+- **Live layer preview (bottom panel):** shows the selected layer with loop
   region shading, grid, two-tone min/max waveform, frame/loop readout and a
   yellow playhead. **LMB click/drag on the waveform moves the playhead** (live
   seek while playing, or moves the paused needle when stopped), and `Space` or
@@ -782,7 +810,8 @@ headless screenshots/tests.
   restarts). Looped samples wrap
   (forward) or bounce (ping-pong) the playhead inside the loop; one-shot
   previews stop at the end and remember the cursor position for the next play.
-- `Tab` switches between volume and panning envelopes. The `VOL`/`PAN` buttons
+- `Tab` switches between volume and panning envelopes; `PgUp`/`PgDn` switch the
+  ENVELOPE and MAP tabs. The `VOL`/`PAN` buttons
   select the active envelope; `ON`, `SUS`, `LOOP` toggle flags. Keyboard
   shortcuts when no field is selected: `Shift+V`/`Shift+P` select envelope,
   `Shift+E`/`Shift+S`/`Shift+L` toggle On/Sustain/Loop (plain letters are
@@ -791,61 +820,89 @@ headless screenshots/tests.
   fields — click and type digits (decimal for envelope indices, hex for fadeout
   and vibrato values). `Enter` or `Esc` finishes editing; `Backspace` deletes
   the last digit. `VIB` cycles sine/square/ramp+/ramp−.
-- **Sample Map:** 96 framed cells = octaves 0–7 (rows) × C, C#, D, … B (columns).
+- **Sample Map (MAP tab):** 96 framed cells = octaves 0–7 (rows) × C, C#, D, … B (columns).
   Each cell stores the sample slot in hex; yellow digits with a brighter frame
   mark cells mapped to the selected sample, a subtle blue frame marks other
   mapped notes, and unmapped cells stay dim. A single click cycles one cell,
   pressing and dragging **paints** the
   selected sample across every visited cell (one undo step per drag), and the
-  **`MAP ALL`** button assigns all 96 notes to the selected sample in one undo
+  **`MAP ALL`** button assigns all 96 notes to the selected layer in one undo
   step. Adding a first sample to an empty instrument auto-maps all notes to
   sample `00`; adding a later sample keeps existing mappings and shows a hint to
-  map notes via SAMPLE MAP or MAP ALL. (F3 piano/MIDI keys follow the map; the Sample child editor (double-click an audio layer) previews the selected sample directly.)
-- The **LAYERS** list holds up to 16 mixed source layers per instrument: audio
-  samples plus generated Synth/Drum/FX and live SID patches (SID layers play
-  through the SID engine per mapped note; legacy single SID instruments appear
-  as one virtual SID layer and convert to a SID layer when mixed or mapped).
-  Single click selects/previews; double-click opens the type-specific
-  editor: generated/SID layers open Sound Lab in edit mode, audio layers open
-  the Sample child editor (`BACK`/`F3` returns). **New** opens a chooser for
-  Synth, Drum, FX or SID and then the matching parameter/preview editor.
-  **Starter Kit** opens a 28-sound picker and appends the chosen kit sound as
-  an audio layer to the current instrument. `Import` (single file, or
-  multi-select marked files as additional samples), `Delete` and `Name`
-  manage layers. The workflow row offers **`New Ins`**
-  (select the first empty instrument slot), **`Dup Ins`** (copy the current
-  instrument to a
-  free slot with a ` Copy` name), **`Dup Smp`** (append a copy of the selected
-  sample) and **`To New Ins`** (move the selected sample into a new instrument
-  mapped to all notes). All are undoable; `To New Ins` removes the sample from
-  the source instrument and remaps its sample map. Sample fields (volume,
-  finetune, panning, relative note, loop start/length) are editable below,
-  along with loop type and storage bit depth. Double-clicking a layer, pressing
-  `Enter`, or clicking **EDIT [Enter]** on the SAMPLE PREVIEW strip opens that
-  layer's editor (audio layers → Sample editor; generated/SID layers → Sound
-  Lab).
+  map notes via the MAP tab or MAP ALL. (F3 piano/MIDI keys follow the map; the Sample child editor (double-click an audio layer) previews the selected sample directly.)
+- The vertical **LAYERS** rack holds up to 16 mixed source layers per
+  instrument: audio samples plus generated Synth/Drum/FX and live SID/LOOM3
+  patches (SID layers play through the SID engine per mapped note; legacy
+  single SID instruments appear as one virtual SID layer and convert to a SID
+  layer when mixed or mapped). Rows carry a type badge (`AU` / `SY` / `DR` /
+  `FX` / `SD` / `L3`); empty slots show as dim slots. Single click
+  selects/previews; double-click opens the type-specific editor: generated/SID
+  layers open Sound Lab in edit mode, audio layers open the Sample child editor
+  (`BACK`/`F3` returns). The toolbar below the rack offers **New** (chooser for
+  Synth, Drum, FX, SID or LOOM3 then matching parameter/preview editor, or
+  **RECORD (6/R)** to capture a new layer into the current instrument with
+  Slice After armed),
+  **Import** (single file, or multi-select marked files as additional samples),
+  **Record**, **Name** (rename selected layer), **Dup Layer** (append a copy of
+  selected layer), **Delete** and **To New INS** (move selected layer into a
+  new instrument mapped to all notes). The instrument bar above offers
+  **New INS** (add an instrument), **Dup INS** (copy the current instrument to
+  a free slot with a ` Copy` name) and **Starter Kit** (28-sound picker that
+  adds the chosen kit sound as an audio layer). All are undoable; `To New INS`
+  removes the layer from the source instrument and remaps its sample map.
+- **Adaptive layer inspector:** the panel right of the rack shows the selected
+  layer's controls. Audio layers expose volume, finetune, panning, relative
+  note, loop mode, loop start/length, storage bit depth and frame count with an
+  **EDIT SAMPLE [Enter]** button. Generated/SID/LOOM3 layers show their model
+  and key patch controls (waveform, pulse width, attack, etc.) plus VOL/FIN/PAN/
+  REL mix fields and an **EDIT PATCH [Enter]** button. Empty instruments show a
+  **NEW LAYER** button. Double-clicking a layer, pressing `Enter`, or clicking
+  **EDIT [Enter]** on the LAYER PREVIEW strip opens that layer's editor (audio
+  layers → Sample editor; generated/SID layers → Sound Lab).
 
 ### Sample editor
 
+- **Waveform workspace:** a framed panel with zoom toolbar (`-`, zoom
+  `1x`–`64x`, `+`, `FIT`, `<`, `>`), time ruler, loop lane, selection lane and
+  taller mono/stereo body. `WHEEL` scrolls a zoomed view by quarter-view steps,
+  `Shift+WHEEL` zooms preserving the centre, `-`/`+` zoom, `0` fits, `[`/`]`
+  scroll. Selection and loop drags map through the visible frame window; the
+  playhead draws in view or as an edge arrow when outside a zoomed view.
 - Drag in the waveform body to select a range; the selection lane shows
-  `start..end (frames)`.
-- Drag in the top **loop lane** to set `loop start` and `loop length` directly
-  (creates a forward loop). Handles show the active loop.
-- Buttons: `Norm`, `Reverse`, `Crop` (to selection), `Silence` (selection or
-  whole sample), `FadeIn`/`FadeOut` (selection or whole sample), `Amp+`/`Amp-`,
-  `LoopSel` (loop from selection), `LoopOff`, `ClrSel`, `Trim` (auto-remove
-  leading/trailing silence, adjusting/disabling the loop) and `Slice` (split at
-  detected transients); `Loop:` cycles Off → Forward → Ping-pong, `Bits:`
-  toggles 8/16-bit storage.
-- **Record (header):** opens **RECORD AUDIO** (`--dialog record`). It opens a
-  CPAL input stream on the chosen device (row 0 = system default; click or
-  `Up`/`Down` switches, `R` rescans) and shows live L/R peaks, elapsed time and
-  frames. **NEW INSTRUMENT** / **CURRENT INSTRUMENT** (`T` or buttons) sets the
-  destination. `Enter`/`Space` or the big button arms/stops; stopping converts
-  the take (first two channels as interleaved stereo when available, otherwise
-  mono; input rate folded via `rate_to_relnote`), inserts and selects it as one
-  undo step, and closes. `Esc`/`CLOSE` discards the take. Opening Record stops
-  transport and previews first.
+  `start..end (frames)` and Delete clears it. Drag in the **loop lane** to set
+  `loop start`/`loop length` (forward loop); handles show the active loop.
+- **Tabbed SAMPLE INSPECTOR** (click tabs or `PgUp`/`PgDn`):
+  - **EDIT** — `SLICE...`, `Trim`, `Normalize`, `Reverse`, `Crop`, `Silence`,
+    `Fade In`, `Fade Out`, `Amp+`, `Amp-`, `ClrSel`.
+  - **LOOP / FX** — `Loop:` cycles Off → Forward → Ping-pong; `LoopSel` (loop
+    from selection), `LoopOff`, `Bits:` 8/16; stereo `Mono`, `Swap`,
+    `To M/S`, `To L/R`, `Narrow`, `Widen`.
+  - **PARAMS** — `VOL`, `FIN`, `PAN`, `REL`, `LOOP START`, `LOOP LENGTH`
+    numeric fields (click, type digits, Enter/Esc).
+  - **INFO** — frames, native duration, peak/RMS/DC, correlation, zero
+    crossings, loop, selection, view/zoom and parameter summary.
+- **Record (F3 layer toolbar or Sample header):** opens **RECORD AUDIO**
+  (`--dialog record`), a card-based modal with input stream line, device list +
+  `RESCAN`, framed L/R **INPUT LEVELS** card, **TIME** card with frames,
+  destination buttons and **SLICE AFTER** (`S`, default ON). The last chosen
+  input device is remembered in settings (`input_audio_device`) and restored
+  when the list arrives; System default clears it. Select an empty instrument
+  slot first (or **New INS**) to place a **NEW INSTRUMENT** take in that exact
+  slot; **CURRENT INSTRUMENT** adds the take as a new sample/layer to the
+  selected instrument. Device listing and CPAL input-stream opening run on
+  background threads with timeouts (the dialog stays responsive; the device
+  list only shows real ALSA PCM hardware and scrolls by wheel/clickable
+  scrollbar), opening the chosen device (row 0 = system default; click or
+  `Up`/`Down` switches, `R` rescans; a failed/timed-out system default falls
+  back to the first hardware input) and showing live L/R peaks, elapsed time
+  and frames. **NEW INSTRUMENT** / **CURRENT INSTRUMENT** (`T` or buttons) sets
+  the destination. `Enter`/`Space` or the big button arms/stops; stopping
+  converts the take (first two channels as interleaved stereo when available,
+  otherwise mono; input rate folded via `rate_to_relnote`), inserts and selects
+  it as one undo step, and either closes or — when **SLICE AFTER** is ON —
+  switches to the Sample editor and opens the Slice dialog on the new take.
+  `Esc`/`CLOSE` discards the take. Opening Record stops transport and previews
+  first.
 - **Render (header):** opens **RENDER TO SAMPLE** (`--dialog render`), an
   offline bounce at 44.1 kHz stereo into a normal sample. **PATTERN** renders
   the current pattern through the live mixer snapshot (master, faders,
@@ -857,25 +914,57 @@ headless screenshots/tests.
   INSTRUMENT** (`T`). `Enter`/RENDER confirms, inserts the sample as one undo
   step and closes; `Esc`/CANCEL closes without rendering. Errors stay in the
   dialog.
-- **Slice by transient:** detects attacks with a 20 ms RMS analysis window
-  (minimum ~35 ms spacing, adaptive flux threshold), refines each onset at the
-  waveform, drops a silent lead-in before the first hit, and keeps at most 16
-  slices (strongest attacks win). Slices are copied to the first empty
-  instrument, mapped `sample_map[48 + i] = i` (C-4 upward), stereo preserved,
-  loop off, and relative note lowered by `i` so every slice plays at the source
-  speed. A waveform selection restricts the sliced region. One undo removes the
-  slice instrument; silence/steady tones with no attacks leave the module
-  untouched.
+- **Slice Sample dialog:** the waveform preview shows the active region
+  highlighted, numbered slice boundaries and a clickable slice bar strip at
+  the top. Click a slice-bar segment (or a waveform slice in auto modes) to
+  select and audition that slice; `Space` or **PLAY SLICES** plays all slices
+  in sequence with a live playhead (`STOP PREVIEW` stops; changing the plan
+  also stops a running audition). With a slice selected, `Delete`/`Backspace`
+  or **REMOVE SLICE [Del]** drops it from the plan: its region is shaded and
+  skipped in the output, remaining slices keep their original audio and are
+  renumbered, and the summary updates (at least 2 slices must remain;
+  removals persist across option/destination toggles and reset when a slicing
+  parameter changes). Transient sensitivity is a rotary knob (1.0–9.0 readout
+  with one decimal; drag or wheel to change smoothly in 0.1 steps;
+  `Left`/`Right` also adjust it). Modes:
+  **TRANSIENT** runs a 20 ms RMS attack detector (minimum ~35 ms spacing,
+  adaptive flux threshold interpolated smoothly by the continuous
+  `SENSITIVITY` knob 1.0–9.0 in 0.1 steps; drag vertically, wheel, or
+  `Left`/`Right`), refines each onset, drops a silent lead-in before the first
+  hit and keeps the strongest `MAX SLICES` (2–16); **BEAT GRID** cuts every 1/16, 1/8, 1/4, 1/2 or 1 bar
+  using `BPM` and `sample_native_rate(rel_note, finetune)`; **EQUAL PARTS**
+  splits into 2–16 equal pieces; **MANUAL** stores interior frame markers from
+  waveform clicks (64-frame minimum spacing). `REGION` chooses a waveform
+  selection or the whole sample; `ZERO-SNAP` moves interior boundaries within
+  ±2 ms to the quietest frame; `EDGE FADE` applies 1.5 ms fades; `NORMALIZE`
+  scales each slice peak to 0.95. Destinations: **MERGED INSTRUMENT** copies
+  slices into the first empty instrument with `sample_map[48 + i] = i`, loop
+  off, and `rel_note = source.rel_note - i` so each mapped note plays at source
+  speed. **INSTRUMENT GROUP** allocates a contiguous run of free, ungrouped
+  slots, names/creates one single-sample instrument per slice (native
+  `rel_note` at C-4, `sample_map` all zero) and adds a sidebar
+  `InstrumentGroup`; **CREATE GRID** then calls
+  `grid::create_from_instrument_group`, growing channels and adding the grid's
+  channel group and switching to the GRID screen. **SPLIT INTO LAYERS** (`D`
+  cycles destinations) replaces the selected source layer with one layer per
+  slice inside the same instrument (other layers are kept, indices and
+  `sample_map` remapped, slices mapped from C-4 with pitch-compensated
+  `rel_note`; capacity is 16 layers after replacing the source loss). More
+  than 16 slices, missing contiguous slots/channels or insufficient layer
+  capacity blocks Apply with the reason shown. The instrument(s), layers,
+  group, channels/grid and slot allocation are one module undo step; MERGED
+  and GROUP leave the source sample untouched while SPLIT INTO LAYERS undoes
+  back to the original layer(s).
 - **Stereo samples:** mono samples keep the single waveform lane; stereo samples
   (imported WAV/MP3/FLAC, stereo-flag XM or IT samples) draw stacked cyan L and
   green R waveform lanes, show `STEREO` with per-channel RMS/DC, peak and L/R
-  correlation in the stats panel, and expose whole-sample mid/side tools:
+  correlation in the INFO tab, and expose whole-sample mid/side tools (LOOP/FX tab):
   `Mono` (downmix L+R), `Swap` (swap L/R), `To M/S` (encode L=Mid, R=Side),
   `To L/R` (decode Mid/Side back to L/R), `Narrow` (side ×0.75) and `Widen`
   (side ×1.25). Each is one undoable step; selection edits (crop, silence,
   fades, normalize, amplify, reverse, loop) preserve L/R frame pairing.
 - Numeric fields for volume, finetune, panning, rel. note, loop start and loop
-  length work like the instrument-editor fields.
+  length live in the **PARAMS** tab and work like the instrument-editor fields.
 - With no field selected, piano keys preview the currently selected sample
   directly (rather than following the instrument's sample map); the header
   **`PLAY [Space]`/`PAUSE [Space]`** button (or `Space`) toggles play/pause
@@ -892,6 +981,8 @@ headless screenshots/tests.
 
 ![LOOM3 ACID horizontal 16-step sequencer](../assets/screenshots/loom3-acid.png)
 
+![LOOM3 STEP four-page overview](../assets/screenshots/grid-step-multipage.png)
+
 ![Pattern view with clickable L3 and GR GRID badges](../assets/screenshots/pattern-grid-badges.png)
 
 GRID is a non-destructive step-sequencer view over ordinary pattern channels.
@@ -901,19 +992,26 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
 
 | Input | Action |
 |---|---|
-| `GRID CHANNELS` `<`/`>` / `Left`/`Right` (setup) | Choose the target start channel; `AUTO` / `Home` resets to append after the last channel |
-| Click setup group | Create one GRID instrument from that sidebar instrument group at the target start channel (group members become columns; nothing is cleared) |
+| `TARGET CHANNELS` `<`/`>` / `Left`/`Right` (setup) | Choose the target start channel; `AUTO` / `Home` resets to append after the last channel |
+| Click **RECORD AUDIO -> SLICE -> GRID** / `R` (setup) | Open Record Audio in GRID mode: new instrument + Slice After locked; stopping opens Slice over setup with Instrument Group + Create GRID defaults and the target channel; Enter lands in the GRID editor, Esc returns to setup |
+| Click **SLICE SAMPLE -> GRID** / `S` (setup) | Open the Slice planner for the currently selected audio sample/recording (card shows e.g. `I01 'Recording'`, dims when none); defaults to Instrument Group + GRID + target start channel |
+| Click setup group (**+** card) | Create one GRID instrument from that sidebar instrument group at the target start channel (group members become columns; sliced recordings appear as groups; nothing is cleared) |
 | Click setup kit | Create a built-in procedural drum kit (BOOM, PUNCH, LO-FI, ELECTRO, CRUNCH) at the target start channel + instrument group/GRID instrument |
-| Click **LOOM3 ACID** (setup) | Create a fresh **Loom3 Classic** instrument (`C-3`, C Minor) + standalone 1-channel GRID opening straight into horizontal 16-step `LOOM3 ACID` view |
+| Click a **CHIPTUNE / SID KITS** card | Create a curated live-SID kit (CHIP CLASSIC, CHIP DANCE, CHIP MELODIC, C64 3-VOICE) as live Sound Lab SID instruments in an Instrument Group + GRID at the target start channel, with per-column root notes (C-3/C-4/C-5) and song scale (or C MINOR lock default) |
+| **CUSTOM SID KIT… [C]** / `C` (setup) | Open the custom SID kit picker: all 24 SID presets in two columns; click/`Space` marks + auditions, `Up`/`Down`/wheel selects/previews, `Left`/`Right` jump columns, `Home`/`End` jump, `C` clears, `D` restores CHIP CLASSIC marks, `Enter` builds a Group + GRID from 2–16 marked presets, `Esc` cancels |
+| Click **LOOM3 ACID SEQUENCER [A]** (setup) | Create a fresh **Loom3 Classic** instrument (`C-3`, C Minor) + standalone 1-channel GRID opening straight into horizontal 16-step `LOOM3 ACID` view |
 | Click `L3`/`GR` badge in Pattern | Jump directly to `F4 GRID` for that standalone channel or grouped GRID (available on the group banner, collapsed group headers and member channels) |
-| **ACID** / **STEP** toggle (editor) | Switch a Loom3 GRID between horizontal 16-step `LOOM3 ACID` mode (6 live knobs, `NOTE`/`OCT`/`GATE`/`ACC`/`SLD`/`CUT`-`RES` bars, `RAND`/`MUT`/`< >`/`-1`/`+1`/`-O`/`+O`/`CLR`) and vertical column view |
-| **`PLAY L3`** / **`PLAY`** button | Toggle looping preview of just the active GRID page (mirrors `Space` / `F5`), placed right before **`PLAY PAT`** |
+| **ACID** / **STEP** toggle (editor) | Switch a Loom3 GRID between horizontal 16-step `LOOM3 ACID` mode (6 live knobs, `NOTE`/`OCT`/`GATE`/`ACC`/`SLD`/`CUT`-`RES` bars, clickable `< preset name (i/N) >` selector, `RAND`/`MUT`/`< >`/`-1`/`+1`/`-O`/`+O`/`CLR`) and vertical column view. Single-column Loom3 STEP view shows up to four `PAGE N` columns side by side (all pages visible at once); clicking or drag-painting a cell activates and edits that page, page headers select and preview just that page, plain arrows flow across page boundaries, and Shift selection stays page-local |
+| **GRID title** (both views) | Click the current GRID name (`GRID:` / `LOOM3 ACID:` title) to open a scrollable list of existing GRID instruments; click a row or Enter switches to it, Esc closes |
+| **< preset >** arrows / name / `I` (Loom3 ACID view) | Previous/next preset arrows immediately apply the previous/next built-in + custom LOOM3 preset as one undo step; clicking the preset name (or `I`) opens the scrollable picker starting on the current preset (click or Enter applies, Esc closes) |
+| **`PLAY L3`** / **`PLAY`** button | Toggle looping preview of the active GRID page (mirrors `Space` / `F5`), placed right before **`PLAY PAT`**. In the multi-page Loom3 STEP view, preview plays all pages in sequence instead of looping one page; clicking a page header switches to a single-page loop of that page |
 | `Shift+A` / `Shift+S` (Loom3) | Toggle accent (`vol 0x50`) / slide (`vol 0xF1` or `300` when combined with accent) on the active step; unaccented hits use `vol 0x40` and velocity level `7` caps at `0x47` |
 | Click setup grid / **BACK TO GRID** / `Esc` | Return to an existing GRID instrument; setup lists existing GRIDs as clickable tabs |
 | Editor `<`/`>` / `Tab`/`Shift+Tab` | Switch active GRID instrument in channel order (`+ GRID` reopens setup) |
-| Right-click on GRID | Open the floating SOUND PALETTE popup near the pointer (right-click again, `Esc`, or clicking outside closes it) |
-| Hover a palette swatch | Audition that instrument at its column root note and highlight the swatch |
-| Click a palette swatch | Select that instrument as the paint color and close the popup |
+| Right-click on GRID | Open the floating SOUND PALETTE popup near the pointer (column instruments plus an **OFF key-off** tile; right-click again, `Esc`, or clicking outside closes it) |
+| Hover a palette swatch | Audition that instrument at its column root note and highlight the swatch; hovering **OFF key-off** auditions nothing |
+| Click a palette swatch | Select that instrument as the paint color and close the popup (choosing a sound clears any OFF paint mode) |
+| Click **OFF key-off** (palette) | Select key-off painting and close the popup; click/drag cells to write `OFF` and stop sustained SID/pad notes (same effect as the note picker's OFF) |
 | **NOTE** button | Open the GRID note & scale picker popup (`ROOT`/`SCALE` controls — click the SCALE value `v` for a dropdown list, steppers remain — `OCT` pager, `AUTO`, note tiles) |
 | Hover a note tile | Audition the active paint sound at that pitch; click a tile to set the pencil pitch (`AUTO` follows the column root) |
 | **OFF** (note picker) | Set key-off as the pencil pitch; painted cells write `NOTE_OFF` (red `OFF` badge, no instrument/volume, FX preserved) |
@@ -989,11 +1087,15 @@ never clears pattern cells, rewrites channel groups or resets arranger lanes.
   plus current members of the instrument group the GRID was created from
   (`grid_palette_instruments`), column order then new group members, each with
   a stable derived color, slot number and name (2 columns; popup height grows
-  with the palette). Newly added instruments in that group become selectable
-  paint colors without rewriting existing GRID columns.
-  Hovering a swatch updates the popup highlight and auditions that instrument's
-  sample at its matching column root note (C-4 fallback); hovering off stops the
-  audition. Clicking a swatch sets the paint instrument and closes the popup.
+  with the palette, plus a final red **OFF key-off** tile). Newly added
+  instruments in that group become selectable paint colors without rewriting
+  existing GRID columns.
+  Hovering a sound swatch updates the popup highlight and auditions that
+  instrument's live SID or sample voice at its matching column root note (C-4
+  fallback); hovering off or over **OFF key-off** stops the audition. Clicking
+  a swatch sets the paint instrument (clearing OFF paint mode) and closes the
+  popup; clicking **OFF key-off** closes the popup with paint note = `NOTE_OFF`,
+  so painted cells write key-off commands instead of sounds.
   Lit GRID cell bars/borders/backgrounds and column-header tints use the cell
   instrument's color; the info strip shows `PAINT <slot> <name>` with a color
   chip. Painting writes the instrument slot into the ordinary pattern cell, so
@@ -1783,7 +1885,7 @@ stretch so repeated song sections are not mistaken for the loop), or after
 ## Testing and verification
 
 ```bash
-cargo test                 # 523 tests: 325 library unit + 198 UI integration
+cargo test                 # 588 tests: 364 library unit + 224 UI integration
 cargo build --release
 ```
 

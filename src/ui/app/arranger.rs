@@ -52,7 +52,7 @@ impl App {
         let slot = self.selected_order;
         self.select_arranger_cell(slot, ch);
         let col = ch.saturating_sub(self.scroll_channel) as i32;
-        let anchor_x = ARR_GUTTER + col * ARR_CELL_W + 48;
+        let anchor_x = ARR_GUTTER + col * ARR_CELL_W + ARR_PAN_BTN_X;
         self.arr_pan_popup = Some(ArrPanPopup {
             channel: ch,
             anchor_x,

@@ -17,6 +17,8 @@ const MAX_WINDOW: (u32, u32) = (7680, 4320);
 pub struct Settings {
     /// Output device by name; `None` follows the system default.
     pub audio_device: Option<String>,
+    /// Recording input device by name; `None` follows the system default.
+    pub input_audio_device: Option<String>,
     /// Outer window size in screen pixels.
     pub window_size: Option<(u32, u32)>,
     /// Folder the file browsers open in when no song folder is known.
@@ -84,6 +86,9 @@ impl Settings {
                 "audio_device" if !value.is_empty() => {
                     settings.audio_device = Some(value.to_string())
                 }
+                "input_audio_device" if !value.is_empty() => {
+                    settings.input_audio_device = Some(value.to_string())
+                }
                 // A malformed value is skipped like an unknown key; the
                 // rest of the file still loads.
                 "window" => {
@@ -134,6 +139,7 @@ impl Settings {
             }
             seen = seen
                 || settings.audio_device.is_some()
+                || settings.input_audio_device.is_some()
                 || settings.window_size.is_some()
                 || settings.integer_scale.is_some()
                 || settings.reduced_motion.is_some()
@@ -151,6 +157,9 @@ impl Settings {
         let mut out = String::new();
         if let Some(device) = &self.audio_device {
             push(&mut out, "audio_device", device);
+        }
+        if let Some(device) = &self.input_audio_device {
+            push(&mut out, "input_audio_device", device);
         }
         if let Some((w, h)) = self.window_size {
             push(&mut out, "window", &format!("{w}x{h}"));
@@ -260,6 +269,7 @@ mod tests {
     fn sample() -> Settings {
         Settings {
             audio_device: Some("STAR 8 (hw:2,0)".into()),
+            input_audio_device: Some("USB Audio Device".into()),
             window_size: Some((1440, 900)),
             last_folder: Some(PathBuf::from("/home/me/tunes=live")),
             integer_scale: Some(true),
@@ -290,6 +300,12 @@ mod tests {
         assert_eq!(
             Settings::parse("audio_buffer=2048\n").and_then(|s| s.audio_buffer),
             Some(2048)
+        );
+        // The remembered recording input device loads on its own too.
+        assert_eq!(
+            Settings::parse("input_audio_device=USB Audio Device\n")
+                .and_then(|s| s.input_audio_device),
+            Some("USB Audio Device".into())
         );
 
         let dir = std::env::temp_dir().join(format!("loomtrak_settings_{}", std::process::id()));

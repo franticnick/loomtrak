@@ -325,6 +325,20 @@ pub const GRID_ROWS_Y: i32 = 218;
 pub const GRID_ROW_H: i32 = 16;
 pub const GRID_CELL_H: i32 = 14;
 
+// Multi-page STEP overview for single-column LOOM3 GRIDs: up to four page
+// columns side by side across the GRID panel.
+pub const GRID_MP_COL_W: i32 = 140;
+pub const GRID_MP_COL_GAP: i32 = 12;
+pub const GRID_MP_COL_PITCH: i32 = GRID_MP_COL_W + GRID_MP_COL_GAP;
+pub const GRID_MP_VISIBLE_PAGES: usize = 4;
+
+/// First page and number of page columns shown when `active_page` is the
+/// active cursor page (window of up to four pages).
+pub fn grid_mp_page_window(active_page: usize, pages: usize) -> (usize, usize) {
+    let base = (active_page / GRID_MP_VISIBLE_PAGES) * GRID_MP_VISIBLE_PAGES;
+    (base, pages.saturating_sub(base).min(GRID_MP_VISIBLE_PAGES))
+}
+
 // GRID editor tool-row buttons (NOTE/SCALE picker and FX Assist).
 pub const GRID_NOTE_BTN_X: i32 = 430;
 pub const GRID_NOTE_BTN_Y: i32 = 172;
@@ -659,36 +673,89 @@ pub fn grid_palette_popup_hit(px: i32, py: i32, count: usize, mx: i32, my: i32) 
 }
 
 // Instrument editor.
+/// Full-width instrument identity bar at the top of the F3 workspace.
+pub const INST_BAR_X: i32 = 4;
+pub const INST_BAR_Y: i32 = 145;
+pub const INST_BAR_W: i32 = MAIN_W - 8;
+pub const INST_BAR_H: i32 = 18;
+/// Content area beneath the bar, above the shared bottom preview panel.
+pub const INST_BODY_Y: i32 = 165;
+pub const INST_BODY_H: i32 = 221;
+/// Left instrument-level panel (ENVELOPE / MAP tabs).
+pub const INS_LEFT_X: i32 = 4;
+pub const INS_LEFT_W: i32 = 250;
+/// Right layer workspace (layer list, inspector and toolbar).
+pub const INS_RIGHT_X: i32 = 258;
+pub const INS_RIGHT_W: i32 = MAIN_W - 8 - INS_LEFT_W - 4;
+pub const INS_TAB_Y: i32 = 168;
+pub const INS_TAB_H: i32 = 14;
 pub const INS_GRAPH_X: i32 = 8;
-pub const INS_GRAPH_Y: i32 = 178;
-pub const INS_GRAPH_W: i32 = 304;
+pub const INS_GRAPH_Y: i32 = 207;
+pub const INS_GRAPH_W: i32 = 242;
 pub const INS_GRAPH_H: i32 = 92;
-pub const INS_FIELDS_Y: i32 = 274;
-pub const INS_VIB_Y: i32 = 291;
+pub const INS_FIELDS_Y: i32 = 305;
+pub const INS_VIB_Y: i32 = 323;
 pub const INS_MAP_X: i32 = 8;
-pub const INS_MAP_Y: i32 = 313;
+pub const INS_MAP_Y: i32 = 207;
 pub const INS_MAP_COLS: i32 = 12;
 pub const INS_MAP_ROWS: i32 = 8;
 /// Cell pitch: 18px framed cell (16px text + 1px padding each side) plus a
 /// 2px gap to the next column so each sample-map code is distinct.
 pub const INS_MAP_CW: i32 = 20;
-pub const INS_MAP_CH: i32 = 9;
-pub const INS_LIST_X: i32 = 324;
-pub const INS_LIST_Y: i32 = 160;
-pub const INS_LIST_COL_W: i32 = 174;
-pub const INS_LIST_ROWS: usize = 8;
-pub const INS_LIST_ROW_H: i32 = 14;
+pub const INS_MAP_CH: i32 = 12;
+/// 16-slot vertical layer list.
+pub const INS_LIST_X: i32 = 262;
+pub const INS_LIST_Y: i32 = 184;
+pub const INS_LIST_W: i32 = 190;
+pub const INS_LIST_ROWS: usize = 16;
+pub const INS_LIST_ROW_H: i32 = 11;
+/// Adaptive selected-layer inspector to the right of the layer list.
+pub const INS_INSPECT_X: i32 = 458;
+pub const INS_INSPECT_Y: i32 = 184;
+pub const INS_INSPECT_W: i32 = 220;
+pub const INS_INSPECT_H: i32 = 176;
+/// Layer action toolbar along the bottom of the right panel.
+pub const INS_TOOLBAR_Y: i32 = 364;
 
 // Sample editor.
 pub const WAVE_X: i32 = 8;
-pub const WAVE_Y: i32 = 176;
+pub const WAVE_Y: i32 = 180;
 pub const WAVE_W: i32 = MAIN_W - 16;
-pub const WAVE_H: i32 = 110;
-pub const WAVE_LOOP_LANE_H: i32 = 16;
+pub const WAVE_H: i32 = 198;
+pub const WAVE_TOOLBAR_H: i32 = 14;
+pub const WAVE_RULER_H: i32 = 10;
+pub const WAVE_LOOP_LANE_H: i32 = 14;
 pub const WAVE_SEL_LANE_H: i32 = 12;
-pub const WAVE_BODY_Y: i32 = WAVE_Y + WAVE_LOOP_LANE_H + WAVE_SEL_LANE_H;
-pub const WAVE_BODY_H: i32 = WAVE_H - WAVE_LOOP_LANE_H - WAVE_SEL_LANE_H;
+/// Y of the loop drag lane (below the toolbar and time ruler).
+pub const WAVE_LOOP_LANE_Y: i32 = WAVE_Y + WAVE_TOOLBAR_H + WAVE_RULER_H;
+/// Y of the selection lane.
+pub const WAVE_SEL_LANE_Y: i32 = WAVE_LOOP_LANE_Y + WAVE_LOOP_LANE_H;
+pub const WAVE_BODY_Y: i32 = WAVE_SEL_LANE_Y + WAVE_SEL_LANE_H;
+pub const WAVE_BODY_H: i32 =
+    WAVE_H - WAVE_TOOLBAR_H - WAVE_RULER_H - WAVE_LOOP_LANE_H - WAVE_SEL_LANE_H;
 pub const WAVE_CTRL_Y: i32 = 298;
+
+/// Sample waveform zoom presets, in order from fit-whole to maximum.
+pub const SAMPLE_ZOOM_STEPS: [usize; 7] = [1, 2, 4, 8, 16, 32, 64];
+
+/// Visible frame span for a zoom factor over `len` frames.
+pub fn sample_zoom_span(len: usize, zoom: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    len.div_ceil(zoom.max(1)).max(1).min(len)
+}
+
+/// Map an absolute frame in a zoomed waveform view to a pixel column.
+pub fn view_frame_to_px(frame: usize, view_start: usize, view_span: usize, x: i32, w: i32) -> i32 {
+    let rel = frame.saturating_sub(view_start).min(view_span);
+    sample_to_px(rel, view_span.max(1), x, w)
+}
+
+/// Map a pixel column in a zoomed waveform view to an absolute frame.
+pub fn px_to_view_frame(px: i32, view_start: usize, view_span: usize, x: i32, w: i32) -> usize {
+    view_start + px_to_sample(px, x, w, view_span.max(1))
+}
 
 // Top-deck order list (expanded across the old channels-panel space; its
 // rows show a compact Song Arranger lane matrix over all channels).
@@ -876,11 +943,19 @@ pub const ARR_CELL_W: i32 = 80;
 pub const ARR_VIEW_CHANNELS: usize = 8;
 pub const ARR_HEADER_Y: i32 = 144;
 pub const ARR_COLHEAD_Y: i32 = 160;
-/// Two-line channel header (CHxx + status, ROUTE/PAN buttons); the 17 slot
-/// rows still fit above `STATUS_Y` (180 + 17*20 = 520 < 524).
-pub const ARR_ROWS_Y: i32 = 180;
+/// Channel header (CHxx + status flags on top, tall ROUTE/PAN icon buttons
+/// below); the 16 slot rows still fit above `STATUS_Y` (194 + 16*20 = 514).
+pub const ARR_ROWS_Y: i32 = 194;
+// Retro header button geometry inside each 80px channel column: a cyan ROUTE
+// button with an 8x8 sliders glyph and a magenta PAN button with a knob glyph.
+pub const ARR_HEADER_BTN_Y: i32 = 10;
+pub const ARR_HEADER_BTN_H: i32 = 22;
+pub const ARR_ROUTE_BTN_X: i32 = 1;
+pub const ARR_ROUTE_BTN_W: i32 = 47;
+pub const ARR_PAN_BTN_X: i32 = 49;
+pub const ARR_PAN_BTN_W: i32 = 31;
 pub const ARR_ROW_H: i32 = 20;
-pub const ARR_VISIBLE: usize = 17;
+pub const ARR_VISIBLE: usize = 16;
 pub const ARR_SCROLL_X: i32 = MAIN_W - 8;
 pub const ARR_SCROLL_Y: i32 = ARR_ROWS_Y;
 pub const ARR_SCROLL_W: i32 = 7;
@@ -954,7 +1029,170 @@ pub const AUDIO_DEVICES_VISIBLE: usize = 8;
 /// Rows of the Record Audio dialog's input device list.
 pub const RECORD_DEVICES_VISIBLE: usize = 7;
 /// Height of one input-device row in the Record Audio dialog.
-pub const RECORD_DEVICE_ROW_H: i32 = 13;
+pub const RECORD_DEVICE_ROW_H: i32 = 15;
+
+/// Record Audio modal geometry for a device list of `device_count` entries
+/// (plus the "System default" row).
+pub fn record_modal_rect(device_count: usize) -> (i32, i32, i32, i32) {
+    let w = 640;
+    let rows = device_count + 1;
+    let visible_rows = rows.min(RECORD_DEVICES_VISIBLE);
+    let h = 372 - (RECORD_DEVICES_VISIBLE - visible_rows) as i32 * RECORD_DEVICE_ROW_H;
+    let x = (crate::ui::fb::SCREEN_W as i32 - w) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - h) / 2;
+    (x, y, w, h)
+}
+
+/// Input-device list rectangle inside the Record Audio modal.
+pub fn record_device_list_rect(device_count: usize) -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = record_modal_rect(device_count);
+    let rows = device_count + 1;
+    let visible_rows = rows.min(RECORD_DEVICES_VISIBLE);
+    (
+        x + 14,
+        y + 56,
+        w - 28,
+        visible_rows as i32 * RECORD_DEVICE_ROW_H,
+    )
+}
+
+/// Vertical scrollbar track for the Record Audio device list, when it
+/// overflows.
+pub fn record_device_scrollbar_rect(device_count: usize) -> Option<(i32, i32, i32, i32)> {
+    let rows = device_count + 1;
+    if rows <= RECORD_DEVICES_VISIBLE {
+        return None;
+    }
+    let (lx, ly, lw, lh) = record_device_list_rect(device_count);
+    Some((lx + lw - 8, ly + 1, 7, lh - 2))
+}
+
+/// Sample Slice modal geometry.
+pub const SLICE_MODAL_W: i32 = 760;
+pub const SLICE_MODAL_H: i32 = 440;
+
+pub fn slice_modal_rect() -> (i32, i32, i32, i32) {
+    let w = SLICE_MODAL_W;
+    let h = SLICE_MODAL_H;
+    let x = (crate::ui::fb::SCREEN_W as i32 - w) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - h) / 2;
+    (x, y, w, h)
+}
+
+/// Waveform preview rectangle inside the Slice modal (shared by rendering
+/// and manual marker hit-testing).
+pub fn slice_wave_rect() -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = slice_modal_rect();
+    (x + 14, y + 37, w - 28, 122)
+}
+
+/// Height of the clickable slice bar strip at the top of the Slice waveform.
+pub const SLICE_AUDITION_STRIP_H: i32 = 12;
+
+/// Radius and center of the Slice dialog's continuous sensitivity knob.
+pub const SLICE_SENS_KNOB_R: i32 = 16;
+pub fn slice_sensitivity_knob_center() -> (i32, i32) {
+    let (x, y, _, _) = slice_modal_rect();
+    (x + 68, y + 216)
+}
+/// Hit/capture rect around the sensitivity knob (dial + value pill).
+pub fn slice_sensitivity_knob_rect() -> (i32, i32, i32, i32) {
+    let (cx, cy) = slice_sensitivity_knob_center();
+    (cx - 30, cy - 26, 60, 64)
+}
+pub fn slice_sensitivity_knob_at(mx: i32, my: i32) -> bool {
+    let (x, y, w, h) = slice_sensitivity_knob_rect();
+    mx >= x && mx < x + w && my >= y && my < y + h
+}
+
+// Custom SID kit picker modal (560x316 centered): two columns of 12 SID presets.
+pub const GRID_SID_MODAL_W: i32 = 560;
+pub const GRID_SID_MODAL_H: i32 = 316;
+pub const GRID_SID_ROWS: usize = 12;
+pub const GRID_SID_COLS: usize = 2;
+pub const GRID_SID_ROW_H: i32 = 15;
+
+pub fn grid_sid_modal_rect() -> (i32, i32, i32, i32) {
+    let w = GRID_SID_MODAL_W;
+    let h = GRID_SID_MODAL_H;
+    let x = (crate::ui::fb::SCREEN_W as i32 - w) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - h) / 2;
+    (x, y, w, h)
+}
+
+pub fn grid_sid_list_rect() -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = grid_sid_modal_rect();
+    (
+        x + 14,
+        y + 40,
+        w - 28,
+        GRID_SID_ROWS as i32 * GRID_SID_ROW_H,
+    )
+}
+
+// GRID LOOM3 preset picker modal (340x256 centered): built-in + custom presets.
+pub const GRID_ACID_PRESET_MODAL_W: i32 = 340;
+pub const GRID_ACID_PRESET_MODAL_H: i32 = 256;
+pub const GRID_ACID_PRESET_VISIBLE: usize = 12;
+pub const GRID_ACID_PRESET_ROW_H: i32 = 15;
+
+pub fn grid_acid_preset_modal_rect() -> (i32, i32, i32, i32) {
+    let w = GRID_ACID_PRESET_MODAL_W;
+    let h = GRID_ACID_PRESET_MODAL_H;
+    let x = (crate::ui::fb::SCREEN_W as i32 - w) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - h) / 2;
+    (x, y, w, h)
+}
+
+// GRID instrument picker modal (380x256 centered): click a GRID name in the
+// header to open, click a row to switch.
+pub const GRID_SELECT_MODAL_W: i32 = 380;
+pub const GRID_SELECT_MODAL_H: i32 = 256;
+pub const GRID_SELECT_VISIBLE: usize = 12;
+pub const GRID_SELECT_ROW_H: i32 = 15;
+
+pub fn grid_select_modal_rect() -> (i32, i32, i32, i32) {
+    let w = GRID_SELECT_MODAL_W;
+    let h = GRID_SELECT_MODAL_H;
+    let x = (crate::ui::fb::SCREEN_W as i32 - w) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - h) / 2;
+    (x, y, w, h)
+}
+
+// Starter Kit layer picker modal (560x378 centered): scrollable 20-row list.
+pub const STARTER_LAYER_MODAL_W: i32 = 560;
+pub const STARTER_LAYER_VISIBLE: usize = 20;
+pub const STARTER_LAYER_ROW_H: i32 = 14;
+pub const STARTER_LAYER_MODAL_H: i32 = 378;
+
+pub fn starter_layer_modal_rect() -> (i32, i32, i32, i32) {
+    let w = STARTER_LAYER_MODAL_W;
+    let h = STARTER_LAYER_MODAL_H;
+    let x = (crate::ui::fb::SCREEN_W as i32 - w) / 2;
+    let y = (crate::ui::fb::SCREEN_H as i32 - h) / 2;
+    (x, y, w, h)
+}
+
+pub fn starter_layer_list_rect() -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = starter_layer_modal_rect();
+    (
+        x + 14,
+        y + 38,
+        w - 28 - 10,
+        STARTER_LAYER_VISIBLE as i32 * STARTER_LAYER_ROW_H,
+    )
+}
+
+pub fn starter_layer_scrollbar_rect() -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = starter_layer_modal_rect();
+    (
+        x + w - 14 - 7,
+        y + 39,
+        7,
+        STARTER_LAYER_VISIBLE as i32 * STARTER_LAYER_ROW_H - 2,
+    )
+}
+
 pub const SONG_LIST_ROW_H: i32 = 18;
 /// Import notes dialog (S3M/IT/SID conversion notes).
 pub const IMPORT_NOTES_WRAP: usize = 74;

@@ -10,6 +10,29 @@ mod palette;
 mod setup;
 
 impl App {
+    /// True when the vertical STEP view should show a single-column LOOM3
+    /// grid as side-by-side page columns (all pages at once).
+    pub(crate) fn grid_multipage_step_active(&self, module: &Module) -> bool {
+        if self.grid_acid_view_active(module) {
+            return false;
+        }
+        let Some(grid_idx) = Self::active_grid_index(module, self.grid_index) else {
+            return false;
+        };
+        let grid = &module.grids[grid_idx];
+        if grid.columns.len() != 1 {
+            return false;
+        }
+        let Some(&ins) = grid.columns.first() else {
+            return false;
+        };
+        if !crate::grid::is_acid_instrument(module, ins) {
+            return false;
+        }
+        let (_, rows) = Self::grid_pattern_info(module, self.selected_order, self.pattern_edit);
+        crate::grid::page_count(rows) >= 2
+    }
+
     /// Click/Enter one GRID step using the selected palette color. An off cell
     /// paints the selected instrument, a lit cell with the same instrument
     /// clears, and a lit cell with another instrument repaints (keeping note,

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::sound_lab::{SoundLabState, SoundLabTarget};
+use minifb::Key;
 
 impl App {
     fn first_free_instrument_slot(module: &Module) -> Option<usize> {
@@ -134,6 +135,10 @@ impl App {
         let __engine_arc = Arc::clone(&self.engine);
         let mut eng = __engine_arc.lock().unwrap_or_else(|p| p.into_inner());
         eng.stop_raw_preview();
+        self.preview_active = false;
+        self.sample_preview_active = false;
+        self.preview_note = None;
+        self.midi_preview_owned = false;
         self.midi_keys_down.clear();
         self.midi_active_note = None;
         self.acid_knob_drag = None;
@@ -142,10 +147,7 @@ impl App {
     pub fn sound_lab_select_preset(&mut self, idx: usize) {
         let selected = if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
             st.select_preset(idx);
-            if !st.target.is_audio()
-                && st.custom_name().is_none()
-                && st.preset_index == idx % synth::preset_count()
-            {
+            if !st.target.is_audio() && st.custom_name().is_none() {
                 Some(st.preset_index)
             } else {
                 None
@@ -154,7 +156,9 @@ impl App {
             None
         };
         if let Some(pi) = selected {
-            self.last_sound_lab_preset = pi;
+            if pi < synth::preset_count() {
+                self.last_sound_lab_preset = pi;
+            }
             // Selecting a preset immediately auditions it so browsing the
             // list gives instant feedback.
             self.sound_lab_preview();
@@ -175,10 +179,40 @@ impl App {
             None
         };
         if let Some(pi) = selected {
-            self.last_sound_lab_preset = pi;
+            if pi < synth::preset_count() {
+                self.last_sound_lab_preset = pi;
+            }
             self.sound_lab_preview();
         } else {
             self.sound_lab_stop_preview();
+        }
+    }
+
+    pub fn sound_lab_open_save_preset(&mut self) {
+        if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+            st.prompt_save_custom_preset();
+        }
+    }
+
+    pub fn sound_lab_confirm_save_preset(&mut self) {
+        let result = if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+            if st.commit_save_custom_preset() {
+                Some((st.message.clone(), st.user_presets.clone()))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some((msg, presets)) = result {
+            self.acid_presets = presets;
+            self.set_status(msg);
+        }
+    }
+
+    pub fn sound_lab_cancel_save_preset(&mut self) {
+        if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+            st.cancel_save_custom_preset();
         }
     }
 
@@ -289,6 +323,27 @@ impl App {
     pub fn sound_lab_preview(&mut self) {
         let note = 1 + self.octave.min(7) * 12;
         self.sound_lab_preview_note(note);
+    }
+
+    /// Audition the current Sound Lab draft with a tracker piano key
+    /// (`Z S X D C V G B H N J M` / `Q 2 W 3 E R 5 T 6 Y 7 U`) at the
+    /// current pattern octave. The key-up path stops it via preview hold
+    /// cleanup, matching Pattern/Sample keyboard auditioning.
+    pub fn sound_lab_preview_piano_key(&mut self, key: Key) -> bool {
+        let Some(semi) = crate::ui::input::piano_key_semitone(key) else {
+            return false;
+        };
+        let raw = 1 + self.octave.min(7) as i32 * 12 + semi;
+        if raw > 96 {
+            return false;
+        }
+        let note = raw as u8;
+        self.sound_lab_preview_note(note);
+        self.sample_preview_active = false;
+        self.preview_active = true;
+        self.preview_note = Some(note);
+        self.midi_preview_owned = false;
+        true
     }
 
     fn sound_lab_fail(&mut self, msg: impl Into<String>) {

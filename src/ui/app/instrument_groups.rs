@@ -473,6 +473,36 @@ impl App {
         });
     }
 
+    /// Sidebar lane under pointer `(x, y)` and its top y coordinate (matches
+    /// rendering geometry). Used for right-click instrument renaming.
+    pub(crate) fn sidebar_instrument_lane_at(
+        &self,
+        x: i32,
+        y: i32,
+    ) -> Option<(InstrumentLane, i32)> {
+        let ox = SIDEBAR_X + 2;
+        let oy = SIDEBAR_INSTRUMENTS_Y;
+        let ow = SIDEBAR_W - 4;
+        let ly = oy + 12;
+        let rh = SIDEBAR_INSTRUMENTS_ROW_H;
+        let row_x = ox + 2;
+        let row_w = ow - 14;
+        let (lanes, scroll, visible) = self.sidebar_instrument_view();
+        if x < row_x || x >= row_x + row_w {
+            return None;
+        }
+        let list_bottom = ly + visible as i32 * rh;
+        if y < ly || y >= list_bottom {
+            return None;
+        }
+        let row = ((y - ly) / rh) as usize;
+        if row >= visible {
+            return None;
+        }
+        let lane = *lanes.get(scroll + row)?;
+        Some((lane, ly + row as i32 * rh))
+    }
+
     /// Visible sidebar instrument lanes and scroll offset (matches rendering).
     fn sidebar_instrument_view(&self) -> (Vec<InstrumentLane>, usize, usize) {
         let eng = self.lock();

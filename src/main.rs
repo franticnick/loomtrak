@@ -35,7 +35,7 @@ GUI OPTIONS:
     --screenshot FILE.ppm                 Render the initial screen to a binary PPM and exit
     --screen pattern|instrument|sample|orders|arranger|grid|jam|help|tutorial|vis
                                           Initial editor screen (for --screenshot)
-    --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|help
+    --dialog open|save|project|export|import|message|confirm|prompt|fxassist|tools|soundlab|lanepicker|info|songlist|audio|notes|slice|sidkit|help
                                           Open a dialog/help overlay immediately (handy with --screenshot)
     --theme NAME                          Palette preset for this launch: classic-vga, green-phosphor,
                                           amber-phosphor, cobalt, royal-blue, graphite-orange,
@@ -69,8 +69,9 @@ click MANUAL inside F1 for the full reference; every dialog also has a ? help bu
              Ctrl+Enter=jump to cursor instrument, piano keys enter notes, arrows move the cursor.
              PLAY SEL button or right-click in the grid loop-previews the selected rows/channels.
              Selection frame: Loop?+F5 loops; ^/v transpose (Shift+click octave; LOCK=scale step).
-    F3:      LAYERS list click=preview 2x=edit; New=choose Synth/Drum/FX/SID;
-             SAMPLE MAP click=cycle, drag=paint, MAP ALL;
+    F3:      instrument bar + ENVELOPE/MAP tabs (PgUp/PgDn) + 16-layer rack;
+             click=preview 2x=edit; adaptive inspector; New=Synth/Drum/FX/SID/LOOM3/Record;
+             MAP tab: click=cycle, drag=paint, MAP ALL;
              Sound Lab (Ctrl+Shift+D) edits generators/SID patches (mixed layers).
     Global:  I Song Info (name, author/tracker, format, counts, duration).
              Ctrl+T opens the 10-lesson Guided Tutorial (LoomTrak Academy).
@@ -89,7 +90,8 @@ click MANUAL inside F1 for the full reference; every dialog also has a ? help bu
              GRID) previews only the current GRID page/channels in a loop; F6/PTN (or
              PLAY PAT) plays the full current pattern with all channels including GRID;
              F8/STOP ends it. Normal playback from other screens remains unaffected.
-    Instruments sidebar: click a row to preview; drag rows to reorder/regroup between
+    Instruments sidebar: click a row to preview, double-click to edit sound, right-click to rename;
+             drag rows to reorder/regroup between
              groups (drop on a group header to append, ungrouped row to remove);
              + opens Add Instrument (new blank, import WAV as new instrument,
              Starter Kit, five drum kits into free slots), - removes/clears the

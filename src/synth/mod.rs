@@ -139,6 +139,15 @@ pub enum SoundParam {
     AcidDecay,
     AcidAccent,
     AcidDrive,
+    AcidPreDrive,
+    AcidFilterAttack,
+    AcidAmpDecay,
+    AcidAmpRelease,
+    AcidSlideTime,
+    AcidKeyTrack,
+    AcidPulseWidth,
+    AcidSubLevel,
+    AcidAccentDecay,
 }
 
 impl SoundParam {
@@ -199,6 +208,15 @@ impl SoundParam {
             48 => SoundParam::AcidDecay,
             49 => SoundParam::AcidAccent,
             50 => SoundParam::AcidDrive,
+            51 => SoundParam::AcidPreDrive,
+            52 => SoundParam::AcidFilterAttack,
+            53 => SoundParam::AcidAmpDecay,
+            54 => SoundParam::AcidAmpRelease,
+            55 => SoundParam::AcidSlideTime,
+            56 => SoundParam::AcidKeyTrack,
+            57 => SoundParam::AcidPulseWidth,
+            58 => SoundParam::AcidSubLevel,
+            59 => SoundParam::AcidAccentDecay,
             _ => SoundParam::Seed,
         }
     }
@@ -346,8 +364,17 @@ const CTL_ACID_ENV_MOD: ControlDef = ctl(SoundParam::AcidEnvMod, "ENV MOD", 0, 1
 const CTL_ACID_DECAY: ControlDef = ctl(SoundParam::AcidDecay, "DECAY", 0, 100, 2);
 const CTL_ACID_ACCENT: ControlDef = ctl(SoundParam::AcidAccent, "ACCENT", 0, 100, 2);
 const CTL_ACID_DRIVE: ControlDef = ctl(SoundParam::AcidDrive, "DRIVE", 0, 100, 2);
+const CTL_ACID_PRE_DRIVE: ControlDef = ctl(SoundParam::AcidPreDrive, "PRE DRIVE", 0, 100, 2);
+const CTL_ACID_FILTER_ATTACK: ControlDef = ctl(SoundParam::AcidFilterAttack, "FILT ATK", 0, 100, 2);
+const CTL_ACID_AMP_DECAY: ControlDef = ctl(SoundParam::AcidAmpDecay, "AMP DECAY", 0, 100, 2);
+const CTL_ACID_AMP_RELEASE: ControlDef = ctl(SoundParam::AcidAmpRelease, "AMP REL", 0, 100, 2);
+const CTL_ACID_SLIDE_TIME: ControlDef = ctl(SoundParam::AcidSlideTime, "SLIDE", 0, 100, 2);
+const CTL_ACID_KEY_TRACK: ControlDef = ctl(SoundParam::AcidKeyTrack, "KEY TRK", 0, 100, 2);
+const CTL_ACID_PULSE_WIDTH: ControlDef = ctl(SoundParam::AcidPulseWidth, "PULSE W", 5, 95, 1);
+const CTL_ACID_SUB_LEVEL: ControlDef = ctl(SoundParam::AcidSubLevel, "SUB", 0, 100, 2);
+const CTL_ACID_ACCENT_DECAY: ControlDef = ctl(SoundParam::AcidAccentDecay, "ACC DECAY", 0, 100, 2);
 
-static ACID_CONTROLS: [ControlDef; 8] = [
+static ACID_CONTROLS: [ControlDef; 17] = [
     CTL_ACID_WAVE,
     CTL_ACID_TUNING,
     CTL_ACID_CUTOFF,
@@ -356,6 +383,15 @@ static ACID_CONTROLS: [ControlDef; 8] = [
     CTL_ACID_DECAY,
     CTL_ACID_ACCENT,
     CTL_ACID_DRIVE,
+    CTL_ACID_PRE_DRIVE,
+    CTL_ACID_FILTER_ATTACK,
+    CTL_ACID_AMP_DECAY,
+    CTL_ACID_AMP_RELEASE,
+    CTL_ACID_SLIDE_TIME,
+    CTL_ACID_KEY_TRACK,
+    CTL_ACID_PULSE_WIDTH,
+    CTL_ACID_SUB_LEVEL,
+    CTL_ACID_ACCENT_DECAY,
 ];
 
 pub fn param_def(param: SoundParam) -> ControlDef {
@@ -411,6 +447,15 @@ pub fn param_def(param: SoundParam) -> ControlDef {
         SoundParam::AcidDecay => CTL_ACID_DECAY,
         SoundParam::AcidAccent => CTL_ACID_ACCENT,
         SoundParam::AcidDrive => CTL_ACID_DRIVE,
+        SoundParam::AcidPreDrive => CTL_ACID_PRE_DRIVE,
+        SoundParam::AcidFilterAttack => CTL_ACID_FILTER_ATTACK,
+        SoundParam::AcidAmpDecay => CTL_ACID_AMP_DECAY,
+        SoundParam::AcidAmpRelease => CTL_ACID_AMP_RELEASE,
+        SoundParam::AcidSlideTime => CTL_ACID_SLIDE_TIME,
+        SoundParam::AcidKeyTrack => CTL_ACID_KEY_TRACK,
+        SoundParam::AcidPulseWidth => CTL_ACID_PULSE_WIDTH,
+        SoundParam::AcidSubLevel => CTL_ACID_SUB_LEVEL,
+        SoundParam::AcidAccentDecay => CTL_ACID_ACCENT_DECAY,
     }
 }
 
@@ -552,6 +597,15 @@ impl SoundParams {
             SoundParam::AcidDecay => self.acid.decay as i32,
             SoundParam::AcidAccent => self.acid.accent as i32,
             SoundParam::AcidDrive => self.acid.drive as i32,
+            SoundParam::AcidPreDrive => self.acid.pre_drive as i32,
+            SoundParam::AcidFilterAttack => self.acid.filter_attack as i32,
+            SoundParam::AcidAmpDecay => self.acid.amp_decay as i32,
+            SoundParam::AcidAmpRelease => self.acid.amp_release as i32,
+            SoundParam::AcidSlideTime => self.acid.slide_time as i32,
+            SoundParam::AcidKeyTrack => self.acid.key_track as i32,
+            SoundParam::AcidPulseWidth => self.acid.pulse_width as i32,
+            SoundParam::AcidSubLevel => self.acid.sub_level as i32,
+            SoundParam::AcidAccentDecay => self.acid.accent_decay as i32,
         }
     }
 
@@ -613,6 +667,15 @@ impl SoundParams {
             SoundParam::AcidDecay => self.acid.decay = v as u8,
             SoundParam::AcidAccent => self.acid.accent = v as u8,
             SoundParam::AcidDrive => self.acid.drive = v as u8,
+            SoundParam::AcidPreDrive => self.acid.pre_drive = v as u8,
+            SoundParam::AcidFilterAttack => self.acid.filter_attack = v as u8,
+            SoundParam::AcidAmpDecay => self.acid.amp_decay = v as u8,
+            SoundParam::AcidAmpRelease => self.acid.amp_release = v as u8,
+            SoundParam::AcidSlideTime => self.acid.slide_time = v as u8,
+            SoundParam::AcidKeyTrack => self.acid.key_track = v as u8,
+            SoundParam::AcidPulseWidth => self.acid.pulse_width = v as u8,
+            SoundParam::AcidSubLevel => self.acid.sub_level = v as u8,
+            SoundParam::AcidAccentDecay => self.acid.accent_decay = v as u8,
         }
     }
 }
@@ -624,6 +687,15 @@ pub fn waveform_name(value: i32) -> &'static str {
         2 => "SAW",
         3 => "SQUARE",
         _ => "PULSE",
+    }
+}
+
+fn format_acid_ms(secs: f32) -> String {
+    let ms = secs * 1000.0;
+    if ms < 10.0 {
+        format!("{:.1}ms", ms)
+    } else {
+        format!("{:.0}ms", ms)
     }
 }
 
@@ -698,7 +770,27 @@ pub fn format_param(param: SoundParam, value: i32) -> String {
         | SoundParam::AcidEnvMod
         | SoundParam::AcidDecay
         | SoundParam::AcidAccent
-        | SoundParam::AcidDrive => format!("{}%", value),
+        | SoundParam::AcidDrive
+        | SoundParam::AcidPreDrive
+        | SoundParam::AcidKeyTrack
+        | SoundParam::AcidPulseWidth
+        | SoundParam::AcidSubLevel => format!("{}%", value),
+        SoundParam::AcidFilterAttack => {
+            format_acid_ms(acid::filter_attack_secs(value.clamp(0, 100) as u8))
+        }
+        SoundParam::AcidAmpDecay => match acid::amp_decay_secs(value.clamp(0, 100) as u8) {
+            Some(secs) => format_acid_ms(secs),
+            None => "HOLD".to_string(),
+        },
+        SoundParam::AcidAmpRelease => {
+            format_acid_ms(acid::amp_release_secs(value.clamp(0, 100) as u8))
+        }
+        SoundParam::AcidSlideTime => {
+            format_acid_ms(acid::slide_time_secs(value.clamp(0, 100) as u8))
+        }
+        SoundParam::AcidAccentDecay => {
+            format_acid_ms(acid::accent_decay_secs(value.clamp(0, 100) as u8))
+        }
         _ => format!("{}", value),
     }
 }
@@ -754,12 +846,19 @@ pub fn control_group(param: SoundParam) -> &'static str {
         | SoundParam::SidPwmRate
         | SoundParam::SidPwmDepth => "MODULATION",
         SoundParam::SidChip => "CHIP / CLOCK",
-        SoundParam::AcidWave | SoundParam::AcidTuning => "OSCILLATOR",
+        SoundParam::AcidWave
+        | SoundParam::AcidTuning
+        | SoundParam::AcidPulseWidth
+        | SoundParam::AcidSubLevel => "OSCILLATOR",
         SoundParam::AcidCutoff
         | SoundParam::AcidResonance
         | SoundParam::AcidEnvMod
-        | SoundParam::AcidDecay => "DIODE FILTER",
-        SoundParam::AcidAccent | SoundParam::AcidDrive => "ACID DRIVE",
+        | SoundParam::AcidDecay
+        | SoundParam::AcidFilterAttack
+        | SoundParam::AcidKeyTrack => "DIODE FILTER",
+        SoundParam::AcidAmpDecay | SoundParam::AcidAmpRelease => "AMP ENVELOPE",
+        SoundParam::AcidAccent | SoundParam::AcidDrive | SoundParam::AcidPreDrive => "ACID DRIVE",
+        SoundParam::AcidSlideTime | SoundParam::AcidAccentDecay => "PERFORMANCE",
     }
 }
 
@@ -1033,7 +1132,7 @@ fn read_synth_u16(data: &[u8], pos: &mut usize) -> Result<u16> {
 /// Serialize a Sound Lab generator recipe for `.loomtrak` sample metadata.
 pub fn encode_sound_params(params: &SoundParams, out: &mut Vec<u8>) {
     let version = if params.model == SoundModel::Acid {
-        2
+        3
     } else {
         1
     };
@@ -1074,7 +1173,7 @@ pub fn encode_sound_params(params: &SoundParams, out: &mut Vec<u8>) {
 /// Decode a Sound Lab generator recipe written by [`encode_sound_params`].
 pub fn decode_sound_params(data: &[u8], pos: &mut usize) -> Result<SoundParams> {
     let version = read_synth_u8(data, pos)?;
-    if version != 1 && version != 2 {
+    if version != 1 && version != 2 && version != 3 {
         return format_err(format!("unsupported Sound Lab recipe version {version}"));
     }
     let model = SoundModel::from_u8(read_synth_u8(data, pos)?)
@@ -1106,8 +1205,10 @@ pub fn decode_sound_params(data: &[u8], pos: &mut usize) -> Result<SoundParams> 
     let fx_filter = read_synth_u8(data, pos)?;
     let seed = read_synth_u16(data, pos)?;
     let sid = crate::sid::decode_patch(data, pos)?;
-    let acid = if version >= 2 {
+    let acid = if version >= 3 {
         acid::decode_patch(data, pos)?
+    } else if version == 2 {
+        acid::decode_patch_legacy(data, pos)?
     } else {
         AcidPatch::default()
     };
@@ -1280,7 +1381,7 @@ mod tests {
         let mut p = SoundParams::defaults(SoundModel::Acid);
         assert_eq!(p.model.label(), "LOOM3");
         assert_eq!(p.model.tab_label(), "LOOM3");
-        assert_eq!(p.controls().len(), 8);
+        assert_eq!(p.controls().len(), 17);
         p.set_param(SoundParam::AcidWave, 1);
         p.set_param(SoundParam::AcidTuning, -12);
         p.set_param(SoundParam::AcidCutoff, 45);
@@ -1289,11 +1390,16 @@ mod tests {
         p.set_param(SoundParam::AcidDecay, 30);
         p.set_param(SoundParam::AcidAccent, 85);
         p.set_param(SoundParam::AcidDrive, 50);
+        p.set_param(SoundParam::AcidPreDrive, 35);
+        p.set_param(SoundParam::AcidKeyTrack, 40);
+        p.set_param(SoundParam::AcidSubLevel, 60);
+        p.set_param(SoundParam::AcidPulseWidth, 30);
+        p.set_param(SoundParam::AcidAmpDecay, 70);
         let smp = generate_sound(&p, "Loom3 Test");
         assert!(smp.data.raw().iter().any(|v| v.abs() > 0.05));
         let mut out = Vec::new();
         encode_sound_params(&p, &mut out);
-        assert_eq!(out[0], 2);
+        assert_eq!(out[0], 3);
         let mut pos = 0;
         let decoded = decode_sound_params(&out, &mut pos).unwrap();
         assert_eq!(pos, out.len());
@@ -1335,5 +1441,37 @@ mod tests {
         assert_eq!(p.sid.mod_pitch, 48);
         p.set_param(SoundParam::SidModPitch, -999);
         assert_eq!(p.sid.mod_pitch, -48);
+    }
+
+    #[test]
+    fn legacy_loom3_recipe_v2_decodes_with_extended_defaults() {
+        let mut p = SoundParams::defaults(SoundModel::Acid);
+        p.acid.cutoff = 44;
+        p.acid.drive = 61;
+        p.acid.key_track = 80;
+        p.acid.sub_level = 55;
+        let mut out = Vec::new();
+        encode_sound_params(&p, &mut out);
+        assert_eq!(out[0], 3);
+        // Rewrite as a legacy version-2 recipe (8-byte acid patch at the end).
+        out[0] = 2;
+        out.truncate(out.len() - 9);
+        let mut pos = 0;
+        let decoded = decode_sound_params(&out, &mut pos).unwrap();
+        assert_eq!(pos, out.len());
+        assert_eq!(decoded.model, SoundModel::Acid);
+        assert_eq!(decoded.acid.cutoff, 44);
+        assert_eq!(decoded.acid.drive, 61);
+        assert_eq!(decoded.acid.key_track, 0);
+        assert_eq!(decoded.acid.sub_level, 0);
+        assert_eq!(decoded.acid.filter_attack, 25);
+        assert_eq!(decoded.acid.pulse_width, 56);
+        // Re-encoding upgrades to version 3 and preserves the decoded state.
+        let mut upgraded = Vec::new();
+        encode_sound_params(&decoded, &mut upgraded);
+        assert_eq!(upgraded[0], 3);
+        let mut pos = 0;
+        let round = decode_sound_params(&upgraded, &mut pos).unwrap();
+        assert_eq!(round, decoded);
     }
 }

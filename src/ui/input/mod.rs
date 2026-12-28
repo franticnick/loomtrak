@@ -234,6 +234,9 @@ impl App {
                 Some(Dialog::AiAssist) => {
                     self.ai_text_push(c);
                 }
+                Some(Dialog::SoundLab(st)) if st.preset_save_prompt.is_some() => {
+                    st.push_preset_prompt_char(c);
+                }
                 _ => {}
             }
         }
@@ -261,12 +264,7 @@ impl App {
             self.release_live_recorded(LiveNoteSource::Keyboard);
         }
         if self.sample_preview_active {
-            let still_active = {
-                let eng = self.lock();
-                eng.preview_sample_pos(self.selected_instrument, self.selected_sample)
-                    .is_some()
-                    || eng.sid_preview_active()
-            };
+            let still_active = self.lock().preview_voice_active();
             if !still_active {
                 self.lock().stop_preview();
                 self.sample_preview_active = false;
@@ -285,12 +283,7 @@ impl App {
     pub(super) fn stop_preview_if_active(&mut self) {
         let row_preview = { self.lock().row_preview_active() };
         if row_preview || self.pattern_preview_active {
-            let mut eng = self.lock();
-            if eng.row_preview_active() {
-                eng.stop();
-            } else {
-                eng.stop_preview();
-            }
+            self.lock().stop_preview();
         } else if self.preview_active || self.sample_preview_active || self.midi_preview_owned {
             self.lock().stop_preview();
         }

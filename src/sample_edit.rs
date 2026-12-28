@@ -52,6 +52,45 @@ pub fn trim_bounds(pcm: &Pcm, threshold_ratio: f32) -> Option<(usize, usize)> {
     }
 }
 
+/// Slice count limit for one slicing pass (also the GRID column limit).
+pub const MAX_SLICE_COUNT: usize = 16;
+/// Shortest slice kept by grid/equal planning and manual marker editing.
+pub const MIN_SLICE_FRAMES: usize = 64;
+
+/// Flux threshold multipliers for sensitivity 1.0 (fewer, stronger attacks)
+/// to 9.0 (more, weaker attacks); 5.0 is the historical default. Fractional
+/// sensitivity values interpolate smoothly between these anchors.
+const TRANSIENT_SENSITIVITY: [f32; 9] = [2.4, 1.9, 1.5, 1.2, 1.0, 0.83, 0.69, 0.57, 0.47];
+
+/// Range and fine step for the continuous transient sensitivity knob.
+pub const TRANSIENT_SENSITIVITY_MIN: f32 = 1.0;
+pub const TRANSIENT_SENSITIVITY_MAX: f32 = 9.0;
+pub const TRANSIENT_SENSITIVITY_STEP: f32 = 0.1;
+
+/// Quantize a sensitivity value to the UI's 0.1 readout grid.
+pub fn quantize_transient_sensitivity(value: f32) -> f32 {
+    if !value.is_finite() {
+        return 5.0;
+    }
+    ((value.clamp(TRANSIENT_SENSITIVITY_MIN, TRANSIENT_SENSITIVITY_MAX) * 10.0).round()) / 10.0
+}
+
+/// Threshold multiplier for a continuous sensitivity in `1.0..=9.0`.
+pub fn transient_sensitivity_multiplier(sensitivity: f32) -> f32 {
+    let s = if sensitivity.is_finite() {
+        sensitivity.clamp(TRANSIENT_SENSITIVITY_MIN, TRANSIENT_SENSITIVITY_MAX)
+    } else {
+        5.0
+    };
+    let pos = s - 1.0;
+    let idx = pos.floor() as usize;
+    if idx >= TRANSIENT_SENSITIVITY.len() - 1 {
+        return TRANSIENT_SENSITIVITY[TRANSIENT_SENSITIVITY.len() - 1];
+    }
+    let frac = pos - idx as f32;
+    TRANSIENT_SENSITIVITY[idx] * (1.0 - frac) + TRANSIENT_SENSITIVITY[idx + 1] * frac
+}
+
 /// Detect attacks (transients) in `pcm`.
 ///
 /// `native_rate` is the sample's approximate C-4 playback rate in Hz (from
@@ -59,6 +98,25 @@ pub fn trim_bounds(pcm: &Pcm, threshold_ratio: f32) -> Option<(usize, usize)> {
 /// and minimum ~35 ms spacing so double triggers inside one hit stay merged.
 /// A one-frame analysis window is about 1 ms at the sample's native rate.
 pub fn detect_transients(pcm: &Pcm, native_rate: f32) -> Vec<Transient> {
+    detect_transients_with_sensitivity(pcm, native_rate, 5.0)
+}
+
+/// Detect attacks with an adjustable continuous sensitivity (`1.0..=9.0`;
+/// `5.0` matches [`detect_transients`]). Fractional values interpolate
+/// smoothly between the integer sensitivity anchors.
+pub fn detect_transients_with_sensitivity(
+    pcm: &Pcm,
+    native_rate: f32,
+    sensitivity: f32,
+) -> Vec<Transient> {
+    detect_transients_scaled(
+        pcm,
+        native_rate,
+        transient_sensitivity_multiplier(sensitivity),
+    )
+}
+
+fn detect_transients_scaled(pcm: &Pcm, native_rate: f32, threshold_scale: f32) -> Vec<Transient> {
     let frames = pcm.frames();
     if frames < 32 {
         return Vec::new();
@@ -123,7 +181,8 @@ pub fn detect_transients(pcm: &Pcm, native_rate: f32) -> Vec<Transient> {
     if max_flux <= 1e-7 {
         return Vec::new();
     }
-    let threshold = (max_flux * 0.22).max(peak_env * 0.08);
+    let threshold_scale = f64::from(threshold_scale);
+    let threshold = (max_flux * 0.22 * threshold_scale).max(peak_env * 0.08 * threshold_scale);
     let min_gap = ((rate * 0.035).round() as usize).max(win * 2);
     let min_first = (win / 2).max(16);
     let min_tail = win.max(16);
@@ -180,6 +239,155 @@ pub fn detect_transients(pcm: &Pcm, native_rate: f32) -> Vec<Transient> {
             strength: flux[i] as f32,
         });
         last = Some(onset);
+    }
+    out
+}
+
+/// Boundaries for transient slicing (relative to `pcm`, always starting at 0
+/// and ending at `pcm.frames()`). Fewer than three entries means only one
+/// slice / no usable attacks were found.
+pub fn transient_slice_bounds(
+    pcm: &Pcm,
+    native_rate: f32,
+    sensitivity: f32,
+    max_slices: usize,
+) -> Vec<usize> {
+    let frames = pcm.frames();
+    if frames < 2 {
+        return vec![0, frames];
+    }
+    let max_slices = max_slices.clamp(2, MAX_SLICE_COUNT);
+    let mut transients = detect_transients_with_sensitivity(pcm, native_rate, sensitivity);
+    if transients.is_empty() {
+        return vec![0, frames];
+    }
+    if transients.len() > max_slices - 1 {
+        transients.sort_by(|a, b| {
+            b.strength
+                .partial_cmp(&a.strength)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        transients.truncate(max_slices - 1);
+        transients.sort_by_key(|t| t.frame);
+    }
+    // If everything before the first detected attack is silence, start the
+    // first slice at the hit instead of emitting an empty leading slice.
+    // Audio before the first attack (e.g. a sustained pad) is kept.
+    let threshold = (pcm.peak() * 0.002).max(1e-6);
+    let leading_silent = transients.first().is_some_and(|t| {
+        let channels = pcm.channels();
+        let end = (t.frame * channels).min(pcm.raw().len());
+        pcm.raw()[..end].iter().all(|v| v.abs() <= threshold)
+    });
+    let mut bounds: Vec<usize> = Vec::with_capacity(transients.len() + 2);
+    if leading_silent {
+        bounds.push(transients[0].frame);
+        transients.remove(0);
+    } else {
+        bounds.push(0);
+    }
+    for t in transients {
+        if t.frame > *bounds.last().unwrap_or(&0) && t.frame < frames {
+            bounds.push(t.frame);
+        }
+    }
+    if *bounds.last().unwrap_or(&0) != frames {
+        bounds.push(frames);
+    }
+    bounds
+}
+
+/// Boundaries for equal-length slicing into roughly `parts` pieces.
+pub fn equal_slice_bounds(frames: usize, parts: usize) -> Vec<usize> {
+    let parts = parts.clamp(2, MAX_SLICE_COUNT);
+    if frames < 2 {
+        return vec![0, frames];
+    }
+    let mut bounds = Vec::with_capacity(parts + 1);
+    let mut last = 0usize;
+    bounds.push(0);
+    for i in 1..parts {
+        let pos = (i * frames) / parts;
+        if pos > last && pos < frames {
+            bounds.push(pos);
+            last = pos;
+        }
+    }
+    if last != frames {
+        bounds.push(frames);
+    }
+    bounds
+}
+
+/// Boundaries for fixed-step slicing (e.g. a beat grid). A short remainder
+/// under [`MIN_SLICE_FRAMES`] is absorbed into the final slice.
+pub fn grid_slice_bounds(frames: usize, step_frames: usize) -> Vec<usize> {
+    if frames < 2 || step_frames == 0 {
+        return vec![0, frames];
+    }
+    let mut bounds = vec![0usize];
+    let mut pos = step_frames;
+    while pos < frames {
+        let remaining = frames - pos;
+        if remaining < MIN_SLICE_FRAMES || pos - *bounds.last().unwrap_or(&0) < MIN_SLICE_FRAMES {
+            break;
+        }
+        bounds.push(pos);
+        pos += step_frames;
+    }
+    if *bounds.last().unwrap_or(&0) != frames {
+        bounds.push(frames);
+    }
+    bounds
+}
+
+/// Nudge interior slice boundaries to nearby low-amplitude frames (zero
+/// crossings) to reduce clicks. Endpoints and ordering are preserved.
+pub fn snap_bounds_to_zero_crossings(pcm: &Pcm, bounds: &[usize], max_shift: usize) -> Vec<usize> {
+    let mut out = bounds.to_vec();
+    let frames = pcm.frames();
+    if out.len() < 3 || frames < 3 || max_shift == 0 {
+        return out;
+    }
+    let channels = pcm.channels();
+    let raw = pcm.raw();
+    let frame_peak = |frame: usize| -> f32 {
+        let base = frame * channels;
+        raw[base..base + channels]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()))
+    };
+    for i in 1..out.len() - 1 {
+        let original = out[i];
+        if original == 0 || original >= frames {
+            continue;
+        }
+        let lo = original.saturating_sub(max_shift).max(out[i - 1] + 1);
+        let hi = (original + max_shift).min(frames - 1);
+        let hi = if i + 1 < out.len() {
+            hi.min(out[i + 1].saturating_sub(1))
+        } else {
+            hi
+        };
+        if lo > hi {
+            continue;
+        }
+        let mut best = original.clamp(lo, hi);
+        let mut best_peak = frame_peak(best);
+        let mut best_dist = best.abs_diff(original);
+        for frame in lo..=hi {
+            if frame == best {
+                continue;
+            }
+            let peak = frame_peak(frame);
+            let dist = frame.abs_diff(original);
+            if peak < best_peak || (peak == best_peak && dist < best_dist) {
+                best = frame;
+                best_peak = peak;
+                best_dist = dist;
+            }
+        }
+        out[i] = best;
     }
     out
 }
@@ -278,5 +486,90 @@ mod tests {
         let (rel, fine) = crate::model::rate_to_relnote(44_100);
         let rate = sample_native_rate(rel, fine);
         assert!((rate - 44_100.0).abs() / 44_100.0 < 0.01, "rate {rate}");
+    }
+
+    #[test]
+    fn slice_planners_cover_equal_grid_and_transients() {
+        assert_eq!(equal_slice_bounds(4000, 4), vec![0, 1000, 2000, 3000, 4000]);
+        assert_eq!(equal_slice_bounds(10, 8).last(), Some(&10));
+        assert_eq!(equal_slice_bounds(0, 4), vec![0, 0]);
+
+        assert_eq!(
+            grid_slice_bounds(10000, 2500),
+            vec![0, 2500, 5000, 7500, 10000]
+        );
+        // Short remainder (< 64) is absorbed into the final slice.
+        assert_eq!(grid_slice_bounds(5010, 2500), vec![0, 2500, 5010]);
+        assert_eq!(grid_slice_bounds(8000, 20000), vec![0, 8000]);
+
+        // Transient bounds keep leading audio and cap at max_slices.
+        let starts = [500usize, 2000, 3500];
+        let pcm = stereo_pulses(6000, &starts, 220, 0.6);
+        let bounds = transient_slice_bounds(&pcm, 8363.0, 5.0, 16);
+        assert_eq!(bounds, vec![500, 2000, 3500, 6000]);
+        let capped = transient_slice_bounds(&pcm, 8363.0, 5.0, 2);
+        assert_eq!(capped.len(), 3, "capped to 2 slices: {capped:?}");
+        let flat = Pcm::from_vec(vec![0.4; 4000]);
+        assert_eq!(
+            transient_slice_bounds(&flat, 8363.0, 5.0, 16),
+            vec![0, 4000]
+        );
+    }
+
+    #[test]
+    fn sensitivity_changes_transient_threshold() {
+        // A loud hit plus a much quieter second attack: low sensitivity keeps
+        // only the loud one, high sensitivity finds both.
+        let mut mono = vec![0.0f32; 8000];
+        for (k, v) in mono[400..520].iter_mut().enumerate() {
+            *v = if k % 2 == 0 { 0.9 } else { -0.9 };
+        }
+        for (k, v) in mono[4000..4120].iter_mut().enumerate() {
+            *v = if k % 2 == 0 { 0.12 } else { -0.12 };
+        }
+        let pcm = Pcm::from_vec(mono);
+        let low = detect_transients_with_sensitivity(&pcm, 8000.0, 1.0);
+        let high = detect_transients_with_sensitivity(&pcm, 8000.0, 9.0);
+        assert!(
+            high.len() >= low.len(),
+            "high sensitivity should find at least as many: low={low:?} high={high:?}"
+        );
+        assert!(
+            high.iter().any(|t| t.frame.abs_diff(4000) <= 2),
+            "high sensitivity missed quiet hit: {high:?}"
+        );
+    }
+
+    #[test]
+    fn zero_crossing_snap_moves_markers_to_quiet_frames() {
+        // Ramp from -1 to 1 across 200 frames; frame 100 is near zero.
+        let data: Vec<f32> = (0..200).map(|i| (i as f32 - 100.0) / 100.0).collect();
+        let pcm = Pcm::from_vec(data.clone());
+        let snapped = snap_bounds_to_zero_crossings(&pcm, &[0, 110, 200], 30);
+        assert_eq!(snapped[0], 0);
+        assert_eq!(snapped[2], 200);
+        assert_eq!(snapped[1], 100, "must land on the quietest frame");
+        assert!(data[snapped[1]].abs() < 1e-6);
+        // Out-of-range / ordered bounds stay untouched.
+        assert_eq!(
+            snap_bounds_to_zero_crossings(&pcm, &[0, 200], 30),
+            vec![0, 200]
+        );
+    }
+    #[test]
+    fn fractional_sensitivity_interpolates_smoothly() {
+        let m5 = transient_sensitivity_multiplier(5.0);
+        assert!((m5 - 1.0).abs() < 1e-6, "5.0 is historical default: {m5}");
+        let m45 = transient_sensitivity_multiplier(4.5);
+        assert!(
+            (m45 - 1.1).abs() < 1e-5,
+            "4.5 should interpolate halfway between 1.2 and 1.0: {m45}"
+        );
+        assert!(transient_sensitivity_multiplier(9.0) <= transient_sensitivity_multiplier(8.9));
+        assert!(transient_sensitivity_multiplier(1.0) >= transient_sensitivity_multiplier(1.1));
+        assert_eq!(quantize_transient_sensitivity(4.53), 4.5);
+        assert_eq!(quantize_transient_sensitivity(99.0), 9.0);
+        assert_eq!(quantize_transient_sensitivity(0.0), 1.0);
+        assert_eq!(quantize_transient_sensitivity(f32::NAN), 5.0);
     }
 }

@@ -124,6 +124,7 @@ impl App {
             Dialog::AudioDevices(_) => self.handle_audio_devices_key(key),
             Dialog::AudioRecord(_) => self.handle_audio_record_key(key),
             Dialog::SampleRender(_) => self.handle_sample_render_key(key),
+            Dialog::SampleSlice(_) => self.handle_sample_slice_key(key),
             Dialog::MidiExport(_) => self.handle_midi_export_key(key, shift, ctrl),
             Dialog::MixAnalysis(_) => self.handle_mix_analysis_key(key, shift, ctrl),
             Dialog::ScaleEditor(_) => self.handle_scale_editor_key(key, shift, ctrl),
@@ -228,31 +229,129 @@ impl App {
             },
             Dialog::GridInstrument(_) => self.handle_grid_picker_key(key),
             Dialog::GridGen(_) => self.handle_grid_gen_key(key, shift),
-            Dialog::StarterLayerPicker(st) => match key {
-                Key::Escape => self.execute_action(Action::StarterLayerCancel),
-                Key::Enter => self.execute_action(Action::StarterLayerAdd(st.selected)),
+            Dialog::GridAcidPreset(st) => match key {
+                Key::Escape => self.execute_action(Action::GridAcidPresetCancel),
+                Key::Enter => {
+                    let n = st.entries.len();
+                    if n > 0 {
+                        let idx = st.entries[st.selected.min(n - 1)];
+                        self.execute_action(Action::GridAcidPresetApply(idx));
+                    }
+                }
                 Key::Up => {
-                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
-                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
-                        st.selected = (st.selected + n - 1) % n;
+                    if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                        st.move_selection(-1, crate::ui::layout::GRID_ACID_PRESET_VISIBLE);
                     }
                 }
                 Key::Down => {
-                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
-                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
-                        st.selected = (st.selected + 1) % n;
+                    if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                        st.move_selection(1, crate::ui::layout::GRID_ACID_PRESET_VISIBLE);
+                    }
+                }
+                Key::PageUp => {
+                    if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                        st.move_selection(
+                            -(crate::ui::layout::GRID_ACID_PRESET_VISIBLE as i32),
+                            crate::ui::layout::GRID_ACID_PRESET_VISIBLE,
+                        );
+                    }
+                }
+                Key::PageDown => {
+                    if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                        st.move_selection(
+                            crate::ui::layout::GRID_ACID_PRESET_VISIBLE as i32,
+                            crate::ui::layout::GRID_ACID_PRESET_VISIBLE,
+                        );
                     }
                 }
                 Key::Home => {
-                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
-                        st.selected = 0;
+                    if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                        st.select(0, crate::ui::layout::GRID_ACID_PRESET_VISIBLE);
                     }
                 }
                 Key::End => {
-                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
-                    if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
-                        st.selected = n - 1;
+                    if let Some(Dialog::GridAcidPreset(st)) = self.dialog.as_mut() {
+                        let last = st.entries.len().saturating_sub(1);
+                        st.select(last, crate::ui::layout::GRID_ACID_PRESET_VISIBLE);
                     }
+                }
+                _ => {}
+            },
+            Dialog::GridSelect(st) => {
+                let selected = st.selected;
+                let total = self.lock().module.grids.len();
+                let visible = crate::ui::layout::GRID_SELECT_VISIBLE;
+                match key {
+                    Key::Escape => self.execute_action(Action::GridSelectClose),
+                    Key::Enter => {
+                        if selected < total {
+                            self.execute_action(Action::GridSelect(selected));
+                        }
+                    }
+                    Key::Up => {
+                        if let Some(Dialog::GridSelect(st)) = self.dialog.as_mut() {
+                            st.move_selection(-1, total, visible);
+                        }
+                    }
+                    Key::Down => {
+                        if let Some(Dialog::GridSelect(st)) = self.dialog.as_mut() {
+                            st.move_selection(1, total, visible);
+                        }
+                    }
+                    Key::PageUp => {
+                        if let Some(Dialog::GridSelect(st)) = self.dialog.as_mut() {
+                            st.move_selection(-(visible as i32), total, visible);
+                        }
+                    }
+                    Key::PageDown => {
+                        if let Some(Dialog::GridSelect(st)) = self.dialog.as_mut() {
+                            st.move_selection(visible as i32, total, visible);
+                        }
+                    }
+                    Key::Home => {
+                        if let Some(Dialog::GridSelect(st)) = self.dialog.as_mut() {
+                            st.select(0, total, visible);
+                        }
+                    }
+                    Key::End => {
+                        if let Some(Dialog::GridSelect(st)) = self.dialog.as_mut() {
+                            st.select(total.saturating_sub(1), total, visible);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Dialog::GridSidPicker(_) => match key {
+                Key::Escape => self.grid_sid_picker_cancel(),
+                Key::Enter => self.grid_sid_picker_confirm(),
+                Key::Space => self.grid_sid_picker_toggle_selected(),
+                Key::Up => self.grid_sid_picker_move(-1),
+                Key::Down => self.grid_sid_picker_move(1),
+                Key::Left | Key::PageUp => {
+                    self.grid_sid_picker_move(-(crate::ui::layout::GRID_SID_ROWS as i32))
+                }
+                Key::Right | Key::PageDown => {
+                    self.grid_sid_picker_move(crate::ui::layout::GRID_SID_ROWS as i32)
+                }
+                Key::Home => self.grid_sid_picker_select(0),
+                Key::End => {
+                    let n = crate::grid::sid_preset_indices().len().saturating_sub(1);
+                    self.grid_sid_picker_select(n);
+                }
+                Key::C => self.grid_sid_picker_clear(),
+                Key::D => self.grid_sid_picker_default(),
+                _ => {}
+            },
+            Dialog::StarterLayerPicker(st) => match key {
+                Key::Escape => self.execute_action(Action::StarterLayerCancel),
+                Key::Enter => self.execute_action(Action::StarterLayerAdd(st.selected)),
+                Key::Space => self.execute_action(Action::StarterLayerPreview),
+                Key::Up => self.starter_layer_move(-1),
+                Key::Down => self.starter_layer_move(1),
+                Key::Home => self.starter_layer_select(0),
+                Key::End => {
+                    let n = crate::starter::STARTER_KIT_COUNT.max(1);
+                    self.starter_layer_select(n - 1);
                 }
                 _ => {}
             },
@@ -266,6 +365,7 @@ impl App {
                 Key::Key3 | Key::F => self.execute_action(Action::NewLayerTypeChoose(2)),
                 Key::Key4 | Key::I => self.execute_action(Action::NewLayerTypeChoose(3)),
                 Key::Key5 | Key::L => self.execute_action(Action::NewLayerTypeChoose(4)),
+                Key::Key6 | Key::R => self.execute_action(Action::NewLayerRecord),
                 _ => {}
             },
             Dialog::AddInstrument => match key {
@@ -274,6 +374,7 @@ impl App {
                 Key::N => self.execute_action(Action::InstrumentAddNew),
                 Key::W => self.execute_action(Action::InstrumentAddWav),
                 Key::S => self.execute_action(Action::InstrumentAddStarter),
+                Key::A => self.execute_action(Action::InstrumentAddLoom3),
                 Key::Key1 => self.execute_action(Action::InstrumentAddKit(0)),
                 Key::Key2 => self.execute_action(Action::InstrumentAddKit(1)),
                 Key::Key3 => self.execute_action(Action::InstrumentAddKit(2)),
@@ -548,10 +649,53 @@ impl App {
         if self.dialog.is_none() {
             return;
         }
+        let prompt_active = matches!(
+            self.dialog.as_ref(),
+            Some(Dialog::SoundLab(st)) if st.preset_save_prompt.is_some()
+        );
+        if prompt_active {
+            match key {
+                Key::Escape => self.sound_lab_cancel_save_preset(),
+                Key::Enter => self.sound_lab_confirm_save_preset(),
+                Key::Backspace => {
+                    if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+                        st.pop_preset_prompt_char();
+                    }
+                }
+                Key::Space => {
+                    if !self.text_callback_active {
+                        if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+                            st.push_preset_prompt_char(' ');
+                        }
+                    }
+                }
+                _ => {
+                    if !ctrl && !self.text_callback_active {
+                        if let Some(c) = key_to_char(key, shift) {
+                            if let Some(Dialog::SoundLab(st)) = self.dialog.as_mut() {
+                                st.push_preset_prompt_char(c);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let audio = matches!(
             self.dialog.as_ref(),
             Some(Dialog::SoundLab(st)) if st.target.is_audio()
         );
+        // Shift+Up/Down changes the octave used by piano-key previews.
+        if shift && !ctrl && matches!(key, Key::Up | Key::Down) {
+            self.octave = if key == Key::Up {
+                self.octave.saturating_sub(1)
+            } else {
+                (self.octave + 1).min(7)
+            };
+            self.sound_lab_stop_preview();
+            self.set_status(format!("Sound Lab octave {}", self.octave));
+            return;
+        }
         if audio {
             match key {
                 Key::Escape => {
@@ -563,8 +707,21 @@ impl App {
                 Key::N => self.sound_lab_reset_to_new(),
                 Key::A => self.sound_lab_start_add_sample(),
                 Key::Space => self.sound_lab_preview(),
-                _ => {}
+                _ => {
+                    if !ctrl {
+                        self.sound_lab_preview_piano_key(key);
+                    }
+                }
             }
+            return;
+        }
+        // Piano keys audition the current draft. Shift+R keeps the noise-
+        // reseed shortcut for Synth/Drum/FX; plain R is a piano key (F).
+        if shift && !ctrl && key == Key::R {
+            self.sound_lab_reseed();
+            return;
+        }
+        if !ctrl && self.sound_lab_preview_piano_key(key) {
             return;
         }
         match key {
@@ -581,7 +738,7 @@ impl App {
             }
             Key::Home => {
                 let list = match self.dialog.as_ref() {
-                    Some(Dialog::SoundLab(st)) => crate::synth::presets_for_model(st.model_tab),
+                    Some(Dialog::SoundLab(st)) => st.browser_entries(),
                     _ => return,
                 };
                 if let Some(&idx) = list.first() {
@@ -590,7 +747,7 @@ impl App {
             }
             Key::End => {
                 let list = match self.dialog.as_ref() {
-                    Some(Dialog::SoundLab(st)) => crate::synth::presets_for_model(st.model_tab),
+                    Some(Dialog::SoundLab(st)) => st.browser_entries(),
                     _ => return,
                 };
                 if let Some(&idx) = list.last() {
@@ -614,8 +771,8 @@ impl App {
                 }
             }
             Key::Space => self.sound_lab_preview(),
-            Key::R => self.sound_lab_reseed(),
             Key::I => self.sound_lab_init(),
+            Key::P => self.sound_lab_open_save_preset(),
             _ => {}
         }
     }

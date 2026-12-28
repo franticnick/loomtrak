@@ -9,26 +9,26 @@
 
 use std::path::PathBuf;
 
-use crate::agent_api::{parse_note_name, AgentSession};
+use crate::agent_api::{parse_instrument_slot, parse_note_name, AgentSession};
 use crate::engine::Engine;
 use crate::json::Json;
 use crate::master_fx::master_fx_presets;
 use crate::model::{
-    snap_note_to_mask, transpose_note_in_scale_mask, ChannelGroup, Envelope, EnvelopeFlag,
-    InstrumentGroup, LoopType, Sample, Vibrato, FX_EXTENDED, MAX_CHANNELS, MAX_INSTRUMENTS,
-    MAX_PATTERNS, MAX_ROWS,
+    note_in_scale_mask, snap_note_to_mask, transpose_note_in_scale_mask, ChannelGroup, Envelope,
+    EnvelopeFlag, InstrumentGroup, LoopType, Sample, Vibrato, FX_ARPEGGIO, FX_EXTENDED,
+    MAX_CHANNELS, MAX_INSTRUMENTS, MAX_PATTERNS, MAX_ROWS, NOTE_OFF,
+};
+use crate::music_theory::{
+    invert_note_diatonic, parse_degree_json, parse_root_arg, resolve_scale_from_args,
+    transpose_note_diatonic,
 };
 use crate::wav::WavStreamWriter;
 
 impl AgentSession {
     pub(crate) fn set_instrument_envelope(&mut self, args: &Json) -> Result<Json, String> {
-        let slot = args
-            .get("slot")
-            .and_then(Json::as_usize)
-            .ok_or("missing 1-based 'slot'")?;
-        if slot == 0 || slot > MAX_INSTRUMENTS {
-            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
-        }
+        let slot = args.get("slot").and_then(parse_instrument_slot).ok_or(
+            "missing/invalid 1-based 'slot' (decimal 1..=128 or UI hex like \"0D\" = slot 13)",
+        )?;
         self.push_undo("AI: edit instrument envelope");
         let ins = &mut self.module.instruments[slot - 1];
         if let Some(ev) = args.get("vol_env") {
@@ -161,27 +161,48 @@ impl AgentSession {
         patterns: Vec<usize>,
         batch: bool,
     ) -> Result<Json, String> {
-        let op = args
+        let op_raw = args
             .get("op")
             .and_then(Json::as_str)
             .ok_or(
-                "missing 'op' (transpose|scale_velocity|humanize|groove|rotate|clear|euclidean|resize)",
+                "missing 'op' (transpose|transpose_diatonic|scale_velocity|humanize|groove|rotate|retrograde|invert|arpeggiate|legato|off_cleanup|quantize_to_scale|clear|euclidean|resize)",
             )?
             .trim()
-            .to_ascii_lowercase();
+            .to_ascii_lowercase()
+            .replace('-', "_");
+        let op = match op_raw.as_str() {
+            "transpose_diatonic" | "diatonic_transpose" | "transpose_scale" => "transpose_diatonic",
+            "retrograde" | "reverse" => "retrograde",
+            "invert" | "inversion" => "invert",
+            "arpeggiate" | "arpeggio" | "arp" => "arpeggiate",
+            "legato" => "legato",
+            "off_cleanup" | "cleanup_off" | "off_clean" | "clean_off" => "off_cleanup",
+            "quantize" | "quantize_to_scale" | "snap_to_scale" | "snap_notes_to_scale" => {
+                "quantize_to_scale"
+            }
+            other => other,
+        }
+        .to_string();
         if !matches!(
             op.as_str(),
             "transpose"
+                | "transpose_diatonic"
                 | "scale_velocity"
                 | "humanize"
                 | "groove"
                 | "rotate"
+                | "retrograde"
+                | "invert"
+                | "arpeggiate"
+                | "legato"
+                | "off_cleanup"
+                | "quantize_to_scale"
                 | "clear"
                 | "euclidean"
                 | "resize"
         ) {
             return Err(format!(
-                "unknown transform op '{op}' (use transpose|scale_velocity|humanize|groove|rotate|clear|euclidean|resize)"
+                "unknown transform op '{op_raw}' (use transpose|transpose_diatonic|scale_velocity|humanize|groove|rotate|retrograde|invert|arpeggiate|legato|off_cleanup|quantize_to_scale|clear|euclidean|resize)"
             ));
         }
         let ch_arg = match args.get("ch") {
@@ -228,9 +249,132 @@ impl AgentSession {
             Some(list) => list.clone(),
             None => (0..ch_count).collect(),
         };
-        let song_root = self.module.scale_root_pc();
-        let song_mask = self.module.scale_mask_at(self.module.scale_idx());
-        let song_snaps = self.module.scale_snaps();
+        let transform_scale = resolve_scale_from_args(&self.module, args)?;
+        let song_root = transform_scale.root;
+        let song_mask = transform_scale.mask;
+        let song_snaps = if transform_scale.idx == self.module.scale_idx()
+            && transform_scale.root == self.module.scale_root_pc()
+        {
+            self.module.scale_snaps()
+        } else if args.get("scale").is_none()
+            && args.get("scale_name").is_none()
+            && args.get("scale_index").is_none()
+        {
+            self.module.scale_snaps()
+        } else {
+            true
+        };
+        // Pivot for diatonic inversion: explicit 'axis'/'pivot' or the first
+        // pitched note encountered in the selected range.
+        let invert_pivot = if matches!(op.as_str(), "invert") {
+            if let Some(v) = args.get("axis").or_else(|| args.get("pivot")) {
+                if let Ok((deg, acc)) = parse_degree_json(v) {
+                    Some(
+                        crate::music_theory::note_from_degree(
+                            transform_scale.root,
+                            &transform_scale.intervals,
+                            deg,
+                            args.get("octave").and_then(Json::as_i64).unwrap_or(4) as i32,
+                        )?
+                        .saturating_add_signed(acc as i8)
+                        .clamp(1, 96),
+                    )
+                } else if let Some(s) = v.as_str() {
+                    parse_root_arg(s)
+                        .map(|pc| 49 + pc)
+                        .or_else(|| parse_note_name(s))
+                        .and_then(|n| (1..=96).contains(&n).then_some(n))
+                        .ok_or_else(|| format!("invalid inversion axis '{s}'"))?
+                        .into()
+                } else {
+                    return Err("'axis' must be a note name, note byte, or scale degree".into());
+                }
+            } else {
+                let mut found = None;
+                'find_pivot: for pat_idx in &patterns {
+                    let pat = &self.module.patterns[*pat_idx];
+                    for r in 0..pat.rows {
+                        for &ch in &ch_range {
+                            let cell = pat.get(r, ch, ch_count);
+                            if (1..=96).contains(&cell.note) {
+                                found = Some(cell.note);
+                                break 'find_pivot;
+                            }
+                        }
+                    }
+                }
+                found.or_else(|| transform_scale.note_for_degree(1, 4).ok())
+            }
+        } else {
+            None
+        };
+        let arp_param = if matches!(op.as_str(), "arpeggiate") {
+            let intervals: Vec<u8> = if let Some(arr) =
+                args.get("intervals").and_then(Json::as_array)
+            {
+                arr.iter()
+                    .map(|v| v.as_u64().unwrap_or(0).min(15) as u8)
+                    .collect()
+            } else {
+                match args
+                    .get("chord")
+                    .or_else(|| args.get("quality"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("minor")
+                    .trim()
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "major" | "maj" | "triad" => vec![0, 4, 7],
+                    "minor" | "min" | "m" => vec![0, 3, 7],
+                    "sus2" => vec![0, 2, 7],
+                    "sus4" | "sus" => vec![0, 5, 7],
+                    "dim" | "diminished" => vec![0, 3, 6],
+                    "aug" | "augmented" => vec![0, 4, 8],
+                    "maj7" => vec![0, 4, 7, 11],
+                    "min7" | "m7" => vec![0, 3, 7, 10],
+                    "dom7" | "7" => vec![0, 4, 7, 10],
+                    other => {
+                        return Err(format!(
+                            "unknown arpeggio chord '{other}' (use major, minor, sus2, sus4, dim, aug, maj7, min7, dom7 or intervals)"
+                        ))
+                    }
+                }
+            };
+            if intervals.len() < 3 {
+                return Err("arpeggiate needs at least 3 chord intervals (root, x, y)".into());
+            }
+            let x = intervals[1].min(15);
+            let y = intervals[2].min(15);
+            Some((x << 4) | y)
+        } else {
+            None
+        };
+        let transform_low = args
+            .get("low")
+            .or_else(|| args.get("range_low"))
+            .and_then(|v| {
+                if let Some(n) = v.as_u64() {
+                    (1..=96).contains(&n).then_some(n as u8)
+                } else {
+                    v.as_str().and_then(parse_note_name)
+                }
+            })
+            .unwrap_or(1);
+        let transform_high = args
+            .get("high")
+            .or_else(|| args.get("range_high"))
+            .and_then(|v| {
+                if let Some(n) = v.as_u64() {
+                    (1..=96).contains(&n).then_some(n as u8)
+                } else {
+                    v.as_str().and_then(parse_note_name)
+                }
+            })
+            .unwrap_or(96);
+        if transform_high < transform_low {
+            return Err("'high' must be >= 'low'".into());
+        }
         let euclid_ch = if op == "euclidean" {
             match ch_selection.as_deref() {
                 Some([ch]) => *ch,
@@ -311,6 +455,8 @@ impl AgentSession {
                     // omitted, follow it just like the Pattern editor's transpose.
                     let scale_aware = args
                         .get("snap_to_scale")
+                        .or_else(|| args.get("quantize_to_scale"))
+                        .or_else(|| args.get("snap_notes_to_scale"))
                         .and_then(Json::as_bool)
                         .unwrap_or(song_snaps);
                     let by_scale_steps = scale_aware && semi % 12 != 0;
@@ -341,6 +487,202 @@ impl AgentSession {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+                "quantize_to_scale" => {
+                    for r in row_start..row_end {
+                        for &ch in &ch_range {
+                            if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                if (1..=96).contains(&cell.note) {
+                                    let snapped = snap_note_to_mask(
+                                        cell.note,
+                                        transform_scale.root,
+                                        transform_scale.mask,
+                                    );
+                                    if snapped != cell.note {
+                                        cell.clear_sid_automation();
+                                        cell.note = snapped;
+                                        affected += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "transpose_diatonic" => {
+                    let steps = args
+                        .get("steps")
+                        .or_else(|| args.get("degrees"))
+                        .or_else(|| args.get("scale_steps"))
+                        .and_then(Json::as_i64)
+                        .unwrap_or(1) as i32;
+                    for r in row_start..row_end {
+                        for &ch in &ch_range {
+                            if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                if (1..=96).contains(&cell.note) {
+                                    let old = cell.note;
+                                    let base = if note_in_scale_mask(
+                                        old,
+                                        transform_scale.root,
+                                        transform_scale.mask,
+                                    ) {
+                                        old
+                                    } else {
+                                        snap_note_to_mask(
+                                            old,
+                                            transform_scale.root,
+                                            transform_scale.mask,
+                                        )
+                                    };
+                                    let next = transpose_note_diatonic(
+                                        base,
+                                        steps,
+                                        &transform_scale,
+                                        transform_low,
+                                        transform_high,
+                                    );
+                                    if let Some(n) = next {
+                                        if n != old {
+                                            cell.clear_sid_automation();
+                                            cell.note = n;
+                                            affected += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "invert" => {
+                    let pivot = invert_pivot.unwrap_or(49);
+                    let explicit_axis = args.get("axis").is_some() || args.get("pivot").is_some();
+                    let _ = explicit_axis;
+                    for r in row_start..row_end {
+                        for &ch in &ch_range {
+                            if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                if (1..=96).contains(&cell.note) {
+                                    let old = cell.note;
+                                    let base = if note_in_scale_mask(
+                                        old,
+                                        transform_scale.root,
+                                        transform_scale.mask,
+                                    ) {
+                                        old
+                                    } else {
+                                        snap_note_to_mask(
+                                            old,
+                                            transform_scale.root,
+                                            transform_scale.mask,
+                                        )
+                                    };
+                                    let next = invert_note_diatonic(
+                                        base,
+                                        pivot,
+                                        &transform_scale,
+                                        transform_low,
+                                        transform_high,
+                                    );
+                                    if let Some(n) = next {
+                                        if n != old {
+                                            cell.clear_sid_automation();
+                                            cell.note = n;
+                                            affected += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "retrograde" => {
+                    let len = row_end.saturating_sub(row_start);
+                    if len > 1 {
+                        for &ch in &ch_range {
+                            let col: Vec<_> = (row_start..row_end)
+                                .map(|r| pat.get(r, ch, ch_count))
+                                .collect();
+                            for (i, r) in (row_start..row_end).enumerate() {
+                                let src_i = len - 1 - i;
+                                if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                    let src = col[src_i];
+                                    if *cell != src {
+                                        *cell = src;
+                                        affected += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "arpeggiate" => {
+                    let param = arp_param.unwrap_or(0x37);
+                    let force = args.get("force").and_then(Json::as_bool).unwrap_or(true);
+                    for r in row_start..row_end {
+                        for &ch in &ch_range {
+                            if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                if !(1..=96).contains(&cell.note) {
+                                    continue;
+                                }
+                                if !force && !(cell.effect == 0 && cell.param == 0) {
+                                    continue;
+                                }
+                                if cell.effect != FX_ARPEGGIO || cell.param != param {
+                                    cell.effect = FX_ARPEGGIO;
+                                    cell.param = param;
+                                    affected += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                "legato" => {
+                    for &ch in &ch_range {
+                        let mut seen_note = false;
+                        for r in row_start..row_end {
+                            let is_off = pat.get(r, ch, ch_count).note == NOTE_OFF;
+                            if is_off {
+                                if seen_note {
+                                    let has_later_note = (r + 1..row_end).any(|rr| {
+                                        (1..=96).contains(&pat.get(rr, ch, ch_count).note)
+                                    });
+                                    if has_later_note {
+                                        if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                            cell.note = 0;
+                                            affected += 1;
+                                        }
+                                    }
+                                }
+                            } else if (1..=96).contains(&pat.get(r, ch, ch_count).note) {
+                                seen_note = true;
+                            }
+                        }
+                    }
+                }
+                "off_cleanup" => {
+                    for &ch in &ch_range {
+                        let mut last_was_off = false;
+                        let mut seen_note = false;
+                        for r in row_start..row_end {
+                            let note = pat.get(r, ch, ch_count).note;
+                            if note == NOTE_OFF {
+                                let leading = !seen_note
+                                    && args
+                                        .get("drop_leading")
+                                        .and_then(Json::as_bool)
+                                        .unwrap_or(false);
+                                if last_was_off || leading {
+                                    if let Some(cell) = pat.get_mut(r, ch, ch_count) {
+                                        cell.note = 0;
+                                        affected += 1;
+                                    }
+                                } else {
+                                    last_was_off = true;
+                                }
+                            } else if (1..=96).contains(&note) {
+                                last_was_off = false;
+                                seen_note = true;
                             }
                         }
                     }
@@ -616,13 +958,9 @@ impl AgentSession {
     }
 
     pub(crate) fn edit_sample(&mut self, args: &Json) -> Result<Json, String> {
-        let slot = args
-            .get("slot")
-            .and_then(Json::as_usize)
-            .ok_or("missing 1-based 'slot'")?;
-        if slot == 0 || slot > MAX_INSTRUMENTS {
-            return Err(format!("slot must be 1..={MAX_INSTRUMENTS}"));
-        }
+        let slot = args.get("slot").and_then(parse_instrument_slot).ok_or(
+            "missing/invalid 1-based 'slot' (decimal 1..=128 or UI hex like \"0D\" = slot 13)",
+        )?;
         let layer = args.get("layer").and_then(Json::as_usize).unwrap_or(0);
         if layer >= self.module.instruments[slot - 1].samples.len() {
             return Err(format!("instrument {slot} has no sample layer {layer}"));
@@ -1156,7 +1494,7 @@ impl AgentSession {
 /// Apply/add a tracker note delay (`EDx`) to a cell. Returns `Some(true)`
 /// when a new delay was written, `Some(false)` when the cell already had the
 /// same delay, and `None` when another effect occupies the effect column.
-fn apply_note_delay(cell: &mut crate::model::Cell, delay: u8) -> Option<bool> {
+pub(crate) fn apply_note_delay(cell: &mut crate::model::Cell, delay: u8) -> Option<bool> {
     let delay = delay.min(15);
     if cell.effect == 0 && cell.param == 0 {
         cell.effect = FX_EXTENDED;

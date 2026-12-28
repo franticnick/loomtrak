@@ -92,7 +92,7 @@ loomtrak [OPTIONS] [FILE.xm|FILE.mod|FILE.s3m|FILE.it|FILE.sid|FILE.loomtrak]
 |---|---|
 | `--screenshot FILE.ppm` | Render the initial screen (or open dialog) to a binary PPM and exit; needs no display |
 | `--screen NAME` | Initial editor screen: `pattern`, `instrument`, `sample`, `orders`, `arranger`, `grid`, `jam`, `help`, `tutorial`, `vis` |
-| `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio` (alias `monitor`), `audiodevices`, `record`, `render`, `midi`, `analysis`, `masterfx`, `route` (aliases `buses`, `automation`, `macros`), `notes`, `help`, `welcome`, `ai`, `aisettings` |
+| `--dialog NAME` | Open a dialog immediately (useful with `--screenshot`): `open`, `save`, `project`, `export`, `import`, `message`, `confirm`, `prompt`, `fxassist`, `tools`, `soundlab`, `lanepicker`, `info`, `songlist`, `audio` (alias `monitor`), `audiodevices`, `record`, `render`, `slice`, `sidkit` (alias `sid-kit`), `midi`, `analysis`, `masterfx`, `route` (aliases `buses`, `automation`, `macros`), `notes`, `help`, `welcome`, `ai`, `aisettings` |
 | `--theme NAME` | Built-in palette preset for this launch: `classic-vga`, `green-phosphor`, `amber-phosphor`, `cobalt`, `royal-blue`, `graphite-orange`, `steel-teal`, `lagoon`, `high-contrast`. Interactive theme changes are saved to a per-user config file and restored on the next GUI launch; headless screenshots ignore the saved value unless `--theme` is passed. |
 | `--mute-audio` | Do not open an audio device (testing/headless) |
 | `--no-midi` | Do not connect MIDI input ports |
@@ -244,7 +244,7 @@ assume the binary is on `PATH` or called as `./target/release/loomtrak`.
 ## Testing
 
 ```bash
-cargo test --locked      # 523 tests: 325 library unit + 198 UI integration
+cargo test --locked      # 588 tests: 364 library unit + 224 UI integration
 cargo test --release
 cargo build --release
 ```
@@ -347,11 +347,11 @@ amber.ppm --screen pattern`). `assets/screenshots/themes.png` is a 3×3
 contact sheet of all nine presets in `--theme` order.
 
 Live and custom states (`playing.png`, `wav-export.png`, `groups.png`,
-`grid-editor.png`, `loom3-acid.png`, `add-instrument.png`, `pattern-grid-badges.png`,
-`import-notes.png`, `routing.png`, and populated `dialog-open.png` / `dialog-save.png` /
-`song-list.png` fixtures) are captured with the app in the matching state (for
-example by driving `App`/`Engine` in a small temporary helper, or from a live
-window). Re-render affected images whenever UI layout, hints or dialogs change,
+`grid-editor.png`, `loom3-acid.png`, `grid-step-multipage.png`, `add-instrument.png`,
+`pattern-grid-badges.png`, `import-notes.png`, `routing.png`, and populated
+`dialog-open.png` / `dialog-save.png` / `song-list.png` fixtures) are captured
+with the app in the matching state (for example by driving `App`/`Engine` in a
+small temporary helper, or from a live window). Re-render affected images whenever UI layout, hints or dialogs change,
 and keep the PNGs in `assets/screenshots/` in sync with the docs and README.
 
 ### Publishing to GitHub Pages

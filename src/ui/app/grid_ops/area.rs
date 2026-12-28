@@ -719,8 +719,27 @@ impl App {
 
     /// Preview the current GRID page alone: loop its 16 rows with only the
     /// GRID device channels audible (song/pattern order and other channels do
-    /// not play).
+    /// not play). In the multi-page Loom3 STEP overview this plays all pages
+    /// sequentially; page headers use [`Self::play_grid_preview_page`] to loop
+    /// just one selected page.
     pub fn play_grid_preview(&mut self) {
+        self.play_grid_preview_inner(false);
+    }
+
+    /// Preview just `page` (used by multi-page page headers and page switches
+    /// while a GRID preview is active).
+    pub fn play_grid_preview_page(&mut self, page: usize) {
+        let pages = {
+            let eng = self.lock();
+            let (_, rows) =
+                Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
+            crate::grid::page_count(rows)
+        };
+        self.grid_page = page.min(pages.saturating_sub(1));
+        self.play_grid_preview_inner(true);
+    }
+
+    fn play_grid_preview_inner(&mut self, page_only: bool) {
         self.stop_preview_if_active();
         self.clear_live_record_state();
         let info = {
@@ -731,21 +750,29 @@ impl App {
                     Self::grid_pattern_info(&eng.module, self.selected_order, self.pattern_edit);
                 let pages = crate::grid::page_count(rows);
                 let page = self.grid_page.min(pages.saturating_sub(1));
-                let start = page * crate::grid::GRID_STEPS;
-                let end = (start + crate::grid::GRID_STEPS).min(rows);
+                let multipage = !page_only && self.grid_multipage_step_active(&eng.module);
+                let (start, end) = if multipage {
+                    // STEP multi-page overview plays page columns one after
+                    // another (the whole pattern rows).
+                    (0, rows)
+                } else {
+                    let start = page * crate::grid::GRID_STEPS;
+                    (start, (start + crate::grid::GRID_STEPS).min(rows))
+                };
                 (
                     pat_idx,
                     pages,
                     page,
                     start,
                     end,
+                    multipage,
                     grid.base_channel,
                     grid.end_channel(),
                     grid.name.clone(),
                 )
             })
         };
-        let Some((pat_idx, pages, page, start, end, base, end_ch, name)) = info else {
+        let Some((pat_idx, pages, page, start, end, multipage, base, end_ch, name)) = info else {
             self.set_status("Create a GRID instrument first");
             return;
         };
@@ -758,16 +785,28 @@ impl App {
         eng.play_grid_preview(pat_idx, start, end, base, end_ch);
         drop(eng);
         self.grid_page = page;
-        self.set_status(format!(
-            "GRID '{}' preview: page {}/{} rows {:02X}-{:02X}, CH{:02}-CH{:02} only",
-            name,
-            page + 1,
-            pages,
-            start,
-            end - 1,
-            base + 1,
-            end_ch
-        ));
+        if multipage {
+            self.set_status(format!(
+                "GRID '{}' preview: all {} pages (rows {:02X}-{:02X}), CH{:02}-CH{:02} only",
+                name,
+                pages,
+                start,
+                end - 1,
+                base + 1,
+                end_ch
+            ));
+        } else {
+            self.set_status(format!(
+                "GRID '{}' preview: page {}/{} rows {:02X}-{:02X}, CH{:02}-CH{:02} only",
+                name,
+                page + 1,
+                pages,
+                start,
+                end - 1,
+                base + 1,
+                end_ch
+            ));
+        }
     }
 }
 

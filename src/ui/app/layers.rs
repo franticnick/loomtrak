@@ -145,6 +145,48 @@ impl App {
         self.open_layer_editor(self.selected_sample);
     }
 
+    /// Sidebar instrument double-click: jump from the instrument list straight
+    /// into sound editing. A single generator/SID layer opens Sound Lab, a
+    /// single audio layer opens the Sample editor, an empty slot opens the New
+    /// Layer chooser, and a multi-layer instrument opens the F3 layer hub.
+    pub fn open_instrument_sound_editor(&mut self) {
+        let ins_num = self.selected_instrument.clamp(1, MAX_INSTRUMENTS as u8);
+        let ins_idx = (ins_num - 1) as usize;
+        let (legacy_sid, sample_count) = {
+            let eng = self.lock();
+            let Some(ins) = eng.module.instruments.get(ins_idx) else {
+                return;
+            };
+            (ins.sid.is_some(), ins.samples.len())
+        };
+        self.stop_preview_if_active();
+        self.screen = Screen::Instrument;
+        if legacy_sid {
+            self.open_sound_lab();
+            return;
+        }
+        match sample_count {
+            0 => {
+                self.set_status(format!(
+                    "Instrument I{:02X} has no layers - choose a layer type",
+                    ins_num
+                ));
+                self.open_new_layer_dialog();
+            }
+            1 => {
+                self.select_sample(0);
+                self.open_layer_editor(0);
+            }
+            n => {
+                self.select_sample(self.selected_sample.min(n.saturating_sub(1)));
+                self.set_status(format!(
+                    "Instrument I{:02X} sound: {} layers - double-click a layer or press Enter to edit",
+                    ins_num, n
+                ));
+            }
+        }
+    }
+
     pub fn open_starter_layer_picker(&mut self) {
         let has_room = {
             let eng = self.lock();
@@ -160,7 +202,99 @@ impl App {
         self.stop_preview_if_active();
         self.dialog = Some(Dialog::StarterLayerPicker(StarterLayerState {
             selected: 0,
+            scroll: 0,
         }));
+    }
+
+    fn starter_layer_scroll_to(&mut self, idx: usize) {
+        let n = crate::starter::STARTER_KIT_COUNT.max(1);
+        let visible = STARTER_LAYER_VISIBLE;
+        let max_scroll = n.saturating_sub(visible);
+        if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
+            if idx < st.scroll {
+                st.scroll = idx;
+            } else if idx >= st.scroll + visible {
+                st.scroll = idx + 1 - visible;
+            }
+            st.scroll = st.scroll.min(max_scroll);
+        }
+    }
+
+    /// Preview a Starter Kit sound through the engine's raw-sample voice
+    /// without modifying the song. Stops any previous preview first.
+    pub fn starter_layer_preview(&mut self, idx: usize) {
+        let kit = crate::starter::build_starter_instruments();
+        let Some(ins) = kit.get(idx) else {
+            return;
+        };
+        let sound_name = ins.name.clone();
+        let Some(sample) = ins.samples.first().cloned() else {
+            return;
+        };
+        let started = {
+            let mut eng = self.lock();
+            eng.stop_preview();
+            eng.preview_raw_sample(sample, 49);
+            eng.raw_preview_active()
+        };
+        if started {
+            self.preview_active = false;
+            self.sample_preview_active = false;
+            self.pattern_preview_active = false;
+            self.slice_preview = None;
+            self.preview_note = None;
+            self.midi_preview_owned = false;
+            self.midi_active_note = None;
+            self.set_status(format!(
+                "Starter Kit preview: {:02} {} - Enter/ADD LAYER adds it, Esc closes",
+                idx + 1,
+                sound_name
+            ));
+        }
+    }
+
+    /// Click/arrow selection in the Starter Kit picker: select, scroll into
+    /// view, and audition the sound (Enter/ADD LAYER is still required to add).
+    pub fn starter_layer_select(&mut self, idx: usize) {
+        let n = crate::starter::STARTER_KIT_COUNT.max(1);
+        let idx = idx.min(n - 1);
+        if let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_mut() {
+            st.selected = idx;
+        }
+        self.starter_layer_scroll_to(idx);
+        self.starter_layer_preview(idx);
+    }
+
+    /// Move the picker selection by `delta` rows with wraparound (keys/wheel).
+    pub fn starter_layer_move(&mut self, delta: i32) {
+        let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let cur = st.selected as i32;
+        let n = crate::starter::STARTER_KIT_COUNT.max(1) as i32;
+        let next = (cur + delta).rem_euclid(n) as usize;
+        self.starter_layer_select(next);
+    }
+
+    /// Replay the selected Starter Kit sound preview (Space / PREVIEW button).
+    pub fn starter_layer_preview_selected(&mut self) {
+        let Some(Dialog::StarterLayerPicker(st)) = self.dialog.as_ref() else {
+            return;
+        };
+        let idx = st.selected;
+        self.starter_layer_preview(idx);
+    }
+
+    /// Close the Starter Kit picker, stopping any audition.
+    pub fn close_starter_layer_picker(&mut self) {
+        {
+            let mut eng = self.lock();
+            eng.stop_preview();
+        }
+        if matches!(self.dialog, Some(Dialog::StarterLayerPicker(_))) {
+            self.dialog = None;
+            self.set_status("Starter Kit layer picker closed");
+        }
     }
 
     /// Add one Starter Kit sound as an ordinary audio layer in the selected

@@ -9,8 +9,8 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
     state: &crate::ui::sound_lab::SoundLabState,
     spots: &mut Vec<Hotspot>,
 ) {
-    use crate::synth::{self, SoundModel};
-    use crate::ui::sound_lab::{browser_entries, SoundLabTarget};
+    use crate::synth::SoundModel;
+    use crate::ui::sound_lab::SoundLabTarget;
 
     let w = 760;
     let h = 460;
@@ -82,8 +82,9 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         }
     } else {
         // Only presets for the active engine tab are shown; switching tabs
-        // swaps the bank and resets the scroll position.
-        let entries = browser_entries(state.model_tab);
+        // swaps the bank and resets the scroll position. Custom presets follow
+        // the built-in bank for each model.
+        let entries = state.browser_entries();
         let count = entries.len();
         let max_scroll = count.saturating_sub(visible_rows);
         let scroll = state.scroll.min(max_scroll);
@@ -101,7 +102,8 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
                 break;
             }
             let pi = entries[i];
-            let info = synth::preset_info(pi);
+            let custom = state.is_custom_preset(pi);
+            let name = state.preset_label(pi);
             let selected = state.custom_name().is_none() && pi == state.preset_index;
             let ry = ly + 1 + row as i32 * row_h;
             f.fill(
@@ -124,11 +126,23 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
                 row_h - 1,
                 if selected { YELLOW } else { PANEL_LINE_DIM },
             );
-            f.text(
+            f.text_lim(
                 lx + 6,
                 ry + 5,
-                &format!("{:02} {}", i + 1, info.name),
-                if selected { YELLOW } else { model_col },
+                &format!(
+                    "{:02}{} {}",
+                    i + 1,
+                    if custom { "*" } else { " " },
+                    take_chars(&name, 17)
+                ),
+                if selected {
+                    YELLOW
+                } else if custom {
+                    LGREEN
+                } else {
+                    model_col
+                },
+                20,
             );
             spot(
                 spots,
@@ -182,6 +196,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             ww - 2,
             wh - 2,
             &preview.data,
+            None,
             None,
             LCYAN,
             true,
@@ -259,6 +274,27 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
                 Action::SoundLabSelectModel(model.as_u8() as usize),
             );
         }
+        // Save the current draft as a reusable user preset (inline name prompt).
+        let save_preset_x = rx + 262;
+        let save_preset_active = state.preset_save_prompt.is_some();
+        f.button(
+            save_preset_x,
+            ry + 4,
+            100,
+            14,
+            "SAVE PRESET",
+            if save_preset_active { YELLOW } else { LCYAN },
+            0x001830,
+            save_preset_active,
+        );
+        spot(
+            spots,
+            save_preset_x,
+            ry + 4,
+            100,
+            14,
+            Action::SoundLabSavePreset,
+        );
         let can_switch = state.can_switch_model();
         let init_col = if can_switch { LGRAY } else { DGRAY };
         let has_reseed = !matches!(state.model(), SoundModel::Sid | SoundModel::Acid);
@@ -280,16 +316,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
         spot(spots, init_x, ry + 4, 70, 14, Action::SoundLabInit);
         if has_reseed {
             let reseed_x = rx + rw - 6 - 86;
-            f.button(
-                reseed_x,
-                ry + 4,
-                86,
-                14,
-                "RESEED [R]",
-                LGRAY,
-                0x000066,
-                false,
-            );
+            f.button(reseed_x, ry + 4, 86, 14, "RESEED", LGRAY, 0x000066, false);
             spot(spots, reseed_x, ry + 4, 86, 14, Action::SoundLabReseed);
         }
 
@@ -404,6 +431,7 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
             ww - 2,
             wh - 2,
             &preview.data,
+            None,
             None,
             model_col,
             true,
@@ -530,25 +558,93 @@ pub(in crate::ui::render) fn draw_sound_lab_modal(
     f.button(close_x, by, 112, 18, "CLOSE [Esc]", WHITE, 0x000066, false);
     spot(spots, close_x, by, 112, 18, Action::SoundLabCancel);
     let hint = if audio {
-        "Enter=Sample editor  N=New instrument  A=Add generated layer  Space=preview  Esc=close"
+        "Enter=Sample editor  N=New instrument  A=Add layer  Z-M/Q-U or Space=preview  Esc=close"
     } else {
         let reseed_ok = !matches!(state.model(), SoundModel::Sid | SoundModel::Acid);
         match (target, reseed_ok) {
             (SoundLabTarget::EditSample { .. }, _) => {
-                "Up/Dn preset  Tab  L/R adjust  Enter=apply  Shift+Enter=new  Ctrl+Enter=layer  Space=preview"
+                "Up/Dn  Tab  L/R  Enter=apply  Shift+Enter=new  Ctrl+Enter=layer  Z-M/Q-U/Space=play"
             }
             (SoundLabTarget::EditSid { .. }, _) => {
-                "Up/Dn preset  Tab  L/R adjust  Enter=apply  Shift+Enter=new  I=init  Space=preview"
+                "Up/Dn  Tab  L/R  Enter=apply  Shift+Enter=new  I=init  Z-M/Q-U/Space=play"
             }
             (_, true) => {
-                "Up/Dn preset  Tab  L/R adj  Enter=create  Shift+Enter=new  I=init  R=reseed  Space=preview"
+                "Up/Dn  Tab  L/R  Enter=create  Shift+Enter=new  I=init  Shift+R=reseed  Z-M/Q-U/Space=play"
             }
             (_, false) => {
-                "Up/Dn preset  Tab  L/R adjust  Enter=create  Shift+Enter=new  I=init  Space=preview"
+                "Up/Dn  Tab  L/R  Enter=create  Shift+Enter=new  I=init  Z-M/Q-U/Space=play"
             }
         }
     };
     f.text_lim(x + 12, y + h - 12, hint, 0x88AACC, 92);
+
+    // Inline custom-preset naming prompt layered over the Sound Lab modal.
+    if let Some(name) = &state.preset_save_prompt {
+        let pw = 380;
+        let ph = 104;
+        let px = (SCREEN_W as i32 - pw) / 2;
+        let py = (SCREEN_H as i32 - ph) / 2;
+        f.fill(px + 3, py + 3, pw, ph, 0x000000);
+        f.fill(px, py, pw, ph, 0x000020);
+        f.rect(px, py, pw, ph, LCYAN);
+        f.fill(px + 1, py + 1, pw - 2, 15, PANEL_HEAD);
+        f.text(px + 8, py + 4, "SAVE CUSTOM PRESET", WHITE);
+        f.text(px + 14, py + 26, "PRESET NAME", LBLUE);
+        f.fill(px + 14, py + 38, pw - 28, 18, BLACK);
+        f.rect(px + 14, py + 38, pw - 28, 18, YELLOW);
+        f.text_lim(px + 18, py + 43, name, YELLOW, 22);
+        if let Some(err) = &state.preset_save_error {
+            f.text_lim(px + 14, py + 62, err, LRED, 43);
+        } else {
+            f.text_lim(
+                px + 14,
+                py + 62,
+                &format!(
+                    "Enter=save  Esc=cancel  (max {} chars, same name replaces)",
+                    crate::preset_store::MAX_PRESET_NAME
+                ),
+                0x6688AA,
+                43,
+            );
+        }
+        let btn_y = py + 80;
+        f.button(
+            px + 14,
+            btn_y,
+            116,
+            16,
+            "SAVE [Enter]",
+            WHITE,
+            0x000066,
+            true,
+        );
+        spot(
+            spots,
+            px + 14,
+            btn_y,
+            116,
+            16,
+            Action::SoundLabSavePresetConfirm,
+        );
+        f.button(
+            px + 138,
+            btn_y,
+            116,
+            16,
+            "CANCEL [Esc]",
+            LGRAY,
+            0x000066,
+            false,
+        );
+        spot(
+            spots,
+            px + 138,
+            btn_y,
+            116,
+            16,
+            Action::SoundLabSavePresetCancel,
+        );
+    }
 }
 
 /// Draw a dedicated retro hardware faceplate (top toggle/selector strip +
@@ -790,7 +886,7 @@ fn draw_sound_lab_faceplate(
                 state.params.get_param(SoundParam::AcidTuning),
                 state.active_control == 1,
             );
-            "DIODE FILTER & DRIVE"
+            "FILTER, ENVELOPE & SHAPE"
         }
     };
 
@@ -824,9 +920,9 @@ fn draw_sound_lab_faceplate(
     }
 
     let hint = if model == SoundModel::Acid {
-        "Drag knob up/down   Wheel = fine step   Space = live audition"
+        "Drag knob up/down   Wheel = fine step   Space/keys = live audition"
     } else {
-        "Drag knob up/down   Wheel = step   Space = audition"
+        "Drag knob up/down   Wheel = step   Space/keys = audition"
     };
     f.text_center(rx + rw / 2, deck_y + deck_h - 12, hint, 0x557799);
 }

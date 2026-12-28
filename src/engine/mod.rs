@@ -402,6 +402,9 @@ struct PreviewState {
     auto_vib_sweep: u16,
     volume: f32,
     pan: f32,
+    /// When set, this is a one-shot region preview restricted to
+    /// `[pos_start, end_frame)` and sample loops are ignored (Slice dialog).
+    end_frame: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -479,6 +482,48 @@ struct FxPreview {
 struct RowPreview {
     ch: usize,
     frames_left: f64,
+}
+
+/// Transport state saved when a paused song/pattern/GRID preview is
+/// temporarily replaced by a pattern-cell click audition. The moved-out
+/// channel and live voice state is restored when the audition ends or is
+/// dismissed, so pausing to inspect/copy/paste pattern blocks never loses the
+/// paused playback position.
+struct PausedTransport {
+    mode: PlayMode,
+    queued_jam_order: Option<usize>,
+    preview_grid_only: bool,
+    preview_grid_channels: Option<(usize, usize)>,
+    preview_channels: Option<(usize, usize)>,
+    loop_rows: Option<(usize, usize)>,
+    finished: bool,
+    song_pos: usize,
+    pattern_index: usize,
+    row: usize,
+    tick: u32,
+    speed: u32,
+    bpm: u32,
+    global_volume: u8,
+    channels: [Channel; INTERNAL_CHANNELS],
+    pos_jump_flag: bool,
+    jump_order: Option<usize>,
+    break_row: Option<usize>,
+    pattern_loop_jump: Option<usize>,
+    pattern_delay_pending: u32,
+    pattern_delay_repeat: u32,
+    frames_left: f64,
+    elapsed_seconds: f64,
+    total_ticks: u64,
+    sid_voices: Vec<Option<ChannelSid>>,
+    acid_voices: Vec<Option<ChannelAcid>>,
+    fx_preview: Option<FxPreview>,
+    bus_send_l: [f32; MAX_SEND_BUSES],
+    bus_send_r: [f32; MAX_SEND_BUSES],
+    duck_env: [f32; MAX_CHANNELS],
+    duck_seen: [u32; MAX_CHANNELS],
+    duck_seen_src: [u8; MAX_CHANNELS],
+    chan_filter: [ChannelFilterState; MAX_CHANNELS],
+    auto_base_row: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -612,6 +657,8 @@ pub struct Engine {
     fx_preview: Option<FxPreview>,
     /// Click-audition of one pattern cell; holds the row and auto-stops.
     row_preview: Option<RowPreview>,
+    /// Paused song/pattern transport held aside while a click audition plays.
+    paused_transport: Option<Box<PausedTransport>>,
     // Metering / UI data
     pub vu_l: [f32; MAX_CHANNELS],
     pub vu_r: [f32; MAX_CHANNELS],
@@ -784,6 +831,7 @@ impl Engine {
         } else {
             None
         };
+        self.paused_transport = None;
         if s.sid_preview_active {
             if self.sid_preview.is_none() {
                 self.sid_preview = Some(SidPreview {
@@ -890,6 +938,7 @@ impl Engine {
             acid_preview: None,
             fx_preview: None,
             row_preview: None,
+            paused_transport: None,
             vu_l: [0.0; MAX_CHANNELS],
             vu_r: [0.0; MAX_CHANNELS],
             peak_l: [0.0; MAX_CHANNELS],
@@ -1196,6 +1245,7 @@ impl Engine {
         self.loop_rows = None;
         self.fx_preview = None;
         self.row_preview = None;
+        self.paused_transport = None;
         for v in self.sid_voices.iter_mut() {
             *v = None;
         }
@@ -1406,7 +1456,15 @@ impl Engine {
             let seed_note = tone_porta.then(|| prev_note.unwrap_or(cell.note));
             (cell, seed_note)
         };
+        let paused_snapshot = if let Some(existing) = self.paused_transport.take() {
+            Some(existing)
+        } else if self.playing && self.paused && self.row_preview.is_none() {
+            Some(Box::new(self.capture_paused_transport()))
+        } else {
+            None
+        };
         self.reset_song_state();
+        self.paused_transport = paused_snapshot;
         self.mode = PlayMode::Pattern;
         self.pattern_index = pattern;
         self.auto_base_row = self.module.first_song_row_of_pattern(pattern);
@@ -1500,7 +1558,17 @@ impl Engine {
     /// the replayer (row/tick/frame timing, envelopes, sample positions and
     /// effect memories) and outputs silence until resumed.
     pub fn toggle_pause(&mut self) -> Option<bool> {
-        if !self.playing || self.row_preview.is_some() {
+        if self.row_preview.is_some() {
+            let snapshot = self.paused_transport.take()?;
+            // Space/PAUSE pressed during a click audition: dismiss the
+            // audition and continue the paused transport from where it was.
+            self.begin_stop_tail();
+            self.restore_paused_transport(*snapshot);
+            self.paused = false;
+            self.limiter.reset();
+            return Some(false);
+        }
+        if !self.playing {
             return None;
         }
         self.paused = !self.paused;
@@ -1509,6 +1577,122 @@ impl Engine {
             self.limiter.reset();
         }
         Some(self.paused)
+    }
+
+    /// Whether a click audition is currently borrowing a paused transport
+    /// that Space / PAUSE/RESUME can bring back.
+    pub fn paused_preview_resumable(&self) -> bool {
+        self.row_preview.is_some() && self.paused_transport.is_some()
+    }
+
+    fn capture_paused_transport(&mut self) -> PausedTransport {
+        let channels =
+            std::mem::replace(&mut self.channels, [Channel::silent(); INTERNAL_CHANNELS]);
+        let sid_len = self.sid_voices.len();
+        let sid_voices = std::mem::replace(
+            &mut self.sid_voices,
+            std::iter::repeat_with(|| None).take(sid_len).collect(),
+        );
+        let acid_len = self.acid_voices.len();
+        let acid_voices = std::mem::replace(
+            &mut self.acid_voices,
+            std::iter::repeat_with(|| None).take(acid_len).collect(),
+        );
+        PausedTransport {
+            mode: self.mode,
+            queued_jam_order: self.queued_jam_order,
+            preview_grid_only: self.preview_grid_only,
+            preview_grid_channels: self.preview_grid_channels,
+            preview_channels: self.preview_channels,
+            loop_rows: self.loop_rows,
+            finished: self.finished,
+            song_pos: self.song_pos,
+            pattern_index: self.pattern_index,
+            row: self.row,
+            tick: self.tick,
+            speed: self.speed,
+            bpm: self.bpm,
+            global_volume: self.global_volume,
+            channels,
+            pos_jump_flag: self.pos_jump_flag,
+            jump_order: self.jump_order,
+            break_row: self.break_row,
+            pattern_loop_jump: self.pattern_loop_jump,
+            pattern_delay_pending: self.pattern_delay_pending,
+            pattern_delay_repeat: self.pattern_delay_repeat,
+            frames_left: self.frames_left,
+            elapsed_seconds: self.elapsed_seconds,
+            total_ticks: self.total_ticks,
+            sid_voices,
+            acid_voices,
+            fx_preview: self.fx_preview,
+            bus_send_l: self.bus_send_l,
+            bus_send_r: self.bus_send_r,
+            duck_env: self.duck_env,
+            duck_seen: self.duck_seen,
+            duck_seen_src: self.duck_seen_src,
+            chan_filter: self.chan_filter,
+            auto_base_row: self.auto_base_row,
+        }
+    }
+
+    fn restore_paused_transport(&mut self, snap: PausedTransport) {
+        self.channels = snap.channels;
+        self.sid_voices = snap.sid_voices;
+        self.acid_voices = snap.acid_voices;
+        self.mode = snap.mode;
+        self.queued_jam_order = snap.queued_jam_order;
+        self.preview_grid_only = snap.preview_grid_only;
+        self.preview_grid_channels = snap.preview_grid_channels;
+        self.preview_channels = snap.preview_channels;
+        self.loop_rows = snap.loop_rows;
+        self.finished = snap.finished;
+        self.song_pos = snap.song_pos;
+        self.pattern_index = snap.pattern_index;
+        self.row = snap.row;
+        self.tick = snap.tick;
+        self.speed = snap.speed;
+        self.bpm = snap.bpm;
+        self.global_volume = snap.global_volume;
+        self.pos_jump_flag = snap.pos_jump_flag;
+        self.jump_order = snap.jump_order;
+        self.break_row = snap.break_row;
+        self.pattern_loop_jump = snap.pattern_loop_jump;
+        self.pattern_delay_pending = snap.pattern_delay_pending;
+        self.pattern_delay_repeat = snap.pattern_delay_repeat;
+        self.frames_left = snap.frames_left;
+        self.elapsed_seconds = snap.elapsed_seconds;
+        self.total_ticks = snap.total_ticks;
+        self.fx_preview = snap.fx_preview;
+        self.bus_send_l = snap.bus_send_l;
+        self.bus_send_r = snap.bus_send_r;
+        self.duck_env = snap.duck_env;
+        self.duck_seen = snap.duck_seen;
+        self.duck_seen_src = snap.duck_seen_src;
+        self.chan_filter = snap.chan_filter;
+        self.auto_base_row = snap.auto_base_row;
+        self.preview = None;
+        self.raw_preview = None;
+        self.sid_preview = None;
+        self.acid_preview = None;
+        self.row_preview = None;
+        self.playing = true;
+        self.paused = true;
+    }
+
+    /// Finish a click audition. If it temporarily replaced a paused song or
+    /// pattern transport, restore that paused position (with a short fade of
+    /// the audition); otherwise stop as before.
+    fn end_row_preview(&mut self) {
+        if self.row_preview.is_none() {
+            return;
+        }
+        if let Some(snapshot) = self.paused_transport.take() {
+            self.begin_stop_tail();
+            self.restore_paused_transport(*snapshot);
+        } else {
+            self.stop();
+        }
     }
 
     /// Start the short fade from the last audible output sample. Returns
@@ -1583,6 +1767,7 @@ impl Engine {
         }
         self.fx_preview = None;
         self.row_preview = None;
+        self.paused_transport = None;
         for ch in self.channels.iter_mut() {
             ch.active = false;
             ch.final_vol = 0.0;
@@ -1601,7 +1786,7 @@ impl Engine {
         self.sid_preview = None;
         self.acid_preview = None;
         if self.row_preview.is_some() {
-            self.stop();
+            self.end_row_preview();
         } else if !self.playing && !self.begin_stop_tail() {
             self.limiter.reset();
         }
@@ -1623,6 +1808,12 @@ impl Engine {
         let len = smp.frames() as f64;
         if len <= 0.0 || pv.pos < 0.0 {
             return None;
+        }
+        if pv.end_frame.is_some() {
+            if pv.pos >= len {
+                return None;
+            }
+            return Some(pv.pos.clamp(0.0, (len - 1.0).max(0.0)));
         }
         let mut pos = pv.pos;
         if smp.has_valid_loop() {
@@ -1680,6 +1871,12 @@ impl Engine {
             volume,
             pan,
         });
+    }
+
+    /// Whether an in-memory raw sample preview (Starter Kit picker / Sound Lab)
+    /// is currently sounding.
+    pub fn raw_preview_active(&self) -> bool {
+        self.raw_preview.is_some()
     }
 
     pub fn stop_raw_preview(&mut self) {
@@ -1749,6 +1946,14 @@ impl Engine {
 
     pub fn sid_preview_active(&self) -> bool {
         self.sid_preview.is_some()
+    }
+
+    /// True while any preview voice started by `preview_note_on` /
+    /// `preview_sample_on` is sounding: PCM sample loop/one-shot, live SID
+    /// patch, or Loom3 acid voice. UI hover/key previews use this to track
+    /// sustained SID/acid previews that have no `PreviewState` position.
+    pub fn preview_voice_active(&self) -> bool {
+        self.preview.is_some() || self.sid_preview.is_some() || self.acid_preview.is_some()
     }
 
     pub fn stop_sid_preview(&mut self) {
@@ -2074,7 +2279,7 @@ impl Engine {
 impl Engine {
     pub fn preview_note_on(&mut self, instrument: u8, note: u8) {
         if self.row_preview.is_some() {
-            self.stop();
+            self.end_row_preview();
         }
         self.raw_preview = None;
         self.sid_preview = None;
@@ -2141,7 +2346,7 @@ impl Engine {
         start_frame: f64,
     ) {
         if self.row_preview.is_some() {
-            self.stop();
+            self.end_row_preview();
         }
         self.raw_preview = None;
         self.sid_preview = None;
@@ -2259,7 +2464,49 @@ impl Engine {
             auto_vib_sweep,
             volume: 0.62,
             pan: 128.0,
+            end_frame: None,
         });
+    }
+
+    /// Preview a frame range of one audio sample once (used by Slice dialog
+    /// slice audition). Sample loops are ignored and playback stops at `end`.
+    pub fn preview_sample_range(
+        &mut self,
+        instrument: u8,
+        sample_idx: usize,
+        note: u8,
+        start_frame: usize,
+        end_frame: usize,
+    ) -> bool {
+        if self.row_preview.is_some() {
+            self.end_row_preview();
+        }
+        let len = self
+            .module
+            .instrument(instrument)
+            .and_then(|ins| ins.samples.get(sample_idx))
+            .map(|s| s.frames())
+            .unwrap_or(0);
+        if len == 0 || note == 0 || note >= NOTE_OFF {
+            self.preview = None;
+            return false;
+        }
+        let start = start_frame.min(len.saturating_sub(1));
+        let end = end_frame.min(len);
+        if end <= start {
+            self.preview = None;
+            return false;
+        }
+        self.raw_preview = None;
+        self.sid_preview = None;
+        self.acid_preview = None;
+        self.arm_preview(instrument, sample_idx, note, start as f64);
+        if let Some(pv) = self.preview.as_mut() {
+            pv.end_frame = Some(end as f64);
+            true
+        } else {
+            false
+        }
     }
 
     // ---- Mixing ------------------------------------------------------------

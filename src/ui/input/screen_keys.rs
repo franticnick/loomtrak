@@ -70,30 +70,39 @@ impl App {
             self.toggle_sample_preview();
             return;
         }
+        if key == Key::PageUp || key == Key::PageDown {
+            self.instrument_set_tab(1 - self.instrument_tab.index());
+            return;
+        }
         // Piano keys preview the selected instrument; envelope shortcuts use Shift
         // because plain S/V/E (and others) are musical keys.
         if shift {
             if let Some(c) = key_letter(key) {
                 let handled = match c {
                     'V' => {
+                        self.instrument_set_tab(0);
                         self.env_edit = EnvKind::Vol;
                         self.env_point_sel = None;
                         true
                     }
                     'P' => {
+                        self.instrument_set_tab(0);
                         self.env_edit = EnvKind::Pan;
                         self.env_point_sel = None;
                         true
                     }
                     'E' => {
+                        self.instrument_set_tab(0);
                         self.env_toggle_flag(self.env_edit, EnvelopeFlag::On as u8);
                         true
                     }
                     'S' => {
+                        self.instrument_set_tab(0);
                         self.env_toggle_flag(self.env_edit, EnvelopeFlag::Sustain as u8);
                         true
                     }
                     'L' => {
+                        self.instrument_set_tab(0);
                         self.env_toggle_flag(self.env_edit, EnvelopeFlag::Loop as u8);
                         true
                     }
@@ -207,6 +216,39 @@ impl App {
         if key == Key::Space {
             self.toggle_sample_preview();
             return;
+        }
+        match key {
+            Key::Minus | Key::NumPadMinus => {
+                self.sample_zoom_step(-1);
+                return;
+            }
+            Key::Equal | Key::NumPadPlus => {
+                self.sample_zoom_step(1);
+                return;
+            }
+            Key::Key0 | Key::NumPad0 => {
+                self.sample_zoom_fit();
+                return;
+            }
+            Key::LeftBracket => {
+                self.sample_scroll_view(-1);
+                return;
+            }
+            Key::RightBracket => {
+                self.sample_scroll_view(1);
+                return;
+            }
+            Key::PageUp => {
+                let n = SampleTab::ALL.len();
+                self.sample_set_tab((self.sample_tab.index() + n - 1) % n);
+                return;
+            }
+            Key::PageDown => {
+                let n = SampleTab::ALL.len();
+                self.sample_set_tab((self.sample_tab.index() + 1) % n);
+                return;
+            }
+            _ => {}
         }
         if self.preview_sample_piano_key(key) {
             return;
@@ -470,6 +512,10 @@ impl App {
                 Key::Left => self.grid_target_step(-1),
                 Key::Right => self.grid_target_step(1),
                 Key::Home => self.grid_target_auto(),
+                Key::R => self.open_audio_record_for_grid(),
+                Key::S => self.grid_slice_selected_sample(),
+                Key::C => self.open_grid_sid_picker(),
+                Key::A => self.create_grid_loom3_acid(),
                 _ => {}
             }
             return;
@@ -497,6 +543,7 @@ impl App {
                 Key::Delete | Key::Backspace => self.grid_acid_set_gate_off(self.grid_row),
                 Key::A if shift => self.grid_acid_toggle_accent(self.grid_row),
                 Key::S if shift => self.grid_acid_toggle_slide(self.grid_row),
+                Key::I => self.open_grid_acid_preset_picker(),
                 Key::PageUp => self.grid_page_step(-1),
                 Key::PageDown => self.grid_page_step(1),
                 Key::LeftBracket => {

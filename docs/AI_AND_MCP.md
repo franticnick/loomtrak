@@ -9,13 +9,16 @@ GUI), a **startup Welcome dialog** with templates, and a lightweight
 
 ## 1. MCP Server (`loomtrak mcp`)
 
-LoomTrak exposes **65 music-semantic tools** over standard JSON-RPC 2.0 MCP
+LoomTrak exposes **84 music-semantic tools** over standard JSON-RPC 2.0 MCP
 (`stdio`), letting external agents (Antigravity, Claude Desktop, Cursor, Codex,
-etc.) inspect songs, compose patterns with readable note names (`C-3`, `F#4`,
-`OFF`), manage scales, build `GRID`/`LOOM3 ACID` riffs, dial in `Master FX`,
-run deterministic mix/spectrum/masking/clipping/stem/arrangement analysis with
-audio-aware feedback, apply groove/humanize/arrangement/batch transforms,
-generate MIDI files, set up per-channel send buses/sidechain ducking/automation envelopes/macros, and export WAV/MOD/project files.
+etc.) inspect songs, query scales/degrees/diatonic chords and write roman-numeral
+progressions, compose with readable note names (`C-3`, `F#4`, `OFF`) or scale
+degrees, generate deterministic seeded melodies/basslines/arpeggios/chords and
+develop motifs, build mixed synth/drum/FX/SID/acid/audio layers, build
+`GRID`/`LOOM3 ACID` riffs, dial in `Master FX`, run deterministic
+mix/spectrum/timbre/masking/clipping/stem/arrangement analysis with audio-aware
+feedback, apply groove/humanize/arrangement/batch transforms, generate MIDI
+files, set up per-channel send buses/sidechain ducking/automation envelopes/macros, and export WAV/MOD/project files.
 
 ### Headless mode
 
@@ -59,6 +62,14 @@ the song's stored mixer/limiter state (`.loomtrak` `MIXS`, neutral defaults for
 other files). `set_mixer` updates that stored state in both live and headless
 sessions.
 
+Live tool calls run one at a time on a background worker thread, so heavy
+offline analysis, renders and exports keep the tracker UI and audio thread
+responsive; queued requests stay ordered. Live-only commands (`transport`,
+`undo`, `redo`, `set_mixer`) still run directly on the UI thread. If the song is
+edited in the UI while a mutating MCP tool is running, the tool returns a retry
+error instead of overwriting the newer edit. Bridge calls wait up to 180 seconds
+for a tool result, and idle client connections stay open.
+
 ### Example MCP client configuration
 
 ```json
@@ -75,20 +86,21 @@ sessions.
 Replace `"--live"` with `"--new"` (or `["mcp", "--file", "/path/to/song.loomtrak"]`)
 for headless editing.
 
-### Available MCP tools (65)
+### Available MCP tools (84)
 
 | Category | Tool | Purpose |
 |---|---|---|
-| **Inspect & workflow** | `get_agent_guide` | Iterative-composition workflow: stages, tool sets, rules, mix targets, current song state and suggested next steps |
+| **Inspect & workflow** | `get_agent_guide` | Iterative-composition workflow: stages, tool sets, rules, mix targets, **composition playbook** (scale/chord tables, register separation, motif development, call-and-response, common progressions, genre sound-design pairings), current song state and suggested next steps |
+| | `get_scale` (alias `describe_scale`) | Scale reference: root/scale, semitone intervals, degrees with note names/octaves, two-octave note list, diatonic triads and seventh chords (roman/quality/intervals/notes), common progressions and degrees; optional `key`/`scale`/`octave` |
 | | `get_song_summary` | BPM, speed, channels, scale, patterns, orders, grids, FX state |
 | | `get_mixer_state` | Master volume, limiter state/ceiling and per-channel volume/pan/width/mute/solo (stored song mixer; live values in `--live`) |
 | | `list_scales` | All 16 built-in scales plus custom scales in this song |
-| | `list_instruments` | Instrument slots (1-based), names, layer count, stereo flag, frames, SID/acid flags |
-| | `get_instrument` | Slot mix, envelopes, LOOM3/Sound Lab/SID knobs and per-layer sample details (channels, frames, peaks, loops) |
+| | `list_instruments` | Instrument slots (1-based decimal + `slot_hex` UI label like `0D`), names, layer count, stereo flag, frames, SID/acid flags |
+| | `get_instrument` | Slot mix, envelopes, LOOM3/Sound Lab/SID knobs and per-layer sample details (channels, frames, peaks, loops, model and full generator `params` object); slots are 1-based decimal (`0D` hex = slot 13; hex strings like `"0D"` accepted) |
 | | `list_presets` | Search Sound Lab/SID/LOOM3 presets with `role`, `tags`, `looped`, `needs_off`, `register`, `character`, `description`; filter by `query`/`role`/`model`/`looped`/`needs_off` |
 | | `list_effects` | All tracker FX codes (`0..Z`, `E1..EE`, `X1/X2`, `Y/Z` LOOM3) |
-| | `get_pattern` | Non-empty cells with readable note names (`C-4`, `OFF`, etc.) |
-| | `get_grid` | GRID inspector: voice/instrument/channel mapping per column, per-page 16-step hit strings, lit step details, or LOOM3 acid gate/accent/slide/lock steps |
+| | `get_pattern` | Non-empty cells with readable note names (`C-4`, `OFF`, etc.) and both decimal `ins` and UI hex `ins_hex` |
+| | `get_grid` | GRID inspector: voice/instrument/channel mapping per column (decimal `instrument` + UI `instrument_hex`), per-page 16-step hit strings, lit step details, or LOOM3 acid gate/accent/slide/lock steps |
 | | `get_matrix_orders` | Song order slots and per-channel `*Pxx` / `OFF` overrides |
 | | `get_master_fx` | All Master FX bus parameters |
 | | `get_routing` | Per-channel sends/filter/ducking, send bus params, automation lanes, macros and MIDI mappings |
@@ -99,8 +111,11 @@ for headless editing.
 | | `analyze_clipping` | Heard output clip samples/events + limiter hits, plus limiter-bypass pass with hard-clip frames and clip events |
 | | `compare_stems` | Master vs sum of per-channel pre-master stems vs direct pre-master render: LUFS/peak/band deltas, linearity check, stem shares |
 | | `analyze_arrangement` | Per-order pattern/rows/timing/energy/LUFS/notes/active channels, channel coverage, unused patterns, dynamic arc and feedback |
-| | `analyze_composition` (alias `critique_song`) | Symbolic song critique (no render): 0..100 scorecard + per-channel/pattern/slot metrics and prioritized issues with locations/suggestions/suggested_tool for scale fit, looped-note bleed, missing instruments, register overlap, dense parts, semitone clashes, melodic repetition/leaps, arrangement contrast, flat dynamics |
+| | `analyze_composition` (alias `critique_song`) | Symbolic song critique (no render): 0..100 scorecard + per-channel/pattern/slot metrics, `melody` entries (per pitched pattern/channel: contour, interval stats, scale fit, repetition, phrase lengths, rhythmic density, tension/resolution, suggested edits) and prioritized issues with locations/suggestions/suggested_tool for scale fit, looped-note bleed, missing instruments, register overlap, dense parts, semitone clashes, melodic repetition/leaps, arrangement contrast, flat dynamics |
+| | `critique_melody` | Read-only melodic critique for one channel/pattern (auto-picks busiest): contour, interval stats/leaps, scale fit/out-of-scale, repetition/motif repeats, phrase lengths, rhythmic density, syncopation, tension/resolution against other channels and concrete suggested edits |
+| | `analyze_timbre` (alias `analyze_instrument`) | Isolated sound-design analysis: renders a note (`slot`+`note`, optional `hold_ms`) or pattern channel (`mode:"pattern"`) and reports attack/decay/sustain envelope, peak/RMS/crest, spectral centroid/rolloff/flatness, 10-band energy, stereo width/correlation, harmonic/noise ratio and overall character |
 | **Song & Scale** | `new_song` | Create a fresh module (`channels`, `name`, `bpm`, `speed`) |
+| | `set_grid_scale` | Set a GRID's root/key and scale like the GRID note picker; `song_wide:true` applies the song scale and syncs all GRIDs; one undo step or `dry_run` |
 | | `create_starter` | Replace the song with a musical starter template (styles: `techno`, `house`, `acid`, `synthwave`, `chiptune`, `dnb`, `hiphop`, `electro`): drum-kit GRID + groove/fill, bass, 3-channel chord pad, lead/arp, progression, mix & sends, 2 patterns and orders `[0,0,1,0]`; returns full layout/mapping |
 | | `load_song` | Load `.loomtrak`, `.xm`, `.mod`, `.s3m`, `.it`, or `.sid` |
 | | `save_song` | Save lossless `.loomtrak` or `.xm` |
@@ -108,14 +123,23 @@ for headless editing.
 | | `add_custom_scale` | Create (and optionally apply/lock) a custom scale |
 | **Compose** | `create_pattern` | Add an empty pattern and optionally append to orders |
 | | `set_pattern_notes` | Atomic validated note/FX writer (legacy name; same engine as `write_track`, `auto_off` defaults false). Rejects invalid events with reasons without partial mutation; `vol` is tracker volume 0..64 |
-| | `write_track` | Preferred high-level writer: bar/beat/step or row positions (16 rows/bar, 4 rows/beat), chords via `notes[]` across consecutive channels, `length`/`length_beats` emitting OFF, `auto_off` closing looped/SID notes at pattern end, `snap_to_scale`, `dry_run`, structured `applied`/`rejected`/`warnings`/`snapped_notes` |
+| | `write_track` | Preferred high-level writer: bar/beat/step or row positions (16 rows/bar, 4 rows/beat), notes/chords via `note`/`notes[]` OR `degree` (+`octave`, e.g. `5`, `"b3"`) OR `roman`/`chord` (`"i"`, `"V7"`, `"ivsus4"`, optional `voicing`/`inversion`/`octave`), `length`/`length_beats` emitting OFF, `auto_off` closing looped/SID notes at pattern end, `snap_to_scale`/`quantize_to_scale`/`snap_notes_to_scale`, `key`/`scale` overrides, `dry_run`, structured `applied`/`rejected`/`warnings`/`snapped_notes`. An ins-only event (`{"row":0,"ch":0,"ins":14}`) retargets an existing cell's instrument while preserving note/velocity/FX; `ins` accepts decimal slots or UI hex strings like `"0D"` |
+| | `write_progression` | Write roman/degree chords across consecutive channels from a progression array/string/objects (`i VI III VII`, `I IV V I`, `[1,4,5,1]`, `V7`, `sus4`, `-` rests) with voicing (`triad`/`7th`/`sus`/`add9`/`9th`), inversions, `voice_leading`, register limits (`range_low`/`range_high`), held bars/beats/rows and automatic bass roots (`bass_channel`, `bass_octave`, `auto_bass`); one undo step or `dry_run` |
+| | `generate_melody` | Deterministic seeded melody generator: key/scale, bars/rows, `grid_rows`, `density`, `syncopation`, `rests`, register, contour (`arch`/`ascending`/`descending`/`wave`/`flat`/`random`), explicit motif, `max_leap`, phrase bars, repetition/variation (`repeat`/`sequence`/`inversion`/`call-response`/`mixed`), gate/OFFs and `humanize` (velocity/timing/pan); one undo step or `dry_run` |
+| | `generate_bassline` | Deterministic seeded bassline over roots/progression: grooves (`straight`/`driving`/`syncopated`/`funk`/`acid`/`walking`/`sixteenths`) or custom 16-step rhythm (`x/X/o/f/p/s/~`), octave/register, `passing_tones`, `slides` (tone-porta 3xx), accent/slide hints; one undo step or `dry_run` |
+| | `generate_arp` | Deterministic seeded arpeggiator: chord progression or scale mode, rate (`1/16`..`bar` or `step_rows`), direction (`up`/`down`/`updown`/`downup`/`random`), `octave_span`, `gate`, register, rhythm mask and accents; one undo step or `dry_run` |
+| | `generate_chords` | Generate pad/keys/comp/stab/pulse comping from a progression with voicing, inversion/voice-leading, range limits, rhythm mask/hit lengths and optional bass roots; one undo step or `dry_run` |
+| | `develop_motif` | Develop an existing phrase on a channel: `sequence` (diatonic steps), `transpose`, `invert`, `retrograde`, `augment`/`diminish`, `ornament` (passing/neighbor/trill), single op or `ops` chain; write in place or to `target_pattern`/`target_channel`/`target_row`; one undo step or `dry_run` |
 | | `clone_pattern` | Duplicate a pattern into a new slot (optionally insert into orders) |
-| | `transform_pattern` | Transpose (follows LOCK; `channels` blocks), scale velocity, humanize (velocity + timing `EDx` + optional pan `8xx`), groove (swing/accent/ghost), rotate, clear, Euclidean, resize |
+| | `transform_pattern` | Transpose (follows LOCK; `channels` blocks; `snap_to_scale`/`quantize_to_scale` override), `transpose_diatonic` (scale steps), `invert` (diatonic around `axis`), `retrograde`, `arpeggiate` (arp `0xy` effect chord), `legato`, `off_cleanup`, `quantize_to_scale`, scale velocity, humanize (velocity + timing `EDx` + optional pan `8xx`), groove (swing/accent/ghost), rotate, clear, Euclidean, resize |
 | | `batch_transform` | Apply one transform op across several/all patterns in a single undo step |
 | | `create_grid_kit` | Attach a 10-voice drum kit GRID (`0=BOOM`, `1=PUNCH`, `2=LO-FI`, `3=ELECTRO`, `4=CRUNCH`); returns `voices` mapping (voice → instrument slot → channel → lane) |
+| | `create_sid_kit` | Create a curated ChipTune/SID kit GRID (`CHIP CLASSIC`, `CHIP DANCE`, `CHIP MELODIC`, `C64 3-VOICE`): live Sound Lab SID instruments in a sidebar Instrument Group + GRID with per-column root notes and song-scale defaults; returns `columns` (preset, root_note, channel, slot) and `scale` |
+| | `create_grid_from_sid_presets` | Create a custom live-SID kit GRID from 2–16 SID preset names (`presets`, optional `name`, `base_channel`): instruments in a Group + GRID with automatic root notes and scale defaults; one undo step |
 | | `generate_drums` | Program a drum-kit GRID with style grooves (`basic`, `house`, `techno`, `acid`, `synthwave`, `dnb`, `hiphop`, `electro`), per-voice 16-char overrides, bars/start page, swing (EDx), last-bar fill, clear |
 | | `create_loom3_acid` | Create a `LOOM3 ACID` instrument + GRID (optional starter riff) |
 | | `generate_acid_line` | Generate a 16-step acid bassline in the active scale |
+| | `replace_instrument` | Retarget existing notes from one instrument slot to another across the song, one pattern or one channel (decimal slots or UI hex like `"0D"`), preserving notes/velocity/FX; one undo step or `dry_run` |
 | **Arrange & groups** | `arrange_song` | Build the order list from `[{pattern, repeats}]` sections (max 256 slots) |
 | | `edit_arrangement` | `repeat`/`copy`/`move`/`remove`/`reverse` order slots while preserving arrangement lane overrides |
 | | `set_matrix_slot` | Update primary pattern and lane overrides (auto-extends up to 256 slots) |
@@ -123,13 +147,19 @@ for headless editing.
 | | `delete_matrix_slot` | Delete an Arranger/order slot and shift lane overrides |
 | | `set_groups` | Create/replace sidebar `channel_groups` and `instrument_groups` (incl. `collapsed`) |
 | **Instruments & samples** | `set_instrument_synth` | Populate a 1-based slot from a Sound Lab preset |
-| | `set_instrument_params` | Edit mix/envelope & Sound Lab synth/drum/FX knobs (auto re-renders) |
+| | `set_instrument_params` | Edit instrument mix/envelope settings and ANY layer's full Sound Lab parameters (flat keys or nested `params`/`synth`/`drum`/`fx`/`sid`/`acid` objects), apply `preset`, `value`/`layer_name`; `layer:<index>` selects the 0-based layer (auto re-renders) |
+| | `add_layer` | Add a mixed layer (`synth`/`drum`/`fx`/`sid`/`acid`/`audio`) to an instrument without replacing existing layers (up to 16): preset + full Sound Lab params or audio `path` with loop metadata, optional insertion index; one undo step or `dry_run` |
+| | `edit_layer` | Edit any 0-based layer: name/volume/panning/finetune/relative_note/loop fields, preset, full generator params, or convert its type (`type`, `preset`/`path`); one undo step or `dry_run` |
+| | `set_layer_type` | Convert a layer's type (`synth`/`drum`/`fx`/`sid`/`acid`/`audio`) with optional preset/params/path while keeping layer metadata; one undo step or `dry_run` |
+| | `remove_layer` | Remove one 0-based layer and remap `sample_map` (points to layer 0, higher indices decrement); one undo step or `dry_run` |
+| | `apply_motion_recipe` | Higher-level motion recipes: `arpeggio` (`0xy` chord/intervals), `vibrato` (`4xy` speed/depth), `pitch_slide` (`1xx`/`2xx` or `style:"tone"` `3xx`), `filter_curve`/`pwm_curve` (song-row automation lane shapes `sine`/`triangle`/`saw_up`/`saw_down`/`square`/`steps`/`random`); one undo step or `dry_run` |
 | | `set_instrument_envelope` | Set `vol_env`/`pan_env` breakpoints, sustain/loop flags & vibrato |
-| | `set_loom3_params` | Tune LOOM3 waveform, cutoff, resonance, env mod, decay, accent & drive |
-| | `set_sid_patch` | Create or edit a live ChipTune/SID patch on a 1-based slot |
+| | `set_loom3_params` | Tune LOOM3 waveform, tuning, cutoff, resonance, env mod, decay, accent, drive plus extended pre-drive, filter attack, amp decay/release, slide time, key tracking, accent decay, pulse width and sub level |
+| | `set_sid_patch` | Edit a live ChipTune/SID patch: a legacy instrument patch, or a SID generator layer via `layer:<index>` (or the first SID layer when omitted); accepts full SID fields incl. `legato`/`ring_mod`/`sync`/`mod_pitch` |
+| | `set_grid_column_instrument` | Change a GRID column's instrument (same as the GRID PICK button): updates the column mapping and remaps existing hits from the old default instrument on that channel; accepts decimal slots or UI hex like `"0D"`; one undo step or `dry_run` |
 | | `import_sample` | Import WAV, MP3 or FLAC (stereo preserved) into a 1-based slot (optional loop) |
 | | `edit_sample` | Auto-trim (`trim_silence`), crop, reverse, fade, normalize, loops & `sample_map`; stereo tools `swap_channels`, `ms_encode`, `ms_decode`, `stereo_width`, `stereo_to_mono` |
-| | `slice_sample` | Transient-slice a sample/region into a new pitch-compensated stereo-preserving instrument |
+| | `slice_sample` | Slice a sample/region (mode `transient` / `grid` / `equal` / `manual`, continuous sensitivity 1.0–9.0/max slices/grid step/parts/markers, normalize/zero_snap/edge_fade) into a merged pitch-compensated instrument, `destination:"group"` (one instrument per slice in an Instrument Group) with optional `create_grid:true` to build a GRID + channels from the group, or `destination:"layers"` (replace the source layer with one layer per slice in the same instrument, mapped from C-4) |
 | | `render_to_sample` | Bounce pattern / isolated channel / song offline into a stereo sample (new slot or layer) |
 | | `remove_instruments` | Clear multiple instrument slots in one undo step (pattern notes stay) |
 | **Mix & live** | `set_master_fx` | Configure Drive/Crush, Ping-Pong Delay and Stereo Reverb |
@@ -180,6 +210,57 @@ undo, and return identical JSON for identical inputs.
   channel coverage, unused patterns and structural feedback (empty/silent
   orders, level jumps, sparse channels, wide dynamic arc).
 
+### Composition playbook (built into `get_agent_guide`)
+
+`get_agent_guide` returns a `composition_playbook` with the same tables an
+experienced arranger would keep on a desk, so agents can generate better
+melodies quickly:
+
+- **Scale and chord tables:** `get_scale {key, scale}` prints the exact notes,
+  degrees, diatonic triads (`I ii iii IV V vi vii°` in major, `i ii° III iv v VI
+  VII` in natural minor, modes and harmonic/melodic minor), diatonic sevenths
+  (`Imaj7 ii7 iii7 IVmaj7 V7 vi7 viiø7`, etc.), voicings and common
+  progressions as roman numerals and degree numbers. Roman case controls
+  chord quality (`i` in C major borrows C minor; `V7` is dominant; suffixes
+  include `7`, `maj7`, `sus2`, `sus4`, `add9`, `9`, `dim`).
+- **Register separation:** sub bass `C-1..C-2`, bass `C-2..C-3`, low pad
+  `C-3..C-4`, chords/keys `C-4..C-5`, lead `C-4..C-6` (often `C-5..C-6`),
+  sparkle/FX `C-6..C-7`, drums kick `C-3..C-4`, snare `C-4..C-5`, hats
+  `C-5..C-6`. Keep medians apart unless intentionally layering, and pan parts
+  separately.
+- **Motif development:** a 3–5 note, 1–2 bar motif with a clear rhythm cell;
+  then `develop_motif` with `sequence` (1–3 diatonic steps), `invert`,
+  `retrograde`, `augment`/`diminish` or `ornament` (`passing`/`neighbor`/
+  `trill`), or `generate_melody` with `phrase_bars`, `repetition` and
+  `variation:'mixed'`. Chain `ops` to build an A/B section.
+- **Call-and-response:** lead asks a 2-bar question ending on a hanging tone
+  (degree 2 or 5); the answer arrives after a rest (same or second channel),
+  often inverted/retrograde or a register away, and resolves on degree 1 while
+  bass/pad hold.
+- **Common progressions:** pop `[I V vi IV] [I IV V I] [vi IV I V] [ii V I]`;
+  minor `[i VI III VII] [i iv v i] [i VII VI VII] [i VI iv V]`; Dorian
+  `[i IV i VII]`; Mixolydian `[I VII IV I]`; Phrygian `[i bII i bVII]`;
+  Lydian `[I II I vi]`; harmonic minor `[i iv V i]`; neo-soul
+  `[ii7 V7 Imaj7] [Imaj7 vi7 ii7 V7]`; blues `[I7 IV7 I7 V7]`.
+- **Genre sound-design pairings:** techno (4-on-floor kick, offbeat hats,
+  rolling/acid bass, minor pad `[i VI III VII]`, 124–134 BPM), house (clap
+  2/4, offbeat open hat, octave bass, 7th stabs, 120–126), synthwave
+  (detuned saw pad, 16th arp, gated snare, saw lead with vibrato, 85–110),
+  chiptune/SID (pulse lead/arps with PWM, triangle/saw bass, noise drums, SID
+  kits, 120–160), acid (LOOM3 saw/square 303 with cutoff/resonance automation,
+  accents and slides, 125–140), hiphop (swung drums, sub bass slides, dusty
+  min7/maj7 keys, sparse melody, 80–100), electro (syncopated kick, gliding
+  808 bass, robotic arp, 125–135), drum & bass (two-step break, moving sub
+  reece/pad, fast arp, 160–175) and ambient/downtempo (slow wide pads, sparse
+  bell motif, soft sub, 70–100).
+
+The deterministic generators (`write_progression`, `generate_melody`,
+`generate_bassline`, `generate_arp`, `generate_chords`, `develop_motif`) use a
+seeded PRNG, accept `dry_run`, validate before mutating and create at most one
+undo step. `write_track` and `transform_pattern` add degree/roman input,
+`quantize_to_scale`/`snap_notes_to_scale`, diatonic transpose, invert,
+retrograde, arpeggiate, legato and OFF cleanup.
+
 ### Iterative composition workflow
 
 Call `get_agent_guide` first for the live version of this checklist, current
@@ -188,27 +269,38 @@ song state and suggested next steps:
 1. **Orient:** `get_agent_guide` → `get_song_summary` / `get_mixer_state` /
    `list_instruments` / `get_pattern` / `get_grid`; use `list_presets` with
    `role`/`needs_off` filters to pick sounds by role.
-2. **Compose:** `create_starter` (fast high-quality template with full
-   layout/mapping) or `create_pattern` + `write_track` (bar/beat addressing,
-   chords, lengths/auto-OFF, `dry_run`, validated rejected/warnings) /
+2. **Compose:** `get_scale` for notes/degrees/diatonic chords/progressions,
+   `write_progression` for roman/degree chords with voice-leading and bass
+   roots, `generate_melody` / `generate_bassline` / `generate_arp` /
+   `generate_chords` (seeded, `dry_run`-capable) and `develop_motif` for phrases;
+   or `create_starter` (fast high-quality template with full layout/mapping) /
+   `create_pattern` + `write_track` (bar/beat addressing, `degree`/`roman`
+   input, chords, lengths/auto-OFF, `dry_run`, validated rejected/warnings) /
    `set_pattern_notes` (legacy alias behavior) / `clone_pattern` /
-   `create_grid_kit` + `generate_drums` / `create_loom3_acid` /
-   `generate_acid_line`.
-3. **Shape:** `transform_pattern` (`humanize` with `seed`/`timing`/`pan_jitter`,
-   `groove` with `swing_ticks`/`accent_every`/`ghost_every`), `batch_transform`
-   for multi-pattern edits in one undo step, `arrange_song` / `edit_arrangement`
+   `create_grid_kit` / `create_sid_kit` + `generate_drums` /
+   `create_loom3_acid` / `generate_acid_line`.
+3. **Shape:** `transform_pattern` (`transpose_diatonic`, `invert`, `retrograde`,
+   `arpeggiate`, `legato`, `off_cleanup`, `quantize_to_scale`, `humanize` with
+   `seed`/`timing`/`pan_jitter`, `groove` with
+   `swing_ticks`/`accent_every`/`ghost_every`), `batch_transform` for
+   multi-pattern edits in one undo step, `arrange_song` / `edit_arrangement`
    to build intro/A/B sections (lane overrides preserved by repeat/copy/move/
    reverse).
-4. **Sound & samples:** `set_instrument_*`, `edit_sample` (auto-trim, stereo
-   ops, loops), `slice_sample`, `render_to_sample`, `remove_instruments`.
+4. **Sound & samples:** `set_instrument_*` (per-layer full Sound Lab fields or
+   `preset`), `add_layer`/`edit_layer`/`set_layer_type`/`remove_layer`,
+   `apply_motion_recipe` (arps/vibrato/slides/filter/PWM curves), `analyze_timbre`
+   for isolated tone feedback, `edit_sample` (auto-trim, stereo ops, loops),
+   `slice_sample` (transient/grid/equal/manual → merged instrument, Instrument
+   Group, or Group + GRID), `render_to_sample`, `remove_instruments`.
 5. **Critique & mix:** run `analyze_composition` (alias `critique_song`) for a
-   symbolic scorecard + issues (scale fit, looped-note bleed, missing
-   instruments, register overlap, dense parts, semitone clashes, melodic
-   repetition/leaps, arrangement contrast, dynamics), then `analyze_mix` /
-   `analyze_masking` / `analyze_clipping` / `compare_stems` /
-   `analyze_arrangement` for audio measurements. Act on the highest-severity
-   feedback, then re-run the same analysis to verify. Use `get_routing`,
-   `set_routing` and `set_automation` to add space (send A/B), sidechain pump
+   symbolic scorecard + `melody` critique + issues (scale fit, looped-note
+   bleed, missing instruments, register overlap, dense parts, semitone clashes,
+   melodic repetition/leaps, arrangement contrast, dynamics) and
+   `critique_melody` on the lead, then `analyze_mix` / `analyze_masking` /
+   `analyze_clipping` / `compare_stems` / `analyze_arrangement` for audio
+   measurements. Act on the highest-severity feedback, then re-run the same
+   analysis to verify. Use `get_routing`, `set_routing` and `set_automation`
+   to add space (send A/B), sidechain pump
    (`duck_source`/`duck_depth`/`duck_release`), filter/volume/pan/PWM sweeps
    and macros; all render through the offline analyzer/exporters. Use
    `set_mixer` to store master volume, limiter and per-channel volume/pan/width/
@@ -235,6 +327,16 @@ song state and suggested next steps:
 - **`create_grid_kit`** accepts `kit` by name (or `kit_index`) and returns the
   full voice mapping in `voices: [{column, voice, instrument,
   instrument_name, channel, default_note, lane}]` plus `instrument_slots`.
+- **`create_sid_kit`** accepts `kit` by name (`CHIP CLASSIC`, `CHIP DANCE`,
+  `CHIP MELODIC`, `C64 3-VOICE`) or `kit_index`, and builds a live-SID
+  Instrument Group + GRID with root notes per column and the song scale (or C
+  MINOR lock on an untouched default song). **`create_grid_from_sid_presets`**
+  does the same from `presets: ["SID Bass", ...]` (2–16 SID names from
+  `list_presets model=Sid`) and optional `name`/`base_channel`. Both return
+  `columns: [{column, ch, instrument, instrument_hex, instrument_name,
+  root_note, root_note_num}]`, `group`, `scale`, and are one undo step. Each
+  column stays a live Sound Lab SID patch editable with `set_sid_patch` /
+  `set_instrument_params`.
 - **`get_grid`** is the read-only inspector for any GRID: column/channel/
   instrument mapping, 16-character hit strings per page, lit step details
   (`note`, `level`, `instrument`, `fx`/`param`) and—for LOOM3 acid
