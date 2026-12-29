@@ -14,6 +14,39 @@ pub const ACID_VOL_SLIDE: u8 = 0xF1;
 /// Default bass register root note (C-3) for newly created `LOOM3 ACID` GRIDs.
 pub const ACID_DEFAULT_NOTE: u8 = 37;
 
+/// Short display name + one-line character blurb for the built-in LOOM3
+/// presets, in `presets_for_model(SoundModel::Acid)` order. Shown on the
+/// GRID setup preset cards and in hover hints.
+pub static LOOM3_PRESET_CARDS: [(&str, &str); 10] = [
+    ("Classic", "303 squelch"),
+    ("Deep Sub", "sub rumble"),
+    ("Square", "square acid"),
+    ("Scream", "screaming"),
+    ("Hard Acid", "overdriven"),
+    ("Liquid", "smooth glide"),
+    ("Sub Drive", "sub + drive"),
+    ("Slow Sweep", "slow sweep"),
+    ("Rubber Glide", "bouncy glide"),
+    ("Bright Pluck", "bright pluck"),
+];
+
+/// Global Sound Lab preset indices for the built-in LOOM3 acid bank.
+pub fn loom3_preset_indices() -> Vec<usize> {
+    crate::synth::presets_for_model(crate::synth::SoundModel::Acid)
+}
+
+/// Hover description for a built-in LOOM3 preset index.
+pub fn loom3_preset_hint(preset_idx: usize) -> String {
+    let info = crate::synth::preset_info(preset_idx);
+    let blurb = loom3_preset_indices()
+        .iter()
+        .position(|&idx| idx == preset_idx)
+        .and_then(|pos| LOOM3_PRESET_CARDS.get(pos))
+        .map(|&(_, blurb)| blurb)
+        .unwrap_or("LOOM3 acid preset");
+    format!("{} - {}", info.name, blurb)
+}
+
 /// Gate state of a single 303-style step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcidGate {
@@ -265,11 +298,42 @@ pub fn toggle_cell_acid_slide(
     Some(next.slide)
 }
 
-/// Create a fresh **Loom3 Classic** instrument in a free slot and attach a
-/// 1-column `GridDevice` (default note `C-3`) non-destructively.
-pub fn create_loom3_acid(
+/// Unique GRID/display name among existing GRIDs, instrument groups and
+/// channel groups (appends " 2", " 3", ... like the group helpers).
+fn unique_grid_name(module: &Module, base: &str) -> String {
+    let taken = |name: &str| {
+        module
+            .grids
+            .iter()
+            .any(|g| g.name.eq_ignore_ascii_case(name))
+            || module
+                .instrument_groups
+                .iter()
+                .any(|g| g.name.eq_ignore_ascii_case(name))
+            || module
+                .channel_groups
+                .iter()
+                .any(|g| g.name.eq_ignore_ascii_case(name))
+    };
+    if !taken(base) {
+        return base.to_string();
+    }
+    let mut n = 2usize;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+fn create_loom3_grid(
     module: &mut Module,
     base_channel: Option<usize>,
+    base_name: &str,
+    preset_name: &str,
+    params: &crate::synth::SoundParams,
 ) -> Result<usize, String> {
     let total = module.instruments.len().min(MAX_INSTRUMENTS);
     let slot = (0..total)
@@ -281,7 +345,7 @@ pub fn create_loom3_acid(
                     .any(|g| group_overlaps_instrument(g, i, 1))
         })
         .ok_or_else(|| "No free instrument slot for Loom3 Acid".to_string())?;
-    let name = unique_instrument_group_name(module, "LOOM3");
+    let name = unique_grid_name(module, base_name);
     let ins_num = (slot + 1) as u8;
     let layout = grid_layout(module, name.clone(), &[ins_num], base_channel)?;
     if let Some(other) = overlapping_grid(module, layout.base_channel, 1, None) {
@@ -295,24 +359,15 @@ pub fn create_loom3_acid(
             g_end
         ));
     }
-    let preset_idx = crate::synth::presets_for_model(crate::synth::SoundModel::Acid)
-        .into_iter()
-        .find(|&idx| crate::synth::preset_info(idx).name == "Loom3 Classic")
-        .or_else(|| {
-            crate::synth::presets_for_model(crate::synth::SoundModel::Acid)
-                .into_iter()
-                .next()
-        })
-        .ok_or_else(|| "No Loom3 preset found".to_string())?;
-    let params = crate::synth::preset_params(preset_idx);
-    let mut sample = crate::synth::generate_sound(&params, "Loom3 Classic");
-    sample.generator = Some(Box::new(params));
+    let mut sample = crate::synth::generate_sound(params, preset_name);
+    sample.generator = Some(Box::new(params.clone()));
     let mut ins = Instrument::default();
     ins.name = name.clone();
     ins.sample_map = [0; 96];
     ins.samples.push(sample);
-    module.instruments[slot] = ins;
+    // Install the GRID first so any failure leaves the module untouched.
     let idx = install_grid(module, layout.name, layout.base_channel, layout.columns)?;
+    module.instruments[slot] = ins;
     let (song_root, song_scale) = (module.scale_root_pc(), module.scale_idx());
     let (target_root, target_scale, set_song) = if song_root != 0 || song_scale != 0 {
         (song_root, song_scale as u8, false)
@@ -335,6 +390,50 @@ pub fn create_loom3_acid(
         module.scale_lock = true;
     }
     Ok(idx)
+}
+
+/// Create a fresh **Loom3 Classic** instrument in a free slot and attach a
+/// 1-column `GridDevice` (default note `C-3`) non-destructively.
+pub fn create_loom3_acid(
+    module: &mut Module,
+    base_channel: Option<usize>,
+) -> Result<usize, String> {
+    let preset_idx = crate::synth::presets_for_model(crate::synth::SoundModel::Acid)
+        .into_iter()
+        .find(|&idx| crate::synth::preset_info(idx).name == "Loom3 Classic")
+        .or_else(|| {
+            crate::synth::presets_for_model(crate::synth::SoundModel::Acid)
+                .into_iter()
+                .next()
+        })
+        .ok_or_else(|| "No Loom3 preset found".to_string())?;
+    let params = crate::synth::preset_params(preset_idx);
+    create_loom3_grid(module, base_channel, "LOOM3", "Loom3 Classic", &params)
+}
+
+/// Create a 1-column LOOM3 ACID GRID from a named LOOM3 preset (built-in or
+/// custom user preset resolved by the caller). The GRID is named after the
+/// preset (e.g. `LOOM3 SCREAM`) and keeps the same root-note and scale
+/// defaults as [`create_loom3_acid`].
+pub fn create_loom3_acid_from_preset(
+    module: &mut Module,
+    base_channel: Option<usize>,
+    preset_name: &str,
+    params: &crate::synth::SoundParams,
+) -> Result<usize, String> {
+    if params.model != crate::synth::SoundModel::Acid {
+        return Err(format!("'{preset_name}' is not a LOOM3 preset"));
+    }
+    let trimmed = preset_name.trim();
+    let short = trimmed
+        .strip_prefix("Loom3 ")
+        .or_else(|| trimmed.strip_prefix("loom3 "))
+        .or_else(|| trimmed.strip_prefix("LOOM3 "))
+        .unwrap_or(trimmed)
+        .trim();
+    let short = if short.is_empty() { "Acid" } else { short };
+    let base = format!("LOOM3 {}", short.to_uppercase());
+    create_loom3_grid(module, base_channel, &base, preset_name, params)
 }
 
 fn acid_rng_next(state: &mut u32) -> u32 {

@@ -1585,6 +1585,52 @@ impl Engine {
         self.row_preview.is_some() && self.paused_transport.is_some()
     }
 
+    /// Move a paused transport to another row of the currently playing
+    /// pattern so the next resume starts there. The target row's tick zero
+    /// runs right away (while still silent and paused) so its notes and
+    /// initial effects sound when playback resumes. Returns false when the
+    /// transport is not paused, the target is another pattern, or it is a
+    /// GRID/FX preview.
+    pub fn seek_paused_row(&mut self, pattern: usize, row: usize) -> bool {
+        if !self.playing
+            || !self.paused
+            || self.row_preview.is_some()
+            || self.preview_grid_only
+            || self.fx_preview.is_some()
+        {
+            return false;
+        }
+        if pattern != self.pattern_index || row >= self.current_rows() {
+            return false;
+        }
+        self.row = row;
+        self.tick = 0;
+        // Drop control-flow state queued by the row that was left behind.
+        self.pos_jump_flag = false;
+        self.jump_order = None;
+        self.break_row = None;
+        self.pattern_loop_jump = None;
+        self.pattern_delay_pending = 0;
+        self.pattern_delay_repeat = 0;
+        self.run_tick_zero(true);
+        self.frames_left = self.tick_duration_frames();
+        true
+    }
+
+    /// Finish a paused click audition (if one is sounding) and move the
+    /// paused transport to `row` of `pattern`, so the next Space/PAUSE
+    /// resumes there. A preview started from stopped transport is left alone.
+    pub fn retarget_paused_row(&mut self, pattern: usize, row: usize) -> bool {
+        if self.row_preview.is_some() {
+            let Some(snapshot) = self.paused_transport.take() else {
+                return false;
+            };
+            self.begin_stop_tail();
+            self.restore_paused_transport(*snapshot);
+        }
+        self.seek_paused_row(pattern, row)
+    }
+
     fn capture_paused_transport(&mut self) -> PausedTransport {
         let channels =
             std::mem::replace(&mut self.channels, [Channel::silent(); INTERNAL_CHANNELS]);

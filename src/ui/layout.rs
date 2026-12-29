@@ -1194,6 +1194,29 @@ pub fn starter_layer_scrollbar_rect() -> (i32, i32, i32, i32) {
 }
 
 pub const SONG_LIST_ROW_H: i32 = 18;
+
+/// Folder song picker modal (520x350, centered).
+pub fn song_list_modal_rect() -> (i32, i32, i32, i32) {
+    let w = 520;
+    let h = 350;
+    (
+        (crate::ui::fb::SCREEN_W as i32 - w) / 2,
+        (crate::ui::fb::SCREEN_H as i32 - h) / 2,
+        w,
+        h,
+    )
+}
+
+/// Vertical scrollbar track for the folder song picker when the list
+/// overflows (shared by rendering and mouse hit-testing).
+pub fn song_list_scrollbar_rect() -> (i32, i32, i32, i32) {
+    let (x, y, w, _) = song_list_modal_rect();
+    let lx = x + 10;
+    let ly = y + 84;
+    let lw = w - 20;
+    let lh = SONG_LIST_VISIBLE as i32 * SONG_LIST_ROW_H;
+    (lx + lw - 8, ly + 1, 7, lh - 2)
+}
 /// Import notes dialog (S3M/IT/SID conversion notes).
 pub const IMPORT_NOTES_WRAP: usize = 74;
 pub const IMPORT_NOTES_VISIBLE: usize = 22;

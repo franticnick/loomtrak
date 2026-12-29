@@ -203,6 +203,9 @@ pub struct App {
     pub grid_drag_moved: bool,
     /// True while the GRID column root-note latch waits for a piano key.
     pub grid_note_latch: bool,
+    /// True while GRID piano keys only audition the active sound (KEY JAM);
+    /// false writes the note into the cursor step and auditions it.
+    pub grid_key_jam: bool,
     /// Selected GRID paint color (instrument slot, 1-based). `None` falls back
     /// to the selected column's default instrument.
     pub grid_paint: Option<u8>,
@@ -584,6 +587,7 @@ impl App {
             grid_drag_active: false,
             grid_drag_moved: false,
             grid_note_latch: false,
+            grid_key_jam: false,
             grid_paint: None,
             grid_paint_note: None,
             grid_paint_velocity: 8,
@@ -996,10 +1000,23 @@ impl App {
             Action::GridPaletteOff => {
                 "Select OFF key-off: click/drag steps to stop sustained SID notes"
             }
-            Action::GridSetupOpen => "Add another GRID from recording, group, kit or acid",
+            Action::GridSetupOpen => {
+                "Add another GRID from recording, group, LOOM3 preset or kit"
+            }
             Action::GridOpenAt(_) => "Click to open this channel in GRID editor (F4)",
-            Action::GridCreateSidKit(_) => {
-                "Create this ChipTune/SID kit: live SID instruments, Group + 16-step GRID"
+            Action::GridCreateSidKit(idx) => {
+                let kit = &crate::grid::SID_KITS[idx % crate::grid::SID_KITS.len()];
+                return Some(format!(
+                    "Create the {} live-SID Group + GRID: {}",
+                    kit.name, kit.blurb
+                ));
+            }
+            Action::GridCreateKit(idx) => {
+                let kit = &crate::drumsynth::KITS[idx % crate::drumsynth::KITS.len()];
+                return Some(format!(
+                    "Create the {} 10-channel drum GRID: {}",
+                    kit.name, kit.blurb
+                ));
             }
             Action::GridSidCustom => "Pick SID presets to build a custom Group + GRID (C)",
             Action::GridSidToggle(_) => "Click to mark/unmark and audition this SID preset",
@@ -1007,7 +1024,18 @@ impl App {
             Action::GridSidDefault => "Restore the default CHIP CLASSIC SID presets (D)",
             Action::GridSidConfirm => "Build Group + GRID from the marked SID presets (Enter)",
             Action::GridSidCancel => "Close without creating a SID kit (Esc)",
-            Action::GridCreateLoom3Acid => "Create a Loom3 Classic bassline + 16-step acid GRID",
+            Action::GridCreateLoom3Acid => {
+                "Create a Loom3 Classic bassline + 16-step acid GRID (A)"
+            }
+            Action::GridCreateLoom3Preset(idx) => {
+                return Some(format!(
+                    "Create a LOOM3 ACID GRID: {}",
+                    crate::grid::loom3_preset_hint(*idx)
+                ));
+            }
+            Action::GridLoom3Presets => {
+                "Open all built-in + custom LOOM3 presets to create a new GRID (L)"
+            }
             Action::GridRecordAudio => {
                 "Record audio, slice the take, and build an Instrument Group + GRID (R)"
             }

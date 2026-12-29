@@ -355,7 +355,7 @@ impl App {
             if down {
                 let delta = (start_y - y) / 6;
                 let target = (start_note as i32 + delta).clamp(1, 96) as u8;
-                self.grid_acid_set_note(step, target, false);
+                let _ = self.grid_acid_set_note(step, target, false);
                 self.grid_acid_note_drag = Some((step, start_y, start_note, before));
                 return true;
             }
@@ -459,7 +459,7 @@ impl App {
                     (pat_idx, before, start_note)
                 };
                 self.grid_row = step;
-                self.grid_acid_set_note(step, start_note, false);
+                let _ = self.grid_acid_set_note(step, start_note, false);
                 let _ = pat_idx;
                 self.grid_acid_note_drag = Some((step, y, start_note, before));
                 return true;

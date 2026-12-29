@@ -17,9 +17,7 @@ mod steps;
 pub use acid::*;
 pub use area::*;
 pub use kit::*;
-pub(crate) use kit::{
-    grid_layout, group_overlaps_instrument, install_grid, unique_instrument_group_name,
-};
+pub(crate) use kit::{grid_layout, group_overlaps_instrument, install_grid};
 pub use steps::*;
 pub(crate) use steps::{
     apply_grid_data, read_cell_grid_data, resolve_step_instrument, step_cell_mut,

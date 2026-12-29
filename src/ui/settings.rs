@@ -19,7 +19,7 @@ pub struct Settings {
     pub audio_device: Option<String>,
     /// Recording input device by name; `None` follows the system default.
     pub input_audio_device: Option<String>,
-    /// Outer window size in screen pixels.
+    /// Outer window size in screen pixels (points on macOS).
     pub window_size: Option<(u32, u32)>,
     /// Folder the file browsers open in when no song folder is known.
     pub last_folder: Option<PathBuf>,

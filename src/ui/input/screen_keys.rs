@@ -516,6 +516,7 @@ impl App {
                 Key::S => self.grid_slice_selected_sample(),
                 Key::C => self.open_grid_sid_picker(),
                 Key::A => self.create_grid_loom3_acid(),
+                Key::L => self.open_grid_loom3_preset_picker(),
                 _ => {}
             }
             return;
@@ -544,6 +545,7 @@ impl App {
                 Key::A if shift => self.grid_acid_toggle_accent(self.grid_row),
                 Key::S if shift => self.grid_acid_toggle_slide(self.grid_row),
                 Key::I => self.open_grid_acid_preset_picker(),
+                Key::K => self.toggle_grid_key_jam(),
                 Key::PageUp => self.grid_page_step(-1),
                 Key::PageDown => self.grid_page_step(1),
                 Key::LeftBracket => {
@@ -559,7 +561,20 @@ impl App {
                     if let Some(semi) = piano_key_semitone(key) {
                         let raw = 1 + self.octave as i32 * 12 + semi;
                         if raw <= 96 {
-                            self.grid_acid_set_note(self.grid_row, raw as u8, true);
+                            if self.grid_key_jam {
+                                let note = self.grid_preview_snapped_note(raw as u8);
+                                self.grid_acid_audition_note(note);
+                                self.set_status(format!(
+                                    "KEY JAM {} - Loom3 preview only (K toggles write + play)",
+                                    note_to_string(note)
+                                ));
+                            } else if let Some(note) =
+                                self.grid_acid_set_note(self.grid_row, raw as u8, true)
+                            {
+                                self.grid_acid_audition_note(note);
+                            }
+                        } else {
+                            self.set_status("Note above B-7 - lower the octave with [ ]");
                         }
                     }
                 }
@@ -572,7 +587,9 @@ impl App {
             if let Some(semi) = piano_key_semitone(key) {
                 let raw = 1 + self.octave as i32 * 12 + semi;
                 if raw <= 96 {
-                    self.grid_apply_root_note(raw as u8);
+                    if let Some(note) = self.grid_apply_root_note(raw as u8) {
+                        self.grid_step_audition_note(note);
+                    }
                 } else {
                     self.set_status("Note above B-7 - lower the octave with [ ]");
                 }
@@ -623,14 +640,24 @@ impl App {
             }
             return;
         }
-        // Piano keys write real notes into the cursor step.
+        // Piano keys write real notes into the cursor step and audition them
+        // through the selected paint/column sound (or only audition in KEY JAM).
         if let Some(semi) = piano_key_semitone(key) {
             let raw = 1 + self.octave as i32 * 12 + semi;
             if raw > 96 {
                 self.set_status("Note above B-7 - lower the octave with [ ]");
                 return;
             }
-            self.grid_set_step_note(raw as u8);
+            if self.grid_key_jam {
+                let note = self.grid_preview_snapped_note(raw as u8);
+                self.grid_step_audition_note(note);
+                self.set_status(format!(
+                    "KEY JAM {} - GRID preview only (K toggles write + play)",
+                    note_to_string(note)
+                ));
+            } else if let Some(note) = self.grid_set_step_note(raw as u8) {
+                self.grid_step_audition_note(note);
+            }
             return;
         }
         match key {
@@ -641,6 +668,7 @@ impl App {
                 let (col, row) = (self.grid_col, self.grid_row);
                 self.grid_toggle_step(col, row);
             }
+            Key::K => self.toggle_grid_key_jam(),
             Key::A if shift => self.grid_toggle_selected_accent(),
             Key::S if shift => self.grid_toggle_selected_slide(),
             Key::Minus | Key::NumPadMinus => self.grid_adjust_velocity(-1),

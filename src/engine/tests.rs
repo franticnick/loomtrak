@@ -601,6 +601,74 @@ fn toggle_pause_during_row_preview_resumes_paused_transport() {
 }
 
 #[test]
+fn seek_paused_row_moves_transport_and_retargets_previewed_pause() {
+    let mut m = row_preview_module();
+    m.patterns[0].resize_rows(16, 2);
+    for (row, note) in [(0usize, 49u8), (2usize, 49u8), (9usize, 61u8)] {
+        m.patterns[0].set(
+            row,
+            0,
+            2,
+            Cell {
+                note,
+                instrument: 1,
+                ..Cell::default()
+            },
+        );
+    }
+    let mut e = Engine::new(m.clone(), 44100);
+    e.play_song(0, 0);
+    e.render(&mut vec![0.0f32; 2 * 3000]);
+    assert_eq!(e.toggle_pause(), Some(true));
+    let elapsed = e.elapsed_seconds;
+    assert_eq!(e.channel_note(0), 49);
+
+    // Wrong pattern or out-of-range rows are ignored.
+    assert!(!e.seek_paused_row(1, 9));
+    assert!(!e.seek_paused_row(0, 16));
+    // Seeking moves the paused transport and runs the destination row's
+    // tick zero (still silent and paused, without advancing song time).
+    assert!(e.seek_paused_row(0, 9));
+    assert_eq!((e.row, e.tick), (9, 0));
+    assert!(e.playing && e.paused);
+    assert_eq!(e.channel_note(0), 61);
+    assert_eq!(e.elapsed_seconds, elapsed);
+    // Resuming starts playing from the new row.
+    assert_eq!(e.toggle_pause(), Some(false));
+    assert_eq!((e.row, e.tick), (9, 0));
+    e.render(&mut vec![0.0f32; 2 * 64]);
+    assert_eq!(e.row, 9);
+    assert!(e.elapsed_seconds > elapsed);
+
+    // A paused click audition borrows the transport; retargeting finishes
+    // the audition and moves the paused snapshot, so Space resumes there.
+    let mut e = Engine::new(m.clone(), 44100);
+    e.play_song(0, 0);
+    e.render(&mut vec![0.0f32; 2 * 3000]);
+    assert_eq!(e.toggle_pause(), Some(true));
+    assert!(e.play_row_preview(0, 2, 0, 1).is_some());
+    assert!(e.paused_preview_resumable());
+    assert!(
+        !e.seek_paused_row(0, 9),
+        "an active audition blocks a direct seek"
+    );
+    assert!(e.retarget_paused_row(0, 9));
+    assert!(e.playing && e.paused);
+    assert!(!e.row_preview_active());
+    assert!(!e.paused_preview_resumable());
+    assert_eq!((e.row, e.tick), (9, 0));
+    assert_eq!(e.channel_note(0), 61);
+    assert_eq!(e.toggle_pause(), Some(false));
+    assert_eq!((e.row, e.tick), (9, 0));
+
+    // An audition started from stopped transport is left alone by retarget.
+    let mut e = Engine::new(m, 44100);
+    assert!(e.play_row_preview(0, 2, 0, 1).is_some());
+    assert!(!e.retarget_paused_row(0, 9));
+    assert!(e.row_preview_active());
+}
+
+#[test]
 fn row_preview_tone_portamento_glides_from_previous_note() {
     let mut m = row_preview_module();
     m.patterns[0].set(

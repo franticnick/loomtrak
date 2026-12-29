@@ -300,10 +300,13 @@ effects keep evolving without retriggering the note or advancing the pattern,
 and only the clicked channel is audible. The preview stops itself after about
 1.3 seconds; clicking another note switches to it, clicking an empty or
 effect-only cell stops it, and switching tabs or starting playback ends it.
-Auditioning while a song or pattern is paused is temporary: when the preview
-ends (or Space/PAUSE is pressed during it), the paused transport is restored
-at the same order, pattern, row and tick, so selecting or copy/pasting blocks
-while paused never restarts playback from the beginning.
+Auditioning while a song or pattern is paused is temporary, but while paused
+the selected row becomes the resume position: clicking another row (or moving
+the cursor with the arrow keys or clicking a row number) moves the paused
+transport to that row, so when the preview ends or Space/PAUSE is pressed,
+playback continues from that row instead of the row where it was paused.
+The paused order and pattern are kept (a row clicked in another pattern only
+auditions while the paused pattern stays put).
 Missing instrument numbers inherit the channel's last instrument above the row
 (or the selected sidebar instrument); tone portamento glides from the previous
 note in the channel. Clicking a cell while the song/pattern is actively playing
@@ -1149,7 +1152,7 @@ you can see them on first launch.
 
 ## 6b. GRID step sequencer (`F4` / `Ctrl+Shift+B`)
 
-![GRID setup: record/slice cards, target channels, existing grids, instrument groups, drum kits and LOOM3 ACID](../assets/screenshots/grid-setup.png)
+![GRID setup: record/slice cards, target channels, existing grids, instrument groups, LOOM3 ACID preset panel, drum and SID kits](../assets/screenshots/grid-setup.png)
 
 ![GRID editor: colored instrument paint, NOTE/FX controls, PLAY page toggle, Loom3 ACC/SLD indicators](../assets/screenshots/grid-editor.png)
 
@@ -1222,13 +1225,13 @@ non-destructive draft audio preview.
   channel groups are never trimmed or rewritten. More than 18 groups overflow
   with a `+N more groups - ungroup some on F3` note.
 - **From a built-in kit:** click **BOOM**, **PUNCH**, **LO-FI**, **ELECTRO** or
-  **CRUNCH** under **DEFAULT DRUM KITS**. GRID renders ten procedural instruments
+  **CRUNCH** under **DRUM KITS**. GRID renders ten procedural instruments
   into free slots, adds a matching sidebar instrument group and one GRID
   instrument. Every voice gets its own column/channel (hats and toms are
   independent — no shared-lane choke restriction). Kick is the leftmost column,
   Cymbal the rightmost. These five kits and their drum synthesis are adapted
   from **ShAIwhisperer's LoomTrak fork (MIT)**, with thanks.
-- **From a ChipTune/SID kit:** click a card under **CHIPTUNE / SID KITS** to
+- **From a ChipTune/SID kit:** click a row under **SID KITS** to
   create a curated kit of live Sound Lab SID instruments in a sidebar
   **Instrument Group** and a GRID: **CHIP CLASSIC** (SID Bass, SID Lead, SID
   Arp, SID Snare, SID Hi-Hat), **CHIP DANCE** (Sub Bass, Sync Lead, Arp, Pad,
@@ -1238,7 +1241,7 @@ non-destructive draft audio preview.
   sensible root note (bass C-3, lead/pad C-4, arp/bell/drums C-5; the GRID
   inherits the song's scale or defaults to C MINOR with scale lock ON). One
   undo removes the whole kit (instruments, group, GRID, scale change).
-- **Custom SID kit (`C` / CUSTOM SID KIT…):** opens a two-column picker of all
+- **Custom SID kit (`C` / CUSTOM [C]):** opens a two-column picker of all
   24 SID presets. Click a row or press `Space` to mark/unmark and audition it;
   `Up`/`Down` (or wheel) selects and previews, `Left`/`Right` jump columns,
   `Home`/`End` jump; `C` clears
@@ -1246,11 +1249,18 @@ non-destructive draft audio preview.
   press `Enter` (or **BUILD N COLUMNS [Enter]**) to create a live-SID Group +
   GRID named `SID KIT`; `Esc` cancels. Root notes are assigned automatically
   from each preset's role and the same scale default applies.
-- **From the **LOOM3 ACID** starter button (`A`):** click the compact **LOOM3
-  ACID SEQUENCER [A]** card beside **DEFAULT DRUM KITS** to create a fresh
-  **Loom3 Classic** instrument (`C-3`, C Minor) and attach a 1-channel GRID
-  that opens straight into the horizontal **16-step `LOOM3 ACID` sequencer**
-  (playback still runs top-to-bottom across the same 16 pattern rows). It
+- **From the **LOOM3 ACID** preset panel:** the setup screen gives LOOM3 a
+  wide, orange-accented panel showing all ten built-in presets as clickable
+  cards with their character (`Classic`, `Deep Sub`, `Square`, `Scream`,
+  `Hard Acid`, `Liquid`, `Sub Drive`, `Slow Sweep`, `Rubber Glide`, `Bright
+  Pluck`). Clicking a card creates a fresh instrument from that preset's
+  patch (`C-3`, C Minor) and attaches a 1-channel GRID named after it (e.g.
+  `LOOM3 SCREAM`) that opens straight into the horizontal **16-step
+  `LOOM3 ACID` sequencer** (playback still runs top-to-bottom across the same
+  16 pattern rows). **ACID SEQUENCER [A]** (or `A`) creates the default
+  **Loom3 Classic** GRID (`LOOM3`), while **ALL PRESETS [L]** (or `L`) opens
+  the full built-in + custom LOOM3 preset picker to create a GRID from any
+  saved user preset too. The sequencer
   includes 6 inline live rotary knobs (`CUTOFF`, `RESON.`, `ENV MOD`, `DECAY`,
   `ACCENT`, `DRIVE` — smoothed live even across tied notes), a **`< preset name
   (i/N) >`** selector (the `<`/`>` arrows cycle built-in and custom LOOM3 presets
@@ -1259,7 +1269,13 @@ non-destructive draft audio preview.
   undo step), `NOTE` / `OCT` /
   `GATE` (`HIT`/`TIE`/`OFF`) / `ACC` / `SLD` / `CUT`-`RES` (`Zxx`/`Yxx`) bar
   lanes, plus `RAND`, `MUT`, `< >` rotate, `-1`/`+1` semitone and `-O`/`+O`
-  octave transpose, `CLR`, and **`PLAY L3` / `STOP L3`** right before `PLAY PAT`
+  octave transpose, `CLR`, and **`PLAY L3` / `STOP L3`** right before `PLAY PAT`.
+  Piano keys (`Z`–`M` / `Q`–`U`) write the selected step's note and **play it
+  live through the current Loom3 patch** (hold to sustain, release to stop;
+  `Up`/`Down` pitch changes give a short preview blip). Press **`K`** for
+  **KEY JAM** to play and audition melodies through the Loom3 voice without
+  editing any steps (press `K` again to return to write + play); `[`/`]`
+  change the keyboard octave.
   to loop just that page (vertical `GRID` views have **`PLAY` / `STOP`** in the
   same spot). Click **`STEP`/`ACID`** in the header to toggle between the
   horizontal and vertical views. In **`STEP`** view a single-column Loom3 GRID
@@ -1292,12 +1308,13 @@ non-destructive draft audio preview.
   `Action::GridSetupOpen`) to reopen the setup chooser; **BACK TO GRID**/`Esc`
   closes it. The redesigned setup shows **EXISTING GRIDS** as clickable cards
   at the top, then **TARGET CHANNELS**, the **START FROM AUDIO** cards, groups,
-  the **CHIPTUNE / SID KITS** row with **CUSTOM SID KIT… [C]**, and the
-  drum-kits/LOOM3 ACID row, with a short flow reminder when space allows. Each
-  newly created recording/sample/group/SID kit/custom SID kit/drum kit/acid
-  becomes its own active GRID instrument. Spans must not overlap; creation is
-  undoable as one module snapshot. Default/SID kits also need free consecutive
-  instrument slots.
+  the wide **LOOM3 ACID** preset panel (ten preset cards plus **ACID
+  SEQUENCER [A]** and **ALL PRESETS [L]**), beside the **DRUM KITS** and
+  **SID KITS** columns (with **CUSTOM [C]**), and a short flow reminder when
+  space allows. Each newly created recording/sample/group/LOOM3 preset/SID
+  kit/custom SID kit/drum kit becomes its own active GRID instrument. Spans
+  must not overlap; creation is undoable as one module snapshot. Default/SID
+  kits also need free consecutive instrument slots.
 
 ### Editing the grid
 
@@ -1318,8 +1335,9 @@ non-destructive draft audio preview.
 | `Enter` | Toggle paint/clear on the cursor step |
 | `Space` | Play/pause the GRID page preview in place (`F5` also starts it) |
 | Drag across step cells | Paint a stroke with the selected color (adds/repaints cells; one undo step for the whole stroke) |
-| Piano keys (`Z S X D C V ...` / `Q 2 W 3 E ...`) | Write a real note into the cursor step (turns it on; keeps an existing cell's instrument/velocity, new cells use the selected paint color) |
-| `[` / `]` | Octave down/up for piano note entry and the ROOT latch |
+| Piano keys (`Z S X D C V ...` / `Q 2 W 3 E ...`) | Write a real note into the cursor step (turns it on; keeps an existing cell's instrument/velocity, new cells use the selected paint color) and immediately audition it through the active sound — in a Loom3 GRID you hear the live acid voice at the snapped pitch while the key is held (release stops it). **`K`** toggles **KEY JAM** (preview-only): piano keys audition notes through the active sound without changing any step |
+| `K` (GRID editor) | Toggle **KEY JAM** — piano keys preview the active sound only (no step edits); press again for write + play. Works in both `ACID` and `STEP` views; the footer shows the active mode |
+| `[` / `]` | Octave down/up for piano note entry, KEY JAM previews and the ROOT latch |
 | `-` / `=` | Lower/raise velocity level 1..8 of the cursor step, or every lit step in the selection |
 | **ROOT** button | Latch the selected column's default/root note; press a piano key to set it (`Esc` cancels) |
 | **`V8` stepper** (`-` / `+` next to PAINT) | Context velocity stepper: on a cursor step with a note (or a selection containing lit steps) `-`/`+` change that step/selection's velocity and the label shows its level; on an empty step they set the paint velocity (default 8) written into newly placed steps. `Ctrl+Wheel` over a cell nudges the cursor/selection velocity too |

@@ -737,10 +737,7 @@ pub(in crate::ui::render) fn draw_song_list_modal(
     state: &SongListState,
     spots: &mut Vec<Hotspot>,
 ) {
-    let w = 520;
-    let h = 350;
-    let x = (SCREEN_W as i32 - w) / 2;
-    let y = (SCREEN_H as i32 - h) / 2;
+    let (x, y, w, h) = song_list_modal_rect();
     modal_frame(f, spots, x, y, w, h, "SONG / SONGS IN FOLDER");
     let total = state.entries.len();
     let visible = SONG_LIST_VISIBLE;
@@ -842,7 +839,8 @@ pub(in crate::ui::render) fn draw_song_list_modal(
         );
     }
     if total > visible {
-        f.scrollbar_v(lx + lw - 8, ly + 1, 7, lh - 2, total, visible, scroll);
+        let (sx, sy, sw, sh) = song_list_scrollbar_rect();
+        f.scrollbar_v(sx, sy, sw, sh, total, visible, scroll);
     }
     f.text(x + 10, y + h - 22, "Enter open  Up/Down  Esc", 0x6688AA);
     f.button(

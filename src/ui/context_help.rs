@@ -160,7 +160,8 @@ impl HelpTarget {
             | Dialog::GridSidPicker(_)
             | Dialog::GridSelect(_) => HelpTarget::Grid,
             Dialog::GridAcidPreset(st) => match st.target {
-                crate::ui::app::AcidPresetTarget::Grid => HelpTarget::Grid,
+                crate::ui::app::AcidPresetTarget::Grid
+                | crate::ui::app::AcidPresetTarget::NewGrid => HelpTarget::Grid,
                 crate::ui::app::AcidPresetTarget::NewInstrument { .. } => HelpTarget::Instrument,
             },
             Dialog::AddInstrument | Dialog::NewLayerType | Dialog::StarterLayerPicker(_) => {

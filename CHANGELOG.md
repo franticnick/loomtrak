@@ -4,6 +4,54 @@ Release notes published on GitHub are built from the matching `## vX.Y.Z`
 section below, combined with `.github/release-notes-template.md` (Downloads,
 Highlights and license footer).
 
+## v1.1.4 (2026-12-29)
+
+Bug-fix and GRID/LOOM3 workflow release: macOS startup mouse mapping,
+interactive song-list scrollbar, paused-row resume target, a redesigned GRID
+SETUP with LOOM3 presets, and keyboard auditioning for Loom3.
+
+- **macOS startup click mapping (`src/ui/mod.rs`, `src/native/macos_window.m`,
+  `build.rs`):** the window now opens at `Scale::X1` on macOS (a 960x540-point
+  window, Retina-sharp) and mouse coordinates are mapped against the live
+  AppKit content rect instead of minifb's cached window size (which stayed
+  stale after AppKit clamped the initial window or after zoom/full-screen).
+  First clicks land where the pointer is without needing a resize; window
+  save/restore uses the same live size.
+- **Song list scrollbar (`src/ui/layout.rs`, `src/ui/input/mouse/scroll.rs`,
+  `src/ui/render/dialogs/info.rs`, `src/ui/app/types.rs`):** the SONG /
+  SONGS IN FOLDER modal's vertical scrollbar is now interactive (click track,
+  drag thumb, wheel) and shares its geometry with the renderer; the selected
+  song stays inside the viewport.
+- **Paused pattern row retarget (`src/engine/mod.rs`, `src/ui/app/editing.rs`,
+  `src/ui/input/pattern_mouse.rs`):** while paused, clicking another row,
+  moving the cursor with arrows/PgUp/PgDn/Home/End, or clicking a row number
+  moves the paused transport to that row (prime tick zero) so Space/PAUSE
+  resumes from there instead of the original pause row; copy/paste block
+  flows preserve it.
+- **GRID SETUP redesign & LOOM3 presets (`src/ui/render/grid.rs`,
+  `src/grid/acid.rs`, `src/ui/app/grid_ops/acid.rs`,
+  `src/ui/render/dialogs/grid_acid_preset.rs`):** a wide LOOM3 ACID panel
+  shows all ten built-in preset cards (Classic, Deep Sub, Square, Scream,
+  Hard Acid, Liquid, Sub Drive, Slow Sweep, Rubber Glide, Bright Pluck) as
+  one-click cards that create a named Loom3 GRID; **ALL PRESETS [L]** opens
+  the built-in + custom preset picker targeting a new GRID and **ACID
+  SEQUENCER [A]** creates the default; compact DRUM KITS and SID KITS columns
+  sit to the right. Header buttons/underlines are aligned. GRID installation
+  is atomic with instrument insertion and grid names stay unique.
+- **Loom3 keyboard audition & KEY JAM (`src/ui/input/screen_keys.rs`,
+  `src/ui/app/grid_ops/acid.rs`, `src/ui/app/grid_ops/area.rs`):** piano keys
+  in STEP/ACID write the selected step and audition it through the live
+  Loom3 voice (scale/root snapped), root-latch changes and transpose/octave
+  adjustments play short Loom3 previews, and **K** toggles preview-only
+  **KEY JAM** so you can play melodies through the Loom3 patch without editing
+  steps (yellow banner).
+- **Docs, help, screenshots & tests:** refreshed GRID setup screenshot,
+  README/USER_GUIDE/REFERENCE/index/context-help/tutorial wording (paused-row
+  resume, GRID setup presets, keyboard audition/KEY JAM), and new regression
+  tests for song-list scrolling, paused-row retargeting, preset-card GRIDs
+  and piano/KEY JAM previews; full suite now **594 tests (366 library unit +
+  228 UI integration)**.
+
 ## v1.1.3 (2026-12-28)
 
 Major AI/MCP, LOOM3/Sound Lab, sample-editing, GRID and instrument-workflow

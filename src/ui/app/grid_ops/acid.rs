@@ -44,6 +44,56 @@ impl App {
             .position(|&ins| grid::is_acid_instrument(module, ins))
     }
 
+    /// Reset editor state after a LOOM3 GRID was created and return
+    /// `(base channel 1-based, instrument 1-based)` for status messages.
+    fn finish_loom3_grid_create(
+        &mut self,
+        grid_idx: usize,
+        before: Module,
+        undo_label: &'static str,
+    ) -> (usize, u8) {
+        self.stop_grid_preview_if_active();
+        self.record_module_undo_labeled(before, undo_label);
+        self.grid_index = grid_idx;
+        self.grid_setup_mode = false;
+        self.grid_row = 0;
+        self.grid_col = 0;
+        self.grid_page = 0;
+        self.grid_col_scroll = 0;
+        self.grid_target_channel = None;
+        self.grid_sel = None;
+        self.grid_clip = None;
+        self.grid_drag_active = false;
+        self.grid_drag_moved = false;
+        self.grid_note_latch = false;
+        self.grid_paint = None;
+        self.grid_paint_note = None;
+        self.grid_palette_popup = None;
+        self.grid_note_picker = None;
+        self.grid_last_click = None;
+        self.grid_paint_drag = false;
+        self.grid_paint_last = None;
+        self.grid_paint_before = None;
+        self.grid_acid_view_override = Some((grid_idx, true));
+        self.grid_acid_knob_drag = None;
+        self.grid_acid_note_drag = None;
+        self.grid_acid_lock_before = None;
+        self.selected_group = None;
+        self.selected_instrument_group = None;
+        self.instrument_sel = None;
+        self.instrument_multi.clear();
+        let (ch, ins) = {
+            let eng = self.lock();
+            eng.module
+                .grids
+                .get(grid_idx)
+                .map(|g| (g.base_channel + 1, g.columns.first().copied().unwrap_or(1)))
+                .unwrap_or((1, 1))
+        };
+        self.selected_instrument = ins;
+        (ch, ins)
+    }
+
     /// Create a fresh Loom3 Classic instrument + 1-channel acid GRID.
     pub fn create_grid_loom3_acid(&mut self) {
         let target = self.grid_target_channel;
@@ -55,51 +105,164 @@ impl App {
         };
         match res {
             Ok(grid_idx) => {
-                self.stop_grid_preview_if_active();
-                self.record_module_undo_labeled(before, "create LOOM3 ACID grid");
-                self.grid_index = grid_idx;
-                self.grid_setup_mode = false;
-                self.grid_row = 0;
-                self.grid_col = 0;
-                self.grid_page = 0;
-                self.grid_col_scroll = 0;
-                self.grid_target_channel = None;
-                self.grid_sel = None;
-                self.grid_clip = None;
-                self.grid_drag_active = false;
-                self.grid_drag_moved = false;
-                self.grid_note_latch = false;
-                self.grid_paint = None;
-                self.grid_paint_note = None;
-                self.grid_palette_popup = None;
-                self.grid_note_picker = None;
-                self.grid_last_click = None;
-                self.grid_paint_drag = false;
-                self.grid_paint_last = None;
-                self.grid_paint_before = None;
-                self.grid_acid_view_override = Some((grid_idx, true));
-                self.grid_acid_knob_drag = None;
-                self.grid_acid_note_drag = None;
-                self.grid_acid_lock_before = None;
-                self.selected_group = None;
-                self.selected_instrument_group = None;
-                self.instrument_sel = None;
-                self.instrument_multi.clear();
-                let (ch, ins) = {
-                    let eng = self.lock();
-                    eng.module
-                        .grids
-                        .get(grid_idx)
-                        .map(|g| (g.base_channel + 1, g.columns.first().copied().unwrap_or(1)))
-                        .unwrap_or((1, 1))
-                };
-                self.selected_instrument = ins;
+                let (ch, ins) =
+                    self.finish_loom3_grid_create(grid_idx, before, "create LOOM3 ACID grid");
                 self.set_status(format!(
                     "LOOM3 ACID created on CH{:02} (I{:02X}) - click RAND, Space to play",
                     ch, ins
                 ));
             }
             Err(msg) => self.set_status(msg),
+        }
+    }
+
+    /// Create a LOOM3 ACID GRID from a named Sound Lab preset (built-in or
+    /// custom user preset). Returns `Err(message)` on failure so modal
+    /// callers can show the error in place.
+    pub fn create_grid_loom3_preset(
+        &mut self,
+        preset_name: &str,
+        params: &crate::synth::SoundParams,
+    ) -> Result<(), String> {
+        if params.model != crate::synth::SoundModel::Acid {
+            let msg = format!("'{preset_name}' is not a LOOM3 preset");
+            self.set_status(msg.clone());
+            return Err(msg);
+        }
+        let target = self.grid_target_channel;
+        let (before, res) = {
+            let mut eng = self.lock();
+            eng.stop_preview();
+            let before = eng.module.clone();
+            let res =
+                grid::create_loom3_acid_from_preset(&mut eng.module, target, preset_name, params);
+            (before, res)
+        };
+        match res {
+            Ok(grid_idx) => {
+                let (ch, ins) =
+                    self.finish_loom3_grid_create(grid_idx, before, "create LOOM3 preset grid");
+                self.set_status(format!(
+                    "LOOM3 preset '{}' created on CH{:02} (I{:02X}) - click RAND, Space to play",
+                    preset_name, ch, ins
+                ));
+                Ok(())
+            }
+            Err(msg) => {
+                self.set_status(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+
+    /// Create a built-in LOOM3 preset GRID by Sound Lab preset index (setup
+    /// preset cards).
+    pub fn create_grid_from_loom3_preset_idx(&mut self, preset_idx: usize) {
+        let user_presets = self.acid_presets.clone();
+        let Some((name, params)) = crate::preset_store::resolve_preset(preset_idx, &user_presets)
+        else {
+            self.set_status("LOOM3 preset not found");
+            return;
+        };
+        let _ = self.create_grid_loom3_preset(&name, &params);
+    }
+
+    /// Open the full LOOM3 preset picker (built-in + custom) to create a new
+    /// GRID from the chosen preset.
+    pub fn open_grid_loom3_preset_picker(&mut self) {
+        let user_presets = self.acid_presets.clone();
+        let mut state = GridAcidPresetState::with_presets(user_presets);
+        state.target = AcidPresetTarget::NewGrid;
+        self.dialog = Some(Dialog::GridAcidPreset(state));
+    }
+
+    /// Toggle GRID KEY JAM: piano keys audition the active GRID sound only,
+    /// leaving the pattern untouched (off = write note + audition).
+    pub fn toggle_grid_key_jam(&mut self) {
+        self.grid_key_jam = !self.grid_key_jam;
+        self.stop_preview_if_active();
+        self.set_status(if self.grid_key_jam {
+            "KEY JAM ON - piano keys audition the GRID sound only (K toggles write + play)"
+        } else {
+            "GRID keys: write + play (K toggles KEY JAM preview-only)"
+        });
+    }
+
+    fn grid_audition_note_with(&mut self, instrument: u8, note: u8) {
+        if note == 0 || note >= NOTE_OFF {
+            return;
+        }
+        let started = {
+            let mut eng = self.lock();
+            eng.preview_note_on(instrument, note);
+            eng.preview_voice_active()
+        };
+        if started {
+            self.sample_preview_active = false;
+            self.preview_active = true;
+            self.preview_note = Some(note);
+            self.midi_preview_owned = false;
+        }
+    }
+
+    /// Audition `note` through the active Loom3 ACID column's instrument
+    /// (held while the piano key is down, stopped on release).
+    pub fn grid_acid_audition_note(&mut self, note: u8) {
+        let ins = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index).and_then(|gi| {
+                let col = self.grid_acid_column(&eng.module)?;
+                eng.module.grids.get(gi)?.columns.get(col).copied()
+            })
+        };
+        if let Some(ins) = ins {
+            self.grid_audition_note_with(ins, note);
+        }
+    }
+
+    /// Snap a raw piano note to the active GRID's scale/key without editing
+    /// the pattern (KEY JAM previews).
+    pub fn grid_preview_snapped_note(&self, raw: u8) -> u8 {
+        let eng = self.lock();
+        Self::active_grid_index(&eng.module, self.grid_index)
+            .map(|gi| eng.module.grid_snap_note(&eng.module.grids[gi], raw))
+            .unwrap_or(raw)
+    }
+
+    /// Short one-shot audition of a Loom3 note (used by step pitch/octave
+    /// changes so transposing or scrolling notes is audible).
+    pub fn grid_acid_audition_note_timed(&mut self, note: u8, seconds: f64) {
+        let patch = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index).and_then(|gi| {
+                let col = self.grid_acid_column(&eng.module)?;
+                let ins = *eng.module.grids.get(gi)?.columns.get(col)?;
+                grid::acid_instrument_patch(&eng.module, ins).map(|(_, patch)| patch)
+            })
+        };
+        if let Some(patch) = patch {
+            self.stop_preview_if_active();
+            self.lock().preview_acid_patch(patch, note, Some(seconds));
+        }
+    }
+
+    /// Audition `note` through the active GRID paint/cursor-column sound
+    /// (used by GRID STEP view keyboard entry and root-note latch).
+    pub fn grid_step_audition_note(&mut self, note: u8) {
+        let ins = {
+            let eng = self.lock();
+            Self::active_grid_index(&eng.module, self.grid_index).and_then(|gi| {
+                let grid = &eng.module.grids[gi];
+                if grid.columns.is_empty() {
+                    return None;
+                }
+                let col = self.grid_col.min(grid.columns.len() - 1);
+                Self::resolve_grid_paint(&eng.module, gi, self.grid_paint, col)
+                    .or_else(|| grid.columns.get(col).copied())
+            })
+        };
+        if let Some(ins) = ins {
+            self.grid_audition_note_with(ins, note);
         }
     }
 
@@ -389,6 +552,13 @@ impl App {
             self.create_loom3_instrument_from_preset(name, params, instrument);
             return;
         }
+        if let crate::ui::app::AcidPresetTarget::NewGrid = target {
+            match self.create_grid_loom3_preset(&name, &params) {
+                Ok(()) => self.dialog = None,
+                Err(msg) => self.set_loom3_picker_error(msg),
+            }
+            return;
+        }
         let before = {
             let mut eng = self.lock();
             let Some(gi) = Self::active_grid_index(&eng.module, self.grid_index) else {
@@ -543,6 +713,7 @@ impl App {
                 step + 1,
                 note_to_string(next_note)
             ));
+            self.grid_acid_audition_note_timed(next_note, 0.28);
         }
     }
 
@@ -595,13 +766,11 @@ impl App {
         }
     }
 
-    pub fn grid_acid_set_note(&mut self, step: usize, note: u8, record_undo: bool) {
-        let Some((gi, col, pat_idx, page, rows)) = self.grid_acid_context() else {
-            return;
-        };
+    pub fn grid_acid_set_note(&mut self, step: usize, note: u8, record_undo: bool) -> Option<u8> {
+        let (gi, col, pat_idx, page, rows) = self.grid_acid_context()?;
         let step = step.min(grid::GRID_STEPS - 1);
         if grid::step_row(page, step) >= rows {
-            return;
+            return None;
         }
         let (before, snapped) = {
             let mut eng = self.lock();
@@ -624,6 +793,7 @@ impl App {
             step + 1,
             note_to_string(snapped)
         ));
+        Some(snapped)
     }
 
     pub fn grid_acid_step_note(&mut self, step: usize, delta_semis: i32) {
@@ -676,6 +846,7 @@ impl App {
                 step + 1,
                 note_to_string(next_note)
             ));
+            self.grid_acid_audition_note_timed(next_note, 0.28);
         }
     }
 

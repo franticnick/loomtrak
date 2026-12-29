@@ -660,6 +660,10 @@ impl App {
     /// while replacing another click preview); active playback is never
     /// interrupted. The preview holds the row and stops itself after
     /// [`crate::engine::ROW_PREVIEW_SECONDS`].
+    ///
+    /// While paused, choosing a cell also moves the paused transport to that
+    /// row so Space/PAUSE resumes from there (the preview's row is where the
+    /// song continues, instead of the row that was paused).
     pub fn preview_pattern_cell(&mut self, pat_idx: usize, row: usize, ch: usize) {
         let (was_row_preview, can_preview) = {
             let eng = self.lock();
@@ -669,6 +673,12 @@ impl App {
         if !can_preview {
             return;
         }
+        // Finish any paused audition first so the seek applies to the saved
+        // paused transport.
+        let retargeted = {
+            let mut eng = self.lock();
+            eng.retarget_paused_row(pat_idx, row)
+        };
         let fallback = self.current_instrument_number();
         let started = {
             let mut eng = self.lock();
@@ -696,8 +706,13 @@ impl App {
                 cell.instrument,
                 fx
             ));
-        } else if was_row_preview {
-            self.stop_pattern_preview();
+        } else {
+            if was_row_preview {
+                self.stop_pattern_preview();
+            }
+            if retargeted {
+                self.set_status(format!("Paused at row {:02X} - Space resumes there", row));
+            }
         }
     }
 
@@ -709,6 +724,24 @@ impl App {
             self.current_pattern_index(&eng.module)
         };
         self.preview_pattern_cell(pat_idx, self.cursor_row, self.cursor_channel);
+    }
+
+    /// While paused, move the paused transport to `row` of the pattern on
+    /// screen so the next Space/PAUSE starts there. Used by selection clicks
+    /// that do not audition a cell (e.g. the row-number gutter).
+    pub fn retarget_paused_resume_row(&mut self, row: usize) {
+        let pat_idx = {
+            let eng = self.lock();
+            self.current_pattern_index(&eng.module)
+        };
+        let moved = {
+            let mut eng = self.lock();
+            eng.retarget_paused_row(pat_idx, row)
+        };
+        if moved {
+            self.pattern_preview_active = false;
+            self.set_status(format!("Paused at row {:02X} - Space resumes there", row));
+        }
     }
 
     pub fn begin_pattern_selection(&mut self) {

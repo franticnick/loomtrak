@@ -17,6 +17,9 @@ pub(super) fn draw_grid_acid_preset_modal(
             "NEW LOOM3 INSTRUMENT",
             "LOOM3 preset for the new instrument:",
         ),
+        crate::ui::app::AcidPresetTarget::NewGrid => {
+            ("NEW LOOM3 GRID", "LOOM3 preset for the new 16-step GRID:")
+        }
     };
     modal_frame(f, spots, x, y, w, h, title);
     f.text_lim(x + 14, y + 22, subtitle, LGRAY, ((w - 28) / 8) as usize);

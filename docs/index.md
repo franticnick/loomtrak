@@ -28,7 +28,7 @@ Commodore 64 SID/PSID files open too, converted into the XM engine on load.
 <span class="lt-pill">Rust 1.85+</span>
 <span class="lt-pill">XM + ProTracker MOD</span>
 <span class="lt-pill">Linux · macOS · Windows</span>
-<span class="lt-pill">v1.1.3</span>
+<span class="lt-pill">v1.1.4</span>
 </div>
 
 </div>
@@ -93,9 +93,11 @@ discoverable.
     and rows running top-to-bottom. The redesigned GRID SETUP screen can record
     audio directly (**R** opens Record Audio locked to new instrument + Slice
     After -> Slice builds Instrument Group + GRID), slice the selected sample
-    (**S**), or start from a sidebar instrument group/recording slice, four
-    built-in live **CHIPTUNE / SID kits** (plus the **CUSTOM SID KIT** preset
-    picker), five built-in procedural drum kits, or the **LOOM3 ACID** 16-step horizontal
+    (**S**), or start from a sidebar instrument group/recording slice, the wide
+    **LOOM3 ACID** preset panel (all ten built-in preset cards plus **ALL
+    PRESETS [L]** for built-in + custom presets and **ACID SEQUENCER [A]**),
+    four built-in live **SID kits** (plus the **CUSTOM [C]** preset picker), or
+    five built-in procedural **DRUM KITS** — then shape the **LOOM3 ACID** 16-step horizontal
     sequencer (live rotary knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes,
     `RAND`/`MUT`/rotate/`-1`/`+1`/`-O`/`+O` transpose, and **`PLAY L3`** /
     **`PLAY`** page-preview toggles). Single-channel GRIDs stay standalone in
@@ -103,7 +105,9 @@ discoverable.
     badges to jump straight into `F4 GRID`. Multi-column GRIDs remain
     collapsible Pattern groups. Right-click opens a floating **SOUND PALETTE**
     popup (or sets `GATE=OFF` / clears `CUT`/`RES` locks in ACID view). On
-    Loom3 columns, `Shift+A`/`Shift+S` toggle accent/slide and cells show
+    Loom3 columns, piano keys write and audition notes through the live acid
+    voice (**`K`** toggles preview-only KEY JAM), `Shift+A`/`Shift+S` toggle
+    accent/slide and cells show
     orange/cyan badges or edge bars; its four-page STEP overview shows `PAGE
     1`–`PAGE 4` side by side for cross-page editing and single-page header
     audition, and clicking the GRID/preset names opens their lists. Steps are
@@ -335,7 +339,7 @@ see [Building & CLI](BUILDING_AND_CLI.md) for every platform and option.
 | ![Channel and instrument groups](assets/screenshots/groups.png) | ![Add Instrument chooser](assets/screenshots/add-instrument.png) |
 | **Channel & instrument groups** — coloured group banners, aggregate meters and collapsible sidebar groups | **Add Instrument** — Sound Lab, blank slot, audio import, Starter Kit, LOOM3 presets or five drum kits |
 | ![GRID setup](assets/screenshots/grid-setup.png) | ![GRID editor](assets/screenshots/grid-editor.png) |
-| **GRID setup** — record/slice cards, target channels, existing grids, groups, kits and **LOOM3 ACID** | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker, Loom3 ACC/SLD indicators and FX Assist |
+| **GRID setup** — record/slice cards, target channels, existing grids, groups, **LOOM3 ACID** preset panel, drum & SID kits | **GRID editor** — tracker-style steps, colored instrument paint, note/scale picker, Loom3 ACC/SLD indicators and FX Assist |
 | ![LOOM3 ACID sequencer](assets/screenshots/loom3-acid.png) | ![Pattern GRID badges](assets/screenshots/pattern-grid-badges.png) |
 | **LOOM3 ACID** — horizontal 16-step melody sequencer with live knobs, clickable preset selector/list, four-page STEP overview, ACC/SLD LEDs and CUT/RES lock bars | **Pattern GRID badges** — clickable `L3` (orange) and `GR` (cyan) header badges jump directly to `F4 GRID` |
 | ![Master FX Rack](assets/screenshots/master-fx.png) | ![LoomTrak colour themes](assets/screenshots/themes.png) |

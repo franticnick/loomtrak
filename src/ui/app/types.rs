@@ -266,6 +266,10 @@ pub enum Action {
     GridSidCancel,
     /// Create a fresh Loom3 Classic instrument + 1-channel acid GRID.
     GridCreateLoom3Acid,
+    /// Create a LOOM3 ACID GRID from built-in Sound Lab preset `idx`.
+    GridCreateLoom3Preset(usize),
+    /// Open the built-in + custom LOOM3 preset picker to create a new GRID.
+    GridLoom3Presets,
     /// Record audio and immediately slice it into a new GRID (new instrument).
     GridRecordAudio,
     /// Open the Slice planner for the selected audio sample as a new GRID.
@@ -1201,6 +1205,8 @@ pub enum AcidPresetTarget {
     Grid,
     /// Create a new standalone LOOM3 instrument in `instrument` (0-based).
     NewInstrument { instrument: Option<usize> },
+    /// Create a new 1-column LOOM3 ACID GRID from the chosen preset.
+    NewGrid,
 }
 
 /// Interactive state for the GRID/Add-Instrument LOOM3 preset picker modal.
@@ -2295,6 +2301,7 @@ pub struct ArrangerSlotClip {
 pub enum ScrollTarget {
     PatternRows,
     FileList,
+    SongList,
     OrdersMain,
     ArrangerRows,
     SidebarInstruments,

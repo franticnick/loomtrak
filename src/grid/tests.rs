@@ -930,6 +930,53 @@ fn acid_cell_codec_round_trips_all_states_and_preserves_locks() {
 }
 
 #[test]
+fn create_loom3_acid_from_preset_names_and_matches_the_patch() {
+    let mut m = Module::new(4);
+    let acid_entries = loom3_preset_indices();
+    assert_eq!(acid_entries.len(), LOOM3_PRESET_CARDS.len());
+    // Card names stay aligned with the Sound Lab LOOM3 preset bank.
+    for (&idx, &(short, _)) in acid_entries.iter().zip(LOOM3_PRESET_CARDS.iter()) {
+        let info = crate::synth::preset_info(idx);
+        assert_eq!(info.model, crate::synth::SoundModel::Acid);
+        assert!(
+            info.name.ends_with(short),
+            "preset {} does not match card {short}",
+            info.name
+        );
+    }
+    let scream_idx = acid_entries
+        .iter()
+        .copied()
+        .find(|&i| crate::synth::preset_info(i).name == "Loom3 Scream")
+        .unwrap();
+    let scream_params = crate::synth::preset_params(scream_idx);
+    let before_ch = m.channels;
+    let gi = create_loom3_acid_from_preset(&mut m, None, "Loom3 Scream", &scream_params).unwrap();
+    assert_eq!(m.channels, before_ch + 1);
+    assert_eq!(m.grids[gi].name, "LOOM3 SCREAM");
+    assert!(grid_is_acid(&m, &m.grids[gi]));
+    assert_eq!(m.grids[gi].root_note(0), ACID_DEFAULT_NOTE);
+    let ins_num = m.grids[gi].columns[0];
+    let (_, patch) = acid_instrument_patch(&m, ins_num).unwrap();
+    assert_eq!(patch, scream_params.acid);
+    assert_eq!(
+        m.instrument(ins_num).unwrap().samples[0].name,
+        "Loom3 Scream"
+    );
+
+    // A second GRID from the same preset gets a unique display name; custom
+    // names keep their words and a non-LOOM3 preset is rejected.
+    let gi2 = create_loom3_acid_from_preset(&mut m, None, "Loom3 Scream", &scream_params).unwrap();
+    assert_eq!(m.grids[gi2].name, "LOOM3 SCREAM 2");
+    let custom = crate::synth::SoundParams::defaults(crate::synth::SoundModel::Acid);
+    let gi3 = create_loom3_acid_from_preset(&mut m, None, "My Acid", &custom).unwrap();
+    assert_eq!(m.grids[gi3].name, "LOOM3 MY ACID");
+    let synth = crate::synth::SoundParams::defaults(crate::synth::SoundModel::Synth);
+    let err = create_loom3_acid_from_preset(&mut m, None, "Lead", &synth).unwrap_err();
+    assert!(err.contains("not a LOOM3 preset"), "{err}");
+}
+
+#[test]
 fn create_loom3_acid_and_generators_work_non_destructively() {
     let mut m = Module::new(4);
     let before_ch = m.channels;

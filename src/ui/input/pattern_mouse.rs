@@ -166,6 +166,7 @@ impl App {
                         row
                     };
                     self.cursor_row = row;
+                    self.retarget_paused_resume_row(row);
                     self.pattern_sel = Some(PatternSelection {
                         anchor_row,
                         anchor_ch: 0,

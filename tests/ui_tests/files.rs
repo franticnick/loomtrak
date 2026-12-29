@@ -1404,6 +1404,82 @@ fn song_title_opens_folder_song_list_and_loads_on_click() {
 }
 
 #[test]
+fn song_list_scrollbar_drags_and_jumps_after_opening_deep_file() {
+    let dir = temp_dir("song_list_scrollbar");
+    let total = 40usize;
+    for i in 0..total {
+        let path = dir.join(format!("song_{i:02}.xm"));
+        if i == 30 {
+            write_test_xm(&path, "Deep Song");
+        } else {
+            std::fs::write(&path, b"placeholder").unwrap();
+        }
+    }
+    let mut app = make_app(Module::new(4));
+    app.load_module_from(&dir.join("song_30.xm"));
+    app.execute_action(Action::SongList);
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => {
+            assert_eq!(st.entries.len(), total);
+            assert_eq!(st.current, Some(30));
+            assert_eq!((st.selected, st.scroll), (30, 19));
+        }
+        other => panic!("expected song list, got {other:?}"),
+    }
+
+    // The wheel moves the selection and the viewport together.
+    app.handle_mouse(480, 270, false, false, Some((0.0, -1.0)));
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => assert_eq!((st.selected, st.scroll), (31, 20)),
+        other => panic!("expected song list, got {other:?}"),
+    }
+
+    // The scrollbar track responds to clicks (jump near the bottom).
+    let _ = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    let (sx, sy, sw, sh) = loomtrak::ui::layout::song_list_scrollbar_rect();
+    let visible = loomtrak::ui::layout::SONG_LIST_VISIBLE;
+    let x = sx + sw / 2;
+    app.handle_mouse(x, sy + sh - 3, true, false, None);
+    app.handle_mouse(x, sy + sh - 3, false, false, None);
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => {
+            assert_eq!(st.scroll, total - visible);
+            assert!(
+                st.selected >= st.scroll && st.selected < total,
+                "selection stays inside the scrolled viewport: {} (scroll {})",
+                st.selected,
+                st.scroll
+            );
+        }
+        other => panic!("expected song list, got {other:?}"),
+    }
+
+    // Dragging the thumb back to the top scrolls to the first page.
+    let (thumb_top, _) = loomtrak::ui::layout::vscroll_thumb(
+        sy,
+        sh,
+        total,
+        visible,
+        match &app.dialog {
+            Some(Dialog::SongList(st)) => st.scroll,
+            _ => 0,
+        },
+    );
+    drag_scrollbar_down_up(&mut app, x, thumb_top + 2, sy + 2);
+    match &app.dialog {
+        Some(Dialog::SongList(st)) => {
+            assert_eq!(st.scroll, 0);
+            assert!(st.selected < visible);
+        }
+        other => panic!("expected song list, got {other:?}"),
+    }
+    assert_eq!(app.lock().module.name, "Deep Song");
+}
+
+#[test]
 fn song_info_import_notes_dialog_shows_s3m_conversion_notes() {
     let dir = temp_dir("import_notes");
     std::fs::write(dir.join("tiny.s3m"), tiny_s3m()).unwrap();

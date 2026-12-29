@@ -320,11 +320,23 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
     y += 11;
     let list_y = y;
     let hint_y = GRID_PANEL_Y + GRID_PANEL_H - 20;
-    let kit_card_h = 32;
-    let drum_cards_y = hint_y - 8 - kit_card_h;
-    let drum_header_y = drum_cards_y - 12;
-    let sid_cards_y = drum_header_y - 4 - kit_card_h;
-    let sid_header_y = sid_cards_y - 12;
+    // Bottom row: a wide LOOM3 ACID preset panel (two thirds) beside compact
+    // drum-kit and ChipTune/SID-kit columns, all sharing a header + five
+    // 14px rows.
+    let lib_row_h = 14;
+    let lib_row_gap = 2;
+    let lib_rows = 5usize;
+    let lib_cards_h = lib_rows as i32 * lib_row_h + (lib_rows as i32 - 1) * lib_row_gap;
+    let lib_cards_y = hint_y - 8 - lib_cards_h;
+    let lib_header_y = lib_cards_y - 16;
+    let lib_gap = 10;
+    let loom_w = 430.min(inner_w - 120);
+    let kit_area_x = x0 + loom_w + lib_gap;
+    let kit_area_w = (inner_w - loom_w - lib_gap).max(120);
+    let kit_col_gap = 6;
+    let kit_col_w = (kit_area_w - kit_col_gap) / 2;
+    let drum_x = kit_area_x;
+    let sid_x = kit_area_x + kit_col_w + kit_col_gap;
     let groups_rows = if groups.is_empty() {
         f.text(x0, list_y, "No instrument groups yet.", YELLOW);
         f.text(
@@ -335,7 +347,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
         );
         2
     } else {
-        let max_rows = ((sid_header_y - list_y - 1) / 14).max(1) as usize;
+        let max_rows = ((lib_header_y - list_y - 1) / 14).max(1) as usize;
         let max_cells = max_rows * 3;
         let overflow = groups.len() > max_cells;
         let shown = if overflow {
@@ -373,7 +385,7 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
 
     // Helpful flow reminder in the free space under short group lists.
     let tip_y = list_y + groups_rows * 14 + 8;
-    if tip_y + 26 <= sid_header_y - 4 {
+    if tip_y + 26 <= lib_header_y - 4 {
         f.fill(x0, tip_y, inner_w, 26, 0x08121E);
         f.rect(x0, tip_y, inner_w, 26, 0x224466);
         f.text(x0 + 8, tip_y + 4, "FROM RECORDING TO GRID", LBLUE);
@@ -385,103 +397,139 @@ fn draw_grid_setup(f: &mut Frame, app: &App, module: &Module, spots: &mut Vec<Ho
         );
     }
 
-    // ---- ChipTune / SID kits ----------------------------------------------
-    let sid_title = "CHIPTUNE / SID KITS";
-    f.text(x0, sid_header_y, sid_title, LBLUE);
-    let custom_w = 180;
-    let custom_x = inner_right - custom_w;
-    let sid_line_x = x0 + sid_title.chars().count() as i32 * 8 + 6;
-    f.hline(
-        sid_line_x,
-        sid_header_y + 4,
-        (custom_x - 8 - sid_line_x).max(0),
-        PANEL_LINE_DIM,
-    );
-    f.fill(custom_x, sid_header_y - 2, custom_w, 12, 0x081A24);
-    f.rect(custom_x, sid_header_y - 2, custom_w, 12, LCYAN);
-    f.text(
-        custom_x + 5,
-        sid_header_y + 1,
-        "CUSTOM SID KIT... [C]",
-        LCYAN,
-    );
-    spot(
-        spots,
-        custom_x,
-        sid_header_y - 2,
-        custom_w,
+    // ---- LOOM3 ACID (featured: all built-in presets + full preset picker) --
+    let loom_x = x0;
+    f.text(loom_x, lib_header_y, "LOOM3 ACID", 0xFF8833);
+    f.hline(loom_x, lib_header_y + 12, loom_w, 0x5A2A0C);
+    let acid_w = 160;
+    let acid_x = loom_x + loom_w - acid_w;
+    f.button(
+        acid_x,
+        lib_header_y - 2,
+        acid_w,
         12,
-        Action::GridSidCustom,
-    );
-    for (ki, kit) in grid_dom::SID_KITS.iter().enumerate() {
-        let cx = x0 + ki as i32 * 162;
-        let cw = 156;
-        f.fill(cx, sid_cards_y, cw, kit_card_h, 0x081422);
-        f.rect(cx, sid_cards_y, cw, kit_card_h, 0x1D4E66);
-        f.text(cx + 6, sid_cards_y + 2, kit.name, YELLOW);
-        for (li, line) in wrap_text(kit.blurb, 18).iter().take(2).enumerate() {
-            f.text(cx + 6, sid_cards_y + 11 + li as i32 * 9, line, LGRAY);
-        }
-        spot(
-            spots,
-            cx,
-            sid_cards_y,
-            cw,
-            kit_card_h,
-            Action::GridCreateSidKit(ki),
-        );
-    }
-
-    // ---- Drum kits + LOOM3 ACID -------------------------------------------
-    let kits_title = "DEFAULT DRUM KITS";
-    f.text(x0, drum_header_y, kits_title, LBLUE);
-    let acid_w = 206;
-    let acid_x = inner_right - acid_w;
-    let line_x = x0 + kits_title.chars().count() as i32 * 8 + 6;
-    f.hline(
-        line_x,
-        drum_header_y + 4,
-        (acid_x - 8 - line_x).max(0),
-        PANEL_LINE_DIM,
-    );
-    f.fill(acid_x, drum_header_y - 2, acid_w, 14, 0x160C04);
-    f.rect(acid_x, drum_header_y - 2, acid_w, 14, 0xFF8833);
-    f.text(
-        acid_x + 6,
-        drum_header_y + 1,
-        "LOOM3 ACID SEQUENCER  [A]",
-        0xFF8833,
+        "ACID SEQUENCER [A]",
+        0xFFB066,
+        0x1C1004,
+        false,
     );
     spot(
         spots,
         acid_x,
-        drum_header_y - 2,
+        lib_header_y - 2,
         acid_w,
-        14,
+        12,
         Action::GridCreateLoom3Acid,
     );
-    for (ki, kit) in KITS.iter().enumerate() {
-        let cx = x0 + ki as i32 * 131;
-        let cw = 126;
-        f.fill(cx, drum_cards_y, cw, kit_card_h, 0x000C1C);
-        f.rect(cx, drum_cards_y, cw, kit_card_h, PANEL_LINE_DIM);
-        f.text(cx + 6, drum_cards_y + 2, kit.name, YELLOW);
-        for (li, line) in wrap_text(kit.blurb, 14).iter().take(2).enumerate() {
-            f.text(cx + 6, drum_cards_y + 11 + li as i32 * 9, line, LGRAY);
-        }
+    let presets_w = 136;
+    let presets_x = acid_x - 4 - presets_w;
+    f.button(
+        presets_x,
+        lib_header_y - 2,
+        presets_w,
+        12,
+        "ALL PRESETS [L]",
+        0xFFB066,
+        0x1C1004,
+        false,
+    );
+    spot(
+        spots,
+        presets_x,
+        lib_header_y - 2,
+        presets_w,
+        12,
+        Action::GridLoom3Presets,
+    );
+    let acid_presets = grid_dom::loom3_preset_indices();
+    let acid_card_gap = 6;
+    let acid_card_w = (loom_w - acid_card_gap) / 2;
+    let acid_name_w = 12 * 8;
+    for (i, &preset_idx) in acid_presets.iter().take(lib_rows * 2).enumerate() {
+        let (label, blurb) = grid_dom::LOOM3_PRESET_CARDS
+            .get(i)
+            .copied()
+            .unwrap_or(("LOOM3", "preset"));
+        let cx = loom_x + (i % 2) as i32 * (acid_card_w + acid_card_gap);
+        let cy = lib_cards_y + (i / 2) as i32 * (lib_row_h + lib_row_gap);
+        f.fill(cx, cy, acid_card_w, lib_row_h, 0x1A0E05);
+        f.rect(cx, cy, acid_card_w, lib_row_h, 0x7A3C10);
+        f.text(cx + 4, cy + 3, label, 0xFFC080);
+        f.text_lim(
+            cx + 4 + acid_name_w + 6,
+            cy + 3,
+            blurb,
+            0xB89478,
+            ((acid_card_w - 4 - acid_name_w - 6 - 3) / 8).max(1) as usize,
+        );
         spot(
             spots,
             cx,
-            drum_cards_y,
-            cw,
-            kit_card_h,
+            cy,
+            acid_card_w,
+            lib_row_h,
+            Action::GridCreateLoom3Preset(preset_idx),
+        );
+    }
+
+    // ---- Default drum kits --------------------------------------------------
+    f.text(drum_x, lib_header_y, "DRUM KITS", LBLUE);
+    f.hline(drum_x, lib_header_y + 12, kit_col_w, PANEL_LINE_DIM);
+    for (ki, kit) in KITS.iter().enumerate().take(lib_rows) {
+        let cy = lib_cards_y + ki as i32 * (lib_row_h + lib_row_gap);
+        f.fill(drum_x, cy, kit_col_w, lib_row_h, 0x000C1C);
+        f.rect(drum_x, cy, kit_col_w, lib_row_h, PANEL_LINE_DIM);
+        f.text(drum_x + 4, cy + 3, kit.name, YELLOW);
+        spot(
+            spots,
+            drum_x,
+            cy,
+            kit_col_w,
+            lib_row_h,
             Action::GridCreateKit(ki),
         );
     }
+
+    // ---- ChipTune / SID kits + custom SID builder --------------------------
+    f.text(sid_x, lib_header_y, "SID KITS", LBLUE);
+    f.hline(sid_x, lib_header_y + 12, kit_col_w, PANEL_LINE_DIM);
+    for (ki, kit) in grid_dom::SID_KITS.iter().enumerate().take(lib_rows - 1) {
+        let cy = lib_cards_y + ki as i32 * (lib_row_h + lib_row_gap);
+        f.fill(sid_x, cy, kit_col_w, lib_row_h, 0x081422);
+        f.rect(sid_x, cy, kit_col_w, lib_row_h, 0x1D4E66);
+        f.text_lim(
+            sid_x + 4,
+            cy + 3,
+            kit.name,
+            YELLOW,
+            ((kit_col_w - 8) / 8).max(1) as usize,
+        );
+        spot(
+            spots,
+            sid_x,
+            cy,
+            kit_col_w,
+            lib_row_h,
+            Action::GridCreateSidKit(ki),
+        );
+    }
+    let custom_y = lib_cards_y + (lib_rows as i32 - 1) * (lib_row_h + lib_row_gap);
+    f.fill(sid_x, custom_y, kit_col_w, lib_row_h, 0x081A24);
+    f.rect(sid_x, custom_y, kit_col_w, lib_row_h, LCYAN);
+    f.text(sid_x + 4, custom_y + 3, "CUSTOM [C]", LCYAN);
+    spot(
+        spots,
+        sid_x,
+        custom_y,
+        kit_col_w,
+        lib_row_h,
+        Action::GridSidCustom,
+    );
+
     f.text_lim(
         x0,
         hint_y,
-        "R record  S slice  C custom SID  A acid  -  click a group or kit.",
+        "R record S slice C custom SID A acid L Loom3 presets - click a group/kit/preset.",
         0x6688AA,
         (inner_w / 8) as usize,
     );
@@ -1520,11 +1568,18 @@ fn draw_grid_editor(
             "ROOT LATCH - press a piano key to set this column's root - Esc cancels",
             YELLOW,
         );
+    } else if app.grid_key_jam {
+        f.text(
+            x0,
+            hint_y,
+            "KEY JAM - piano keys preview the GRID sound only (K toggles write + play)",
+            YELLOW,
+        );
     } else {
         f.text(
             x0,
             hint_y,
-            "Click/Drag=paint  DblClick=clear  Del=clear  RClick=palette  Piano=note",
+            "Click/Drag=paint  DblClick=clear  Del=clear  RClick=palette  Piano=play+write",
             DGRAY,
         );
     }
@@ -1537,7 +1592,7 @@ fn draw_grid_editor(
     f.text(
         x0,
         hint_y + 20,
-        "Arrows=move Tab=grid PgUp/Dn I=pick Ins=+col [ ]=oct Shift+Enter=FX",
+        "Arrows=move Tab=grid PgUp/Dn I=pick Ins=+col [ ]=oct Shift+Enter=FX K=jam",
         DGRAY,
     );
     draw_grid_note_picker_popup(f, app, module, spots);
@@ -2174,12 +2229,21 @@ fn draw_grid_acid(
     }
 
     let hint_y = GRID_PANEL_Y + GRID_PANEL_H + 1;
-    f.text(
-        x0,
-        hint_y,
-        "ACID VIEW (horizontal 16-step) - click STEP to return to the column GRID",
-        acid_accent,
-    );
+    if app.grid_key_jam {
+        f.text(
+            x0,
+            hint_y,
+            "KEY JAM - piano keys audition the Loom3 patch only (K toggles write + play)",
+            YELLOW,
+        );
+    } else {
+        f.text(
+            x0,
+            hint_y,
+            "ACID VIEW (horizontal 16-step) - click STEP to return to the column GRID",
+            acid_accent,
+        );
+    }
     f.text(
         x0,
         hint_y + 10,
@@ -2189,7 +2253,7 @@ fn draw_grid_acid(
     f.text(
         x0,
         hint_y + 20,
-        "Space=preview  Arrows=move  Enter=HIT/TIE  Sh+A/S=ACC/SLD",
+        "Space=preview  Arrows=move  Enter=HIT/TIE  K=jam  Sh+A/S=ACC/SLD",
         DGRAY,
     );
     f.text(ix, hint_y + 20, &info, LCYAN);

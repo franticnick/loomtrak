@@ -778,7 +778,7 @@ impl App {
         self.grid_paint_last = None;
         self.grid_paint_before = None;
         self.set_status(
-            "GRID setup: R record audio, S slice sample, C custom SID kit, A acid, or pick a group/kit",
+            "GRID setup: R record audio, S slice sample, C custom SID kit, A acid, L Loom3 presets, or pick a group/kit",
         );
     }
 

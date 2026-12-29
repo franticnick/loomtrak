@@ -208,8 +208,8 @@ pub(crate) static GRID_BLOCKS: &[HelpBlock] = &[
 ];
 pub(crate) static GRID_ITEMS: &[HelpItem] = &[
     i("Top bar / tabs", "Transport and deck stay live; F4, Ctrl+Shift+B or the GRID tab opens this screen."),
-    i("GRID controls", "Setup: R record+slice audio, S slice selected sample, C custom SID kit, < >/AUTO target, group/kit/SID kit or LOOM3 ACID. Editor: < >/Tab switch GRID; click the GRID title for a list of existing GRIDs; ACID/STEP toggle; +COL/-LAST, PICK, NOTE, ROOT, FX, pages, NEW PAT, PLAY PAT."),
-    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click SOUND PALETTE (sounds + OFF key-off); click/drag paints, double-click clears. Loom3 columns show ACC/SLD indicators (Shift+A/S). 1-channel Loom3 GRIDs open horizontal LOOM3 ACID view with 6 live knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes, a < preset name (i/N) > selector (arrows cycle; click name or I opens the list), RAND/MUT/ROT/OCT/CLR. Their STEP view shows up to four page columns side by side (PAGE 1..4): click/drag edits any page, page headers select and preview just that page, plain arrows flow across pages, and PLAY previews all pages one after another."),
+    i("GRID controls", "Setup: R record+slice audio, S slice selected sample, C custom SID kit, L Loom3 preset list, A acid sequencer, < >/AUTO target, group, LOOM3 preset card or drum/SID kit. Editor: < >/Tab switch GRID; click the GRID title for a list of existing GRIDs; ACID/STEP toggle; +COL/-LAST, PICK, NOTE, ROOT, FX, pages, NEW PAT, PLAY PAT."),
+    i("Column grid", "Columns map 1:1 to channels (CHxx-II); existing notes show as steps. Right-click SOUND PALETTE (sounds + OFF key-off); click/drag paints, double-click clears. Loom3 columns show ACC/SLD indicators (Shift+A/S). Piano keys play+write (Loom3 live acid voice); K toggles KEY JAM preview-only; Up/Down pitch blips. 1-channel Loom3 GRIDs open horizontal LOOM3 ACID view with 6 live knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes, a < preset name (i/N) > selector (arrows cycle; click name or I opens the list), RAND/MUT/ROT/OCT/CLR. Their STEP view shows up to four page columns side by side (PAGE 1..4): click/drag edits any page, page headers select and preview just that page, plain arrows flow across pages, and PLAY previews all pages one after another."),
     i("Sidebar", "Normal instrument list: INSTRUMENTS selects/previews and manages slots/groups, MIXER adjusts levels with mute/solo, INSPECTOR shows GRID state and undo/redo."),
     i("Status bar", "Hints and recent messages (painting, palette, FX, column edits); Inspector shows active GRID, page, cursor and paint/note/scale context."),
 ];
@@ -218,7 +218,7 @@ pub(crate) static GRID_KEYS: &[HelpKey] = &[
     k("Space/Shift+Spc", "Play-pause/restart; F6 pattern"),
     k("Arrows/Tab", "Move/cross/select (Shift)"),
     k("Enter / Sh+A,S", "Paint/HIT-TIE; ACC/SLD"),
-    k("Piano keys [ ]", "Write note; octave down/up"),
+    k("Piano keys [ ]", "Play+write; octave; K=JAM"),
     k("- / =", "Velocity level 1..8"),
     k("Ctrl+E", "Euclid / random generator"),
     k("Ctrl+Up/Dn F O", "Rotate / flip / invert block"),
@@ -230,13 +230,13 @@ pub(crate) static GRID_DETAILS: &[HelpDetail] = &[
         body: "GRID shares the transport, song header and tabs with every editor. Open it with F4, Ctrl+Shift+B or the F4 GRID tab; F1 follows whichever tab is active. The sidebar returns to the normal instrument list while GRID is open; right-click inside the grid opens the floating SOUND PALETTE instead of a context menu.",
         steps: &[
             "Press F4 or click the F4 GRID tab.",
-            "Create a GRID from a recording (R), selected sample (S), group, drum/SID kit, custom SID kit (C), or LOOM3 ACID.",
+            "Create a GRID from a recording (R), selected sample (S), group, drum/SID kit, custom SID kit (C), LOOM3 preset card, or ACID SEQUENCER (A); L opens all LOOM3 presets.",
             "Switch between GRIDs with < > / Tab, click the GRID title for a list of existing GRIDs, or click L3/GR badges in Pattern headers.",
         ],
         tip: "F1 help freezes GRID editing; close it with F1 or Esc to return to the same cursor and popup state.",
     },
     HelpDetail {
-        body: "In setup, RECORD AUDIO (R) records a new instrument then opens Slice set to Instrument Group + GRID; SLICE SAMPLE (S) does the same for the selected audio sample. TARGET CHANNELS < > / AUTO chooses the start channel; clicking a group, kit or LOOM3 ACID attaches a non-destructive GRID without clearing pattern data. CHIPTUNE/SID kit cards and CUSTOM SID KIT (C, mark 2-16 SID presets) create live SID instruments with root notes in a Group + GRID. Multi-column GRIDs add a collapsible Pattern group; single-channel GRIDs stay standalone with clickable L3/GR header badges. In the editor, ACID/STEP toggles the vertical column grid and horizontal 16-step LOOM3 ACID view (6 live knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes, a clickable < preset name (i/N) > selector with arrows to cycle and I / clicking the name to open the built-in + custom list, RAND, MUT, rotate, octave, clear). For a single-column Loom3 GRID, STEP view shows up to four PAGE columns side by side; click or drag-paint any page to edit it, headers select and loop just that page, arrows flow across pages, and PLAY loops all pages. Clicking the GRID title lists existing GRIDs in both views.",
+        body: "In setup, RECORD AUDIO (R) records a new instrument then opens Slice set to Instrument Group + GRID; SLICE SAMPLE (S) does the same for the selected audio sample. TARGET CHANNELS < > / AUTO chooses the start channel; clicking a group, kit, LOOM3 preset card or ACID SEQUENCER (A) attaches a non-destructive GRID without clearing pattern data; ALL PRESETS (L) picks a built-in or custom LOOM3 preset for a new GRID. SID kit cards and CUSTOM (C, mark 2-16 SID presets) create live SID instruments with root notes in a Group + GRID. Multi-column GRIDs add a collapsible Pattern group; single-channel GRIDs stay standalone with clickable L3/GR header badges. In the editor, ACID/STEP toggles the vertical column grid and horizontal 16-step LOOM3 ACID view (6 live knobs, NOTE/OCT/GATE/ACC/SLD/CUT-RES lanes, a clickable < preset name (i/N) > selector with arrows to cycle and I / clicking the name to open the built-in + custom list, RAND, MUT, rotate, octave, clear). For a single-column Loom3 GRID, STEP view shows up to four PAGE columns side by side; click or drag-paint any page to edit it, headers select and loop just that page, arrows flow across pages, and PLAY loops all pages. Clicking the GRID title lists existing GRIDs in both views.",
         steps: &[
             "Use < / > or Left/Right in setup to choose CHxx; Home resets to AUTO append.",
             "Click PICK / a column header for its default instrument, or click NOTE's SCALE value (v) for the scale dropdown; OFF selects key-off.",

@@ -2306,6 +2306,138 @@ fn grid_setup_sid_kit_cards_create_live_sid_grids() {
 }
 
 #[test]
+fn grid_setup_loom3_preset_cards_and_picker_create_grids() {
+    use loomtrak::preset_store::{self, UserPreset};
+    use loomtrak::synth::{preset_params, presets_for_model, SoundModel};
+    let mut app = make_app(Module::new(4));
+    app.acid_presets.clear();
+    app.screen = Screen::Grid;
+    app.grid_setup_mode = true;
+    let entries = presets_for_model(SoundModel::Acid);
+    assert_eq!(entries.len(), 10);
+
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    // Every built-in LOOM3 preset is directly clickable on the setup screen,
+    // alongside the drums/SID kits and the full preset-list button.
+    for &idx in &entries {
+        assert!(
+            spots
+                .iter()
+                .any(|h| h.action == Action::GridCreateLoom3Preset(idx)),
+            "missing LOOM3 preset card {idx}"
+        );
+    }
+    assert!(spots.iter().any(|h| h.action == Action::GridLoom3Presets));
+    assert!(spots
+        .iter()
+        .any(|h| h.action == Action::GridCreateLoom3Acid));
+    assert!(spots.iter().any(|h| h.action == Action::GridSidCustom));
+    for ki in 0..loomtrak::grid::SID_KITS.len() {
+        assert!(spots
+            .iter()
+            .any(|h| h.action == Action::GridCreateSidKit(ki)));
+    }
+    for ki in 0..loomtrak::drumsynth::KITS.len() {
+        assert!(spots.iter().any(|h| h.action == Action::GridCreateKit(ki)));
+    }
+    let scream_idx = entries
+        .iter()
+        .copied()
+        .find(|&i| loomtrak::synth::preset_info(i).name == "Loom3 Scream")
+        .unwrap();
+    assert!(app
+        .hotspot_hint(&Action::GridCreateLoom3Preset(scream_idx))
+        .unwrap_or_default()
+        .contains("Loom3 Scream - screaming"));
+
+    // Clicking a preset card creates a 1-channel LOOM3 GRID named after the
+    // preset, selects it, opens the horizontal ACID view and is one undo step.
+    assert!(click_spot(
+        &mut app,
+        Action::GridCreateLoom3Preset(scream_idx)
+    ));
+    assert!(!app.grid_setup_mode);
+    let gi = app.grid_index;
+    {
+        let eng = app.lock();
+        let grid = &eng.module.grids[gi];
+        assert_eq!(grid.name, "LOOM3 SCREAM");
+        assert_eq!(grid.columns.len(), 1);
+        assert!(loomtrak::grid::grid_is_acid(&eng.module, grid));
+        let ins = grid.columns[0];
+        let (_, patch) = loomtrak::grid::acid_instrument_patch(&eng.module, ins).unwrap();
+        assert_eq!(patch, preset_params(scream_idx).acid);
+        let inst = eng.module.instrument(ins).unwrap();
+        assert_eq!(inst.samples[0].name, "Loom3 Scream");
+        assert_eq!(eng.module.channels, 5);
+    }
+    assert!(app.grid_acid_view_active(&app.lock().module));
+    assert!(app.status_message().unwrap_or("").contains("Loom3 Scream"));
+    app.do_undo();
+    assert!(app.lock().module.grids.is_empty());
+    assert!(app.lock().module.instruments[0].samples.is_empty());
+
+    // ALL PRESETS [L] opens the full picker (built-in + custom user presets)
+    // in NewGrid mode; choosing a custom preset creates its GRID.
+    let mut custom_params = loomtrak::synth::SoundParams::defaults(SoundModel::Acid);
+    custom_params.acid.cutoff = 13;
+    custom_params.acid.resonance = 81;
+    app.acid_presets = vec![UserPreset {
+        name: "My Acid".into(),
+        params: custom_params.clone(),
+    }];
+    app.execute_action(Action::GridSetupOpen);
+    let (_, spots) = {
+        let eng = app.lock();
+        render::render(&app, &eng)
+    };
+    assert!(spots.iter().any(|h| h.action == Action::GridLoom3Presets));
+    assert!(click_spot(&mut app, Action::GridLoom3Presets));
+    match &app.dialog {
+        Some(Dialog::GridAcidPreset(st)) => {
+            assert_eq!(st.target, loomtrak::ui::app::AcidPresetTarget::NewGrid);
+            assert_eq!(st.entries.len(), entries.len() + 1);
+        }
+        other => panic!("expected LOOM3 new-grid picker, got {other:?}"),
+    }
+    let custom_id = preset_store::CUSTOM_PRESET_BASE;
+    assert!(click_spot(&mut app, Action::GridAcidPresetApply(custom_id)));
+    assert!(app.dialog.is_none());
+    assert!(!app.grid_setup_mode);
+    {
+        let eng = app.lock();
+        let grid = eng.module.grids.last().expect("custom preset grid");
+        assert_eq!(grid.name, "LOOM3 MY ACID");
+        let ins = grid.columns[0];
+        let (_, patch) = loomtrak::grid::acid_instrument_patch(&eng.module, ins).unwrap();
+        assert_eq!(patch, custom_params.acid);
+    }
+    assert!(app.status_message().unwrap_or("").contains("My Acid"));
+    app.do_undo();
+    assert!(app.lock().module.grids.is_empty());
+
+    // The L hotkey opens the preset picker from setup and Enter applies the
+    // highlighted built-in preset.
+    app.execute_action(Action::GridSetupOpen);
+    app.handle_keys(&[Key::L], false, false);
+    assert!(matches!(
+        &app.dialog,
+        Some(Dialog::GridAcidPreset(st))
+            if st.target == loomtrak::ui::app::AcidPresetTarget::NewGrid
+    ));
+    app.handle_keys(&[Key::Escape], false, false);
+    assert!(app.dialog.is_none());
+    app.handle_keys(&[Key::L], false, false);
+    app.handle_keys(&[Key::Enter], false, false);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.lock().module.grids.len(), 1);
+    assert_eq!(app.lock().module.grids[0].name, "LOOM3 CLASSIC");
+}
+
+#[test]
 fn grid_sid_custom_picker_marks_preview_limits_and_builds() {
     let mut app = make_app(Module::new(4));
     app.screen = Screen::Grid;
@@ -3490,4 +3622,120 @@ fn grid_loom3_acid_preset_picker_applies_builtin_and_custom_presets() {
     }
     app.handle_keys(&[Key::Escape], false, false);
     assert!(app.dialog.is_none());
+}
+
+#[test]
+fn grid_piano_keys_audition_and_key_jam_previews_without_editing() {
+    let mut app = make_app(Module::new(4));
+    app.screen = Screen::Grid;
+    app.execute_action(Action::GridCreateLoom3Acid);
+    let gi = app.grid_index;
+    let (ch, ins) = {
+        let eng = app.lock();
+        let grid = &eng.module.grids[gi];
+        (grid.channel_for_column(0), grid.columns[0])
+    };
+    assert!(app.grid_acid_view_active(&app.lock().module));
+    app.grid_row = 2;
+    app.octave = 4;
+
+    // ACID view: a piano key writes the snapped note into the cursor step AND
+    // auditions it with the live Loom3 acid voice while the key is held.
+    app.handle_keys(&[Key::Z], false, false); // C-4
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(2, ch, eng.module.channels);
+        assert_eq!(cell.note, 49);
+        assert_eq!(cell.instrument, ins);
+        assert!(eng.preview_voice_active());
+        assert!(eng.acid_preview_active());
+    }
+    assert_eq!(app.preview_note, Some(49));
+    assert!(app.preview_active);
+    assert!(!app.sample_preview_active);
+    assert!(app.status_message().unwrap_or("").contains("C-4"));
+    let mut buf = vec![0.0f32; 2 * 512];
+    {
+        let mut eng = app.lock();
+        eng.render(&mut buf);
+    }
+    assert!(
+        buf.iter().any(|v| v.abs() > 1e-3),
+        "Loom3 keyboard preview should be audible"
+    );
+    // Releasing the piano key stops the audition.
+    app.update_preview_hold(&[]);
+    assert!(!app.preview_active);
+    assert!(!app.lock().preview_voice_active());
+
+    // K toggles KEY JAM: piano keys audition the snapped pitch but leave the
+    // pattern untouched (E-5 is snapped into C Minor).
+    app.handle_keys(&[Key::K], false, false);
+    assert!(app.grid_key_jam);
+    assert!(app.status_message().unwrap_or("").contains("KEY JAM ON"));
+    app.handle_keys(&[Key::E], false, false); // raw E-5 (65) -> D#-5 (64)
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(2, ch, eng.module.channels);
+        assert_eq!(cell.note, 49, "KEY JAM must not edit the step");
+        assert!(eng.preview_voice_active());
+        assert!(eng.acid_preview_active());
+    }
+    assert_eq!(app.preview_note, Some(64));
+    assert!(app.preview_active);
+    assert!(app.status_message().unwrap_or("").contains("KEY JAM"));
+    assert!(app.status_message().unwrap_or("").contains("D#5"));
+    app.update_preview_hold(&[]);
+    assert!(!app.lock().preview_voice_active());
+
+    // Toggling KEY JAM off restores write + audition.
+    app.handle_keys(&[Key::K], false, false);
+    assert!(!app.grid_key_jam);
+    assert!(app.status_message().unwrap_or("").contains("write + play"));
+    app.grid_row = 3;
+    app.handle_keys(&[Key::X], false, false); // D-4
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(3, ch, eng.module.channels);
+        assert_eq!(cell.note, 51);
+        assert!(eng.acid_preview_active());
+    }
+    app.update_preview_hold(&[]);
+
+    // Transposing a step with Up/Down also gives a short Loom3 pitch blip.
+    app.grid_row = 3;
+    app.handle_keys(&[Key::Up], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.acid_preview_active());
+        assert!(!app.preview_active, "transpose uses a timed one-shot");
+    }
+
+    // STEP view: piano keys write + audition the Loom3 column too, and KEY JAM
+    // previews without writing.
+    app.grid_toggle_acid_view();
+    assert!(!app.grid_acid_view_active(&app.lock().module));
+    app.grid_col = 0;
+    app.grid_row = 4;
+    app.handle_keys(&[Key::Z], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(4, ch, eng.module.channels);
+        assert_eq!(cell.note, 49);
+        assert!(eng.acid_preview_active());
+    }
+    assert!(app.preview_active);
+    app.update_preview_hold(&[]);
+    app.handle_keys(&[Key::K], false, false);
+    app.grid_row = 5;
+    app.handle_keys(&[Key::E], false, false);
+    {
+        let eng = app.lock();
+        let cell = eng.module.patterns[0].get(5, ch, eng.module.channels);
+        assert_eq!(cell.note, 0, "STEP KEY JAM must not write a note");
+        assert!(eng.acid_preview_active());
+    }
+    assert_eq!(app.preview_note, Some(64));
+    app.update_preview_hold(&[]);
+    app.handle_keys(&[Key::K], false, false);
 }

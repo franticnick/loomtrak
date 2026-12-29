@@ -15,6 +15,8 @@ impl App {
             Action::GridSidConfirm => self.grid_sid_picker_confirm(),
             Action::GridSidCancel => self.grid_sid_picker_cancel(),
             Action::GridCreateLoom3Acid => self.create_grid_loom3_acid(),
+            Action::GridCreateLoom3Preset(idx) => self.create_grid_from_loom3_preset_idx(idx),
+            Action::GridLoom3Presets => self.open_grid_loom3_preset_picker(),
             Action::GridRecordAudio => self.open_audio_record_for_grid(),
             Action::GridSliceSelected => self.grid_slice_selected_sample(),
             Action::GridToggleAcidView => self.grid_toggle_acid_view(),

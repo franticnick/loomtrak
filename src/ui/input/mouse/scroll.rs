@@ -25,6 +25,19 @@ impl App {
                     offset,
                 ))
             }
+            ScrollTarget::SongList => {
+                let Some(Dialog::SongList(st)) = self.dialog.as_ref() else {
+                    return None;
+                };
+                let total = st.entries.len();
+                let visible = SONG_LIST_VISIBLE;
+                if total <= visible {
+                    return None;
+                }
+                let offset = visible_scroll_offset(st.scroll, st.selected, total, visible);
+                let (sx, sy, sw, sh) = song_list_scrollbar_rect();
+                Some((sx, sy, sw, sh, total, visible, offset))
+            }
             ScrollTarget::LanePicker => {
                 let Some(Dialog::LanePicker(st)) = self.dialog.as_ref() else {
                     return None;
@@ -227,6 +240,7 @@ impl App {
                         ))
                     }
                     ScrollTarget::FileList
+                    | ScrollTarget::SongList
                     | ScrollTarget::LanePicker
                     | ScrollTarget::SoundLabPresets
                     | ScrollTarget::RoutingChannels
@@ -244,6 +258,7 @@ impl App {
     ) -> Option<(ScrollTarget, i32, i32, i32, i32, usize, usize, usize)> {
         for target in [
             ScrollTarget::FileList,
+            ScrollTarget::SongList,
             ScrollTarget::LanePicker,
             ScrollTarget::SoundLabPresets,
             ScrollTarget::RoutingChannels,
@@ -286,6 +301,25 @@ impl App {
                 if let Some(Dialog::File(st)) = self.dialog.as_mut() {
                     let total = st.entries.len();
                     let visible = FILE_VISIBLE_ROWS;
+                    let s = offset.min(total.saturating_sub(visible));
+                    st.scroll = s;
+                    if total > 0 {
+                        let last = (s + visible - 1).min(total - 1);
+                        let sel = st.selected.min(total - 1);
+                        st.selected = if sel < s {
+                            s
+                        } else if sel > last {
+                            last
+                        } else {
+                            sel
+                        };
+                    }
+                }
+            }
+            ScrollTarget::SongList => {
+                let visible = SONG_LIST_VISIBLE;
+                if let Some(Dialog::SongList(st)) = self.dialog.as_mut() {
+                    let total = st.entries.len();
                     let s = offset.min(total.saturating_sub(visible));
                     st.scroll = s;
                     if total > 0 {

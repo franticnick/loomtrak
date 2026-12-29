@@ -100,9 +100,9 @@ impl App {
     }
 
     /// Apply a piano-key note as the selected GRID column's root/default note.
-    pub fn grid_apply_root_note(&mut self, note: u8) {
+    pub fn grid_apply_root_note(&mut self, note: u8) -> Option<u8> {
         if !self.grid_note_latch {
-            return;
+            return None;
         }
         let col = self.grid_col;
         let (before, old, res, applied) = {
@@ -138,13 +138,19 @@ impl App {
                     col + 1,
                     note_to_string(applied)
                 ));
+                Some(applied)
             }
-            Err(msg) => self.set_status(msg),
+            Err(msg) => {
+                self.set_status(msg);
+                None
+            }
         }
     }
 
     /// Write a real note into the cursor GRID step (turning it on if needed).
-    pub fn grid_set_step_note(&mut self, note: u8) {
+    /// Returns the snapped note written, or `None` when there is no valid
+    /// GRID/step target.
+    pub fn grid_set_step_note(&mut self, note: u8) -> Option<u8> {
         let info = {
             let eng = self.lock();
             Self::active_grid_index(&eng.module, self.grid_index).and_then(|grid_idx| {
@@ -178,7 +184,7 @@ impl App {
         };
         let Some((grid_idx, pat_idx, page, col, row, paint, note)) = info else {
             self.set_status("Create a GRID instrument first (or that step is outside the pattern)");
-            return;
+            return None;
         };
         self.grid_col = col;
         self.grid_row = row;
@@ -214,6 +220,7 @@ impl App {
             crate::grid::step_row(page, row),
             note_to_string(note)
         ));
+        Some(note)
     }
 
     /// Context-aware velocity stepper (the `V8` -/+ buttons): when the cursor

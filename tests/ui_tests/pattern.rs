@@ -112,7 +112,7 @@ fn note_off_and_octave_and_edit_mode() {
 }
 
 #[test]
-fn copy_paste_block_while_paused_resumes_from_paused_position() {
+fn copy_paste_block_while_paused_resumes_from_clicked_row() {
     fn copy_pause_module() -> Module {
         let mut m = Module::new(2);
         m.channels = 2;
@@ -193,7 +193,8 @@ fn copy_paste_block_while_paused_resumes_from_paused_position() {
     };
 
     // Space pressed while the selection audition is still sounding: the
-    // audition is dismissed and the paused transport continues in place.
+    // audition is dismissed and the paused transport resumes from the last
+    // clicked row (row 4), not the row that was originally paused.
     let mut app = make_app(copy_pause_module());
     let saved = start_paused(&mut app);
     drag_copy_and_paste(&mut app);
@@ -205,15 +206,15 @@ fn copy_paste_block_while_paused_resumes_from_paused_position() {
         assert_eq!(eng.mode, saved.0);
         assert_eq!(eng.song_pos, saved.1);
         assert_eq!(eng.pattern_index, saved.2);
-        assert_eq!(eng.row, saved.3);
-        assert_eq!(eng.tick, saved.4);
-        assert_eq!(eng.total_ticks, saved.5);
+        assert_eq!(eng.row, 4);
+        assert_eq!(eng.tick, 0);
+        assert!(eng.total_ticks > saved.5, "tick zero ran for the seek row");
         assert_eq!(eng.elapsed_seconds, saved.6);
     }
     app.execute_action(Action::Stop);
 
-    // Let the audition expire on its own: the paused transport is restored,
-    // and the next Space resumes from the same spot.
+    // Let the audition expire on its own: the paused transport is restored
+    // at the clicked row, and the next Space resumes from there.
     let mut app = make_app(copy_pause_module());
     let saved = start_paused(&mut app);
     drag_copy_and_paste(&mut app);
@@ -235,9 +236,9 @@ fn copy_paste_block_while_paused_resumes_from_paused_position() {
         assert_eq!(eng.mode, saved.0);
         assert_eq!(eng.song_pos, saved.1);
         assert_eq!(eng.pattern_index, saved.2);
-        assert_eq!(eng.row, saved.3);
-        assert_eq!(eng.tick, saved.4);
-        assert_eq!(eng.total_ticks, saved.5);
+        assert_eq!(eng.row, 4);
+        assert_eq!(eng.tick, 0);
+        assert!(eng.total_ticks > saved.5);
         assert_eq!(eng.elapsed_seconds, saved.6);
     }
     app.handle_keys(&[Key::Space], false, false);
@@ -247,10 +248,141 @@ fn copy_paste_block_while_paused_resumes_from_paused_position() {
         assert_eq!(eng.mode, saved.0);
         assert_eq!(eng.song_pos, saved.1);
         assert_eq!(eng.pattern_index, saved.2);
-        assert_eq!(eng.row, saved.3);
-        assert_eq!(eng.tick, saved.4);
+        assert_eq!(eng.row, 4);
+        assert_eq!(eng.tick, 0);
         assert_eq!(eng.elapsed_seconds, saved.6);
     }
+    app.execute_action(Action::Stop);
+}
+
+#[test]
+fn paused_row_selection_moves_unpause_position() {
+    fn pause_module() -> Module {
+        let mut m = Module::new(2);
+        m.channels = 2;
+        m.speed = 1;
+        m.bpm = 250;
+        m.orders = vec![0];
+        m.patterns[0] = Pattern::new(16, 2);
+        let mut ins = Instrument::default();
+        ins.name = "DC".into();
+        ins.sample_map = [0; 96];
+        ins.samples.push(Sample {
+            name: "dc".into(),
+            data: vec![0.5; 64].into(),
+            volume: 64,
+            panning: 128,
+            loop_start: 0,
+            loop_length: 64,
+            loop_type: LoopType::Forward,
+            bits: 16,
+            ..Sample::default()
+        });
+        m.instruments[0] = ins;
+        for row in [0usize, 2, 4, 8] {
+            m.patterns[0].set(
+                row,
+                0,
+                2,
+                Cell {
+                    note: 49,
+                    instrument: 1,
+                    ..Cell::default()
+                },
+            );
+        }
+        m
+    }
+    let x_at = |ch: usize| PAT_GUTTER + ch as i32 * loomtrak::ui::layout::PAT_CELL_W + 10;
+    let y_at = |row: usize| PAT_ROWS_Y + row as i32 * loomtrak::ui::layout::PAT_ROW_H + 4;
+    let start_paused = |app: &mut App| {
+        app.screen = Screen::Pattern;
+        app.scroll_row = 0;
+        app.scroll_channel = 0;
+        app.cursor_row = 0;
+        app.cursor_channel = 0;
+        app.handle_keys(&[Key::Space], false, false);
+        // 1024 frames at speed 1 / 250 BPM lands inside row 2.
+        let mut buf = vec![0.0f32; 2 * 1024];
+        app.lock().render(&mut buf);
+        app.handle_keys(&[Key::Space], false, false);
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused);
+        assert!(eng.row > 0);
+        eng.elapsed_seconds
+    };
+    let click = |app: &mut App, ch: usize, row: usize| {
+        app.handle_mouse(x_at(ch), y_at(row), true, false, None);
+        app.handle_mouse(x_at(ch), y_at(row), false, false, None);
+    };
+
+    // Clicking a note row while paused: Space during the audition resumes at
+    // that row from tick zero.
+    let mut app = make_app(pause_module());
+    let elapsed = start_paused(&mut app);
+    click(&mut app, 0, 8);
+    assert!(app.lock().row_preview_active());
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!((eng.row, eng.tick), (8, 0));
+        assert_eq!(eng.mode, loomtrak::engine::PlayMode::Song);
+        assert_eq!(eng.elapsed_seconds, elapsed);
+    }
+    app.execute_action(Action::Stop);
+
+    // Clicking an empty row while paused moves the paused position too, and
+    // clicking another row while a preview is playing replaces the resume row.
+    let mut app = make_app(pause_module());
+    start_paused(&mut app);
+    click(&mut app, 0, 4);
+    assert!(app.lock().row_preview_active());
+    click(&mut app, 0, 12); // empty cell stops the audition but keeps the seek
+    assert!(!app.pattern_preview_active);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused);
+        assert_eq!((eng.row, eng.tick), (12, 0));
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && !eng.paused);
+        assert_eq!((eng.row, eng.tick), (12, 0));
+    }
+    app.execute_action(Action::Stop);
+
+    // Cursor movement with the keyboard follows the same rule.
+    let mut app = make_app(pause_module());
+    start_paused(&mut app);
+    app.cursor_row = 0;
+    app.handle_keys(&[Key::Down], false, false); // row 1 (empty)
+    app.handle_keys(&[Key::Down], false, false); // row 2 (note)
+    app.handle_keys(&[Key::Down], false, false); // row 3 (empty)
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused);
+        assert_eq!((eng.row, eng.tick), (3, 0));
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(app.lock().row, 3);
+    app.execute_action(Action::Stop);
+
+    // Clicking the row-number gutter also moves the paused position.
+    let mut app = make_app(pause_module());
+    start_paused(&mut app);
+    let gutter_x = PAT_GUTTER / 2;
+    app.handle_mouse(gutter_x, y_at(6), true, false, None);
+    app.handle_mouse(gutter_x, y_at(6), false, false, None);
+    assert_eq!(app.cursor_row, 6);
+    {
+        let eng = app.lock();
+        assert!(eng.playing && eng.paused);
+        assert_eq!((eng.row, eng.tick), (6, 0));
+    }
+    app.handle_keys(&[Key::Space], false, false);
+    assert_eq!(app.lock().row, 6);
     app.execute_action(Action::Stop);
 }
 

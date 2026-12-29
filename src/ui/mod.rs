@@ -63,7 +63,14 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     let mut reduced_motion = false;
     // ARM64 Linux (e.g. Raspberry Pi OS) defaults to the 960x540 window to
     // reduce software-scaling load; pass --scale 2 on a FullHD display.
-    let mut initial_scale = if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+    // macOS sizes windows in points and applies the Retina backing scale
+    // itself, so Scale::X1 already opens a crisp 960x540-point window
+    // (1920x1080 pixels on Retina); Scale::X2 would ask for a 1920x1080
+    // *point* window that macOS clamps to the screen.
+    let mut initial_scale = if cfg!(any(
+        target_os = "macos",
+        all(target_os = "linux", target_arch = "aarch64")
+    )) {
         Scale::X1
     } else {
         Scale::X2
@@ -524,7 +531,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     // Idle-frame bookkeeping: the last presented size, mouse position and
     // whether the previous frame was animating (so the frame where playback
     // stops still gets drawn).
-    let mut last_window_size = window.get_size();
+    let mut last_window_size = current_window_size(&window);
     let mut last_mouse = (-2, -2);
     let mut animating_last = true;
 
@@ -566,7 +573,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
                 break;
             }
             let (px, py) = window.get_position();
-            let (ww, wh) = window.get_size();
+            let (ww, wh) = current_window_size(&window);
             let mut new_window = if ww > 0 && wh > 0 {
                 open_main_window(ww, wh, Scale::X1)?
             } else {
@@ -590,7 +597,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
             window.is_key_down(Key::LeftShift) || window.is_key_down(Key::RightShift),
             window.is_key_down(Key::LeftCtrl) || window.is_key_down(Key::RightCtrl),
         );
-        let (ww, wh) = window.get_size();
+        let (ww, wh) = current_window_size(&window);
         let (raw_x, raw_y) = window
             .get_unscaled_mouse_pos(MouseMode::Pass)
             .unwrap_or((-1.0, -1.0));
@@ -793,7 +800,7 @@ pub fn run_gui(args: Vec<String>) -> Result<(), String> {
     // Remember window size, the last used folder and display preferences.
     if !headless {
         if let Some(path) = settings::Settings::default_path() {
-            let (ww, wh) = window.get_size();
+            let (ww, wh) = current_window_size(&window);
             settings::update(&path, |s| {
                 if ww > 0 && wh > 0 {
                     s.window_size = Some((ww as u32, wh as u32));
@@ -849,6 +856,38 @@ fn open_main_window(width: usize, height: usize, scale: Scale) -> Result<Window,
     apply_window_icon(&mut window);
     window.set_target_fps(60);
     Ok(window)
+}
+
+/// Current size of the main window's content area in the coordinate space
+/// minifb reports mouse positions in.
+///
+/// On macOS minifb caches the window size requested at creation and only
+/// refreshes it when a live drag-resize ends (`viewDidEndLiveResize`).
+/// AppKit clamps an oversized window to the screen at startup (zoom/full
+/// screen resizes don't end a live resize either), so `Window::get_size()`
+/// can stay stale while the visible content is a different size. Clicks are
+/// mapped through that size, so they land away from the pointer until a
+/// resize refreshes the cache. Querying AppKit's live content rect keeps the
+/// mapping correct from the first frame.
+fn current_window_size(window: &Window) -> (usize, usize) {
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn loomtrak_window_content_size(
+                window: *mut std::ffi::c_void,
+                width: *mut i32,
+                height: *mut i32,
+            );
+        }
+        let (mut w, mut h) = (0i32, 0i32);
+        unsafe {
+            loomtrak_window_content_size(window.get_window_handle(), &mut w, &mut h);
+        }
+        if w > 0 && h > 0 {
+            return (w as usize, h as usize);
+        }
+    }
+    window.get_size()
 }
 
 /// Set the X11 `WM_CLASS` property (instance `loomtrak`, class `LoomTrak`).
