@@ -12,7 +12,9 @@ pkgdesc="Dual-engine retro tracker for FastTracker II XM and ProTracker MOD modu
 arch=('x86_64')
 url="https://github.com/franticnick/loomtrak"
 license=('MIT')
-depends=('alsa-lib' 'gcc-libs')
+# Arch split gcc-libs into libgcc/libstdc++/... (2026-12-24); the binary
+# links libgcc_s.so.1.
+depends=('alsa-lib' 'libgcc')
 makedepends=('rust' 'pkgconf')
 source=("https://github.com/franticnick/loomtrak/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')

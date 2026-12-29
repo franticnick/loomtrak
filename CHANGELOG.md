@@ -51,6 +51,9 @@ SETUP with LOOM3 presets, and keyboard auditioning for Loom3.
   tests for song-list scrolling, paused-row retargeting, preset-card GRIDs
   and piano/KEY JAM previews; full suite now **594 tests (366 library unit +
   228 UI integration)**.
+- **Arch packaging:** `packaging/arch/PKGBUILD` now depends on `libgcc`
+  instead of the removed `gcc-libs` transitional package (Arch's 2026-12-24
+  GCC library split).
 
 ## v1.1.3 (2026-12-28)
 
